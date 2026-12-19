@@ -1595,6 +1595,19 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         .ok_or_else(|| OwnError::Parent(ParentError::NoHome))?,
     };
     let folder = home_root.open_subpath(cx, fs, RECORDS, frame).map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
+    // A new home has no `store/extents` yet; the first boot image is staged in it, so make it
+    // (beneath the store, which the command has opened) when it is missing.
+    {
+        let store_dir = home_root.open_subpath(cx, fs, blaze_paths::home::STORE, frame)
+            .map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
+        let name = bstd::path::Path::new(blaze_paths::home::names::EXTENTS)
+            .map_err(|why| OwnError::BootImage(crate::boot_image::BootImageError::Path(why)))?;
+        match store_dir.make_dir(cx, &name, bstd::fs::Durable::Yes) {
+            Ok(_) => {}
+            Err(why) if why.kind == bstd::fs::FsKind::Exists => {}
+            Err(why) => return Err(OwnError::BootImage(crate::boot_image::BootImageError::Fs(why))),
+        }
+    }
     let extent_dir = home_root.open_subpath(cx, fs, blaze_paths::home::EXTENTS, frame).map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
     // `open_for_command` already pinned this command's store generation via an on-disk session
     // lease (`lent.set_session_pinned(true)`), so lazy per-segment mapping safely reads ONLY the
