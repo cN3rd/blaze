@@ -2428,7 +2428,7 @@ pub(crate) fn native_image_for_cached<'r>(
             if !standing.target.is_host() {
                 return Ok(None);
             }
-            let Ok(resolved) = (standing.linux_sysroot_resolver())() else { return Ok(None) };
+            let Ok(resolved) = standing.linux_sysroot_resolver().resolve() else { return Ok(None) };
             match resolved {
                 Some(sys) => MemoSdk::LinuxHost(sys),
                 None => MemoSdk::LinuxDefault,

@@ -182,7 +182,16 @@ impl fmt::Display for Said<'_> {
 /// Deferred Linux host sysroot resolver (backed by `LazySdk`'s `OnceCell`), invoked only when a
 /// crate actually has deferred C requests so pure-Rust `run`/`test`/`export` never probes host
 /// compiler wrappers.
-pub(crate) type LinuxSysrootResolver<'e> = &'e (dyn Fn() -> Result<Option<crate::sdk::LinuxHostSysroot<'e>>, crate::sdk::LinuxSysrootError<'e>> + 'e);
+///
+/// A trait with no lifetime parameter, whose answers borrow from `&self`: a `dyn Fn() -> T<'e>`
+/// would make the reference invariant in `'e`, so a longer-lived resolver could not be lent to
+/// a shorter task.
+pub(crate) type LinuxSysrootResolver<'e> = &'e (dyn LinuxSysrootSource + 'e);
+
+/// Resolves the Linux host sysroot on demand (see [`LinuxSysrootResolver`]).
+pub(crate) trait LinuxSysrootSource {
+    fn resolve(&self) -> Result<Option<crate::sdk::LinuxHostSysroot<'_>>, crate::sdk::LinuxSysrootError<'_>>;
+}
 
 /// Target C library sysroot for [`CTasks`]: native macOS Apple SDK, pinned Darwin cross-sysroot,
 /// lazy Linux host sysroot resolver (`/usr` on FHS Linux or NixOS glibc-dev), or a pinned
@@ -412,7 +421,7 @@ fn set_up<'e, 'w>(
             (setting, SdkKey::PinnedDarwin { digest, identity: id_key }, None)
         }
         TargetSdk::LinuxHost(resolve) => {
-            let (sdk_folder, link) = match resolve().map_err(|e| CTaskWhy::Setup { words: kept_display(scratch, None, &e) })? {
+            let (sdk_folder, link) = match resolve.resolve().map_err(|e| CTaskWhy::Setup { words: kept_display(scratch, None, &e) })? {
                 Some(sysroot) => (
                     sysroot.dir,
                     LinuxLinkInputs {
@@ -1818,13 +1827,17 @@ mod dep_out_tests {
         use core::sync::atomic::{AtomicUsize, Ordering};
 
         let calls = AtomicUsize::new(0);
-        let resolver = || -> Result<Option<crate::sdk::LinuxHostSysroot<'_>>, crate::sdk::LinuxSysrootError<'_>> {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Err(crate::sdk::LinuxSysrootError::ReadFile {
-                path: "/nix/store/bad-wrapper/nix-support/libc-cflags",
-                why: "invalid UTF-8",
-            })
-        };
+        struct Failing<'c>(&'c core::sync::atomic::AtomicUsize);
+        impl LinuxSysrootSource for Failing<'_> {
+            fn resolve(&self) -> Result<Option<crate::sdk::LinuxHostSysroot<'_>>, crate::sdk::LinuxSysrootError<'_>> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Err(crate::sdk::LinuxSysrootError::ReadFile {
+                    path: "/nix/store/bad-wrapper/nix-support/libc-cflags",
+                    why: "invalid UTF-8",
+                })
+            }
+        }
+        let resolver = Failing(&calls);
 
         let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(17, bstd::io::Limits::USUAL));
         let fs = io.need_fs().expect("simulated fs");

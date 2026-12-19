@@ -1338,6 +1338,12 @@ mod linux_sysroot_defer_tests {
     }
 }
 
+impl crate::native_runner_c::LinuxSysrootSource for LazySdk<'_> {
+    fn resolve(&self) -> Result<Option<crate::sdk::LinuxHostSysroot<'_>>, crate::sdk::LinuxSysrootError<'_>> {
+        self.resolve_linux_sysroot()
+    }
+}
+
 impl<'f> LazySdk<'f> {
     fn resolve_raw(
         &self,
@@ -3911,7 +3917,6 @@ pub(crate) fn open_pinned_standing<R>(
     let sdk_resolver = |cx: &Cx, home_dir: Option<&Dir<ReadWrite>>, wall_ns: u64| {
         lazy_sdk.resolve_on_demand(cx, home_dir, wall_ns)
     };
-    let linux_sysroot_resolver = || lazy_sdk.resolve_linux_sysroot();
     let command_probes = crate::scripts::SharedCommandProbes::new();
     let _ = seed_pinned_dep_probes(
         cx,
@@ -3966,7 +3971,7 @@ pub(crate) fn open_pinned_standing<R>(
         picked: Some(picked),
         test_packages: None,
         sdk_resolver: &sdk_resolver,
-        linux_sysroot_resolver: &linux_sysroot_resolver,
+        linux_sysroot_resolver: &lazy_sdk,
         home_dir: Some(opened.home.dir()),
         env_secret: opened.env_secret,
         probes: &command_probes,
@@ -5219,7 +5224,6 @@ fn check_and_open<R>(
             let sdk_resolver = |sdk_cx: &Cx, home_dir: Option<&Dir<ReadWrite>>, wall_ns: u64| {
                 lazy_sdk.resolve_on_demand(sdk_cx, home_dir, wall_ns)
             };
-            let linux_sysroot_resolver = || lazy_sdk.resolve_linux_sysroot();
             let standing = match (pointer.as_ref(), rows.as_ref(), stored.as_ref(), impl_shelf.as_ref(), graph) {
                 (Some(pointer), Some(rows_ref), Some(stored_ref), Some(impl_shelf_ref), Some(graph)) if refused.get().is_none() => {
                     let records: &dyn crate::engine_run_answer::Records = stored_ref;
@@ -5267,7 +5271,7 @@ fn check_and_open<R>(
                         picked,
                         test_packages: selected_packages,
                         sdk_resolver: &sdk_resolver,
-                        linux_sysroot_resolver: &linux_sysroot_resolver,
+                        linux_sysroot_resolver: &lazy_sdk,
                         home_dir: Some(opened.home.dir()),
                         env_secret: opened.env_secret,
                         probes: &command_probes,
