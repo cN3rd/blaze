@@ -43,6 +43,13 @@ impl<'a, T: for<'b> DropWith<Alloc<'b>>> Covariant<'a, T> {
     pub fn get(&self) -> &(T, Alloc<'a>) {
         &self.0
     }
+
+    /// The owner and its allocator, handed back without tearing them down.
+    pub fn into_parts(self) -> (T, Alloc<'a>) {
+        let mut this = ManuallyDrop::new(self);
+        // SAFETY: `this` is never dropped, so the pair is taken out of it exactly once.
+        unsafe { ManuallyDrop::take(&mut this.0) }
+    }
 }
 
 impl<T: for<'b> DropWith<Alloc<'b>>> Deref for Covariant<'_, T> {

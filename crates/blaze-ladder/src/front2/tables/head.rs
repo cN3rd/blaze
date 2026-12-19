@@ -1258,12 +1258,41 @@ fn text_edge_fingerprint(bytes: &[u8]) -> u64 {
 /// succeed in another, even when both freezes share the same import cache.
 type ImportScope = Option<[u8; 8]>;
 
+/// A cached list of `Copy` elements with the allocator that owns it.
+///
+/// Unlike [`Covariant`], whose drop runs an arbitrary `DropWith`, this one only frees the
+/// buffer: a `Copy` element has no drop glue, so nothing an element borrows is read. That is
+/// what lets `MemberText<'n>` lists sit in a cache that `'n` data borrows (`#[may_dangle]`).
+struct CopyList<'a, T: Copy>(core::mem::ManuallyDrop<CapVec<T>>, Alloc<'a>);
+
+impl<'a, T: Copy> CopyList<'a, T> {
+    fn new(list: OwnedVec<'a, T>) -> Self {
+        let (list, alloc) = list.into_parts();
+        Self(core::mem::ManuallyDrop::new(list), alloc)
+    }
+
+    fn as_slice(&self) -> &[T] {
+        self.0.as_slice()
+    }
+}
+
+// SAFETY: dropping frees the buffer through `DropWith`, which for `T: Copy` (no drop glue)
+// never reads an element, so data the elements borrow may already be dead.
+unsafe impl<'a, #[may_dangle] T: Copy> Drop for CopyList<'a, T> {
+    fn drop(&mut self) {
+        use blaze_own::DropWith as _;
+        // SAFETY: `drop` runs once, so the vector is taken out once.
+        let list = unsafe { core::mem::ManuallyDrop::take(&mut self.0) };
+        list.drop_with(self.1);
+    }
+}
+
 /// Allocator-generic core of [`FrozenImportCache`], also embedded inside [`SeededHeads`].
 struct FrozenImportCacheIn<'n, 'a> {
     // Kept on `#[may_dangle]` `Map`/`Vec` so `FrozenImportCache<'n>` can be borrowed for `'n`
     // inside `BodyFrame<'n>::heads` (`&'n dyn HeadSeed<'n>`) without dropck requiring `'n` to
     // strictly outlive the cache (`MemberText<'n>` is `Copy`).
-    members: core::cell::RefCell<blaze_hash::Map<(ImportScope, (u8, LibKey, ItemKey)), OwnedVec<'a, MemberText<'n>>, blaze_hash::FixedState, Alloc<'a>>>,
+    members: core::cell::RefCell<blaze_hash::Map<(ImportScope, (u8, LibKey, ItemKey)), CopyList<'a, MemberText<'n>>, blaze_hash::FixedState, Alloc<'a>>>,
     verified: core::cell::RefCell<blaze_hash::Map<VerifiedTextKey, &'n str, blaze_hash::FixedState, Alloc<'a>>>,
     /// Cached `NamesSource::key_beginning` answers across frozen imports in this stretch/batch,
     /// eliminating repeated 3-table binary searches in `file_named_items` while preserving exact
@@ -1360,7 +1389,7 @@ impl<'n, 'a> FrozenImportCacheIn<'n, 'a> {
         let mut list = container_members(names, cell, self.alloc, imports);
         list.sort_unstable_by_key(|m| (m.key, m.kind != MemberKind::Type));
         let result = f(list.as_slice());
-        self.members.borrow_mut().insert(key, list);
+        self.members.borrow_mut().insert(key, CopyList::new(list));
         result
     }
 
