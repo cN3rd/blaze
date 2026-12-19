@@ -674,8 +674,8 @@ struct PosixNativeSliceWriter<'a> {
     fd: &'a blaze_sys::posix::io::OwnedFd,
     path: &'a str,
     shared: SharedAlloc<'static>,
-    #[cfg(target_os = "linux")]
-    cx: &'a Cx,
+    // No `&Cx`: the writer is shared by the output workers (`BulkSliceWriter: Sync`), and a
+    // task context is local to its thread.
     #[cfg(target_os = "linux")]
     lanes: Vec<bstd::sync::Lock<Option<LinuxSliceLane>>, SharedAlloc<'static>>,
     #[cfg(target_os = "macos")]
@@ -731,7 +731,7 @@ impl<'a> PosixNativeSliceWriter<'a> {
             });
             let mut ring_lanes = Vec::with_capacity_in(lanes, sink.shared);
             ring_lanes.resize_with(lanes, || bstd::sync::Lock::new("export: fixed write ring", None));
-            Ok(Self { fd, path: sink.output_path, shared: sink.shared, cx: sink.cx, lanes: ring_lanes })
+            Ok(Self { fd, path: sink.output_path, shared: sink.shared, lanes: ring_lanes })
         }
         #[cfg(target_os = "macos")]
         {
@@ -775,8 +775,14 @@ impl BulkSliceWriter for PosixNativeSliceWriter<'_> {
             let stripe = offset / Cast::<usize, u64>::widen(LinuxSliceLane::SLOT_BYTES);
             let lane = stripe.checked_rem(Cast::<usize, u64>::widen(self.lanes.len())).ok_or(OutputIoWorkerError::SliceRange)?;
             let index = usize::try_from(lane).map_err(|_| OutputIoWorkerError::SliceRange)?;
-            let mut slot = self.lanes.get(index).ok_or(OutputIoWorkerError::SliceRange)?.lock(self.cx)
-                .map_err(OutputIoWorkerError::WriteRingStopped)?;
+            let ring = self.lanes.get(index).ok_or(OutputIoWorkerError::SliceRange)?;
+            // A stripe is held for one write by one other worker, so this wait is bounded.
+            let mut slot = loop {
+                match ring.try_lock() {
+                    Some(slot) => break slot,
+                    None => std::thread::yield_now(),
+                }
+            };
             let lane = match &mut *slot {
                 Some(lane) => lane,
                 vacant => vacant.insert(LinuxSliceLane::new(self.fd.fd()).map_err(error)?),
@@ -976,8 +982,6 @@ pub(super) enum OutputIoWorkerError {
     SliceRange,
     #[cfg(windows)]
     WindowsExecutableIo { what: &'static str, error: std::io::Error },
-    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-    WriteRingStopped(bstd::Stopped),
 }
 
 impl OutputIoWorkerError {
@@ -1020,12 +1024,6 @@ impl OutputIoWorkerError {
                 symbol: [0; 32],
                 what,
                 shown: super::error::ErrorText::format(format_args!("{error}"), heap.alloc()),
-            },
-            #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-            OutputIoWorkerError::WriteRingStopped(stopped) => ExportCliError::Decode {
-                symbol: [0; 32],
-                what: "export fixed write ring",
-                shown: super::error::ErrorText::format(format_args!("{stopped}"), heap.alloc()),
             },
         };
         box_err(err, heap)
