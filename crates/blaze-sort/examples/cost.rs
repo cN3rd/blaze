@@ -111,8 +111,10 @@ impl Bench for Short {
 
 fn buffer<T: Copy>(
     alloc: Alloc<'static>,
-    items: impl Iterator<Item = T>,
-) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>)> {
+    // `dyn`, not `impl`: the guard's type must not capture the iterator, whose closure may
+    // borrow the caller's generator for as long as the buffer lives.
+    items: &mut dyn Iterator<Item = T>,
+) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + use<T>> {
     // A later allocation or sort can panic while earlier buffers are still live.
     let mut data = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
     {
@@ -141,7 +143,7 @@ fn best(mut body: impl FnMut() -> Duration) -> f64 {
 fn sort_cost<T: Copy>(alloc: Alloc<'static>, src: &[T], mut sort: impl FnMut(&mut [T])) -> f64 {
     let n = src.len();
     let reps = (4_000_000 / n).max(1);
-    let mut work = buffer(alloc, src.iter().copied());
+    let mut work = buffer(alloc, &mut src.iter().copied());
     let copy = best(|| {
         let start = Instant::now();
         for _ in 0..reps {
@@ -187,7 +189,7 @@ fn table<T: Bench>(sizes: &[usize], heap: &'static blaze_own::Heap) {
     for &n in sizes {
         let keys = f64::from(count(n));
         let mut rng = Rng::new(u64::from(count(n)) ^ 0x5eed);
-        let src = buffer(alloc, (0..n).map(|_| T::make(&mut rng)));
+        let src = buffer(alloc, &mut (0..n).map(|_| T::make(&mut rng)));
         let name = T::NAME;
 
         let core_stable = sort_cost(alloc, &src, |v| v.sort_by(T::order));
@@ -202,13 +204,13 @@ fn table<T: Bench>(sizes: &[usize], heap: &'static blaze_own::Heap) {
         row("sort_in", name, n, "key", core_unstable, ours_in);
         row("sort_in/stable", name, n, "key", core_stable, ours_in);
 
-        let mut sorted = buffer(alloc, src.iter().copied());
+        let mut sorted = buffer(alloc, &mut src.iter().copied());
         sorted.sort_by(T::order);
         let already = sort_cost(alloc, &sorted, |v| blaze_sort::sort(v));
         let already_core = sort_cost(alloc, &sorted, |v| v.sort_unstable_by(T::order));
         row("sort/sorted", name, n, "key", already_core, already);
 
-        let pairs = buffer(alloc, src.iter().copied().zip(0..count(n)));
+        let pairs = buffer(alloc, &mut src.iter().copied().zip(0..count(n)));
         let core_by_key = sort_cost(alloc, &pairs, |v| v.sort_by(|a, b| T::order(&a.0, &b.0)));
         let ours_by_key = sort_cost(alloc, &pairs, |v| {
             if let Err(error) = blaze_sort::sort_by_key_in(alloc, v, |p| p.0) {
@@ -217,7 +219,7 @@ fn table<T: Bench>(sizes: &[usize], heap: &'static blaze_own::Heap) {
         });
         row("sort_by_key", name, n, "key", core_by_key, ours_by_key);
 
-        let probes = buffer(alloc, (0..1024).map(|_| T::make(&mut rng)));
+        let probes = buffer(alloc, &mut (0..1024).map(|_| T::make(&mut rng)));
         let core_search = call_cost(1 << 16, |at| {
             black_box(sorted.binary_search_by(|x| T::order(x, &probes[at & 1023])).is_ok());
         });
@@ -241,7 +243,7 @@ fn table<T: Bench>(sizes: &[usize], heap: &'static blaze_own::Heap) {
             eprintln!("contains {name} {n} skipped because all probes are present");
         }
 
-        let twin = buffer(alloc, src.iter().copied());
+        let twin = buffer(alloc, &mut src.iter().copied());
         let core_eq = call_cost(reps, |_| {
             black_box(black_box(&src[..]) == black_box(&twin[..]));
         }) / keys;
@@ -289,8 +291,8 @@ fn cmp_rows<T: Bench + Ord>(sizes: &[usize], heap: &'static blaze_own::Heap) {
     for &n in sizes {
         let keys = f64::from(count(n));
         let mut rng = Rng::new(u64::from(count(n)));
-        let src = buffer(alloc, (0..n).map(|_| T::make(&mut rng)));
-        let twin = buffer(alloc, src.iter().copied());
+        let src = buffer(alloc, &mut (0..n).map(|_| T::make(&mut rng)));
+        let twin = buffer(alloc, &mut src.iter().copied());
         let reps = (4_000_000 / n).max(1);
         let core = call_cost(reps, |_| {
             black_box(black_box(&src[..]).cmp(black_box(&twin[..])));
@@ -308,7 +310,7 @@ fn threshold<T: Bench>(heap: &'static blaze_own::Heap) {
     println!("{:<10} {:>6} {:>10} {:>10} {:>10} {:>10} {:>10}", "type", "n", "core", "core-img", "insertion", "msd", "lsd");
     for n in [4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 2048, 4096] {
         let mut rng = Rng::new(u64::from(count(n)));
-        let src = buffer(alloc, (0..n).map(|_| T::make(&mut rng)));
+        let src = buffer(alloc, &mut (0..n).map(|_| T::make(&mut rng)));
         let core = sort_cost(alloc, &src, |v| v.sort_unstable_by(T::order));
         let core_images = sort_cost(alloc, &src, |v| blaze_sort::kernels::core_on_images(v));
         let insertion = if n <= 128 { sort_cost(alloc, &src, |v| blaze_sort::kernels::insertion(v)) } else { f64::NAN };

@@ -2123,7 +2123,7 @@ mod tests {
         Address, ByteLen, ByteOffset, Completion, DmaBuf, Done, Driver, DriverHandlerError,
         DriverVec, ExitKind, FileName, FsError, FsRequest, Handler, IoRequest, LeakedHandles,
         Listen, NetError, RawConn, RecvInto, Share, Sim, SimHandler, Sleep, Tag, TaskId,
-        share_address,
+        FileOps, share_address,
     };
     use crate::{ok, some};
     use crate::request::{ListenOpts, OpenOpts, ReadOpts, SleepOpts, TruncateOpts, WriteFromOpts};

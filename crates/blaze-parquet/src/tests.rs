@@ -1128,7 +1128,7 @@ fn many(n: u32) -> Result<Batch<TestHeap>, ParquetError> {
     }
     let columns = [
         Column::values((0..n).map(|i| i % 3 == 0 || i % 50 > 40), TestHeap),
-        Column::options((0..n).map(|i| (i % 5 != 0).then(|| (i * 7919 % 1000).truncate_to::<i32>() - 500)), TestHeap),
+        Column::options((0..n).map(|i| (i % 5 != 0).then(|| i32::from((i * 7919 % 1000).truncate_to::<u16>()) - 500)), TestHeap),
         Column::values((0..n).map(|i| 1_700_000_000_000_000_000i64 + i64::from(i) * 1_000 + i64::from(i % 13)), TestHeap),
         Column::values((0..n).map(|i| (i % 7).truncate_to::<u16>()), TestHeap),
         Column::options((0..n).map(|i| (i % 9 != 0).then_some(4242u32)), TestHeap),

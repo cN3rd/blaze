@@ -4841,7 +4841,7 @@ mod tests {
         driver.grow(Tag(101), first);
         assert_eq!(driver.ungrown.len(), 3);
         // Popping the stale entry and the first live entry must leave the tail in place.
-        let tail: *const (Tag, Handle<Watching>) = some(driver.ungrown.back());
+        let tail = core::ptr::from_ref::<(Tag, Handle<Watching>)>(some(driver.ungrown.back()));
         driver.started.push(Started { tag: Tag(0), tree: Err(io::Error::other("start failed")) });
         driver.put_in_place();
         assert_eq!(driver.ungrown.len(), 1);
