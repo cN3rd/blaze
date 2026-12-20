@@ -20,8 +20,8 @@ fn a() -> Alloc<'static> {
 
 fn rows<T, const N: usize>(array: [T; N]) -> Vec<T> {
     { let alloc = a();
-        let mut out = Vec::with_capacity(N);
-        out.extend_from_iter(array);
+        let mut out = Vec::with_capacity(N, alloc);
+        out.extend_from_iter(array, alloc);
         out
     }
 }
@@ -451,7 +451,7 @@ fn unwind_info_round_trips() {
     ];
     let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(a()));
     { let alloc = a();
-        write_unwind_info(&rows, |word| out.extend_from_slice(&word.to_le_bytes())).expect("two sorted rows");
+        write_unwind_info(&rows, |word| out.extend_from_slice(&word.to_le_bytes(), alloc)).expect("two sorted rows");
     }
     let u = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().expect("in the section"));
     let h = |at: usize| u16::from_le_bytes(out[at..at + 2].try_into().expect("in the section"));

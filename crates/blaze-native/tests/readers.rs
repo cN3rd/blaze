@@ -33,7 +33,7 @@ fn ar_bsd_and_gnu_members() {
     bsd.member(b"#1/20", b"__.SYMDEF SORTED\0\0\0\0\x08\0\0\0\0\0\0\0");
     bsd.member(b"#1/12", b"long_name.o\0ABCD");
     bsd.member(b"short.o", b"xyz");
-    let archive = { let alloc = Alloc::global(); ar::read(&bsd.bytes).expect("the BSD archive reads") };
+    let archive = { let alloc = Alloc::global(); ar::read(&bsd.bytes, alloc).expect("the BSD archive reads") };
     let archive = LinearGuard::new(archive, |value| value.drop_with(Alloc::global()));
     assert_eq!(archive.members.len(), 2);
     assert_eq!(archive.members[0].name, &b"long_name.o"[..]);
@@ -48,7 +48,7 @@ fn ar_bsd_and_gnu_members() {
     gnu.member(b"//", b"a_very_long_member_name.o/\n");
     gnu.member(b"/0", b"1234");
     gnu.member(b"b.o/", b"q");
-    let archive = { let alloc = Alloc::global(); ar::read(&gnu.bytes).expect("the GNU archive reads") };
+    let archive = { let alloc = Alloc::global(); ar::read(&gnu.bytes, alloc).expect("the GNU archive reads") };
     let archive = LinearGuard::new(archive, |value| value.drop_with(Alloc::global()));
     assert_eq!(archive.members.len(), 2);
     assert_eq!(archive.members[0].name, &b"a_very_long_member_name.o"[..]);
@@ -112,7 +112,7 @@ fn macho_reads_sections_symbols_relocs() {
     ];
     assert_eq!(obj::macho_addresses(&sections)[1], 16, "the builder lays __cstring at 16");
     let file = macho(&sections, &symbols);
-    let object = { object::read(Platform::MacosArm64, &file).expect("the Mach-O object reads") };
+    let object = { object::read(Platform::MacosArm64, &file, alloc).expect("the Mach-O object reads") };
     let object = LinearGuard::new(object, |value| value.drop_with(alloc));
 
     let kinds: std::vec::Vec<SectionKind> = object.sections.iter().map(|s| s.kind).collect();
@@ -187,7 +187,7 @@ fn elf_reads_rela_and_group() {
         ElfSection { name: b".note.GNU-stack", kind: 1, flags: 0, align: 1, bytes: &[], link: 0, info: 0, entsize: 0 },
     ];
     let file = elf(&sections);
-    let object = { object::read(Platform::LinuxArm64, &file).expect("the ELF object reads") };
+    let object = { object::read(Platform::LinuxArm64, &file, alloc).expect("the ELF object reads") };
     let object = LinearGuard::new(object, |value| value.drop_with(alloc));
 
     let kinds: std::vec::Vec<SectionKind> = object.sections.iter().map(|s| s.kind).collect();
@@ -236,7 +236,7 @@ fn refuses_unknown_reloc() {
     let sections = [MachSection { segment: b"__TEXT", name: b"__text", flags: 0x8000_0400, align_log2: 2, bytes: &text, relocs: &relocs }];
     let symbols = [MachSymbol { name: b"_x", n_type: 0x01, n_sect: 0, n_desc: 0, value: 0 }];
     let file = macho(&sections, &symbols);
-    let refused = { object::read(Platform::MacosArm64, &file).err().expect("type 15 is refused") };
+    let refused = { object::read(Platform::MacosArm64, &file, alloc).err().expect("type 15 is refused") };
     println!("{refused:?}");
     assert!(matches!(refused, ReadError::Unsupported { what: "mach-o reloc", value: 15, .. }), "{refused:?}");
 }
@@ -245,7 +245,7 @@ fn refuses_unknown_reloc() {
 /// bytes, so it is refused by name. Expected: `Thin`.
 #[test]
 fn refuses_thin() {
-    let refused = { let alloc = Alloc::global(); ar::read(b"!<thin>\n").err().expect("a thin archive is refused") };
+    let refused = { let alloc = Alloc::global(); ar::read(b"!<thin>\n", alloc).err().expect("a thin archive is refused") };
     assert_eq!(refused, ArError::Thin);
 }
 
@@ -308,7 +308,7 @@ fn macho_reads_literal_pointers_and_sibling_literal_sections() {
     ];
     assert_eq!(obj::macho_addresses(&sections)[1], methname_addr);
     let file = macho(&sections, &symbols);
-    let object = { object::read(Platform::MacosArm64, &file).expect("ObjC/literal Mach-O object reads") };
+    let object = { object::read(Platform::MacosArm64, &file, alloc).expect("ObjC/literal Mach-O object reads") };
     let object = LinearGuard::new(object, |value| value.drop_with(alloc));
 
     let kinds: std::vec::Vec<SectionKind> = object.sections.iter().map(|s| s.kind).collect();
@@ -358,7 +358,7 @@ fn refuses_unsupported_macho_section_types() {
     for ty in [0x6u32, 0x7, 0x8, 0xd, 0xf, 0x10, 0x14, 0x15, 0x16, 0x7f] {
         let sections = [MachSection { segment: b"__DATA", name: b"__unsupported", flags: ty, align_log2: 3, bytes: &z8, relocs: &[] }];
         let file = macho(&sections, &[]);
-        let refused = { object::read(Platform::MacosArm64, &file).err().expect("unsupported section type is refused") };
+        let refused = { object::read(Platform::MacosArm64, &file, alloc).err().expect("unsupported section type is refused") };
         assert!(
             matches!(refused, ReadError::Unsupported { what: "mach-o section type", value, .. } if value == ty),
             "type {ty:#x}: {refused:?}"
