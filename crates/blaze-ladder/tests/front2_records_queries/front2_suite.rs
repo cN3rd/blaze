@@ -266,7 +266,7 @@ fn check_items(names: &Names<'_>, cfg: &[(&str, Option<&str>)], sources: &[Sourc
         let cfg_read = cfg_reads(text, Edition::E2024, cfg, g).unwrap_or_else(|e| panic!("`{name}`'s cfg reads: {e:?}"));
         let mut kept = Covariant::new(CapVec::new(), g);
         for c in cfg_read.iter().filter(|c| c.atom != test_atom) {
-            { let alloc = g; kept.push(*c); }
+            { let alloc = g; kept.push(*c, alloc); }
         }
         let reads = relative_reads(&base, cfg_read, &facts.rows, g);
         let planted = relative_reads(&base, kept, &facts.rows, g);
@@ -337,7 +337,7 @@ fn lib_and_test_units_share_what_reads_no_test() {
             let cfg_read = cfg_reads(text, Edition::E2024, cfg, g).unwrap_or_else(|e| panic!("`{name}`'s cfg reads: {e:?}"));
             let mut kept = Covariant::new(CapVec::new(), g);
             for c in cfg_read.iter().filter(|c| c.atom != test_atom) {
-                { let alloc = g; kept.push(*c); }
+                { let alloc = g; kept.push(*c, alloc); }
             }
             let reads = relative_reads(&base, cfg_read, &facts.rows, g);
             let planted_reads = relative_reads(&base, kept, &facts.rows, g);

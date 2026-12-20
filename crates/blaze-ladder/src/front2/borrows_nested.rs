@@ -1364,17 +1364,17 @@ mod env_tests {
         let mut ext = guard(Vec::new(), alloc);
         let mut known = guard(Vec::new(), alloc);
         {
-            ext.0.push((Origin(0), External::Late));
+            ext.0.push((Origin(0), External::Late), alloc);
             for i in 1..=500u32 {
-                ext.0.push((Origin(i), External::Param(i)));
-                known.0.push((Origin(i), Origin(i - 1)));
+                ext.0.push((Origin(i), External::Param(i)), alloc);
+                known.0.push((Origin(i), Origin(i - 1)), alloc);
             }
             assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
-            known.0.push((Origin(0), Origin(500)));
+            known.0.push((Origin(0), Origin(500)), alloc);
             assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
             assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower, alloc), Some(Need::Param(500)));
-            ext.0.push((Origin(501), External::Static));
-            known.0.push((Origin(250), Origin(501)));
+            ext.0.push((Origin(501), External::Static), alloc);
+            known.0.push((Origin(250), Origin(501)), alloc);
             assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower, alloc), Some(Need::Static));
         }
     }

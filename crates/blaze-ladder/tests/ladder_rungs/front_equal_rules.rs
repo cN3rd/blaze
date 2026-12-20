@@ -1811,7 +1811,7 @@ pub extern "C" fn __rust_enable_lse() {}
                 blaze_ladder::body_ids::RowKind::Instance => {
                     let view = blaze_ladder::code_records::EntryView::read(entry_bytes).must("entry view");
                     { let alloc = a;
-                        exported_fns.push(blaze_export::RecordFunction { symbol: sym, record: view.record, tier: blaze_export::Tier::Fast });
+                        exported_fns.push(blaze_export::RecordFunction { symbol: sym, record: view.record, tier: blaze_export::Tier::Fast }, alloc);
                     }
                 }
                 blaze_ladder::body_ids::RowKind::Static => {
@@ -1827,7 +1827,7 @@ pub extern "C" fn __rust_enable_lse() {}
                             Some(dv.target(idx))
                         };
                         { let alloc = a;
-                            words.push(blaze_export::DataWord { at: w.at, target, addend: w.addend });
+                            words.push(blaze_export::DataWord { at: w.at, target, addend: w.addend }, alloc);
                         }
                     }
                     let place = match dv.place() {
@@ -1845,7 +1845,8 @@ pub extern "C" fn __rust_enable_lse() {}
                             words: words_slice,
                             outside: &[],
                             place,
-                        });
+                        },
+                        alloc);
                     }
                 }
                 blaze_ladder::body_ids::RowKind::ThreadLocal => panic!("unexpected thread local"),

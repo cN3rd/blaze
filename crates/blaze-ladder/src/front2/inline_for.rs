@@ -4973,9 +4973,9 @@ mod tests {
     fn make_field<'a>(name: &str, alloc: Alloc<'a>) -> FieldSpec<'a> {
         {
             FieldSpec {
-                name: Covariant::new(String::from_str(name), alloc),
-                access: Covariant::new(String::from_str(name), alloc),
-                ty_name: Covariant::new(String::from_str("u32"), alloc),
+                name: Covariant::new(String::from_str(name, alloc), alloc),
+                access: Covariant::new(String::from_str(name, alloc), alloc),
+                ty_name: Covariant::new(String::from_str("u32", alloc), alloc),
                 size: 4,
                 align: 4,
                 type_tag: "u32",
@@ -5017,9 +5017,9 @@ impl Copy for bool {}
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let src = {
-            let mut out = Covariant::new(String::with_capacity(ZIP_HEAD.len() + body.len()), alloc);
-            out.push_str(ZIP_HEAD);
-            out.push_str(body);
+            let mut out = Covariant::new(String::with_capacity(ZIP_HEAD.len() + body.len(), alloc), alloc);
+            out.push_str(ZIP_HEAD, alloc);
+            out.push_str(body, alloc);
             out
         };
         let files = [SourceFile { path: "src/main.rs", text: src.as_str() }];
@@ -5078,7 +5078,8 @@ pub extern "C" fn main() -> i32 {
                         inline for f in fields::<Point<u32>>() {{ let _ = {expr}; }}
                         0
                     }}"
-                ));
+                ),
+                alloc);
                 src
             };
             WORK.set([0; 5]);
@@ -5104,7 +5105,7 @@ pub extern "C" fn main() -> i32 {
                 (8, 15, 17),  // Disjoint.
             ];
             let mut sites = Covariant::new(Vec::new(), alloc);
-            sites.extend_from_iter(spans);
+            sites.extend_from_iter(spans, alloc);
             retain_outermost_sites(&mut sites, alloc);
             let expected = spans.iter().copied().filter(|&(_, start, end)| {
                 !spans.iter().any(|&(_, other_start, other_end)| {
@@ -6051,9 +6052,9 @@ pub extern \"C\" fn main() -> i32 {
                 _ => (0, 1, "opaque"),
             };
             FieldSpec {
-                name: Covariant::new(String::from_str(name), alloc),
-                access: Covariant::new(String::from_str(access), alloc),
-                ty_name: Covariant::new(String::from_str(ty_name), alloc),
+                name: Covariant::new(String::from_str(name, alloc), alloc),
+                access: Covariant::new(String::from_str(access, alloc), alloc),
+                ty_name: Covariant::new(String::from_str(ty_name, alloc), alloc),
                 size,
                 align,
                 type_tag,

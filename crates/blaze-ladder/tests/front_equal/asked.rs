@@ -89,7 +89,7 @@ impl<'a, P: FrontEnd> Asked<'a, P> {
         let mut log = self.log.borrow_mut();
         let alloc = log.get().1;
         {
-            log.push(Entry { question, answer });
+            log.push(Entry { question, answer }, alloc);
         }
     }
 

@@ -5468,14 +5468,14 @@ mod region_record_tests {
         let b = crate::must_ok(tys.intern(PNode::Char), "intern fixture type");
         let mut walk = super::TypeWalk::new(alloc);
         {
-            walk.push(a);
-            walk.push(b);
-            assert!(!walk.visit(tys.view(), Some(0), |_| unreachable!()));
+            walk.push(a, alloc);
+            walk.push(b, alloc);
+            assert!(!walk.visit(tys.view(), Some(0), |_| unreachable!(), alloc));
             assert!(walk.stack.is_empty());
-            walk.push(a);
-            walk.push(b);
+            walk.push(a, alloc);
+            walk.push(b, alloc);
             let mut visited = 0;
-            assert!(walk.visit(tys.view(), Some(2), |_| visited += 1));
+            assert!(walk.visit(tys.view(), Some(2), |_| visited += 1, alloc));
             assert_eq!(visited, 2);
         }
     }
@@ -9113,7 +9113,7 @@ mod opaque_output_free_regions_tests {
     impl core::fmt::Write for ShowBuffer<'_, '_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
             { let alloc = self.1;
-                self.0.push_str(text);
+                self.0.push_str(text, alloc);
             }
             Ok(())
         }

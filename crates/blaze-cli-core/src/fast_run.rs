@@ -392,10 +392,10 @@ impl<'a> StageBProgram<'a> {
     ) -> Result<Option<Self>, E> {
         facts.stage_b_air_complete = false;
         // Borrow the root name directly. Only discovered declarations need owned storage.
-        let mut work: Scratch<'_, Instance> = { Scratch::new() };
+        let mut work: Scratch<'_, Instance> = { Scratch::new(alloc) };
         let mut indices: ByHash<[u8; 32], usize, _> = ByHash::new_in(alloc);
         indices.insert(root.symbol.0, 0);
-        let mut program = Self { functions: { Scratch::new() } };
+        let mut program = Self { functions: { Scratch::new(alloc) } };
         facts.functions = 1;
         while program.functions.len() < facts.functions {
             let (item, name) = match program.functions.len().checked_sub(1) {
@@ -459,7 +459,7 @@ impl<'a> StageBProgram<'a> {
                         // Later references use indices, so only the first takes the name.
                         let Some((key, bytes)) = declared.get_mut(decl) else { return Ok(None) };
                         let name = core::mem::replace(bytes, blaze_own::Vec::new_in(shared));
-                        { work.push((*key, name)); }
+                        { work.push((*key, name), alloc); }
                         indices.insert(symbol.0, index);
                         index
                     }
@@ -467,7 +467,7 @@ impl<'a> StageBProgram<'a> {
                 reference.place = u32::try_from(index)
                     .map_err(|_| FastRunError::FunctionIndexOverflow)?;
             }
-            { program.functions.push(body.func); }
+            { program.functions.push(body.func, alloc); }
         }
         facts.stage_b_air_complete = program.closed();
         Ok(facts.stage_b_air_complete.then_some(program))
@@ -801,9 +801,9 @@ pub fn patch_dirty_code_records<'a>(
     }
 
     // Reject duplicate symbols BEFORE filtering unchanged records so duplicates cannot hide.
-    let mut seen_symbols = { Scratch::with_capacity(records.len()) };
+    let mut seen_symbols = { Scratch::with_capacity(records.len(), alloc) };
     for &(symbol, _) in records {
-        { seen_symbols.push(symbol); }
+        { seen_symbols.push(symbol, alloc); }
     }
     seen_symbols.sort_unstable();
     if let Some(dup) = seen_symbols.windows(2).find(|w| w[0] == w[1]) {
@@ -814,7 +814,7 @@ pub fn patch_dirty_code_records<'a>(
     drop(seen_symbols);
 
     let has_meta = slots.has_full_meta();
-    let mut edits = { Scratch::with_capacity(records.len()) };
+    let mut edits = { Scratch::with_capacity(records.len(), alloc) };
     for &(symbol, record) in records {
         let Ok(slot_idx) = slots.slots().binary_search_by_key(&symbol, |s| s.symbol) else {
             return Ok(DirtySlotPatchOutcome::RequiresFullLink {
@@ -835,7 +835,7 @@ pub fn patch_dirty_code_records<'a>(
                 },
             });
         }
-        { edits.push(PatchEdit { symbol, record, abi_hash }); }
+        { edits.push(PatchEdit { symbol, record, abi_hash }, alloc); }
     }
 
     // Always validate baseline image length and Mach-O/ELF UUID even when `edits` is empty.
@@ -865,7 +865,7 @@ pub fn patch_dirty_code_records<'a>(
                 patched_slots,
                 bytes_written,
                 skipped_clonefile: true,
-                updated_slots: { Covariant::new(CapBox::new(batch.updated_slots), alloc) },
+                updated_slots: { Covariant::new(CapBox::new(batch.updated_slots, alloc), alloc) },
             })
         }
         IncrementalPatchResult::RequiresFullLink(reason) => {
@@ -1195,8 +1195,8 @@ mod tests {
             let mut emitted = TierEmitted::new_in(alloc);
             let mov_w0 = 0x5280_0000u32 | (u32::from(imm) << 5);
             let ret_ins = 0xD65F_03C0u32;
-            emitted.code.extend_from_slice(&mov_w0.to_le_bytes());
-            emitted.code.extend_from_slice(&ret_ins.to_le_bytes());
+            emitted.code.extend_from_slice(&mov_w0.to_le_bytes(), alloc);
+            emitted.code.extend_from_slice(&ret_ins.to_le_bytes(), alloc);
             let sealed = seal_record(emitted).unwrap_or_else(|err| panic!("seal AArch64 leaf record: {err:?}"));
             encode_record(&sealed, alloc)
         };
@@ -1204,9 +1204,9 @@ mod tests {
         let helper_v1_bytes = make_a64_leaf_record(7);
         let helper_v2_bytes = make_a64_leaf_record(99);
 
-        let main_view = read_record(main_rec_bytes.as_slice(), alloc).unwrap_or_else(|err| panic!("read main record: {err:?}"));
-        let helper_v1_view = read_record(helper_v1_bytes.as_slice(), alloc).unwrap_or_else(|err| panic!("read helper v1 record: {err:?}"));
-        let helper_v2_view = read_record(helper_v2_bytes.as_slice(), alloc).unwrap_or_else(|err| panic!("read helper v2 record: {err:?}"));
+        let main_view = read_record(main_rec_bytes.as_slice()).unwrap_or_else(|err| panic!("read main record: {err:?}"));
+        let helper_v1_view = read_record(helper_v1_bytes.as_slice()).unwrap_or_else(|err| panic!("read helper v1 record: {err:?}"));
+        let helper_v2_view = read_record(helper_v2_bytes.as_slice()).unwrap_or_else(|err| panic!("read helper v2 record: {err:?}"));
 
         let fns = [
             RecordFunction { symbol: main_sym, record: main_view, tier: Tier::Fast },
@@ -1229,12 +1229,12 @@ mod tests {
             producer: None,
         };
 
-        let mut image = { blaze_tool_rt::guarded::Scratch::new() };
+        let mut image = { blaze_tool_rt::guarded::Scratch::new(alloc) };
         let (_, maybe_slots) = {
             export_records_with_slots(&prog, Platform::MacosArm64, &mut image, alloc)
         }.unwrap_or_else(|err| panic!("baseline Mach-O export with BLZSLT01 slots: {err:?}"));
         let Some(baseline_slots) = maybe_slots else { panic!("expected a baseline SlotTable") };
-        let encoded_slots = { baseline_slots.encode() }.unwrap_or_else(|err| panic!("encode BLZSLT01: {err:?}"));
+        let encoded_slots = { baseline_slots.encode(alloc) }.unwrap_or_else(|err| panic!("encode BLZSLT01: {err:?}"));
         let encoded_slots = blaze_ladder::Covariant::new(encoded_slots, alloc);
         let decoded_slots = SlotTable::decode(encoded_slots.as_slice(), alloc).unwrap_or_else(|err| panic!("decode BLZSLT01: {err:?}"));
 

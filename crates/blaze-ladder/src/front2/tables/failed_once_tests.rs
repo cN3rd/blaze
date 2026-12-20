@@ -112,7 +112,7 @@ fn asked_in(names: Src, sized: Option<blaze_id::ItemKey>, frame: &'static blaze_
                 }
             }
             match pass {
-                0 => { let alloc = g; answers.push((w, said, Text::new_in(g))) },
+                0 => { let alloc = g; answers.push((w, said, Text::new_in(g)), alloc) },
                 _ => answers[at].2 = said,
             }
         }
@@ -155,7 +155,7 @@ fn asked_in(names: Src, sized: Option<blaze_id::ItemKey>, frame: &'static blaze_
             return Err(Broke::Harness(blaze_own::text::format(g, format_args!("the reads of {}: {why}", label(names, *w))).as_str().into()));
         }
         let _ = write!(line, " ]");
-        { let alloc = g; lines.push((want_bytes(*w), label(names, *w), line)); }
+        { let alloc = g; lines.push((want_bytes(*w), label(names, *w), line), alloc); }
     }
     lines.sort_unstable_by_key(|(at, _, _)| *at);
     Ok(Run { lines, frozen: source.kept_len(), failed: source.failed_len() })
@@ -166,7 +166,7 @@ fn case(tape: &Tape, plant: FailPlant) -> Result<(), Broke> {
     let (names, sized, frame) = world_of(WORLD);
     let reference = cells(names);
     let mut order = { let alloc = a();
-        Covariant::new(Vec::from_slice(&reference), alloc)
+        Covariant::new(Vec::from_slice(&reference, alloc), alloc)
     };
     tape.shuffle(&mut order[..], "the order the cells are asked in");
     let keyed = asked_in(names, sized, frame, &reference, plant)?;

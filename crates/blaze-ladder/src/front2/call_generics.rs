@@ -344,7 +344,7 @@ mod tests {
         let t = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: t, region: Region::Static }];
         { let alloc = a();
-            make(tc::ItemKey(G), &[], &clauses, tys.view(), facts, None, &[])
+            make(tc::ItemKey(G), &[], &clauses, tys.view(), facts, None, &[], alloc)
         }
     }
 
@@ -383,7 +383,7 @@ mod tests {
         let r = crate::must_ok(tys.intern(tc::PNode::Ref(tc::Mutbl::Not, u)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: r, region: Region::Static }];
         let b = crate::must_ok({ let alloc = a();
-            make(tc::ItemKey(G), &[], &clauses, tys.view(), &Facts { outlives: Ok(&[]) }, None, &[])
+            make(tc::ItemKey(G), &[], &clauses, tys.view(), &Facts { outlives: Ok(&[]) }, None, &[], alloc)
         }, "filed");
         assert_eq!(b.unread_below, u32::MAX);
         assert!(b.outlives.is_empty());

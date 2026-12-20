@@ -194,7 +194,7 @@ fn first_line<'a>(a: Alloc<'a>, v: &impl Display) -> Covariant<'a, String> {
 fn last_answers(log: &[Entry<'_>], a: Alloc<'static>) -> (Covariant<'static, CapVec<usize>>, usize) {
     let mut order = Covariant::new(CapVec::new(), a);
     { let alloc = a;
-        order.extend_from_iter(0..log.len());
+        order.extend_from_iter(0..log.len(), alloc);
     }
     // Unstable is enough: the index breaks every tie, so the order is total (and the sort
     // allocates nothing).
@@ -213,7 +213,7 @@ fn last_answers(log: &[Entry<'_>], a: Alloc<'static>) -> (Covariant<'static, Cap
             changed += 1;
         }
         { let alloc = a;
-            last.push(kept);
+            last.push(kept, alloc);
         }
         n = end;
     }
@@ -425,7 +425,7 @@ fn each_twin(w: &World, mut each: impl FnMut(&str, &[SourceFile<'_>], &str, Over
         let mut views = Covariant::new(CapVec::new(), w.a);
         for (path, text) in files.iter() {
             { let alloc = w.a;
-                views.push(SourceFile { path: path.as_str(), text: text.as_str() });
+                views.push(SourceFile { path: path.as_str(), text: text.as_str() }, alloc);
             }
         }
         if !each(&rung, views.as_slice(), &rungs::x::edition_of(&dir), rungs::x::overflow_of(&dir)) {

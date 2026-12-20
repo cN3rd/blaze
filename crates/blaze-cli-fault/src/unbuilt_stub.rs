@@ -87,16 +87,16 @@ fn encode_arm64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubE
         0xD420_0000, // 52: brk #0
     ];
     for inst in insts {
-        rec.code.extend_from_slice(&inst.to_le_bytes());
+        rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
     }
     let write_idx = rec.outside("write");
     let exit_idx = rec.outside("_exit");
-    rec.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Page21, target: OWN_RELRO, addend: 0 });
-    rec.relocs.push(Reloc { at: 16, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: OWN_RELRO, addend: 0 });
-    rec.relocs.push(Reloc { at: 24, in_relro: false, kind: RelocKind::GotPage21, target: write_idx, addend: 0 });
-    rec.relocs.push(Reloc { at: 28, in_relro: false, kind: RelocKind::GotPageOff12, target: write_idx, addend: 0 });
-    rec.relocs.push(Reloc { at: 40, in_relro: false, kind: RelocKind::GotPage21, target: exit_idx, addend: 0 });
-    rec.relocs.push(Reloc { at: 44, in_relro: false, kind: RelocKind::GotPageOff12, target: exit_idx, addend: 0 });
+    rec.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Page21, target: OWN_RELRO, addend: 0 }, alloc);
+    rec.relocs.push(Reloc { at: 16, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: OWN_RELRO, addend: 0 }, alloc);
+    rec.relocs.push(Reloc { at: 24, in_relro: false, kind: RelocKind::GotPage21, target: write_idx, addend: 0 }, alloc);
+    rec.relocs.push(Reloc { at: 28, in_relro: false, kind: RelocKind::GotPageOff12, target: write_idx, addend: 0 }, alloc);
+    rec.relocs.push(Reloc { at: 40, in_relro: false, kind: RelocKind::GotPage21, target: exit_idx, addend: 0 }, alloc);
+    rec.relocs.push(Reloc { at: 44, in_relro: false, kind: RelocKind::GotPageOff12, target: exit_idx, addend: 0 }, alloc);
     seal(rec).map_err(StubError::Form)
 }
 
@@ -111,25 +111,25 @@ fn encode_x86_64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, Stub
     // SysV AMD64: push rbp; mov rbp, rsp (16-byte stack align before call);
     // mov edi, 2; lea rsi, [rip + relro]; mov edx, len;
     // call [rip + write@GOTPCREL]; mov edi, NOT_RUN; call [rip + _exit@GOTPCREL]; ud2
-    e.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5]);
-    e.code.extend_from_slice(&[0xBF, 0x02, 0x00, 0x00, 0x00]);
-    e.code.extend_from_slice(&[0x48, 0x8D, 0x35]);
+    e.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5], alloc);
+    e.code.extend_from_slice(&[0xBF, 0x02, 0x00, 0x00, 0x00], alloc);
+    e.code.extend_from_slice(&[0x48, 0x8D, 0x35], alloc);
     let relro_disp_at = u32::try_from(e.code.len()).unwrap_or(0);
-    e.code.extend_from_slice(&0u32.to_le_bytes());
-    e.code.push(0xBA);
-    e.code.extend_from_slice(&len_u32.to_le_bytes());
-    e.code.extend_from_slice(&[0xFF, 0x15]);
+    e.code.extend_from_slice(&0u32.to_le_bytes(), alloc);
+    e.code.push(0xBA, alloc);
+    e.code.extend_from_slice(&len_u32.to_le_bytes(), alloc);
+    e.code.extend_from_slice(&[0xFF, 0x15], alloc);
     let write_disp_at = u32::try_from(e.code.len()).unwrap_or(0);
-    e.code.extend_from_slice(&0u32.to_le_bytes());
-    e.code.push(0xBF);
-    e.code.extend_from_slice(&u32::from(NOT_RUN).to_le_bytes());
-    e.code.extend_from_slice(&[0xFF, 0x15]);
+    e.code.extend_from_slice(&0u32.to_le_bytes(), alloc);
+    e.code.push(0xBF, alloc);
+    e.code.extend_from_slice(&u32::from(NOT_RUN).to_le_bytes(), alloc);
+    e.code.extend_from_slice(&[0xFF, 0x15], alloc);
     let exit_disp_at = u32::try_from(e.code.len()).unwrap_or(0);
-    e.code.extend_from_slice(&0u32.to_le_bytes());
-    e.code.extend_from_slice(&[0x0F, 0x0B]);
-    e.relocs.push(Reloc { at: relro_disp_at, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: -4 });
-    e.relocs.push(Reloc { at: write_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: write_idx, addend: -4 });
-    e.relocs.push(Reloc { at: exit_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: exit_idx, addend: -4 });
+    e.code.extend_from_slice(&0u32.to_le_bytes(), alloc);
+    e.code.extend_from_slice(&[0x0F, 0x0B], alloc);
+    e.relocs.push(Reloc { at: relro_disp_at, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: -4 }, alloc);
+    e.relocs.push(Reloc { at: write_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: write_idx, addend: -4 }, alloc);
+    e.relocs.push(Reloc { at: exit_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: exit_idx, addend: -4 }, alloc);
     seal_x86_64(e).map_err(StubError::Form)
 }
 
@@ -142,7 +142,7 @@ pub enum ReadStubError {
 
 /// Read the stub's message without trailing whitespace, preserving decoding errors.
 pub fn read_reason(bytes: &[u8]) -> Result<&str, ReadStubError> {
-    let view = read_record(bytes, alloc).map_err(ReadStubError::Record)?;
+    let view = read_record(bytes).map_err(ReadStubError::Record)?;
     let message = core::str::from_utf8(view.relro()).map_err(ReadStubError::Utf8)?;
     Ok(message.trim_end())
 }
@@ -161,15 +161,15 @@ fn push_message(record: &mut Emitted<'_>, message: &str, alloc: Alloc<'_>) -> Re
     let relro = &mut record.relro;
     let head = bstd::safety::truncate_utf8(message, MOST_MESSAGE);
     let kept = head.len();
-    relro.extend_from_slice(head.as_bytes());
+    relro.extend_from_slice(head.as_bytes(), alloc);
     if kept < message.len() {
         let mut note: FixedString<CUT_NOTE_ROOM> = FixedString::new();
         // Fits: the note is at most 48 bytes (see `CUT_NOTE_ROOM`).
         write!(note, " … (cut at {kept} of {} bytes)", message.len()).map_err(StubError::CutNote)?;
-        relro.extend_from_slice(note.as_bytes());
+        relro.extend_from_slice(note.as_bytes(), alloc);
     }
     if relro.last() != Some(&b'\n') {
-        relro.push(b'\n');
+        relro.push(b'\n', alloc);
     }
     Ok(())
 }
@@ -181,9 +181,9 @@ mod tests {
     fn stub_reason(arch: Arch, message: &str) -> std::string::String {
         let heap = blaze_own::testing::heap();
         let mut out = blaze_own::Vec::new_in(heap.alloc());
-        let sealed = { let alloc = heap.alloc(); record(arch, message) }.unwrap_or_else(|e| panic!("stub record: {e:?}"));
+        let sealed = { let alloc = heap.alloc(); record(arch, message, alloc) }.unwrap_or_else(|e| panic!("stub record: {e:?}"));
         blaze_tier::record::encode(&sealed, &mut out);
-        let view = read_record(out.as_slice(), alloc).unwrap_or_else(|e| panic!("decode stub RecordView: {e:?}"));
+        let view = read_record(out.as_slice()).unwrap_or_else(|e| panic!("decode stub RecordView: {e:?}"));
         match arch {
             Arch::Arm64 => {
                 assert!(!view.is_x86_64());

@@ -691,11 +691,11 @@ fn enum_with_more_than_64_const_discriminants_builds_row() {
     for i in 1..=80 {
         writeln!(items, "const C{i}: i32 = {i};").must("write enum source");
     }
-    { let alloc = a; items.push_str("#[repr(i32)]\nenum BigErrno {\n    Zero = 0,\n") };
+    { let alloc = a; items.push_str("#[repr(i32)]\nenum BigErrno {\n    Zero = 0,\n", alloc) };
     for i in 1..=80 {
         writeln!(items, "    E{i} = C{i},").must("write enum source");
     }
-    { let alloc = a; items.push_str("}\n#[inline(never)]\nfn pick(e: BigErrno) -> i32 {\n    match e {\n        BigErrno::E80 => 3,\n        _ => 4,\n    }\n}\n") };
+    { let alloc = a; items.push_str("}\n#[inline(never)]\nfn pick(e: BigErrno) -> i32 {\n    match e {\n        BigErrno::E80 => 3,\n        _ => 4,\n    }\n}\n", alloc) };
     walks_clean("big errno discriminants", &items, "pick(BigErrno::E80)");
 }
 

@@ -126,7 +126,7 @@ fn the_impl_table_is_the_same_under_both_strategies() {
                 let (one, two) = (scope.write(alloc).unwrap_or_else(|e| panic!("write: {e:?}")), again.write(alloc).unwrap_or_else(|e| panic!("write again: {e:?}")));
                 deterministic &= one.as_slice() == two.as_slice() && scope.key == again.key;
                 {
-                    scopes.push(scope);
+                    scopes.push(scope, alloc);
                 }
             }
             Err(e) => refused.push(format!("{e}")),
@@ -324,7 +324,7 @@ fn a_body_s_globs_reach_modules_an_expansion_wrote_enums_and_its_own_modules() {
             Ok(scope) => {
                 solved_marks.extend(marks.iter().copied().filter(|m| held.src.text.contains(m)));
                 {
-                    scopes.push(scope);
+                    scopes.push(scope, alloc);
                 }
             }
             Err(e) => refused.push(format!("{e}")),

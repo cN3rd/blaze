@@ -3794,7 +3794,7 @@ fn cached_imports_replay_each_distinct_read_once_per_owner() {
         assert_eq!(reads.offered() - before, 4, "two prefixes and two containers, each offered once");
         let alloc = a();
         let mut kept = Covariant::new(CapVec::new(), alloc);
-        crate::must_ok(reads.reads_of(owner, &mut |read| { kept.push(read); }), "owner reads");
+        crate::must_ok(reads.reads_of(owner, &mut |read| { kept.push(read, alloc); }), "owner reads");
         assert_eq!(kept.len(), 4);
         kept
     };

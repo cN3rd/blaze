@@ -1544,31 +1544,33 @@ mod tests {
             for key in [CAP_VEC, TOK] {
                 let adt = LinearAdt { mark: Mark::Linear, ..unmarked() };
                 let index = crate::must_ok(u32::try_from(s.nodes.len()), "nodes index fits u32");
-                s.index.push((key, index));
-                s.nodes.push(Node { key, adt, variants: Some((0, 0)), inert: false });
+                s.index.push((key, index), alloc);
+                s.nodes.push(Node { key, adt, variants: Some((0, 0)), inert: false }, alloc);
             }
             let mut holds = Holds::default();
             for param in [t, e] {
                 let field = crate::must_ok(ty_holds(&s, store.view(), param, 0, RESULT), "compute held kinds");
                 holds = holds.union(field);
-                s.variants.push((crate::must_ok(u32::try_from(s.fields.len()), "fields index fits u32"), 1));
-                s.fields.push((param, field));
+                s.variants.push((crate::must_ok(u32::try_from(s.fields.len()), "fields index fits u32"), 1), alloc);
+                s.fields.push((param, field), alloc);
             }
             let adt = LinearAdt { is_enum: true, variants: 2, holds, ..unmarked() };
-            s.index.push((RESULT, 2));
-            s.nodes.push(Node { key: RESULT, adt, variants: Some((0, 2)), inert: false });
-            s.drop_with_impls.push((tc::Shape::Adt(CAP_VEC), 0, 1));
+            s.index.push((RESULT, 2), alloc);
+            s.nodes.push(Node { key: RESULT, adt, variants: Some((0, 2)), inert: false }, alloc);
+            s.drop_with_impls.push((tc::Shape::Adt(CAP_VEC), 0, 1), alloc);
             s.drop_with_patterns.push(ImplPattern {
                 generics: 0, self_ty: cap, ctx_ty: ctx, delegates: [None; drop_with::MAX_DELEGATES],
-            });
+            },
+            alloc);
             if direct {
                 // impl<T: DropWith<C>, E, C> DropWith<C> for Result<T, E>
                 let mut delegates = [None; drop_with::MAX_DELEGATES];
                 delegates[0] = Some(t);
-                s.drop_with_impls.push((tc::Shape::Adt(RESULT), 1, 1));
+                s.drop_with_impls.push((tc::Shape::Adt(RESULT), 1, 1), alloc);
                 s.drop_with_patterns.push(ImplPattern {
                     generics: 3, self_ty: pattern, ctx_ty: c, delegates,
-                });
+                },
+                alloc);
             }
             let mut work = crate::must_ok(tc::PortableTys::over(&store, alloc), "body types");
             crate::must_ok(drop_with::resolve_all_needs(
@@ -1638,20 +1640,21 @@ mod tests {
             for (key, self_ty) in [(CAP_VEC, cap), (TOK, tok)] {
                 let index = crate::must_ok(u32::try_from(s.nodes.len()), "nodes index fits u32");
                 let adt = LinearAdt { mark: Mark::Linear, ..unmarked() };
-                s.index.push((key, index));
-                s.nodes.push(Node { key, adt, variants: Some((0, 0)), inert: false });
-                s.fields.push((self_ty, holds));
-                s.drop_with_impls.push((tc::Shape::Adt(key), index, 1));
+                s.index.push((key, index), alloc);
+                s.nodes.push(Node { key, adt, variants: Some((0, 0)), inert: false }, alloc);
+                s.fields.push((self_ty, holds), alloc);
+                s.drop_with_impls.push((tc::Shape::Adt(key), index, 1), alloc);
                 s.drop_with_patterns.push(ImplPattern {
                     generics: 0, self_ty, ctx_ty: ctx, delegates: [None; drop_with::MAX_DELEGATES],
-                });
+                },
+                alloc);
             }
             // Either::A(CapVec), Either::B(Tok), Pair::Both(CapVec, Tok).
-            s.variants.extend_from_slice(&[(0, 1), (1, 1), (0, 2)]);
+            s.variants.extend_from_slice(&[(0, 1), (1, 1), (0, 2)], alloc);
             for (key, start, variants) in [(EITHER, 0, 2), (PAIR, 2, 1)] {
                 let adt = LinearAdt { is_enum: true, variants, holds, ..unmarked() };
-                s.index.push((key, crate::must_ok(u32::try_from(s.nodes.len()), "nodes index fits u32")));
-                s.nodes.push(Node { key, adt, variants: Some((start, variants)), inert: false });
+                s.index.push((key, crate::must_ok(u32::try_from(s.nodes.len()), "nodes index fits u32")), alloc);
+                s.nodes.push(Node { key, adt, variants: Some((start, variants)), inert: false }, alloc);
             }
         }
         let view = LinearView { s: &s, using_params: &[], store_tys: store.view(), resolution: RefCell::new(None) };
@@ -1682,8 +1685,8 @@ mod tests {
         let mut s = Summaries::new(alloc, false, 0, 0);
         let adt = LinearAdt { mark: Mark::Linear, ..unmarked() };
         {
-            s.index.push((TOK, 0));
-            s.nodes.push(Node { key: TOK, adt, variants: Some((0, 0)), inert: false });
+            s.index.push((TOK, 0), alloc);
+            s.nodes.push(Node { key: TOK, adt, variants: Some((0, 0)), inert: false }, alloc);
         }
         let token = tc::PTy(0);
         let plain = tc::PTy(1);
@@ -1753,8 +1756,8 @@ mod tests {
         let mut s = Summaries::new(alloc, false, 0, 0);
         let adt = LinearAdt { holder: true, ..unmarked() };
         {
-            s.index.push((CAP_VEC, 0));
-            s.nodes.push(Node { key: CAP_VEC, adt, variants: Some((0, 0)), inert: false });
+            s.index.push((CAP_VEC, 0), alloc);
+            s.nodes.push(Node { key: CAP_VEC, adt, variants: Some((0, 0)), inert: false }, alloc);
         }
         let nodes = [
             N::Bool,

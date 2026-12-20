@@ -590,7 +590,7 @@ mod tests {
             assert_eq!(missing.map(|_| ()), Err(StaticRecordError::Fn { alloc: 0, at: 0 }));
             let target = |asked| {
                 assert_eq!(asked, key);
-                let name = { super::Covariant::new(CapVec::from_slice(&expected), alloc) };
+                let name = { super::Covariant::new(CapVec::from_slice(&expected, alloc), alloc) };
                 Ok(Some(StaticFnTarget::Instance { tabled: item, name }))
             };
             let made = crate::must_ok(if thread_local {
@@ -663,7 +663,7 @@ mod tests {
         assert_eq!(make_static_entry(&value, kind, alloc).map(|_| ()), Err(StaticRecordError::Vtable { alloc: 0, at: 0 }));
 
         let mut vd = blaze_code::datum::Datum::new_in(Place::ReadOnly, 3, alloc);
-        { vd.bytes.extend_from_slice(&[0; 24]); }
+        { vd.bytes.extend_from_slice(&[0; 24], alloc); }
         let sealed = crate::must_ok(vd.seal(), "vtable datum seals");
         let mut vbytes = crate::guarded::OwnedVec::new_in(alloc);
         sealed.encode(&mut (&mut *vbytes, alloc));
@@ -683,10 +683,10 @@ mod tests {
         let mut named = guard(CapVec::new(), alloc);
         {
             crate::must_ok(super::each_vtable_datum(&made, |sym, bytes| {
-                got_vtables.0.push((sym, bytes));
+                got_vtables.0.push((sym, bytes), alloc);
                 Ok::<(), ()>(())
             }, |_| ()), "each_vtable_datum reads static entry");
-            crate::must_ok(super::each_static_named(&made, |sym| named.0.push(sym)), "each_static_named");
+            crate::must_ok(super::each_static_named(&made, |sym| named.0.push(sym, alloc)), "each_static_named");
         }
         assert_eq!(got_vtables.0.as_slice(), [(vsym, vbytes.as_slice())]);
         assert_eq!(named.0.as_slice(), [vsym]);

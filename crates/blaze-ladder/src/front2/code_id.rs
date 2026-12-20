@@ -766,19 +766,19 @@ mod tests {
 
         fn insert(&mut self, node: CodeNode<'a>) {
             { let alloc = self.nodes.get().1;
-                self.nodes.insert(node.canonical_symbol, Ok(node));
+                self.nodes.insert(node.canonical_symbol, Ok(node), alloc);
             }
         }
 
         fn insert_err(&mut self, symbol: [u8; 32], err: CodeIdError) {
             { let alloc = self.nodes.get().1;
-                self.nodes.insert(symbol, Err(err));
+                self.nodes.insert(symbol, Err(err), alloc);
             }
         }
 
         fn mark_active_const(&mut self, symbol: [u8; 32]) {
             { let alloc = self.active_consts.get().1;
-                self.active_consts.insert(symbol);
+                self.active_consts.insert(symbol, alloc);
             }
         }
     }

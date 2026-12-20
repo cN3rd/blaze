@@ -616,9 +616,9 @@ impl Clone for u32 {
     fn run_edition(front: NewFront<'static>, body: &str) -> Result<u8, crate::run::RunError> {
         let alloc = blaze_own::testing::heap().alloc();
         let text = {
-            let mut text = crate::guarded::guard(blaze_own::cap::String::with_capacity(PRELUDE.len() + body.len()), alloc);
-            text.0.push_str(PRELUDE);
-            text.0.push_str(body);
+            let mut text = crate::guarded::guard(blaze_own::cap::String::with_capacity(PRELUDE.len() + body.len(), alloc), alloc);
+            text.0.push_str(PRELUDE, alloc);
+            text.0.push_str(body, alloc);
             text
         };
         let files = [SourceFile { path: "src/main.rs", text: text.0.as_str() }];
@@ -941,12 +941,12 @@ fn auto_debug_fmt<T>(this: &T, f: &mut FmtBuf) -> i32 {
         let alloc = blaze_own::testing::heap().alloc();
         let text = {
             let mut text = crate::guarded::guard(
-                blaze_own::cap::String::with_capacity(PRELUDE.len() + STRUCTURAL_PRELUDE.len() + body.len()),
+                blaze_own::cap::String::with_capacity(PRELUDE.len() + STRUCTURAL_PRELUDE.len() + body.len(), alloc),
                 alloc,
             );
-            text.0.push_str(PRELUDE);
-            text.0.push_str(STRUCTURAL_PRELUDE);
-            text.0.push_str(body);
+            text.0.push_str(PRELUDE, alloc);
+            text.0.push_str(STRUCTURAL_PRELUDE, alloc);
+            text.0.push_str(body, alloc);
             text
         };
         let files = [SourceFile { path: "src/main.rs", text: text.0.as_str() }];

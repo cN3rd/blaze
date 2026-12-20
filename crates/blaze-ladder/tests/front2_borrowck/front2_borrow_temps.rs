@@ -371,9 +371,9 @@ fn verdicts(names_wanted: impl Iterator<Item = &'static str>) -> Covariant<'stat
         let (types, borrows) = world.check_borrows(BodyRef::Free(key), alloc);
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         {
-            let mut codes = Covariant::new(Vec::with_capacity(borrows.findings.len()), alloc);
-            codes.extend_from_iter(borrows.findings.iter().map(|d| d.code));
-            out.push((name, (codes, borrows.refused)));
+            let mut codes = Covariant::new(Vec::with_capacity(borrows.findings.len(), alloc), alloc);
+            codes.extend_from_iter(borrows.findings.iter().map(|d| d.code), alloc);
+            out.push((name, (codes, borrows.refused)), alloc);
         }
     }
     out

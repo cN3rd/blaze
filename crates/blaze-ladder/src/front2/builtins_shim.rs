@@ -487,7 +487,7 @@ mod tests {
         let ground = PortableTys::new_in(alloc);
         let bound = crate::must_ok(Bound::new(Builtins::of_keys(keys), &ground, alloc), "24 plain fns name their instances");
         let mut funcs = super::Covariant::new(super::CapVec::new(), alloc);
-        let routines = crate::must_ok({ bound.bind(&mut funcs) }, "24 places fit");
+        let routines = crate::must_ok({ bound.bind(&mut funcs, alloc) }, "24 places fit");
         assert_eq!(funcs.len(), COUNT, "one function reference per routine");
         let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
         let mut declared = super::Covariant::new(super::CapVec::new(), alloc);

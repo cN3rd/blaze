@@ -568,9 +568,9 @@ mod tests {
 
     fn expansion_text<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
         {
-            let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
+            let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum(), alloc), alloc);
             for part in parts {
-                text.0.push_str(part);
+                text.0.push_str(part, alloc);
             }
             text
         }
@@ -601,7 +601,7 @@ mod tests {
         let body = ItemKey(key(b"body"));
         let blocks = body_blocks(krate, body, text, alloc).unwrap_or_else(|| panic!("the text scans whole"));
         assert_eq!(blocks.modules().body_key(), Some(body));
-        let nested = { blaze_zir::nested::scan(text) };
+        let nested = { blaze_zir::nested::scan(text, alloc) };
         let modules = blaze_scope::blocks::block_modules(krate, body, &nested, alloc);
         let outer = modules.first().copied().flatten().unwrap_or_else(|| panic!("the constant's block is written: {modules:?}"));
         assert_eq!(blocks.hand_module(nth(text, "_dep::m!();", 0)), Some(outer), "the call in the constant's block");

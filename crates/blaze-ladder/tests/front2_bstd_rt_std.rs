@@ -84,7 +84,7 @@ fn check_rt(arena: Arena<'_>, alloc: Alloc<'static>) {
     let names = inputs.resolve(&crates, arena.bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let mut all = Covariant::new(Vec::new(), alloc);
-    all.extend_from_iter(names.crates().iter().map(|c| c.name));
+    all.extend_from_iter(names.crates().iter().map(|c| c.name), alloc);
     println!("crates: {all:?}");
     let bstd = names.crates().iter().position(|c| c.name == "bstd" || c.name == "blaze_std").unwrap_or_else(|| panic!("bstd among {all:?}"));
     let c = &names.crates()[bstd];
@@ -96,7 +96,7 @@ fn check_rt(arena: Arena<'_>, alloc: Alloc<'static>) {
         .map(|m| m.key)
         .unwrap_or_else(|| {
             let mut mods = Covariant::new(Vec::new(), alloc);
-            mods.extend_from_iter(names.modules(bstd).filter(|m| m.parent == Some(root)).map(|m| m.path));
+            mods.extend_from_iter(names.modules(bstd).filter(|m| m.parent == Some(root)).map(|m| m.path), alloc);
             panic!("bstd's `mod rt`: {mods:?}")
         });
     println!("bstd rt module {rt:?}");
@@ -115,14 +115,14 @@ fn check_rt(arena: Arena<'_>, alloc: Alloc<'static>) {
     let mut crate_names = Covariant::new(Vec::new(), alloc);
     let mut keys = Covariant::new(Vec::new(), alloc);
     let mut order = Covariant::new(Vec::new(), alloc);
-    order.extend_from_iter(core::iter::once(bstd).chain((0..names.crates().len()).filter(|&i| i != bstd)));
+    order.extend_from_iter(core::iter::once(bstd).chain((0..names.crates().len()).filter(|&i| i != bstd)), alloc);
     for &i in order.iter() {
         let c = names.crates()[i];
-        kept.names.push(aligned(&names_record::encode(arena, c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), arena.bump()));
-        kept.items.push(aligned(&items_record::encode(c, alloc).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), arena.bump()));
-        kept.files.push(c.files.as_slice());
-        crate_names.push(c.name);
-        keys.push(c.key);
+        kept.names.push(aligned(&names_record::encode(arena, c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), arena.bump()), alloc);
+        kept.items.push(aligned(&items_record::encode(c, alloc).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), arena.bump()), alloc);
+        kept.files.push(c.files.as_slice(), alloc);
+        crate_names.push(c.name, alloc);
+        keys.push(c.key, alloc);
     }
     let frame = must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the records reader's frame");
     let world_frame = must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the world's frame");
@@ -137,7 +137,7 @@ fn check_rt(arena: Arena<'_>, alloc: Alloc<'static>) {
         let over_records = NamesSource::walk(records, rt, Namespace::Types, written).map(|r| (r.def.key, r.consumed));
         println!("bstd rt {segments:?}: solved {solved:?}; over records {over_records:?}");
         let mut errors = Covariant::new(Vec::new(), alloc);
-        errors.extend_from_iter(records.errors().iter().map(|e| e.to_string()));
+        errors.extend_from_iter(records.errors().iter().map(|e| e.to_string()), alloc);
         println!("records filed: {errors:?}");
         assert_eq!(must_ok(solved.as_ref(), "resolved path").1, segments.len(), "full path {segments:?}");
         assert_eq!(over_records, solved, "{segments:?} over records as over the solved names");
@@ -155,7 +155,7 @@ fn check_rt(arena: Arena<'_>, alloc: Alloc<'static>) {
     // bstd's own bodies over its records: `thread_mark() -> ThreadMark` makes the alias's head
     // in `rt`, as the lazy program does for `Placed`'s row.
     let mut lang = Covariant::new(Vec::new(), alloc);
-    lang.extend_from_iter((0..order.len()).filter(|&i| order[i] != 0));
+    lang.extend_from_iter((0..order.len()).filter(|&i| order[i] != 0), alloc);
     let mut world = blaze_ladder::front2::project::ProjectWorld::from_records(records, &world_frame, &lang, alloc)
         .unwrap_or_else(|e| panic!("bstd's world over records: {e}"));
     // ProjectWorld lists only the owner at record index zero.
@@ -187,26 +187,26 @@ fn check_rt(arena: Arena<'_>, alloc: Alloc<'static>) {
     let triple = blaze_ladder::crates::TRIPLE;
     let sys = must_some(blaze_toolchain::sysroot(&view, triple, false), "the target's sysroot");
     let mut all = Covariant::new(Vec::new(), alloc);
-    all.extend_from_iter(must_some(view.units(triple), "the target's units"));
-    let mut keep = Covariant::new(Vec::with_capacity(all.len()), alloc);
-    keep.resize(all.len(), false);
+    all.extend_from_iter(must_some(view.units(triple), "the target's units"), alloc);
+    let mut keep = Covariant::new(Vec::with_capacity(all.len(), alloc), alloc);
+    keep.resize(all.len(), false, alloc);
     let mut todo = Covariant::new(Vec::new(), alloc);
     let [core, alloc_unit, bstd, std_unit] = [sys.core.0, sys.alloc.0, sys.bstd.0, sys.std.0]
         .map(|id| must_ok(usize::try_from(id), "sysroot unit index"));
-    todo.extend_from_iter([core, alloc_unit, bstd]);
+    todo.extend_from_iter([core, alloc_unit, bstd], alloc);
     while let Some(u) = todo.pop() {
         if keep[u] {
             continue;
         }
         keep[u] = true;
         if all[u].kind != blaze_toolchain::UnitKind::ProcMacro {
-            todo.extend_from_iter(all[u].deps().map(|(_, d)| must_ok(usize::try_from(d), "dependency index")));
+            todo.extend_from_iter(all[u].deps().map(|(_, d)| must_ok(usize::try_from(d), "dependency index")), alloc);
         }
     }
     let mut bstd_deps = Covariant::new(Vec::new(), alloc);
-    bstd_deps.extend_from_iter(all[bstd].deps().map(|(n, _)| n));
+    bstd_deps.extend_from_iter(all[bstd].deps().map(|(n, _)| n), alloc);
     let mut std_by = Covariant::new(Vec::new(), alloc);
-    std_by.extend_from_iter((0..all.len()).filter(|&u| keep[u] && all[u].deps().any(|(_, d)| d == sys.std.0)).map(|u| view.krate(all[u].krate).lib));
+    std_by.extend_from_iter((0..all.len()).filter(|&u| keep[u] && all[u].deps().any(|(_, d)| d == sys.std.0)).map(|u| view.krate(all[u].krate).lib), alloc);
     println!("blaze program closure: std kept {}; bstd's row edges {bstd_deps:?}; std named by {std_by:?}", keep[std_unit]);
     // bstd's own row names no `std` (blaze-toolchain implied.rs reads `extern crate` in the root
     // module only, and bstd writes it in `rt`): std is in the closure through the crates under
@@ -238,14 +238,14 @@ fn check_shelf(alloc: Alloc<'_>) {
     let sys = must_some(blaze_toolchain::sysroot(&view, triple, false), "the target's sysroot");
     let units = blaze_toolchain::SysrootUnits { core: sys.core.0, alloc: sys.alloc.0, std: sys.std.0 };
     let mut target_cfg = Covariant::new(Vec::new(), alloc);
-    target_cfg.extend_from_iter(must_some(view.cfg(triple), "the target's cfg"));
+    target_cfg.extend_from_iter(must_some(view.cfg(triple), "the target's cfg"), alloc);
     let mut all = Covariant::new(Vec::new(), alloc);
-    all.extend_from_iter(must_some(view.units(triple), "the target's units"));
-    let mut deps = Covariant::new(Vec::with_capacity(all.len()), alloc);
+    all.extend_from_iter(must_some(view.units(triple), "the target's units"), alloc);
+    let mut deps = Covariant::new(Vec::with_capacity(all.len(), alloc), alloc);
     for u in &all {
         let mut d = Covariant::new(Vec::new(), alloc);
-        d.extend_from_iter(u.deps().map(|(_, dep)| dep));
-        deps.push(d);
+        d.extend_from_iter(u.deps().map(|(_, dep)| dep), alloc);
+        deps.push(d, alloc);
     }
     let (mut read, mut gained, mut refused) = (0, Covariant::new(Vec::new(), alloc), Covariant::new(Vec::new(), alloc));
     for (at, row) in all.iter().enumerate() {
@@ -256,22 +256,22 @@ fn check_shelf(alloc: Alloc<'_>) {
         let pack = blaze_toolchain::shelf::open_pack(&mut shelf, id, &krate).unwrap_or_else(|e| panic!("{}: {e}", krate.name));
         let pack = blaze_fetch::PackView::open_verified(pack.as_ref()).unwrap_or_else(|e| panic!("{}: {e:?}", krate.name));
         let root = pack_root(krate.dir, row.root);
-        let mut cfg = Covariant::new(Vec::with_capacity(target_cfg.len()), alloc);
-        cfg.extend_from_slice(target_cfg.as_slice());
-        cfg.extend_from_iter(row.features().map(|f| ("feature", Some(f))));
+        let mut cfg = Covariant::new(Vec::with_capacity(target_cfg.len(), alloc), alloc);
+        cfg.extend_from_slice(target_cfg.as_slice(), alloc);
+        cfg.extend_from_iter(row.features().map(|f| ("feature", Some(f))), alloc);
         let frame = must_ok(blaze_mem::Frame::new(blaze_mem::Tag::Other), "decode frame");
         let file = |p: &str| must_ok(pack.read_str_slice(p, &frame), p);
         match blaze_toolchain::implied::crate_facts(&root, file, &cfg, alloc) {
             Ok(facts) => {
                 read += 1;
                 let mut explicit = Covariant::new(Vec::new(), alloc);
-                explicit.extend_from_iter(row.deps().map(|(n, _)| n));
+                explicit.extend_from_iter(row.deps().map(|(n, _)| n), alloc);
                 for (edge, unit) in blaze_toolchain::implied::implied_edges(&facts, units, |n| explicit.contains(&n)).into_iter().flatten() {
-                    gained.push(format!("{} +{edge}", krate.lib));
-                    deps[at].push(unit);
+                    gained.push(format!("{} +{edge}", krate.lib), alloc);
+                    deps[at].push(unit, alloc);
                 }
             }
-            Err(e) => refused.push(format!("{} {}: {e}", krate.name, krate.version)),
+            Err(e) => refused.push(format!("{} {}: {e}", krate.name, krate.version), alloc),
         }
     }
     println!("crate facts on the shelf: {read} libraries read, edges gained {gained:?}");
@@ -282,9 +282,9 @@ fn check_shelf(alloc: Alloc<'_>) {
         deps[bstd].contains(&sys.std.0),
         "bstd ({lib}) reaches std (explicit or implied): gained {gained:?}"
     );
-    let mut slices = Covariant::new(Vec::with_capacity(deps.len()), alloc);
+    let mut slices = Covariant::new(Vec::with_capacity(deps.len(), alloc), alloc);
     for d in &deps {
-        slices.push(d.as_slice());
+        slices.push(d.as_slice(), alloc);
     }
     let cycle = must_ok(blaze_toolchain::implied::first_in_cycle(&slices, alloc), "memory");
     assert_eq!(cycle.map(|u| view.krate(all[u].krate).lib), None, "the gained edges make a cycle");

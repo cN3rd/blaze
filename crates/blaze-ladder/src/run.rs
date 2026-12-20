@@ -4408,9 +4408,9 @@ fn static_fn_slots_sort_unique_keys_after_assigning_stubs_in_relocation_order() 
     let alloc = Alloc::global();
     let reached = guard(Map::new(), alloc);
     let mut foreign = guard(Map::new(), alloc);
-    let name = { CapString::from_str("external") };
+    let name = { CapString::from_str("external", alloc) };
     let name = Covariant::new(name, alloc);
-    { foreign.0.insert(key(2), name) };
+    { foreign.0.insert(key(2), name, alloc) };
     let mut stubs = Stubs { refused: Vec::new_in(Global), slot: 0, last: None };
     let mut bodies = Vec::new_in(Global);
     let slots = crate::must_ok(static_fn_slots(&image, &reached.0, &foreign.0, &mut stubs, &mut bodies), "static function slots");
@@ -4480,7 +4480,7 @@ mod missing_record_retry_tests {
         fn note_missing(&self, kind: AskedKind, item: ItemKey) -> Missing {
             let mut asked = self.asked.borrow_mut();
             if !asked.contains(&(kind, item)) {
-                { let alloc = self.alloc; asked.push((kind, item)) };
+                { let alloc = self.alloc; asked.push((kind, item), alloc) };
             }
             Missing { item }
         }
@@ -4527,7 +4527,7 @@ mod missing_record_retry_tests {
             let mut added = false;
             for entry in pending.iter().copied() {
                 if !self.filled.contains(&entry) {
-                    { let alloc = self.alloc; self.filled.push(entry) };
+                    { let alloc = self.alloc; self.filled.push(entry, alloc) };
                     added = true;
                 }
             }

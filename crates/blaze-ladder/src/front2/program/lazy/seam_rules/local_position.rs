@@ -450,7 +450,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         for call in ["stream_select!(a, b)", "stream_select! { a, b }"] {
             let body = format!("fn f() {{\n    #[expect(clippy::needless_continue)]\n    let events = {call};\n}}\n");
-            let nested = { blaze_zir::nested::scan(&body) };
+            let nested = { blaze_zir::nested::scan(&body, alloc) };
             let rendered = blaze_scope::blocks::module_text(&body, &nested, &mut |_| {}, alloc);
             let outline = blaze_zir::file_items::outline(&rendered, Edition::E2024, alloc);
             let macro_item = crate::must_some(outline

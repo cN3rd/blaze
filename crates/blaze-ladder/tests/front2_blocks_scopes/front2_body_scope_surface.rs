@@ -171,7 +171,7 @@ fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, cra
         });
         if surface {
             {
-                scopes.push(body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope: {e}")));
+                scopes.push(body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope: {e}")), alloc);
             }
         }
     }

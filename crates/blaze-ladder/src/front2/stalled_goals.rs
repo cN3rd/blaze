@@ -719,7 +719,7 @@ fn main() {}
                     let block = tc::ExprId(crate::must_ok(u32::try_from(i), "block index"));
                     let at = *crate::must_some(view.expr_ranges.get(block.ix()), "the block's range");
                     {
-                        interiors.refused.push((block, tc::CheckError::FutureWitness { reason: PLANTED_WITNESS_REFUSAL, at }));
+                        interiors.refused.push((block, tc::CheckError::FutureWitness { reason: PLANTED_WITNESS_REFUSAL, at }), alloc);
                     }
                 }
             }

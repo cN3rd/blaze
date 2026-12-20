@@ -364,7 +364,7 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
         let mut rows = Covariant::new(CapVec::new(), g);
         { let alloc = g;
             for (f, row) in left_out {
-                rows.push(format_covariant(g, format_args!("{f}: {}", row.class)));
+                rows.push(format_covariant(g, format_args!("{f}: {}", row.class)), alloc);
             }
         }
         rows

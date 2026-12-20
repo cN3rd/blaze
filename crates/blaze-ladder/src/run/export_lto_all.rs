@@ -9362,11 +9362,11 @@ mod tests {
         let method = Symbol([3; 32]);
         let mut datum = Datum::new_in(Place::ReadOnly, 3, alloc);
         {
-            datum.bytes.extend_from_slice(&[0; 32]);
+            datum.bytes.extend_from_slice(&[0; 32], alloc);
             // Even a function relocation in a size or alignment word is not callable.
             for (at, symbol) in [(0, drop_glue), (8, method), (16, method), (24, method)] {
                 let target = datum.target(CodeTarget { space: Space::Func, symbol });
-                datum.words.push(Word { at, target, addend: 0 });
+                datum.words.push(Word { at, target, addend: 0 }, alloc);
             }
         }
         let mut bytes = guard(CapVec::new(), alloc);
@@ -9675,20 +9675,20 @@ mod tests {
         let t_tail = rec.target(CodeTarget { space: Space::Func, symbol: walk.symbol(r_tail) });
         let t_addr = rec.target(CodeTarget { space: Space::Func, symbol: walk.symbol(r_addr) });
         // 0: direct call (adrp x16; ldr x16, [x16]; blr x16)
-        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes());
+        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes(), alloc);
         // 12: tail call (adrp x16; ldr x16, [x16]; br x16)
-        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xD61F_0200u32.to_le_bytes());
+        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xD61F_0200u32.to_le_bytes(), alloc);
         // 24: FuncAddr load into x0 followed by ret (NOT a direct call!)
-        rec.code.extend_from_slice(&0x9000_0000u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xF940_0000u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
+        rec.code.extend_from_slice(&0x9000_0000u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xF940_0000u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
         for (at, target) in [(0u32, t_call), (12, t_tail), (24, t_addr)] {
-            rec.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-            rec.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+            rec.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
+            rec.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
         }
         crate::must_ok(declare(&mut rec, &BasicDeclares), "declare");
         let sealed = crate::must_ok(seal(rec), "seal");
@@ -9727,7 +9727,7 @@ mod tests {
             }
         }
         let make_nodes = |lirs: [Option<[u8; 32]>; 3], ext: [bool; 3]| {
-            let mut tbl = { NodeTable::with_capacity(3) };
+            let mut tbl = { NodeTable::with_capacity(3, alloc) };
             for i in 0..3 {
                 let mut flags = NodeFlags::EMPTY;
                 if is_ws[i] {
@@ -9748,7 +9748,8 @@ mod tests {
                         scc: node_scc[i],
                         remaining_callers: 0,
                         flags,
-                    });
+                    },
+                    alloc);
                 }
             }
             tbl
@@ -9903,7 +9904,7 @@ mod tests {
             let mut out = Vec::with_capacity_in(rows.len(), shared);
             for &r in rows {
                 { let alloc = self.built_rows.1;
-                    self.built_rows.0.push(r);
+                    self.built_rows.0.push(r, alloc);
                 }
                 let pair = match r {
                     0 => self.caller(self.outer, self.main_bump),
@@ -9980,13 +9981,13 @@ mod tests {
             let mut rec = Emitted::new_in(alloc);
             if let Some(c) = callee {
                 let t = rec.target(CodeTarget { space: Space::Func, symbol: c });
-                rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-                rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
-                rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes());
-                rec.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 });
-                rec.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 });
+                rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes(), alloc);
+                rec.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
+                rec.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
             }
-            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
+            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
             crate::must_ok(declare(&mut rec, &BasicDeclares), "declare");
             let sealed = crate::must_ok(seal(rec), "seal");
             let mut tmp = crate::code_records::EncodedRecord::new_in(alloc);
@@ -10253,7 +10254,7 @@ mod tests {
             if row == r_ws {
                 if let Some(&idx) = node_by_sym.get(&sym_cold.0) {
                     if let Ok(u) = u32::try_from(idx) {
-                        out.push(u);
+                        out.push(u, alloc);
                     }
                 }
             }
@@ -10510,11 +10511,11 @@ mod tests {
         let adj = [4u32, 5, 4, 3, 2];
         let sccs = super::Covariant::new(tarjan_sccs(6, &adj_offsets, &adj, alloc), alloc);
         let mut scc_ids = {
-            guard(CapVec::<usize>::with_capacity(sccs.len()), alloc)
+            guard(CapVec::<usize>::with_capacity(sccs.len(), alloc), alloc)
         };
         for s in 0..sccs.len() {
             {
-                scc_ids.0.push(s);
+                scc_ids.0.push(s, alloc);
             }
         }
         lpt_sort_missed_sccs(scc_ids.0.as_mut_slice(), &sccs, &adj_offsets);
@@ -10681,7 +10682,7 @@ mod tests {
                 node_scc[blaze_own::blaze_int::idx(n)] = crate::must_ok(u32::try_from(scc_idx), "small test graph");
             }
         }
-        let mut nodes = { NodeTable::with_capacity(2) };
+        let mut nodes = { NodeTable::with_capacity(2, alloc) };
         for i in 0..2 {
             let mut flags = NodeFlags::EMPTY;
             flags.set(NodeFlags::WORKSPACE);
@@ -10695,7 +10696,8 @@ mod tests {
                     scc: node_scc[i],
                     remaining_callers: 0,
                     flags,
-                });
+                },
+                alloc);
             }
         }
         let prod = Some(LtoProducerId::for_tests(b"tier-policy-keys"));
@@ -11050,7 +11052,7 @@ mod tests {
             if let Some(sym) = target {
                 if let Some(&idx) = node_by_sym.get(&sym.0) {
                     if let Ok(u) = u32::try_from(idx) {
-                        out.push(u);
+                        out.push(u, alloc);
                     }
                 }
             }
@@ -11468,30 +11470,30 @@ mod tests {
         // 1. x86-64 `bzcode10`: `call rel32` (Pc32), `jmp rel32` (Pc32), `call [rip+disp32]` (GotPc32),
         //    and `mov rax, [rip+disp32]` (GotPc32 FuncAddr, must be ignored).
         let mut x64_e = Emitted::new_in(alloc);
-        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_direct });
-        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_tail });
-        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_got_call });
-        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_func_addr });
+        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_direct }, alloc);
+        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_tail }, alloc);
+        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_got_call }, alloc);
+        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_func_addr }, alloc);
 
-        x64_e.code.push(0xe8);
+        x64_e.code.push(0xe8, alloc);
         let at_call = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
-        x64_e.relocs.push(Reloc { at: at_call, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 });
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.relocs.push(Reloc { at: at_call, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 }, alloc);
 
-        x64_e.code.extend_from_slice(&[0xff, 0x15]);
+        x64_e.code.extend_from_slice(&[0xff, 0x15], alloc);
         let at_got = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
-        x64_e.relocs.push(Reloc { at: at_got, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 });
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.relocs.push(Reloc { at: at_got, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 }, alloc);
 
-        x64_e.code.extend_from_slice(&[0x48, 0x8b, 0x05]);
+        x64_e.code.extend_from_slice(&[0x48, 0x8b, 0x05], alloc);
         let at_addr = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
-        x64_e.relocs.push(Reloc { at: at_addr, in_relro: false, kind: RelocKind::GotPc32, target: 3, addend: -4 });
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.relocs.push(Reloc { at: at_addr, in_relro: false, kind: RelocKind::GotPc32, target: 3, addend: -4 }, alloc);
 
-        x64_e.code.push(0xe9);
+        x64_e.code.push(0xe9, alloc);
         let at_jmp = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
-        x64_e.relocs.push(Reloc { at: at_jmp, in_relro: false, kind: RelocKind::Pc32, target: 1, addend: -4 });
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.relocs.push(Reloc { at: at_jmp, in_relro: false, kind: RelocKind::Pc32, target: 1, addend: -4 }, alloc);
 
         crate::must_ok(declare_bzcode10(&mut x64_e, &AllInstanceDeclares), "declare x64");
         let mut x64_bytes = crate::code_records::EncodedRecord::new_in(alloc);
@@ -11504,27 +11506,27 @@ mod tests {
         // 2. ARM64 `bzcode10`: `Branch26` (`bl`) + `GotPage21`/`GotPageOff12` + `br x16` (tail) +
         //    `GotPage21`/`GotPageOff12` + `nop` (`FuncAddr`, must be ignored).
         let mut a64_e = Emitted::new_in(alloc);
-        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_direct });
-        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_tail });
-        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_func_addr });
+        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_direct }, alloc);
+        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_tail }, alloc);
+        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_func_addr }, alloc);
 
         // `bl #0` (Branch26)
-        a64_e.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
-        a64_e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 });
+        a64_e.code.extend_from_slice(&0x9400_0000u32.to_le_bytes(), alloc);
+        a64_e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 }, alloc);
         // `adrp x16; ldr x16; nop` (FuncAddr - ignored)
         let addr_at = crate::must_ok(u32::try_from(a64_e.code.len()), "fixture value fits u32");
-        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
-        a64_e.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes());
-        a64_e.relocs.push(Reloc { at: addr_at, in_relro: false, kind: RelocKind::GotPage21, target: 2, addend: 0 });
-        a64_e.relocs.push(Reloc { at: addr_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: 2, addend: 0 });
+        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc);
+        a64_e.relocs.push(Reloc { at: addr_at, in_relro: false, kind: RelocKind::GotPage21, target: 2, addend: 0 }, alloc);
+        a64_e.relocs.push(Reloc { at: addr_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: 2, addend: 0 }, alloc);
         // `adrp x16; ldr x16; br x16` (tail call)
         let tail_at = crate::must_ok(u32::try_from(a64_e.code.len()), "fixture value fits u32");
-        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
-        a64_e.code.extend_from_slice(&blaze_code::a64::BR_X16.to_le_bytes());
-        a64_e.relocs.push(Reloc { at: tail_at, in_relro: false, kind: RelocKind::GotPage21, target: 1, addend: 0 });
-        a64_e.relocs.push(Reloc { at: tail_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: 1, addend: 0 });
+        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&blaze_code::a64::BR_X16.to_le_bytes(), alloc);
+        a64_e.relocs.push(Reloc { at: tail_at, in_relro: false, kind: RelocKind::GotPage21, target: 1, addend: 0 }, alloc);
+        a64_e.relocs.push(Reloc { at: tail_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: 1, addend: 0 }, alloc);
 
         crate::must_ok(declare_bzcode10(&mut a64_e, &AllInstanceDeclares), "declare a64");
         let mut a64_bytes = crate::code_records::EncodedRecord::new_in(alloc);
@@ -11880,7 +11882,7 @@ mod tests {
                 if row == r_extra2 {
                     if let Some(&leaf_node) = node_by_sym.get(&sym_leaf.0) {
                         if let Ok(u) = u32::try_from(leaf_node) {
-                            calls.push(u);
+                            calls.push(u, alloc);
                         }
                     }
                 }
@@ -11912,7 +11914,7 @@ mod tests {
         // 2. Key completeness: `compute_scc_lto_keys` must move when `persisted_pgo` indirect
         //    call-site entries change.
         {
-            let mut nodes = { NodeTable::with_capacity(1) };
+            let mut nodes = { NodeTable::with_capacity(1, alloc) };
             let sym_c = walk1.symbol(r_caller1);
             let mut f = NodeFlags::EMPTY;
             f.set(NodeFlags::WORKSPACE | NodeFlags::ROOT | NodeFlags::EXTERNAL_REF);
@@ -11925,7 +11927,8 @@ mod tests {
                     scc: 0,
                     remaining_callers: 0,
                     flags: f,
-                });
+                },
+                alloc);
             }
             let sccs = super::Covariant::new(tarjan_sccs(1, &[0, 0], &[], alloc), alloc);
             let pgo_empty = PgoSiteTable::new_in(&[], &[], 1, shared);
@@ -12124,7 +12127,7 @@ mod tests {
                 for sym in [sym_helper, sym_live] {
                     if let Some(&u) = node_by_sym.get(&sym.0) {
                         if let Ok(u32_id) = u32::try_from(u) {
-                            out.push(u32_id);
+                            out.push(u32_id, alloc);
                         }
                     }
                 }
@@ -12468,7 +12471,7 @@ mod tests {
             if let Some(sym) = target {
                 if let Some(&u) = node_by_sym.get(&sym.0) {
                     if let Ok(u32_id) = u32::try_from(u) {
-                        out.push(u32_id);
+                        out.push(u32_id, alloc);
                     }
                 }
             }
@@ -12573,7 +12576,7 @@ mod tests {
         const TOTAL: usize = 51;
         const HEAVY_ROW_IDX: usize = 37;
         let mut walk = Walk::new_in(alloc);
-        let mut rows = { guard(CapVec::with_capacity(TOTAL), alloc) };
+        let mut rows = { guard(CapVec::with_capacity(TOTAL, alloc), alloc) };
         let mut slab = InMemoryLirSlab::with_rows_in(TOTAL, shared);
         for i in 0..TOTAL {
             let name = [
@@ -12586,7 +12589,7 @@ mod tests {
                 b'0' + crate::must_ok(u8::try_from(i % 10), "fixture value fits u8"),
             ];
             let r = crate::must_ok(walk.root::<()>((ItemKey(10_000 + crate::must_ok(u128::try_from(i), "fixture value fits u128")), &name), TOTAL), "register LTO row");
-            { rows.0.push(r); }
+            { rows.0.push(r, alloc); }
             let adds = if i == HEAVY_ROW_IDX { 48 } else { 1 };
             slab.insert(r, build_body(adds, i), Vec::new_in(shared));
         }
@@ -12947,7 +12950,7 @@ mod tests {
                 calls.clear();
                 if row == r_caller_a {
                     if let Some(&u) = node_by_sym.get(&sym_leaf_a.0) {
-                        calls.push(crate::must_ok(u32::try_from(u), "fixture value fits u32"));
+                        calls.push(crate::must_ok(u32::try_from(u), "fixture value fits u32"), alloc);
                     }
                 }
             },
@@ -13184,7 +13187,7 @@ mod tests {
             };
             for sym in targets {
                 if let Some(&u) = node_by_sym.get(&sym.0) {
-                    calls.push(crate::must_ok(u32::try_from(u), "fixture value fits u32"));
+                    calls.push(crate::must_ok(u32::try_from(u), "fixture value fits u32"), alloc);
                 }
             }
         };
@@ -13500,7 +13503,7 @@ mod tests {
         let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
             if row == cold_caller {
                 if let Some(&node) = node_by_sym.get(&leaf_sym.0) {
-                    out.push(crate::must_ok(u32::try_from(node), "fixture value fits u32"));
+                    out.push(crate::must_ok(u32::try_from(node), "fixture value fits u32"), alloc);
                 }
             }
         };
@@ -13832,7 +13835,7 @@ mod tests {
                 };
                 if let Some(s) = target {
                     if let Some(&u) = node_by_sym.get(&s.0) {
-                        out.push(u.saturate::<u32>());
+                        out.push(u.saturate::<u32>(), alloc);
                     }
                 }
             },
@@ -13889,7 +13892,7 @@ mod tests {
             |row, node_by_sym, out, scratch| { let alloc = scratch;
                 for (caller, leaf) in targets {
                     if row == caller {
-                        out.push(crate::must_some(node_by_sym.get(&leaf.0).copied(), "leaf node").saturate::<u32>());
+                        out.push(crate::must_some(node_by_sym.get(&leaf.0).copied(), "leaf node").saturate::<u32>(), alloc);
                     }
                 }
             },
@@ -13948,7 +13951,7 @@ mod tests {
                 };
                 if let Some(s) = target {
                     if let Some(&u) = node_by_sym.get(&s.0) {
-                        out.push(u.saturate::<u32>());
+                        out.push(u.saturate::<u32>(), alloc);
                     }
                 }
             },
@@ -14186,7 +14189,7 @@ mod tests {
 
         // 2. Post-LTO `BLZOLT01` SCC keys are strictly disjoint even for the exact same LIR key.
         {
-            let mut same_lir_nodes = { NodeTable::with_capacity(1) };
+            let mut same_lir_nodes = { NodeTable::with_capacity(1, alloc) };
             let mut f = NodeFlags::EMPTY;
             f.set(NodeFlags::WORKSPACE | NodeFlags::ROOT | NodeFlags::EXTERNAL_REF);
             {
@@ -14198,7 +14201,8 @@ mod tests {
                     scc: 0,
                     remaining_callers: 0,
                     flags: f,
-                });
+                },
+                alloc);
             }
             let sccs = super::Covariant::new(tarjan_sccs(1, &[0, 0], &[], alloc), alloc);
             let mut opts = ExportLtoOpts::for_export(blaze_emit::Isa {
@@ -14314,7 +14318,7 @@ mod tests {
             if let Some(sym) = target {
                 if let Some(&idx) = node_by_sym.get(&sym.0) {
                     if let Ok(u) = u32::try_from(idx) {
-                        out.push(u);
+                        out.push(u, alloc);
                     }
                 }
             }

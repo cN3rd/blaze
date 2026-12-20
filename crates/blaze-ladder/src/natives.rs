@@ -689,7 +689,7 @@ mod tests {
                 let Ok(Source::Stub(at)) = libraries::source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name }) else {
                     panic!("`{name}` is named by its stub on macOS")
                 };
-                out.push(at.linked(bytes).unwrap_or_else(|e| panic!("the stub of `{name}`: {e}")));
+                out.push(at.linked(bytes).unwrap_or_else(|e| panic!("the stub of `{name}`: {e}")), alloc);
             }
         }
         out

@@ -1456,7 +1456,7 @@ mod tests {
         let outline = blaze_zir::file_items::outline(text, Edition::E2021, bump.alloc());
         let mut gather = crate::must_ok(Gather::new("t", Edition::E2021, MAC, &[], bump), "gather");
         let call = index_key(ItemIndex(7));
-        { let alloc = bump.alloc(); gather.blocks.insert((call, ItemIndex(0))) };
+        { let alloc = bump.alloc(); gather.blocks.insert((call, ItemIndex(0)), alloc) };
         gather.place = TextOf::Expansion(call);
         assert_eq!(gather.item_path(text, &outline, ItemIndex(2)), Ok("__blaze_block_0::f"));
         gather.place = TextOf::Expansion(index_key(ItemIndex(8)));
@@ -1784,7 +1784,7 @@ mod tests {
         let member = outline.item(ItemIndex(2));
         let body = cut(gcloud, member.range).unwrap_or_else(|| panic!("entry 2 is outside its text"));
         assert!(body.contains("extern") && !has_extern_word(body), "the bytes `extern` are there, the word is not");
-        assert!({ let alloc = bump.alloc(); blaze_zir::nested::scan(body) }.writes(), "the body writes a block (its `stringify!` call)");
+        assert!({ let alloc = bump.alloc(); blaze_zir::nested::scan(body, alloc) }.writes(), "the body writes a block (its `stringify!` call)");
 
         // CONTROL: the same member declaring an extern block needs its key, and names itself.
         let declares: &'static str = std::boxed::Box::leak(gcloud.replace("let name", "extern \"C\" { fn real(); }\nlet name").into_boxed_str());
@@ -1854,7 +1854,7 @@ mod tests {
         let mut text = Covariant::new(String::new(), alloc);
         {
             for i in 0..400 {
-                format_into(&mut text, format_args!("#[cfg(unix)] pub fn f_{i}(x: u64, y: u64) -> u64 {{ x + y }}\n"));
+                format_into(&mut text, format_args!("#[cfg(unix)] pub fn f_{i}(x: u64, y: u64) -> u64 {{ x + y }}\n"), alloc);
             }
         };
         let outline = blaze_zir::file_items::outline(text.as_str(), Edition::E2021, src_erased.handle());

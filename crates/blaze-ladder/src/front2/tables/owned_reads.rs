@@ -514,13 +514,13 @@ mod mod_bloom_tests {
                 rec.leave();
             }
             {
-                rec.record_read::<1>(read, Some((module, u128::MAX)));
+                rec.record_read::<1>(read, Some((module, u128::MAX)), alloc);
             }
             let mut bloom = None;
             crate::must_ok(rec.mod_blooms_of(owner, &mut |m, bits| bloom = Some((m, bits))), "repeat fits");
             assert_eq!(bloom, Some((module, u128::MAX)));
             {
-                rec.record_read::<1>(TableRead::Text { key: module }, None);
+                rec.record_read::<1>(TableRead::Text { key: module }, None, alloc);
             }
             rec.restart(owner);
             assert!(matches!(rec.reads_of(owner, &mut |_| {}), Err(OwnedError::Reads(_))));
@@ -547,13 +547,13 @@ mod mod_bloom_tests {
         rec.leave();
 
         let mut outer_blooms = Covariant::new(Vec::new(), alloc);
-        crate::must_ok(rec.mod_blooms_of(outer, &mut |m, b| { outer_blooms.push((m, b)) }), "outer blooms");
+        crate::must_ok(rec.mod_blooms_of(outer, &mut |m, b| { outer_blooms.push((m, b), alloc) }), "outer blooms");
         assert_eq!(outer_blooms.len(), 2);
         assert_eq!(outer_blooms[0], (m1, name_bloom_bits(Namespace::Types, "OuterOnly")));
         assert_eq!(outer_blooms[1], (m2, name_bloom_bits(Namespace::Types, "Foo")));
 
         let mut inner_blooms = Covariant::new(Vec::new(), alloc);
-        crate::must_ok(rec.mod_blooms_of(inner, &mut |m, b| { inner_blooms.push((m, b)) }), "inner blooms");
+        crate::must_ok(rec.mod_blooms_of(inner, &mut |m, b| { inner_blooms.push((m, b), alloc) }), "inner blooms");
         assert_eq!(inner_blooms.len(), 1);
         assert_eq!(
             inner_blooms[0],
@@ -569,8 +569,8 @@ mod mod_bloom_tests {
         planted.leave();
         let mut p_outer = Covariant::new(Vec::new(), alloc);
         let mut p_inner = Covariant::new(Vec::new(), alloc);
-        crate::must_ok(planted.mod_blooms_of(outer, &mut |m, b| { p_outer.push((m, b)) }), "planted outer");
-        crate::must_ok(planted.mod_blooms_of(inner, &mut |m, b| { p_inner.push((m, b)) }), "planted inner");
+        crate::must_ok(planted.mod_blooms_of(outer, &mut |m, b| { p_outer.push((m, b), alloc) }), "planted outer");
+        crate::must_ok(planted.mod_blooms_of(inner, &mut |m, b| { p_inner.push((m, b), alloc) }), "planted inner");
         assert_eq!(p_outer.as_slice(), &[(m1, name_bloom_bits(Namespace::Values, "bar"))]);
         assert!(p_inner.is_empty());
     }

@@ -41,14 +41,14 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
         if let Some(f) = r.store.fns.get(&key) {
             for &(idx, view) in &f.param_views {
                 if !view.is_whole() {
-                    { let alloc = out.get().1; out.push((k, idx, view)) };
+                    { let alloc = out.get().1; out.push((k, idx, view), alloc) };
                 }
             }
         }
         if key == owner { continue; }
         if let Some(method) = super::inferable_receiver(r.names, r.store, key)? {
             if !work.0.iter().any(|&(existing, _, _)| existing == key) {
-                { work.0.push((key, method.adt, method.whole)) };
+                { work.0.push((key, method.adt, method.whole), alloc) };
             }
         }
     }
@@ -79,7 +79,8 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
                     direct: FieldView::EMPTY,
                     callee_uses: Covariant::new(Vec::new(), alloc),
                     escapes_whole: true,
-                });
+                },
+                alloc);
             }
             continue;
         };
@@ -93,7 +94,8 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
                     direct: FieldView::EMPTY,
                     callee_uses: Covariant::new(Vec::new(), alloc),
                     escapes_whole: true,
-                });
+                },
+                alloc);
             }
             continue;
         };
@@ -106,7 +108,8 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
                     direct: FieldView::EMPTY,
                     callee_uses: Covariant::new(Vec::new(), alloc),
                     escapes_whole: true,
-                });
+                },
+                alloc);
             }
             continue;
         };
@@ -118,7 +121,8 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
                     direct: FieldView::EMPTY,
                     callee_uses: Covariant::new(Vec::new(), alloc),
                     escapes_whole: true,
-                });
+                },
+                alloc);
             }
             continue;
         }
@@ -135,7 +139,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
                         && work.0.len() < MAX_INFER_METHODS
                         && !work.0.iter().any(|&(wk, _, _)| wk == callee_k)
                     {
-                        { work.0.push((callee_k, next.adt, next.whole)) };
+                        { work.0.push((callee_k, next.adt, next.whole), alloc) };
                     }
                 }
             }
@@ -146,19 +150,20 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
                 key: method_key,
                 whole,
                 direct: inf.direct,
-                callee_uses: Covariant::new(Vec::from_slice(inf.callee_uses.as_slice()), alloc),
+                callee_uses: Covariant::new(Vec::from_slice(inf.callee_uses.as_slice(), alloc), alloc),
                 escapes_whole: inf.escapes_whole,
-            });
+            },
+            alloc);
         }
     }
 
     // 3. Deterministic Kleene fixed-point over collected method summaries.
     let summaries = summaries.0.as_slice();
     let n = summaries.len();
-    let mut views = { guard(Vec::with_capacity(n), alloc) };
+    let mut views = { guard(Vec::with_capacity(n, alloc), alloc) };
     for s in summaries {
         let init = if s.escapes_whole { s.whole } else { s.direct };
-        { views.0.push(init) };
+        { views.0.push(init, alloc) };
     }
     let views = views.0.as_mut_slice();
 
@@ -203,7 +208,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     for &(root_k, _, _) in work.0.iter().take(root_count) {
         if let Some((_, &v)) = summaries.iter().zip(views.iter()).find(|(s, _)| s.key == root_k) {
             if !v.is_whole() {
-                { let alloc = out.get().1; out.push((root_k.0, 0, v)) };
+                { let alloc = out.get().1; out.push((root_k.0, 0, v), alloc) };
             }
         }
     }

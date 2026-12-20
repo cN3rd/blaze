@@ -3885,7 +3885,7 @@ mod read_id_tests {
         use blaze_own::DropWith;
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let file = crate::must_ok(blaze_zir::ZirFile::parse("fn mapped() {}"), "parse mapped function");
+            let file = crate::must_ok(blaze_zir::ZirFile::parse("fn mapped() {}", alloc), "parse mapped function");
             let encoded = blaze_format::to_bytes(&file, blaze_format::Own(alloc));
             file.drop_with(alloc);
             let mut words = Covariant::new(CapVec::new(), alloc);
@@ -3929,7 +3929,7 @@ mod read_id_tests {
         let built = crate::must_ok(surface::build_impl_index(krate, &rows, alloc), "build_impl_index");
         let mut row_idx = Covariant::new(CapVec::new(), alloc);
         for (id, r) in (50u8..).zip(&rows) {
-            { row_idx.push((r.impl_, r.header, surface::BucketKey::of(r).hash(), item(id))); }
+            { row_idx.push((r.impl_, r.header, surface::BucketKey::of(r).hash(), item(id)), alloc); }
         }
         let raw = framed_with_rows(&built, &row_idx, Global);
 
@@ -4222,9 +4222,9 @@ mod read_id_tests {
         let rows_of = |names: &'static blaze_scope::resolve::Names<'static>| {
             let encoded = crate::must_ok(encode_for(names.crates()[0], false, alloc), "encode impl rows");
             let items = crate::must_ok(ItemsRecord::open(aligned(&encoded, bump), alloc), "open impl rows");
-            let mut rows = { Covariant::new(CapVec::with_capacity(items.impls()), alloc) };
+            let mut rows = { Covariant::new(CapVec::with_capacity(items.impls(), alloc), alloc) };
             for i in 0..items.impls() {
-                { rows.push(crate::must_some(crate::must_ok(items.impl_at(i), "read impl"), "impl row")); }
+                { rows.push(crate::must_some(crate::must_ok(items.impl_at(i), "read impl"), "impl row"), alloc); }
             }
             rows
         };
@@ -4265,7 +4265,7 @@ mod read_id_tests {
         let mut changed_mods = Covariant::new(CapVec::new(), alloc);
         for r in rows_v2.iter() {
             if idx_v1.binary_search_by_key(&r.key, |entry| entry.0).is_err() {
-                { changed_mods.push(r.module); }
+                { changed_mods.push(r.module, alloc); }
             }
         }
         changed_mods.sort_unstable();

@@ -2084,7 +2084,7 @@ mod entry_tests {
             OptRecordAbiOpts::for_machine_fast(machine), alloc,
         ), "direct selector emits the vector-predicate function");
         assert_eq!(attempt, Some(DirectIselAttempt::Hit));
-        assert!(!crate::must_ok(read_record(&record, alloc), "sealed AArch64 record").code().is_empty());
+        assert!(!crate::must_ok(read_record(&record), "sealed AArch64 record").code().is_empty());
     }
 
     #[test]

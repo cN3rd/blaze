@@ -6586,7 +6586,7 @@ mod field_row_tests {
         {
             field_row(t.view(), ty, &Toy, col, lifetimes, |region| {
                 {
-                    out.push(region);
+                    out.push(region, alloc);
                 }
             },
             alloc)?;

@@ -75,7 +75,7 @@ impl<'a, P: FrontEnd> Over<'a, P> {
             Ok(made) => {
                 let alloc = entry.get().1;
                 {
-                    entry.extend_from_slice(&made);
+                    entry.extend_from_slice(&made, alloc);
                 }
                 Ok(())
             }

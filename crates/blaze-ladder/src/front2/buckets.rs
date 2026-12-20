@@ -3181,8 +3181,8 @@ mod discipline_bucket_tests {
         let unknown = LibKey(ContentId([3; 32]));
         let mut ix = BucketIndex::empty_in(a());
         { let alloc = a();
-            ix.krates.insert(local, 1);
-            ix.krates.insert(remote, 0);
+            ix.krates.insert(local, 1, alloc);
+            ix.krates.insert(remote, 0, alloc);
         }
         for key in [local, remote, unknown] {
             ix.put(key, Filed::Trait(t, Some(s), true), false);

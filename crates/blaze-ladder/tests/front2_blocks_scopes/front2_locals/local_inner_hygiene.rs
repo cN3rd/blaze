@@ -339,14 +339,14 @@ fn build_records() -> (&'static Names<'static>, &'static Records<'static>) {
         for c in names.crates() {
             let mut files = Covariant::new(Vec::new(), g);
             for f in c.files.iter() {
-                files.push((&*bump.alloc_str(f.package.as_str()), f.text));
+                files.push((&*bump.alloc_str(f.package.as_str()), f.text), alloc);
             }
             let mut expansions = Covariant::new(Vec::new(), g);
             for (call, e) in c.expansions.iter() {
                 if let Some(m) = e.made {
                     let text: &'static str = bump.alloc_str(m.text);
                     let origins = m.origins.ok().map(|b| &*bump.alloc_slice_copy(b));
-                    expansions.push((*call, (text, origins)));
+                    expansions.push((*call, (text, origins)), alloc);
                 }
             }
             kept.push(CrateRecords {
@@ -354,9 +354,10 @@ fn build_records() -> (&'static Names<'static>, &'static Records<'static>) {
                 items: aligned(&items_record::encode(c, g).unwrap_or_else(|e| panic!("items record of `{}`: {e:?}", c.name)), bump),
                 files: bump.alloc_slice_copy(&files),
                 expansions: bump.alloc_slice_copy(&expansions),
-            });
-            keys.push(c.key);
-            crate_names.push(c.name);
+            },
+            alloc);
+            keys.push(c.key, alloc);
+            crate_names.push(c.name, alloc);
         }
     }
     let crate_names: &'static [&'static str] = bump.alloc_slice_copy(&crate_names);
@@ -418,7 +419,7 @@ fn issues(out: &BodyOut<'_>) -> Covariant<'static, Vec<Covariant<'static, String
     let mut rows = Covariant::new(Vec::new(), g);
     { let alloc = g;
         for s in out.said.iter() {
-            rows.push(format_covariant(g, format_args!("{:?}: {}", s.what, s.words.as_str())));
+            rows.push(format_covariant(g, format_args!("{:?}: {}", s.what, s.words.as_str())), alloc);
         }
     }
     rows
@@ -511,7 +512,7 @@ fn local_inner_macros_token_hygiene_positives_and_negative_controls() {
             if matches!(view.expr(id), Ok(blaze_zir::body::Expr::Lit(blaze_zir::body::Lit::Str))) {
                 let r = crate::must_ok(view.expr_range(id), "expr range");
                 {
-                    lits.push(crate::must_ok(view.text_at(r), "str lit text"));
+                    lits.push(crate::must_ok(view.text_at(r), "str lit text"), alloc);
                 }
             }
         }

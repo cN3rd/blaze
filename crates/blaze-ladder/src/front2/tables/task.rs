@@ -2101,7 +2101,7 @@ fn record_body_as<'n, 'w>(
             Coverage::RootOnly => {
                 let mut check = check;
                 let mut one = Covariant::new(CapVec::new(), alloc);
-                { one.push(Reached { listed: root, within: None, got: check(&mut *world, body) }) };
+                { one.push(Reached { listed: root, within: None, got: check(&mut *world, body) }, alloc) };
                 one
             }
         }
@@ -4518,7 +4518,7 @@ pub fn body_4(x: u8) -> u8 {
             assert!(obs_ext.error.borrow().is_none());
             let (batch, tally) = crate::must_ok(rec_ext.take_item(), "take_item");
             total_ext_offers += tally.offered;
-            { let alloc = all_ext_reads.get().1; all_ext_reads.extend_from_slice(&batch) };
+            { let alloc = all_ext_reads.get().1; all_ext_reads.extend_from_slice(&batch, alloc) };
             if item_idx == 0 {
                 assert_eq!(tally.offered, 7, "item 0 offers each of 5 cells + 2 bindings once");
             } else {
