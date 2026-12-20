@@ -13291,16 +13291,12 @@ pub extern "C" fn main() -> i32 {
                 make_instance(&mut lazy, &mut typing, &mut state, &mut checks, tabled, walk.name(row), &mut entry)
                     .unwrap_or_else(|e| panic!("make_instance row {row}: {e}"));
                 if row == 0 {
-                    {
-                        main_entry_bytes.extend_from_slice(entry.as_slice(), alloc);
-                    }
+                    main_entry_bytes.extend_from_slice(entry.as_slice(), alloc);
                 }
                 if let Some(fi) = crate::seam::FrontEnd::fn_index(&lazy, tabled) {
                     let path = std::string::String::from(crate::seam::FrontEnd::function(&lazy, fi).path);
                     let leaf = path.rsplit("::").next().unwrap_or(path.as_str()).to_owned();
-                    {
-                        *counts_by_path.entry(leaf, alloc).or_insert(0) += 1;
-                    }
+                    *counts_by_path.entry(leaf, alloc).or_insert(0) += 1;
                 }
                 let view = crate::must_ok(EntryView::read(entry.as_slice()), "EntryView");
                 let declared = crate::must_ok(declared_instances(&view, alloc), "each_declared");

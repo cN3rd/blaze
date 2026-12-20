@@ -3729,9 +3729,9 @@ mod tests {
             assert_eq!(fast.opened().items.crates, 0, "no ItemsRecord decoded for proc_macro");
             assert!(NamesSource::binds(&*fast, root0, Namespace::Types, "Alpha"));
             let names = crate::must_some(fast.names_of(0), "first names view");
-            assert!(core::ptr::eq(names, crate::must_some(fast.names_for_key(root0), "same names view")));
+            assert!(core::ptr::eq(names, &*crate::must_some(fast.names_for_key(root0), "same names view")));
             let scope = crate::must_some(fast.scope_of(root0), "first module view");
-            assert!(core::ptr::eq(scope, crate::must_some(fast.scope_of(root0), "same module view")));
+            assert!(core::ptr::eq(scope, &*crate::must_some(fast.scope_of(root0), "same module view")));
             assert_eq!(fast.opened().names, Decoded { crates: 1, bytes: n0.len() });
             assert_eq!(fast_load.names_calls.get(), 0, "names_verified fast-path must not call Load::names");
             assert!(fast_log.errors().is_empty(), "zero source errors on fast path");

@@ -521,8 +521,8 @@ fn checked_scopes_partition_one_cache_and_track_impl_edits() {
         let app = body(0);
         let core_body = body(core_at);
         assert!(core::ptr::eq(
-            crate::must_some(app.obligation_cache(), "app cache"),
-            crate::must_some(core_body.obligation_cache(), "core cache"),
+            &*crate::must_some(app.obligation_cache(), "app cache"),
+            &*crate::must_some(core_body.obligation_cache(), "core cache"),
         ));
         let app_scope = crate::must_some(app.impl_scope_fingerprint(), "app snapshot");
         let core_scope = crate::must_some(core_body.impl_scope_fingerprint(), "core snapshot");

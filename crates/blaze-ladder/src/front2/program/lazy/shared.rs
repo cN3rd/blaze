@@ -2674,7 +2674,7 @@ mod tests {
         assert_eq!(stats.head_puts, 1);
 
         let resident = crate::must_some(shared.resident_head(target), "resident after claim");
-        assert!(core::ptr::eq(plans, crate::must_some(resident.imports, "resident plans")));
+        assert!(core::ptr::eq(plans, &*crate::must_some(resident.imports, "resident plans")));
         let capped = SharedLazyFront::with_caps_in(alloc, 0, 1, 1, 1, 1).with_backing_heads(backing_dyn.clone());
         let HeadGuardOutcome::Hit(uncached) = capped.claim_head_guard_for(target, &key) else {
             panic!("backing read should succeed even when the shard is full");
@@ -2701,7 +2701,7 @@ mod tests {
         assert!(Arc::ptr_eq(&late.bytes, &winner.bytes));
         assert_eq!(late.bytes.as_slice(), b"winner");
         let race_plans = crate::must_some(late.imports, "winner's plans");
-        assert!(core::ptr::eq(race_plans, crate::must_some(winner.imports, "resident plans")));
+        assert!(core::ptr::eq(race_plans, &*crate::must_some(winner.imports, "resident plans")));
         assert!(!core::ptr::eq(race_plans, plans), "separate commands cannot share plans");
     }
 
