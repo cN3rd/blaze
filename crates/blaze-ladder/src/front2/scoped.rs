@@ -287,7 +287,10 @@ where
     }
 }
 
-struct AtOwner<'d, 'n: 'd, S> {
+/// A [`ScopedBy`] attributed to its enclosing library item ([`ScopedBy::with_owner`]).
+/// A named type rather than `impl MacroNames`: it has no destructor, so a borrow of a value
+/// holding it may last as long as `'d` (an opaque type is assumed to drop with `'d` live).
+pub struct AtOwner<'d, 'n, S> {
     scope: ScopedBy<'d, 'n, S>,
     owner: ItemKey,
 }
@@ -295,7 +298,7 @@ struct AtOwner<'d, 'n: 'd, S> {
 impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
     /// Attach the enclosing library item to a signature or a synthetic constant.
     /// A library body's own key takes precedence over this enclosing item.
-    pub fn with_owner(self, owner: ItemKey) -> impl MacroNames<'d> {
+    pub fn with_owner(self, owner: ItemKey) -> AtOwner<'d, 'n, S> {
         AtOwner { scope: self, owner }
     }
 

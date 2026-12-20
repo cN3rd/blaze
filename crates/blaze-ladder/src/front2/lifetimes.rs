@@ -1921,7 +1921,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             let Some(pos) = lt_names.iter().position(|&x| x == h) else {
                 return Ok(None);
             };
-            let Some(&opt_r) = lt_vals.as_slice().get(pos) else {
+            let Some(&opt_r) = lt_vals.get(pos) else {
                 return Ok(None);
             };
             if let Some(r) = opt_r {

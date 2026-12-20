@@ -837,7 +837,7 @@ impl GapWhy<'_> {
     /// Its text, written directly into `out` with zero `Global` allocation (a `Why` by its
     /// `Debug`, a record's as held).
     fn write_into(self, out: &mut RecordBytes<'_>) -> core::fmt::Result {
-        struct BytesWrite<'a, 'b>(&'a mut RecordBytes<'b>);
+        struct BytesWrite<'a, 'b: 'a>(&'a mut RecordBytes<'b>);
         impl core::fmt::Write for BytesWrite<'_, '_> {
             fn write_str(&mut self, s: &str) -> core::fmt::Result {
                 self.0.extend_from_slice(s.as_bytes());
@@ -2056,7 +2056,7 @@ fn validate_signature_columns(head: &FnHead<'_>, tys: PTys<'_>) -> Result<(), E>
 }
 
 /// The writer: the record's term table (first-use order) and the head's fields after it.
-struct Out<'s, 'b, 't, 'o> {
+struct Out<'s, 'b: 's, 't, 'o> {
     tys: PTys<'t>,
     /// Whether region bytes are written (the record, the regions digest) or left out (the
     /// erased digest): the regions section and an outlives clause's regions alike.
