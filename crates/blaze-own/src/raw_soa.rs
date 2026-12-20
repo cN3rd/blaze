@@ -754,7 +754,7 @@ impl<C: Columns> crate::cap::Soa<C> {
             self.truncate(new_len);
             return Ok(());
         }
-        self.try_reserve(new_len - cur)?;
+        self.try_reserve(new_len - cur, alloc)?;
         // SAFETY: reserve ensured capacity for new_len rows. Copy columns cannot drop or panic.
         unsafe {
             C::fill(row, self.raw.cols(), cur, new_len);
@@ -768,7 +768,7 @@ impl<C: Columns> crate::cap::Soa<C> {
     where
         C: Copy,
     {
-        if let Err(error) = self.try_resize(new_len, row) {
+        if let Err(error) = self.try_resize(new_len, row, alloc) {
             fail_in(error, &alloc);
         }
     }
@@ -786,9 +786,9 @@ impl<C: Columns> crate::cap::Soa<C> {
         if len == 0 {
             return;
         }
-        let mut kept = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut kept = LinearGuard::new(CompactVec::with_capacity(len, alloc), |v| v.drop_with(alloc));
         for row in 0..len {
-            kept.push(keep(self, row));
+            kept.push(keep(self, row), alloc);
         }
         self.raw.retain_with_flags(kept.as_slice());
     }
@@ -805,14 +805,14 @@ impl<C: Columns> crate::cap::Soa<C> {
             return;
         }
         let raw_alloc = &alloc;
-        let mut keyed = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut keyed = LinearGuard::new(CompactVec::with_capacity(len, alloc), |v| v.drop_with(alloc));
         for row in 0..len {
-            keyed.push((key(self, row), row));
+            keyed.push((key(self, row), row), alloc);
         }
         keyed.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-        let mut order = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(CompactVec::with_capacity(len, alloc), |v| v.drop_with(alloc));
         for &(_, row) in keyed.as_slice() {
-            order.push(row);
+            order.push(row, alloc);
         }
         drop(keyed);
         let layout = scratch_layout::<C>(len);
@@ -898,7 +898,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
     #[inline]
     fn from_elem_in<A: Allocator>(alloc: &BrandedAlloc<'id, A>, row: C, len: usize) -> Self {
         let erased = Erased::new(alloc.alloc());
-        { let alloc = erased.handle(); Self::from_elem(row, len) }
+        { let alloc = erased.handle(); Self::from_elem(row, len, alloc) }
     }
 
     #[inline]
@@ -920,7 +920,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
         row: C,
     ) {
         let erased = Erased::new(alloc.alloc());
-        { let alloc = erased.handle(); self.resize(new_len, row); }
+        { let alloc = erased.handle(); self.resize(new_len, row, alloc); }
     }
 
     #[inline]
@@ -931,6 +931,6 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
         row: C,
     ) -> Result<(), AllocFailure> {
         let erased = Erased::new(alloc.alloc());
-        { let alloc = erased.handle(); self.try_resize(new_len, row) }
+        { let alloc = erased.handle(); self.try_resize(new_len, row, alloc) }
     }
 }

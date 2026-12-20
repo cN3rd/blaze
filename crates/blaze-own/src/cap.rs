@@ -112,7 +112,7 @@ macro_rules! impl_container_drop {
             #[inline]
             #[blaze::consumes]
             fn drop_with(self, cx: Alloc<'a>) {
-                { let alloc = cx; self.free() }
+                { let alloc = cx; self.free(alloc) }
             }
         }
 
@@ -215,7 +215,7 @@ impl BitCol {
 
     #[track_caller]
     pub fn with_capacity(bits: usize, alloc: Alloc<'_>) -> Self {
-        match Self::try_with_capacity(bits) {
+        match Self::try_with_capacity(bits, alloc) {
             Ok(col) => col,
             Err(failure) => fail_in(failure, &alloc),
         }
@@ -291,7 +291,7 @@ impl BitCol {
     #[inline]
     #[track_caller]
     pub fn push(#[blaze::consumes] &mut self, val: bool, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_push(val) {
+        if let Err(failure) = self.try_push(val, alloc) {
             fail_in(failure, &alloc);
         }
     }
@@ -310,7 +310,7 @@ impl BitCol {
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_reserve(additional) {
+        if let Err(failure) = self.try_reserve(additional, alloc) {
             fail_in(failure, &alloc);
         }
     }
@@ -382,7 +382,7 @@ impl BitCol {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { tags } = self;
-        tags.free();
+        tags.free(alloc);
     }
 }
 
@@ -443,7 +443,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
     fn try_with_capacity_for(tags: usize, what: &'static str, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
         packed_col_len(what, 0, tags)?;
-        let words = CompactVec::try_with_capacity(groups_for(tags, Self::TAGS_PER_WORD))?;
+        let words = CompactVec::try_with_capacity(groups_for(tags, Self::TAGS_PER_WORD), alloc)?;
         Ok(Self { words, len: 0 })
     }
 
@@ -453,7 +453,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
 
     #[track_caller]
     pub fn with_capacity(tags: usize, alloc: Alloc<'_>) -> Self {
-        match Self::try_with_capacity(tags) {
+        match Self::try_with_capacity(tags, alloc) {
             Ok(col) => col,
             Err(failure) => fail_in(failure, &alloc),
         }
@@ -515,7 +515,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
         let i = self.len();
         let lane = i % Self::TAGS_PER_WORD;
         if lane == 0 {
-            self.words.try_push(u64::from(tag)).map_err(|refused| refused.why)?;
+            self.words.try_push(u64::from(tag), alloc).map_err(|refused| refused.why)?;
         } else {
             self.set_in_bounds(i, tag);
         }
@@ -534,7 +534,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
     #[inline]
     #[track_caller]
     pub fn push(#[blaze::consumes] &mut self, tag: u8, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_push(tag) {
+        if let Err(failure) = self.try_push(tag, alloc) {
             fail_in(failure, &alloc);
         }
     }
@@ -553,7 +553,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
         let len = Cast::<u32, usize>::widen(packed_col_len(what, self.len, additional)?);
         let words = groups_for(len, Self::TAGS_PER_WORD);
         let additional_words = words - self.words.len();
-        self.words.try_reserve(additional_words)
+        self.words.try_reserve(additional_words, alloc)
     }
 
     #[inline]
@@ -565,7 +565,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_reserve(additional) {
+        if let Err(failure) = self.try_reserve(additional, alloc) {
             fail_in(failure, &alloc);
         }
     }
@@ -608,7 +608,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { words, .. } = self;
-        words.free();
+        words.free(alloc);
     }
 }
 
@@ -700,10 +700,10 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         let mut vec = Self::new();
-        match vec.try_reserve_exact(capacity) {
+        match vec.try_reserve_exact(capacity, alloc) {
             Ok(()) => Ok(vec),
             Err(failure) => {
-                vec.free();
+                vec.free(alloc);
                 Err(failure)
             }
         }
@@ -714,8 +714,8 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
         let mut vec = Self::new();
-        if let Err(failure) = vec.try_reserve_exact(capacity) {
-            vec.free();
+        if let Err(failure) = vec.try_reserve_exact(capacity, alloc) {
+            vec.free(alloc);
             fail_in(failure, &alloc);
         }
         vec
@@ -882,7 +882,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     #[inline]
     #[track_caller]
     pub fn reserve(#[blaze::consumes] &mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_reserve(additional) {
+        if let Err(failure) = self.try_reserve(additional, alloc) {
             fail_in(failure, &alloc);
         }
     }
@@ -901,7 +901,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     #[inline]
     #[track_caller]
     pub fn reserve_exact(#[blaze::consumes] &mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_reserve_exact(additional) {
+        if let Err(failure) = self.try_reserve_exact(additional, alloc) {
             fail_in(failure, &alloc);
         }
     }
@@ -926,7 +926,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     #[inline]
     pub fn try_push(#[blaze::consumes] &mut self, #[blaze::consumes] value: T, alloc: Alloc<'_>) -> Result<(), Refused<T>> {
         if self.raw.len() == self.raw.capacity() {
-            if let Err(why) = self.try_reserve(1) {
+            if let Err(why) = self.try_reserve(1, alloc) {
                 return Err(Refused { value, why });
             }
         }
@@ -939,7 +939,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     #[inline]
     #[track_caller]
     pub fn push(#[blaze::consumes] &mut self, #[blaze::consumes] value: T, alloc: Alloc<'_>) {
-        if let Err(refused) = self.try_push(value) {
+        if let Err(refused) = self.try_push(value, alloc) {
             fail_in(refused.why, &alloc);
         }
     }
@@ -953,7 +953,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
         if other.is_empty() {
             return Ok(());
         }
-        self.try_reserve(other.len())?;
+        self.try_reserve(other.len(), alloc)?;
         // SAFETY: `try_reserve` guaranteed room for `other.len()` elements.
         unsafe { self.raw.extend_from_slice_unchecked(other) };
         Ok(())
@@ -966,7 +966,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     where
         T: Clone,
     {
-        if let Err(failure) = self.try_extend_from_slice(other) {
+        if let Err(failure) = self.try_extend_from_slice(other, alloc) {
             fail_in(failure, &alloc);
         }
     }
@@ -980,10 +980,10 @@ impl<T, I: LenIdx> VecIdx<T, I> {
         let iter = iter.into_iter();
         let (lower, _) = iter.size_hint();
         if lower > 0 {
-            self.try_reserve(lower)?;
+            self.try_reserve(lower, alloc)?;
         }
         for item in iter {
-            self.try_push(item).map_err(|r| r.why)?;
+            self.try_push(item, alloc).map_err(|r| r.why)?;
         }
         Ok(())
     }
@@ -992,7 +992,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     #[inline]
     #[track_caller]
     pub fn extend_from_iter<It: IntoIterator<Item = T>>(&mut self, iter: It, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_extend_from_iter(iter) {
+        if let Err(failure) = self.try_extend_from_iter(iter, alloc) {
             fail_in(failure, &alloc);
         }
     }
@@ -1008,7 +1008,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
             return Ok(());
         }
         let more = new_len - cur;
-        self.try_reserve(more)?;
+        self.try_reserve(more, alloc)?;
         // SAFETY: `try_reserve` guaranteed room for `more` elements.
         unsafe { self.raw.extend_elem_unchecked(value, more) };
         Ok(())
@@ -1021,7 +1021,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     where
         T: Clone,
     {
-        if let Err(failure) = self.try_resize(new_len, value) {
+        if let Err(failure) = self.try_resize(new_len, value, alloc) {
             fail_in(failure, &alloc);
         }
     }
@@ -1035,7 +1035,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
             return Err(Refused { value, why });
         };
         if len == self.raw.capacity() {
-            if let Err(why) = self.try_reserve(1) {
+            if let Err(why) = self.try_reserve(1, alloc) {
                 return Err(Refused { value, why });
             }
         }
@@ -1058,7 +1058,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     #[inline]
     #[track_caller]
     pub fn insert_shift(#[blaze::consumes] &mut self, index: usize, #[blaze::consumes] value: T, alloc: Alloc<'_>) {
-        if let Err(refused) = self.try_insert_shift(index, value) {
+        if let Err(refused) = self.try_insert_shift(index, value, alloc) {
             fail_in(refused.why, &alloc);
         }
     }
@@ -1069,7 +1069,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     where
         T: Clone,
     {
-        Self::try_from_slice(self.as_slice())
+        Self::try_from_slice(self.as_slice(), alloc)
     }
 
     /// [`Self::try_clone_in`], panicking with [`AllocFailure`] on overflow or OOM.
@@ -1079,7 +1079,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     where
         T: Clone,
     {
-        Self::from_slice(self.as_slice())
+        Self::from_slice(self.as_slice(), alloc)
     }
 
     /// Removes and returns the last element, or `None` if empty (needs no allocator).
@@ -1268,7 +1268,7 @@ impl<T, I: LenIdx> VecIdx<MaybeUninit<T>, I> {
         let count = I::from_usize(len).ok_or(AllocFailure::CapacityOverflow {
             what: type_name::<T>(), len: 0, additional: len,
         })?;
-        let mut slots = Self::try_with_capacity(len)?;
+        let mut slots = Self::try_with_capacity(len, alloc)?;
         slots.raw.len = count;
         Ok(slots)
     }
@@ -1394,27 +1394,27 @@ impl<I: LenIdx> StringIdx<I> {
     /// Creates an empty string with room for at least `capacity` bytes.
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { bytes: VecIdx::try_with_capacity(capacity)? })
+        Ok(Self { bytes: VecIdx::try_with_capacity(capacity, alloc)? })
     }
 
     /// [`Self::try_with_capacity`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { bytes: VecIdx::with_capacity(capacity) }
+        Self { bytes: VecIdx::with_capacity(capacity, alloc) }
     }
 
     /// Creates a string holding a copy of `text`.
     #[inline]
     pub fn try_from_str(text: &str, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { bytes: VecIdx::try_from_slice(text.as_bytes())? })
+        Ok(Self { bytes: VecIdx::try_from_slice(text.as_bytes(), alloc)? })
     }
 
     /// [`Self::try_from_str`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
     pub fn from_str(text: &str, alloc: Alloc<'_>) -> Self {
-        Self { bytes: VecIdx::from_slice(text.as_bytes()) }
+        Self { bytes: VecIdx::from_slice(text.as_bytes(), alloc) }
     }
 
     utf8_buffer_methods!();
@@ -1422,34 +1422,34 @@ impl<I: LenIdx> StringIdx<I> {
     /// Reserves room for at least `additional` more bytes.
     #[inline]
     pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        self.bytes.try_reserve(additional)
+        self.bytes.try_reserve(additional, alloc)
     }
 
     /// [`Self::try_reserve`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.bytes.reserve(additional);
+        self.bytes.reserve(additional, alloc);
     }
 
     /// Appends `text` to the end of the string.
     #[inline]
     pub fn try_push_str(&mut self, text: &str, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        self.bytes.try_extend_from_slice(text.as_bytes())
+        self.bytes.try_extend_from_slice(text.as_bytes(), alloc)
     }
 
     /// [`Self::try_push_str`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
     pub fn push_str(&mut self, text: &str, alloc: Alloc<'_>) {
-        self.bytes.extend_from_slice(text.as_bytes());
+        self.bytes.extend_from_slice(text.as_bytes(), alloc);
     }
 
     /// Appends a single Unicode scalar `ch`.
     #[inline]
     pub fn try_push(&mut self, ch: char, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         let mut buf = [0u8; 4];
-        self.try_push_str(ch.encode_utf8(&mut buf))
+        self.try_push_str(ch.encode_utf8(&mut buf), alloc)
     }
 
     /// [`Self::try_push`], panicking with [`AllocFailure`] on overflow or OOM.
@@ -1457,7 +1457,7 @@ impl<I: LenIdx> StringIdx<I> {
     #[track_caller]
     pub fn push(&mut self, ch: char, alloc: Alloc<'_>) {
         let mut buf = [0u8; 4];
-        self.push_str(ch.encode_utf8(&mut buf));
+        self.push_str(ch.encode_utf8(&mut buf), alloc);
     }
 
     /// Truncates the string to `new_len` bytes, panicking if `new_len` is not a char boundary.
@@ -1481,7 +1481,7 @@ impl<I: LenIdx> StringIdx<I> {
     #[inline]
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.into_bytes().free();
+        self.into_bytes().free(alloc);
     }
 
     /// Consumes the string without deallocating (for O(1) bulk-reclaimed bump arenas).
@@ -1808,8 +1808,8 @@ impl<T> RawBuf<T> {
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         let mut buf = Self::new();
-        if let Err(err) = buf.try_reserve_exact(0, capacity) {
-            buf.free();
+        if let Err(err) = buf.try_reserve_exact(0, capacity, alloc) {
+            buf.free(alloc);
             return Err(err);
         }
         Ok(buf)
@@ -1819,7 +1819,7 @@ impl<T> RawBuf<T> {
     #[inline]
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        match Self::try_with_capacity(capacity) {
+        match Self::try_with_capacity(capacity, alloc) {
             Ok(buf) => buf,
             Err(err) => fail_in(err, &alloc),
         }
@@ -1906,14 +1906,14 @@ impl<T> RawBuf<T> {
             return Err(overflow);
         };
         let target = crate::raw::growth_capacity::<T>(self.cap, required);
-        self.grow_to(target, overflow)
+        self.grow_to(target, overflow, alloc)
     }
 
     /// [`Self::try_reserve`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, len: usize, additional: usize, alloc: Alloc<'_>) {
-        if let Err(err) = self.try_reserve(len, additional) {
+        if let Err(err) = self.try_reserve(len, additional, alloc) {
             fail_in(err, &alloc);
         }
     }
@@ -1929,14 +1929,14 @@ impl<T> RawBuf<T> {
         let Some(required) = len.checked_add(additional) else {
             return Err(overflow);
         };
-        self.grow_to(required, overflow)
+        self.grow_to(required, overflow, alloc)
     }
 
     /// [`Self::try_reserve_exact`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
     pub fn reserve_exact(&mut self, len: usize, additional: usize, alloc: Alloc<'_>) {
-        if let Err(err) = self.try_reserve_exact(len, additional) {
+        if let Err(err) = self.try_reserve_exact(len, additional, alloc) {
             fail_in(err, &alloc);
         }
     }
@@ -1975,7 +1975,7 @@ impl<T> RawBuf<T> {
     #[inline]
     #[track_caller]
     pub fn shrink_to(&mut self, cap: usize, alloc: Alloc<'_>) {
-        if let Err(err) = self.try_shrink_to(cap) {
+        if let Err(err) = self.try_shrink_to(cap, alloc) {
             fail_in(err, &alloc);
         }
     }
@@ -2037,8 +2037,8 @@ impl<C: Columns> Soa<C> {
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         let mut soa = Self::new();
-        if let Err(err) = soa.try_reserve_exact(capacity) {
-            soa.free();
+        if let Err(err) = soa.try_reserve_exact(capacity, alloc) {
+            soa.free(alloc);
             return Err(err);
         }
         Ok(soa)
@@ -2048,7 +2048,7 @@ impl<C: Columns> Soa<C> {
     #[inline]
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        match Self::try_with_capacity(capacity) {
+        match Self::try_with_capacity(capacity, alloc) {
             Ok(soa) => soa,
             Err(err) => fail_in(err, &alloc),
         }
@@ -2059,7 +2059,7 @@ impl<C: Columns> Soa<C> {
     where
         C: Copy,
     {
-        let mut soa = Self::try_with_capacity(len)?;
+        let mut soa = Self::try_with_capacity(len, alloc)?;
         if len != 0 {
             let cols = soa.raw.cols();
             // SAFETY: each column has len vacant aligned slots. The sealed tuple
@@ -2115,7 +2115,7 @@ impl<C: Columns> Soa<C> {
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(err) = self.try_reserve(additional) {
+        if let Err(err) = self.try_reserve(additional, alloc) {
             fail_in(err, &alloc);
         }
     }
@@ -2135,7 +2135,7 @@ impl<C: Columns> Soa<C> {
     #[inline]
     #[track_caller]
     pub fn reserve_exact(&mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(err) = self.try_reserve_exact(additional) {
+        if let Err(err) = self.try_reserve_exact(additional, alloc) {
             fail_in(err, &alloc);
         }
     }
@@ -2158,7 +2158,7 @@ impl<C: Columns> Soa<C> {
     #[inline]
     #[track_caller]
     pub fn push(&mut self, row: C, alloc: Alloc<'_>) {
-        if let Err(refused) = self.try_push(row) {
+        if let Err(refused) = self.try_push(row, alloc) {
             fail_in(refused.why, &alloc);
         }
     }
@@ -2185,7 +2185,7 @@ impl<C: Columns> Soa<C> {
     #[inline]
     #[track_caller]
     pub fn insert_shift(&mut self, index: usize, row: C, alloc: Alloc<'_>) {
-        if let Err(refused) = self.try_insert_shift(index, row) {
+        if let Err(refused) = self.try_insert_shift(index, row, alloc) {
             fail_in(refused.why, &alloc);
         }
     }
@@ -2202,7 +2202,7 @@ impl<C: Columns> Soa<C> {
     #[inline]
     #[track_caller]
     pub fn shrink_to(&mut self, min_cap: usize, alloc: Alloc<'_>) {
-        if let Err(err) = self.try_shrink_to(min_cap) {
+        if let Err(err) = self.try_shrink_to(min_cap, alloc) {
             fail_in(err, &alloc);
         }
     }
@@ -2211,7 +2211,7 @@ impl<C: Columns> Soa<C> {
     #[inline]
     #[track_caller]
     pub fn shrink_to_fit(&mut self, alloc: Alloc<'_>) {
-        self.shrink_to(0);
+        self.shrink_to(0, alloc);
     }
 
     /// Clones `self` into a fresh `Soa` backed by `using alloc: Alloc<'_>`.
@@ -2438,8 +2438,8 @@ impl<T> VecDeque<T> {
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         let mut q = Self::new();
-        if let Err(err) = q.try_reserve(capacity) {
-            q.free();
+        if let Err(err) = q.try_reserve(capacity, alloc) {
+            q.free(alloc);
             return Err(err);
         }
         Ok(q)
@@ -2449,7 +2449,7 @@ impl<T> VecDeque<T> {
     #[inline]
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        match Self::try_with_capacity(capacity) {
+        match Self::try_with_capacity(capacity, alloc) {
             Ok(q) => q,
             Err(err) => fail_in(err, &alloc),
         }
@@ -2523,7 +2523,7 @@ impl<T> VecDeque<T> {
         if self.len < self.cap {
             return Ok(());
         }
-        self.try_grow_to(self.len() + 1)
+        self.try_grow_to(self.len() + 1, alloc)
     }
 
     /// Reserves room for at least `additional` more elements.
@@ -2538,14 +2538,14 @@ impl<T> VecDeque<T> {
         if wanted <= self.capacity() {
             return Ok(());
         }
-        self.try_grow_to(wanted)
+        self.try_grow_to(wanted, alloc)
     }
 
     /// [`Self::try_reserve`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(err) = self.try_reserve(additional) {
+        if let Err(err) = self.try_reserve(additional, alloc) {
             fail_in(err, &alloc);
         }
     }
@@ -2566,7 +2566,7 @@ impl<T> VecDeque<T> {
     #[inline]
     #[track_caller]
     pub fn push_back(&mut self, value: T, alloc: Alloc<'_>) {
-        if let Err(refused) = self.try_push_back(value) {
+        if let Err(refused) = self.try_push_back(value, alloc) {
             fail_in(refused.why, &alloc);
         }
     }
@@ -2588,7 +2588,7 @@ impl<T> VecDeque<T> {
     #[inline]
     #[track_caller]
     pub fn push_front(&mut self, value: T, alloc: Alloc<'_>) {
-        if let Err(refused) = self.try_push_front(value) {
+        if let Err(refused) = self.try_push_front(value, alloc) {
             fail_in(refused.why, &alloc);
         }
     }
@@ -2599,10 +2599,10 @@ impl<T> VecDeque<T> {
         let iter = iter.into_iter();
         let (lower, _) = iter.size_hint();
         if lower > 0 {
-            self.try_reserve(lower)?;
+            self.try_reserve(lower, alloc)?;
         }
         for item in iter {
-            self.try_push_back(item).map_err(|r| r.why)?;
+            self.try_push_back(item, alloc).map_err(|r| r.why)?;
         }
         Ok(())
     }
@@ -2611,7 +2611,7 @@ impl<T> VecDeque<T> {
     #[inline]
     #[track_caller]
     pub fn extend(&mut self, iter: impl IntoIterator<Item = T>, alloc: Alloc<'_>) {
-        if let Err(err) = self.try_extend(iter) {
+        if let Err(err) = self.try_extend(iter, alloc) {
             fail_in(err, &alloc);
         }
     }
@@ -3049,7 +3049,7 @@ impl<K: Ord, V> BTreeMap<K, V> {
     #[inline]
     #[track_caller]
     pub fn insert(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Option<V> {
-        match self.try_insert(key, value) {
+        match self.try_insert(key, value, alloc) {
             Ok(old) => old,
             Err(refused) => fail_in(refused.why, &alloc),
         }
@@ -3060,7 +3060,7 @@ impl<K: Ord, V> BTreeMap<K, V> {
     where
         K: Borrow<Q>,
     {
-        self.remove_entry(key).map(|(_, v)| v)
+        self.remove_entry(key, alloc).map(|(_, v)| v)
     }
 
     #[inline]
@@ -3129,17 +3129,17 @@ impl<T> BTreeSet<T> {
 
     #[inline]
     pub fn pop_first(&mut self, alloc: Alloc<'_>) -> Option<T> {
-        self.map.pop_first().map(|(k, ())| k)
+        self.map.pop_first(alloc).map(|(k, ())| k)
     }
 
     #[inline]
     pub fn pop_last(&mut self, alloc: Alloc<'_>) -> Option<T> {
-        self.map.pop_last().map(|(k, ())| k)
+        self.map.pop_last(alloc).map(|(k, ())| k)
     }
 
     #[inline]
     pub fn clear(&mut self, alloc: Alloc<'_>) {
-        self.map.clear();
+        self.map.clear(alloc);
     }
 
     #[inline]
@@ -3163,7 +3163,7 @@ impl<T> BTreeSet<T> {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { map } = self;
-        map.free();
+        map.free(alloc);
     }
 
     #[inline]
@@ -3193,7 +3193,7 @@ impl<T: Ord> BTreeSet<T> {
 
     #[inline]
     pub fn try_insert(&mut self, value: T, alloc: Alloc<'_>) -> Result<bool, Refused<T>> {
-        match self.map.try_insert(value, ()) {
+        match self.map.try_insert(value, (), alloc) {
             Ok(prev) => Ok(prev.is_none()),
             Err(Refused { value: (v, ()), why }) => Err(Refused { value: v, why }),
         }
@@ -3202,7 +3202,7 @@ impl<T: Ord> BTreeSet<T> {
     #[inline]
     #[track_caller]
     pub fn insert(&mut self, value: T, alloc: Alloc<'_>) -> bool {
-        match self.try_insert(value) {
+        match self.try_insert(value, alloc) {
             Ok(added) => added,
             Err(refused) => fail_in(refused.why, &alloc),
         }
@@ -3213,7 +3213,7 @@ impl<T: Ord> BTreeSet<T> {
     where
         T: Borrow<Q>,
     {
-        self.map.remove(value).is_some()
+        self.map.remove(value, alloc).is_some()
     }
 
     #[inline]
@@ -3221,12 +3221,12 @@ impl<T: Ord> BTreeSet<T> {
     where
         T: Borrow<Q>,
     {
-        self.map.remove_entry(value).map(|(k, ())| k)
+        self.map.remove_entry(value, alloc).map(|(k, ())| k)
     }
 
     #[inline]
     pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool, alloc: Alloc<'_>) {
-        self.map.retain(|k, ()| keep(k));
+        self.map.retain(|k, ()| keep(k), alloc);
     }
 }
 
@@ -3287,7 +3287,7 @@ impl<T> Arc<T> {
     #[inline]
     #[track_caller]
     pub fn new(value: T, alloc: Alloc<'_>) -> Self {
-        match Self::try_new(value) {
+        match Self::try_new(value, alloc) {
             Ok(arc) => arc,
             Err(refused) => fail_in(refused.why, &alloc),
         }
@@ -3339,7 +3339,7 @@ impl<T> Arc<T> {
         // SAFETY: `self.ptr` points to a live `ArcInner<T>`; projecting only `strong` avoids
         // creating an intermediate `&T` covering `value` when already uniquely owned.
         if unsafe { &*(&raw const (*self.ptr.as_ptr()).strong) }.load(Acquire) != 1 {
-            let Self { ptr: new_ptr, _owns } = Self::new((**self).clone());
+            let Self { ptr: new_ptr, _owns } = Self::new((**self).clone(), alloc);
             let old_ptr = mem::replace(&mut self.ptr, new_ptr);
             // SAFETY: `old_ptr` was allocated in `alloc` and we owned one strong count.
             unsafe { release_arc(old_ptr, Some(&alloc)) };
@@ -3509,7 +3509,7 @@ impl<T> Rc<T> {
     #[inline]
     #[track_caller]
     pub fn new(value: T, alloc: Alloc<'_>) -> Self {
-        match Self::try_new(value) {
+        match Self::try_new(value, alloc) {
             Ok(rc) => rc,
             Err(refused) => fail_in(refused.why, &alloc),
         }
@@ -3560,7 +3560,7 @@ impl<T> Rc<T> {
         // SAFETY: `self.ptr` points to a live `RcInner<T>`; projecting only `strong` avoids
         // creating an intermediate `&T` covering `value` when already uniquely owned.
         if unsafe { &*(&raw const (*self.ptr.as_ptr()).strong) }.get() != 1 {
-            let Self { ptr: new_ptr, _owns } = Self::new((**self).clone());
+            let Self { ptr: new_ptr, _owns } = Self::new((**self).clone(), alloc);
             let old_ptr = mem::replace(&mut self.ptr, new_ptr);
             // SAFETY: `old_ptr` was allocated in `alloc` and we owned one strong count.
             unsafe { release_rc(old_ptr, Some(&alloc)) };
@@ -3743,7 +3743,7 @@ impl<H, T> ThinArc<H, T> {
         I: IntoIterator<Item = T>,
         I::IntoIter: ExactSizeIterator,
     {
-        match Self::try_new(header, items) {
+        match Self::try_new(header, items, alloc) {
             Ok(arc) => arc,
             Err(err) => fail_in(err, &alloc),
         }
@@ -3754,7 +3754,7 @@ impl<H, T> ThinArc<H, T> {
     where
         T: Clone,
     {
-        Self::try_new(header, slice.iter().cloned())
+        Self::try_new(header, slice.iter().cloned(), alloc)
     }
 
     /// [`Self::try_from_header_and_slice`], panicking with [`AllocFailure`] on overflow or OOM.
@@ -3939,7 +3939,7 @@ impl ThinStr {
     #[inline]
     #[track_caller]
     pub fn from_str(text: &str, alloc: Alloc<'_>) -> Self {
-        match Self::try_from_str(text) {
+        match Self::try_from_str(text, alloc) {
             Ok(s) => s,
             Err(err) => fail_in(err, &alloc),
         }
@@ -3990,7 +3990,7 @@ impl ThinStr {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { inner } = self;
-        inner.free();
+        inner.free(alloc);
     }
 
     #[inline]
@@ -4170,13 +4170,13 @@ impl<T: Ord> Heap4<T> {
 
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { data: Vec::try_with_capacity(capacity)? })
+        Ok(Self { data: Vec::try_with_capacity(capacity, alloc)? })
     }
 
     #[inline]
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { data: Vec::with_capacity(capacity) }
+        Self { data: Vec::with_capacity(capacity, alloc) }
     }
 
     #[inline(always)]
@@ -4197,13 +4197,13 @@ impl<T: Ord> Heap4<T> {
     #[inline]
     pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
-        self.data.try_reserve(additional)
+        self.data.try_reserve(additional, alloc)
     }
 
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.data.reserve(additional);
+        self.data.reserve(additional, alloc);
     }
 
     #[inline]
@@ -4213,7 +4213,7 @@ impl<T: Ord> Heap4<T> {
 
     #[inline]
     pub fn try_push(&mut self, value: T, alloc: Alloc<'_>) -> Result<(), Refused<T>> {
-        self.data.try_push(value)?;
+        self.data.try_push(value, alloc)?;
         let last = self.data.len() - 1;
         // SAFETY: `last < self.data.len()`.
         unsafe { self.sift_up(last) };
@@ -4223,7 +4223,7 @@ impl<T: Ord> Heap4<T> {
     #[inline]
     #[track_caller]
     pub fn push(&mut self, value: T, alloc: Alloc<'_>) {
-        if let Err(refused) = self.try_push(value) {
+        if let Err(refused) = self.try_push(value, alloc) {
             fail_in(refused.why, &alloc);
         }
     }
@@ -4326,7 +4326,7 @@ impl<T: Ord> Heap4<T> {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { data } = self;
-        data.free();
+        data.free(alloc);
     }
 
     #[inline]
@@ -4371,7 +4371,7 @@ impl<T, const K: usize> Buckets<T, K> {
         for (bucket, item) in pairs {
             guard.push(*bucket, item.clone());
         }
-        Ok(crate::LinearGuard::dismiss(guard).finish())
+        Ok(crate::LinearGuard::dismiss(guard).finish(alloc))
     }
 
     #[track_caller]
@@ -4518,7 +4518,7 @@ impl<T, const K: usize> BucketWriter<T, K> {
         match self.try_finish() {
             Ok(buckets) => buckets,
             Err(writer) => {
-                writer.abort();
+                writer.abort(alloc);
                 panic!("BucketWriter::finish: not all buckets reached their promised count");
             }
         }
@@ -4610,12 +4610,12 @@ impl<K, V> FlatMap<K, V> {
     }
 
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { entries: CompactVec::try_with_capacity(capacity)? })
+        Ok(Self { entries: CompactVec::try_with_capacity(capacity, alloc)? })
     }
 
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { entries: CompactVec::with_capacity(capacity) }
+        Self { entries: CompactVec::with_capacity(capacity, alloc) }
     }
 
     pub fn len(&self) -> usize {
@@ -4680,7 +4680,7 @@ impl<K, V> FlatMap<K, V> {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { entries } = self;
-        entries.free();
+        entries.free(alloc);
     }
 }
 
@@ -4738,13 +4738,13 @@ impl<K: Ord, V> FlatMap<K, V> {
                     .unwrap_or_else(|| out_of_bounds("FlatMap::try_insert", at, len));
                 Ok(Some(mem::replace(&mut entry.1, value)))
             }
-            Err(at) => self.entries.try_insert_shift(at, (key, value)).map(|()| None),
+            Err(at) => self.entries.try_insert_shift(at, (key, value), alloc).map(|()| None),
         }
     }
 
     #[track_caller]
     pub fn insert(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Option<V> {
-        match self.try_insert(key, value) {
+        match self.try_insert(key, value, alloc) {
             Ok(old) => old,
             Err(refused) => fail_in(refused.why, &alloc),
         }
@@ -4796,12 +4796,12 @@ impl<K> FlatSet<K> {
     }
 
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { values: CompactVec::try_with_capacity(capacity)? })
+        Ok(Self { values: CompactVec::try_with_capacity(capacity, alloc)? })
     }
 
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { values: CompactVec::with_capacity(capacity) }
+        Self { values: CompactVec::with_capacity(capacity, alloc) }
     }
 
     pub fn len(&self) -> usize {
@@ -4854,7 +4854,7 @@ impl<K> FlatSet<K> {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { values } = self;
-        values.free();
+        values.free(alloc);
     }
 }
 
@@ -4898,13 +4898,13 @@ impl<K: Ord> FlatSet<K> {
     pub fn try_insert(&mut self, value: K, alloc: Alloc<'_>) -> Result<bool, Refused<K>> {
         match self.find(&value) {
             Ok(_) => Ok(false),
-            Err(at) => self.values.try_insert_shift(at, value).map(|()| true),
+            Err(at) => self.values.try_insert_shift(at, value, alloc).map(|()| true),
         }
     }
 
     #[track_caller]
     pub fn insert(&mut self, value: K, alloc: Alloc<'_>) -> bool {
-        match self.try_insert(value) {
+        match self.try_insert(value, alloc) {
             Ok(inserted) => inserted,
             Err(refused) => fail_in(refused.why, &alloc),
         }
@@ -4994,7 +4994,7 @@ impl<T: Pack, const K: usize> Packed<T, K> {
     #[inline]
     #[track_caller]
     pub fn with_capacity(bytes: usize, values: usize, alloc: Alloc<'_>) -> Self {
-        match Self::try_with_capacity(bytes, values) {
+        match Self::try_with_capacity(bytes, values, alloc) {
             Ok(out) => out,
             Err(err) => fail_in(err, &alloc),
         }
@@ -5055,7 +5055,7 @@ impl<T: Pack, const K: usize> Packed<T, K> {
     #[inline]
     #[track_caller]
     pub fn push(&mut self, value: &T, alloc: Alloc<'_>) {
-        if let Err(err) = self.try_push(value) {
+        if let Err(err) = self.try_push(value, alloc) {
             fail_in(err, &alloc);
         }
     }
@@ -5299,7 +5299,7 @@ impl<T> Appender<'_, T> {
     #[inline]
     #[track_caller]
     pub fn push(&mut self, value: T, alloc: Alloc<'_>) -> usize {
-        match self.try_push(value) {
+        match self.try_push(value, alloc) {
             Ok(i) => i,
             Err(refused) => fail(refused.why),
         }
@@ -5340,16 +5340,16 @@ impl<T> Lists<T> {
     /// Creates an empty list with room for `rows` rows and `items` total elements.
     pub fn try_with_capacity(rows: usize, items: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
-        let items = CompactVec::try_with_capacity(items)?;
+        let items = CompactVec::try_with_capacity(items, alloc)?;
         let guard = crate::LinearGuard::new(items, |items| items.drop_with(alloc));
-        let ends = CompactVec::try_with_capacity(rows)?;
+        let ends = CompactVec::try_with_capacity(rows, alloc)?;
         Ok(Self { items: crate::LinearGuard::dismiss(guard), ends })
     }
 
     /// Creates an empty list with the requested capacity, panicking on overflow or OOM.
     #[track_caller]
     pub fn with_capacity(rows: usize, items: usize, alloc: Alloc<'_>) -> Self {
-        match Self::try_with_capacity(rows, items) {
+        match Self::try_with_capacity(rows, items, alloc) {
             Ok(lists) => lists,
             Err(failure) => fail_in(failure, &alloc),
         }
@@ -5421,10 +5421,10 @@ impl<T> Lists<T> {
         items: impl IntoIterator<Item = T>,
         alloc: Alloc<'_>,
     ) -> Result<usize, AllocFailure> {
-        self.ends.try_reserve(1)?;
+        self.ends.try_reserve(1, alloc)?;
         let row = self.open_row();
-        row.lists.items.try_extend_from_iter(items)?;
-        row.try_finish()
+        row.lists.items.try_extend_from_iter(items, alloc)?;
+        row.try_finish(alloc)
     }
 
     #[track_caller]
@@ -5440,10 +5440,10 @@ impl<T> Lists<T> {
     where
         T: Clone,
     {
-        self.ends.try_reserve(1)?;
+        self.ends.try_reserve(1, alloc)?;
         let mut row = self.open_row();
-        row.try_extend_from_slice(items)?;
-        row.try_finish()
+        row.try_extend_from_slice(items, alloc)?;
+        row.try_finish(alloc)
     }
 
     #[track_caller]
@@ -5544,14 +5544,14 @@ impl<T> OpenRow<'_, T> {
         #[blaze::consumes] item: T,
         alloc: Alloc<'_>,
     ) -> Result<(), Refused<T>> {
-        self.lists.items.try_push(item)
+        self.lists.items.try_push(item, alloc)
     }
 
     #[inline]
     #[track_caller]
     pub fn push(#[blaze::consumes] &mut self, #[blaze::consumes] item: T, alloc: Alloc<'_>)
     {
-        self.lists.items.push(item);
+        self.lists.items.push(item, alloc);
     }
 
     #[inline]
@@ -5559,7 +5559,7 @@ impl<T> OpenRow<'_, T> {
     where
         T: Clone,
     {
-        self.lists.items.try_extend_from_slice(items)
+        self.lists.items.try_extend_from_slice(items, alloc)
     }
 
     #[inline]
@@ -5568,7 +5568,7 @@ impl<T> OpenRow<'_, T> {
     where
         T: Clone,
     {
-        self.lists.items.extend_from_slice(items);
+        self.lists.items.extend_from_slice(items, alloc);
     }
 
     /// Commits the row and returns its index. Rolls it back if publishing the row end fails.
@@ -5577,7 +5577,7 @@ impl<T> OpenRow<'_, T> {
     pub fn try_finish(self, alloc: Alloc<'_>) -> Result<usize, AllocFailure> {
         let row = self.lists.len();
         let end = self.lists.items.raw.len;
-        self.lists.ends.try_push(end).map_err(|refused| refused.why)?;
+        self.lists.ends.try_push(end, alloc).map_err(|refused| refused.why)?;
         Ok(row)
     }
 
@@ -5585,7 +5585,7 @@ impl<T> OpenRow<'_, T> {
     #[track_caller]
     #[blaze::consumes]
     pub fn finish(self, alloc: Alloc<'_>) -> usize {
-        match self.try_finish() {
+        match self.try_finish(alloc) {
             Ok(row) => row,
             Err(failure) => fail_in(failure, &alloc),
         }
@@ -5644,13 +5644,13 @@ impl<'a> ByteCursor<'a> {
     #[inline(always)]
     pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
-        self.vec.try_reserve(additional)
+        self.vec.try_reserve(additional, alloc)
     }
 
     #[inline(always)]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.vec.reserve(additional);
+        self.vec.reserve(additional, alloc);
     }
 
     /// Appends a single byte if at least 1 spare byte is available without allocating.
@@ -5667,13 +5667,13 @@ impl<'a> ByteCursor<'a> {
     /// Appends a single byte, reserving from `using alloc: Alloc<'_>` if needed.
     #[inline(always)]
     pub fn try_push(&mut self, byte: u8, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        self.vec.try_push(byte).map_err(|r| r.why)
+        self.vec.try_push(byte, alloc).map_err(|r| r.why)
     }
 
     #[inline(always)]
     #[track_caller]
     pub fn push(&mut self, byte: u8, alloc: Alloc<'_>) {
-        self.vec.push(byte);
+        self.vec.push(byte, alloc);
     }
 
     /// Appends `bytes` if enough spare capacity is already reserved without allocating.
@@ -5691,13 +5691,13 @@ impl<'a> ByteCursor<'a> {
     #[inline(always)]
     pub fn try_write_slice(&mut self, src: &[u8], alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
-        self.vec.try_extend_from_slice(src)
+        self.vec.try_extend_from_slice(src, alloc)
     }
 
     #[inline(always)]
     #[track_caller]
     pub fn write_slice(&mut self, src: &[u8], alloc: Alloc<'_>) {
-        self.vec.extend_from_slice(src);
+        self.vec.extend_from_slice(src, alloc);
     }
 
     /// Appends `count` copies of `byte`, reserving from `using alloc: Alloc<'_>` if needed.
@@ -5708,7 +5708,7 @@ impl<'a> ByteCursor<'a> {
         let end = len.checked_add(count).ok_or(AllocFailure::CapacityOverflow {
             what: type_name::<u8>(), len, additional: count,
         })?;
-        self.vec.try_resize(end, byte)
+        self.vec.try_resize(end, byte, alloc)
     }
 
     /// Copies an LZ77 back-reference of `match_len` bytes from `self.len() - offset` into spare

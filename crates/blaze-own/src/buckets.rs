@@ -187,7 +187,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
         capacity: usize,
     ) -> Result<Self, AllocFailure> {
         let scratch = Erased::new(arena.inner());
-        let tagged = { let alloc = scratch.handle(); CompactVec::try_with_capacity(capacity) }?;
+        let tagged = { let alloc = scratch.handle(); CompactVec::try_with_capacity(capacity, alloc) }?;
         Ok(Self { tagged, counts: BucketCounts::new(), _brand: PhantomData })
     }
 
@@ -279,13 +279,13 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
         while let Some((bucket, item)) = self.tagged.pop() {
             guard.push(bucket.widen_to::<usize>(), item);
         }
-        Ok(LinearGuard::dismiss(guard).finish())
+        Ok(LinearGuard::dismiss(guard).finish(alloc))
     }
 
     /// [`Self::try_finish`], panicking with the allocation failure on error.
     #[track_caller]
     pub fn finish(self, alloc: Alloc<'_>) -> Buckets<T, K> {
-        match self.try_finish() {
+        match self.try_finish(alloc) {
             Ok(buckets) => buckets,
             Err(failure) => fail_in(failure, &alloc),
         }
