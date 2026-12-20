@@ -750,7 +750,7 @@ impl<'id> VerifyIr<'id> {
         let len = u16::try_from(bytes.len())
             .map_err(|_| VerifyError::NameTooLong { len: bytes.len() })?;
         let offset = u32::try_from(self.names.len()).map_err(|_| VerifyError::AllocFailure)?;
-        ({ let alloc = *alloc.alloc(); self.names.try_extend_from_slice(bytes) })
+        ({ let alloc = *alloc.alloc(); self.names.try_extend_from_slice(bytes, alloc) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok((offset, len))
     }
@@ -811,7 +811,8 @@ impl<'id> VerifyIr<'id> {
                 sort,
                 synthetic,
                 source_var: id,
-            }).map_err(|_| VerifyError::AllocFailure)?;
+            },
+            alloc).map_err(|_| VerifyError::AllocFailure)?;
         }
         Ok(id)
     }
@@ -842,15 +843,15 @@ impl<'id> VerifyIr<'id> {
             .map_err(|_| VerifyError::NameTooLong { len: total_len })?;
         let id = VarId(count);
         { let alloc = *alloc.alloc();
-            self.vars.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
-            self.names.try_reserve(total_len).map_err(|_| VerifyError::AllocFailure)?;
+            self.vars.try_reserve(1, alloc).map_err(|_| VerifyError::AllocFailure)?;
+            self.names.try_reserve(total_len, alloc).map_err(|_| VerifyError::AllocFailure)?;
             for i in 0..base_len {
                 let index = base_start.checked_add(i).ok_or(VerifyError::AllocFailure)?;
                 let b = *self.names.as_slice().get(index).ok_or(VerifyError::AllocFailure)?;
-                self.names.try_push(b).map_err(|_| VerifyError::AllocFailure)?;
+                self.names.try_push(b, alloc).map_err(|_| VerifyError::AllocFailure)?;
             }
-            self.names.try_extend_from_slice(suffix_bytes).map_err(|_| VerifyError::AllocFailure)?;
-            self.names.try_extend_from_slice(digits)
+            self.names.try_extend_from_slice(suffix_bytes, alloc).map_err(|_| VerifyError::AllocFailure)?;
+            self.names.try_extend_from_slice(digits, alloc)
                 .map_err(|_| VerifyError::AllocFailure)?;
             self.vars.try_push(VarInfo {
                 name_offset: offset,
@@ -858,7 +859,8 @@ impl<'id> VerifyIr<'id> {
                 sort,
                 synthetic: true,
                 source_var: base,
-            }).map_err(|_| VerifyError::AllocFailure)?;
+            },
+            alloc).map_err(|_| VerifyError::AllocFailure)?;
         }
         Ok(id)
     }
@@ -877,7 +879,7 @@ impl<'id> VerifyIr<'id> {
         let (name_offset, name_len) = self.intern_name(name, alloc)?;
         let id = FuncSymId(count);
         ({ let alloc = *alloc.alloc();
-            self.funcs.try_push(FuncSymInfo { name_offset, name_len, arity })
+            self.funcs.try_push(FuncSymInfo { name_offset, name_len, arity }, alloc)
         })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok(id)
@@ -922,10 +924,10 @@ impl<'id> VerifyIr<'id> {
         let params_start = u32::try_from(self.contract_params.len())
             .map_err(|_| VerifyError::AllocFailure)?;
         let params_len = u16::try_from(params.len()).map_err(|_| VerifyError::AllocFailure)?;
-        ({ let alloc = *alloc.alloc(); self.contract_params.try_reserve(params.len()) })
+        ({ let alloc = *alloc.alloc(); self.contract_params.try_reserve(params.len(), alloc) })
             .map_err(|_| VerifyError::AllocFailure)?;
         let (name_offset, name_len) = self.intern_name(name, alloc)?;
-        ({ let alloc = *alloc.alloc(); self.contract_params.try_extend_from_slice(params) })
+        ({ let alloc = *alloc.alloc(); self.contract_params.try_extend_from_slice(params, alloc) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok(FnContract {
             name_offset, name_len, mode, params_start, params_len, requires, ensures, body,
@@ -1050,7 +1052,7 @@ impl<'id> VerifyIr<'id> {
     ) -> Result<ExprId, VerifyError> {
         self.check_node_cap()?;
         let id = ExprId(self.expr_count());
-        ({ let alloc = *alloc.alloc(); self.exprs.try_push(node) })
+        ({ let alloc = *alloc.alloc(); self.exprs.try_push(node, alloc) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok(id)
     }
@@ -1169,7 +1171,7 @@ impl<'id> VerifyIr<'id> {
         let start = u32::try_from(self.app_args.len()).map_err(|_| VerifyError::AllocFailure)?;
         // Every cursor into the list, including resumed argument walks, is a u32.
         start.checked_add(u32::from(len)).ok_or(VerifyError::AllocFailure)?;
-        ({ let alloc = *alloc.alloc(); self.app_args.try_extend_from_slice(args) })
+        ({ let alloc = *alloc.alloc(); self.app_args.try_extend_from_slice(args, alloc) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok((start, len))
     }
@@ -1181,7 +1183,7 @@ impl<'id> VerifyIr<'id> {
         alloc: &BrandedAlloc<'id, Alloc<'_>>,
     ) -> Result<ExprId, VerifyError> {
         self.check_node_cap()?;
-        ({ let alloc = *alloc.alloc(); self.exprs.try_reserve(1) })
+        ({ let alloc = *alloc.alloc(); self.exprs.try_reserve(1, alloc) })
             .map_err(|_| VerifyError::AllocFailure)?;
         let (args_start, args_len) = self.store_args(func, args, alloc)?;
         self.push_expr(Expr::App { func, args_start, args_len }, alloc)
@@ -1218,7 +1220,7 @@ impl<'id> VerifyIr<'id> {
     ) -> Result<PredId, VerifyError> {
         self.check_node_cap()?;
         let id = PredId(self.pred_count());
-        ({ let alloc = *alloc.alloc(); self.preds.try_push(node) })
+        ({ let alloc = *alloc.alloc(); self.preds.try_push(node, alloc) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok(id)
     }
@@ -1378,7 +1380,7 @@ impl<'id> VerifyIr<'id> {
     ) -> Result<StmtId, VerifyError> {
         self.check_node_cap()?;
         let id = StmtId(self.stmt_count());
-        ({ let alloc = *alloc.alloc(); self.stmts.try_push(node) })
+        ({ let alloc = *alloc.alloc(); self.stmts.try_push(node, alloc) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok(id)
     }
@@ -1397,7 +1399,7 @@ impl<'id> VerifyIr<'id> {
         }
         let start = u32::try_from(self.stmt_items.len()).map_err(|_| VerifyError::AllocFailure)?;
         let len = u32::try_from(stmts.len()).map_err(|_| VerifyError::AllocFailure)?;
-        ({ let alloc = *alloc.alloc(); self.stmt_items.try_extend_from_slice(stmts) })
+        ({ let alloc = *alloc.alloc(); self.stmt_items.try_extend_from_slice(stmts, alloc) })
             .map_err(|_| VerifyError::AllocFailure)?;
         self.push_stmt(Stmt::Seq { start, len }, alloc)
     }
@@ -1536,7 +1538,7 @@ impl<'id> VerifyIr<'id> {
             self.expr(expr)?;
         }
         self.check_node_cap()?;
-        ({ let alloc = *alloc.alloc(); self.stmts.try_reserve(1) })
+        ({ let alloc = *alloc.alloc(); self.stmts.try_reserve(1, alloc) })
             .map_err(|_| VerifyError::AllocFailure)?;
         let (args_start, args_len) = self.store_args(callee, args, alloc)?;
         self.push_stmt(Stmt::Call {

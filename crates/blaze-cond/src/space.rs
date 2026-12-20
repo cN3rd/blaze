@@ -180,7 +180,7 @@ impl<'a> SpaceBuilder<'a> {
     fn text(&mut self, parts: &[&[u8]], alloc: Alloc<'_>) -> Result<Span, SpaceError> {
         let start = self.pool.len();
         for p in parts {
-            append(&mut self.pool, p)?;
+            append(&mut self.pool, p, alloc)?;
         }
         let end = self.pool.len();
         let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(end)) else {
@@ -190,47 +190,47 @@ impl<'a> SpaceBuilder<'a> {
     }
 
     fn entry(&mut self, parts: NameParts<'_>, kind: VarKind, alloc: Alloc<'_>) -> Result<u32, SpaceError> {
-        let name = self.text(&parts.parts)?;
+        let name = self.text(&parts.parts, alloc)?;
         let at = self.entries.len();
         let Ok(original) = u32::try_from(at) else { return Err(SpaceError::TooManyVars { vars: at }) };
-        append(&mut self.entries, &[Entry { name, kind, original }])?;
+        append(&mut self.entries, &[Entry { name, kind, original }], alloc)?;
         Ok(original)
     }
 
     /// A target and the atoms it sets (every other target atom is unset under it).
     pub fn target(&mut self, arena: Arena<'a>, name: &str, atoms: &[Atom<'_>]) -> Result<(), SpaceError> {
         { let alloc = arena.alloc();
-            let name = self.text(&[name.as_bytes()])?;
+            let name = self.text(&[name.as_bytes()], alloc)?;
             let start = self.target_atoms.len();
             for &atom in atoms {
-                let e = self.entry(NameParts::atom(atom), VarKind::TargetAtom)?;
-                append(&mut self.target_atoms, &[e])?;
+                let e = self.entry(NameParts::atom(atom), VarKind::TargetAtom, alloc)?;
+                append(&mut self.target_atoms, &[e], alloc)?;
             }
             let end = self.target_atoms.len();
             let range = Span { start: start.narrow_or_stop::<u32>(), end: end.narrow_or_stop::<u32>() };
-            append(&mut self.targets, &[(name, range)])?;
+            append(&mut self.targets, &[(name, range)], alloc)?;
         }
         Ok(())
     }
 
     /// A package's feature.
     pub fn feature(&mut self, arena: Arena<'a>, package: &str, feature: &str) -> Result<(), SpaceError> {
-        { let alloc = arena.alloc(); self.entry(NameParts::feature(package, feature), VarKind::Feature).map(|_| ()) }
+        { let alloc = arena.alloc(); self.entry(NameParts::feature(package, feature), VarKind::Feature, alloc).map(|_| ()) }
     }
 
     /// `a` implies `b` (`[features] a = ["b"]`, or `a = ["dep/b"]` across packages); both are
     /// declared as features.
     pub fn implies(&mut self, arena: Arena<'a>, a: (&str, &str), b: (&str, &str)) -> Result<(), SpaceError> {
         { let alloc = arena.alloc();
-            let ea = self.entry(NameParts::feature(a.0, a.1), VarKind::Feature)?;
-            let eb = self.entry(NameParts::feature(b.0, b.1), VarKind::Feature)?;
-            append(&mut self.implications, &[(ea, eb)]).map_err(SpaceError::Alloc)
+            let ea = self.entry(NameParts::feature(a.0, a.1), VarKind::Feature, alloc)?;
+            let eb = self.entry(NameParts::feature(b.0, b.1), VarKind::Feature, alloc)?;
+            append(&mut self.implications, &[(ea, eb)], alloc).map_err(SpaceError::Alloc)
         }
     }
 
     /// A switch of the build: `test`, `debug_assertions`, a `--cfg name` or `--cfg name="v"`.
     pub fn switch(&mut self, arena: Arena<'a>, atom: Atom<'_>) -> Result<(), SpaceError> {
-        { let alloc = arena.alloc(); self.entry(NameParts::atom(atom), VarKind::Switch).map(|_| ()) }
+        { let alloc = arena.alloc(); self.entry(NameParts::atom(atom), VarKind::Switch, alloc).map(|_| ()) }
     }
 
     /// The space: the variables sorted by name, one per distinct name, each keyed. Its tables
@@ -417,7 +417,7 @@ impl Space<'_> {
         {
             for (i, v) in self.vars.iter().enumerate() {
                 if v.kind == VarKind::TargetAtom {
-                    atoms.try_push(i.narrow_or_stop::<u16>()).map_err(|r| CondError::Alloc(r.why))?;
+                    atoms.try_push(i.narrow_or_stop::<u16>(), alloc).map_err(|r| CondError::Alloc(r.why))?;
                 }
             }
         }

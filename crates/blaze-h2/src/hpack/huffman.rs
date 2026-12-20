@@ -144,7 +144,7 @@ pub fn encoded_len(input: &[u8]) -> usize {
 
 /// Appends `input` Huffman-coded to `out`, padded with the leading ones of EOS.
 pub fn encode(input: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-    out.try_reserve(encoded_len(input))?;
+    out.try_reserve(encoded_len(input), alloc)?;
     let mut acc: u64 = 0;
     let mut bits: u32 = 0;
     for &byte in input {
@@ -157,12 +157,12 @@ pub fn encode(input: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), A
         bits += len;
         while bits >= 8 {
             bits -= 8;
-            out.try_extend_from_slice(&[low_byte(acc >> bits)])?;
+            out.try_extend_from_slice(&[low_byte(acc >> bits)], alloc)?;
         }
         acc &= (1u64 << bits) - 1;
     }
     if bits > 0 {
-        out.try_extend_from_slice(&[low_byte((acc << (8 - bits)) | (0xff >> bits))])?;
+        out.try_extend_from_slice(&[low_byte((acc << (8 - bits)) | (0xff >> bits))], alloc)?;
     }
     Ok(())
 }
@@ -212,7 +212,7 @@ pub(super) fn decode_bounded(
             Some((symbol, len)) => {
                 if decoded < budget {
                     let byte = u8::try_from(symbol).map_err(HpackFault::Conversion)?;
-                    out.try_extend_from_slice(&[byte])?;
+                    out.try_extend_from_slice(&[byte], alloc)?;
                 }
                 decoded = decoded.checked_add(1).ok_or(HpackFault::IntegerOverflow)?;
                 bits = bits.checked_sub(len).ok_or(HpackFault::IntegerOverflow)?;

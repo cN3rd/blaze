@@ -670,7 +670,7 @@ pub fn splice_span_edits<A: Allocator + Copy>(
     let owner = Erased::new(alloc);
     let mut hunks = MatchHunks { source: String::new_in(alloc), entries: Vec::new() };
     ({ let alloc = owner.handle();
-        hunks.entries.try_reserve_exact(edits.len().min(INITIAL_EDIT_LIMIT))
+        hunks.entries.try_reserve_exact(edits.len().min(INITIAL_EDIT_LIMIT), alloc)
     })?;
     let mut newlines = src.match_indices('\n').peekable();
     let mut line_start = 0;
@@ -703,7 +703,8 @@ pub fn splice_span_edits<A: Allocator + Copy>(
                     replacement,
                     byte_start,
                     byte_end,
-                })
+                },
+                alloc)
             }).map_err(|r| r.why)?;
             Ok(())
         },
@@ -749,9 +750,9 @@ fn splice_range<'a, A: Allocator + Copy, E>(
     let mut order = scratch(owner.handle());
     if (1..edits.len()).any(|i| key(i - 1) > key(i)) {
         { let alloc = owner.handle();
-            order.try_reserve_exact(edits.len().min(INITIAL_EDIT_LIMIT))?;
+            order.try_reserve_exact(edits.len().min(INITIAL_EDIT_LIMIT), alloc)?;
             for i in 0..edits.len() {
-                order.try_push(i).map_err(|r| r.why)?;
+                order.try_push(i, alloc).map_err(|r| r.why)?;
             }
         }
         order.as_mut_slice().sort_unstable_by_key(|&i| key(i));
@@ -1011,7 +1012,7 @@ fn split_commas<'a>(
         if tok.kind == TokenKind::Comma && angle_depth == 0 {
             return_type = false;
             if i > seg_start {
-                ({ args.try_push(segment(seg_start, i)?) }).map_err(|r| r.why)?;
+                ({ args.try_push(segment(seg_start, i)?, alloc) }).map_err(|r| r.why)?;
             }
             seg_start = i + 1;
         }
@@ -1022,7 +1023,7 @@ fn split_commas<'a>(
         return Err(CodemodError::UnbalancedDelimiters { token_index: end_idx });
     }
     if end_idx > seg_start {
-        ({ args.try_push(segment(seg_start, end_idx)?) }).map_err(|r| r.why)?;
+        ({ args.try_push(segment(seg_start, end_idx)?, alloc) }).map_err(|r| r.why)?;
     }
 
     Ok(args)
@@ -1198,11 +1199,12 @@ fn tokenize_at<'a>(
                 matching_close: usize::MAX,
                 in_attr: is_doc_comment(tok.kind),
                 joint_with_prev,
-            })
+            },
+            alloc)
         }).map_err(|r| r.why)?;
 
         if let Some(expected_close) = close_for_open(tok.kind) {
-            ({ open_stack.try_push((idx, expected_close)) }).map_err(|r| r.why)?;
+            ({ open_stack.try_push((idx, expected_close), alloc) }).map_err(|r| r.why)?;
         } else if is_close_delim(tok.kind) {
             match open_stack.pop() {
                 Some((open_idx, expected)) if expected == tok.kind => {
@@ -1322,7 +1324,7 @@ fn argument_labels<'a>(
     alloc: Alloc<'a>,
 ) -> Result<LinearGuard<Vec<LexTok>, impl FnOnce(Vec<LexTok>) + 'a>, CodemodError> {
     let mut labels = scratch::<LexTok>(alloc);
-    ({ labels.try_resize(tokens.len(), LexTok { is_argument_label: false }) })?;
+    ({ labels.try_resize(tokens.len(), LexTok { is_argument_label: false }, alloc) })?;
     let mut open = 0usize;
     while let Some(&paren) = tokens.get(open) {
         // Matchers and templates can look like calls before macro expansion.
@@ -1565,8 +1567,8 @@ fn with_token_pattern(
                         return Err(CodemodError::InvalidMetavar { byte_offset: cur.start });
                     }
                 }
-                captures.try_push((name, elems.len())).map_err(|r| r.why)?;
-                elems.try_push(PatElem::Capture { slot: 0, kind }).map_err(|r| r.why)?;
+                captures.try_push((name, elems.len()), alloc).map_err(|r| r.why)?;
+                elems.try_push(PatElem::Capture { slot: 0, kind }, alloc).map_err(|r| r.why)?;
                 prev_literal = false;
                 continue;
             }
@@ -1578,7 +1580,8 @@ fn with_token_pattern(
             kind: cur.kind,
             text: tok_str(pattern, cur),
             joint_with_prev,
-        })
+        },
+        alloc)
         .map_err(|r| r.why)?;
         prev_literal = true;
     }
@@ -1619,7 +1622,7 @@ fn with_token_pattern(
             continue;
         }
         if pos < cur.start {
-            template.try_push(TemplatePart::Text(checked_span(replace, pos, cur.start)?)).map_err(|r| r.why)?;
+            template.try_push(TemplatePart::Text(checked_span(replace, pos, cur.start)?), alloc).map_err(|r| r.why)?;
         }
         let part = if let Some((name, _)) = placeholder(replace, rtoks.as_slice(), &mut j)? {
             let invalid = CodemodError::InvalidMetavar { byte_offset: cur.start };
@@ -1633,12 +1636,12 @@ fn with_token_pattern(
         } else {
             TemplatePart::Text("$")
         };
-        template.try_push(part).map_err(|r| r.why)?;
+        template.try_push(part, alloc).map_err(|r| r.why)?;
         pos = rtoks.as_slice().get(j - 1)
             .ok_or(CodemodError::InvalidMetavar { byte_offset: cur.start })?.end;
     }
     if pos < replace.len() {
-        template.try_push(TemplatePart::Text(checked_span(replace, pos, replace.len())?)).map_err(|r| r.why)?;
+        template.try_push(TemplatePart::Text(checked_span(replace, pos, replace.len())?), alloc).map_err(|r| r.why)?;
     }
     // Release parser scratch before tokenizing the file. The visitor only
     // borrows the two remaining buffers, including on error or unwind.
@@ -1834,7 +1837,7 @@ fn find_token_pattern_edits<A: Allocator + Copy>(
             replacement.try_push_str(text)?;
         }
         if src.get(byte_start..byte_end) != Some(replacement.as_str()) {
-            edits.try_push(Edit { byte_start, byte_end, replacement }).map_err(|r| r.why)?;
+            edits.try_push(Edit { byte_start, byte_end, replacement }, alloc).map_err(|r| r.why)?;
         }
         i = end_tok;
     }
@@ -1896,7 +1899,7 @@ fn match_pattern_at(
                             false
                         }
                     } else {
-                        bindings.try_push(Binding { start: lo, end: hi, used: false }).map_err(|r| r.why)?;
+                        bindings.try_push(Binding { start: lo, end: hi, used: false }, alloc).map_err(|r| r.why)?;
                         true
                     };
                     if matched {
@@ -1939,7 +1942,7 @@ fn capture_end(
                 Some(end + 1)
             };
             if let Some(next) = next {
-                choices.try_push(Choice { end: next, units: units + 1, ..choice }).map_err(|r| r.why)?;
+                choices.try_push(Choice { end: next, units: units + 1, ..choice }, alloc).map_err(|r| r.why)?;
             }
         }
         return Ok(Some(end));
@@ -1974,7 +1977,7 @@ fn capture_end(
         }
     }
     if units > 1 {
-        choices.try_push(Choice { end: end - 3, units: units - 1, ..choice }).map_err(|r| r.why)?;
+        choices.try_push(Choice { end: end - 3, units: units - 1, ..choice }, alloc).map_err(|r| r.why)?;
     }
     Ok(Some(end))
 }
@@ -2010,7 +2013,7 @@ fn with_path_pattern(
     let start = path_start(slice)?;
     let mut segments = scratch(alloc);
     for &seg in slice.iter().skip(start).step_by(3) {
-        segments.try_push(tok_str(from, seg)).map_err(|r| r.why)?;
+        segments.try_push(tok_str(from, seg), alloc).map_err(|r| r.why)?;
     }
     drop(toks);
     visit(PathPattern {
@@ -2164,7 +2167,7 @@ fn find_rename_path_edits<A: Allocator + Copy>(
             }
             if src.get(byte_start..byte_end) != Some(replacement.as_str()) {
                 edits
-                    .try_push(Edit { byte_start, byte_end, replacement })
+                    .try_push(Edit { byte_start, byte_end, replacement }, alloc)
                     .map_err(|r| r.why)?;
             }
             i = pos;
@@ -2229,7 +2232,8 @@ fn find_string_literal_edits<A: Allocator + Copy>(
                     byte_start: tok.start,
                     byte_end: tok.end,
                     replacement,
-                })
+                },
+                alloc)
                 .map_err(|r| r.why)?;
         }
     }
@@ -2260,9 +2264,9 @@ fn decode_rust_string_literal(
                     if chars.next() != Some('\n') {
                         return Ok(false);
                     }
-                    out.try_push('\n')?;
+                    out.try_push('\n', alloc)?;
                 } else {
-                    out.try_push(ch)?;
+                    out.try_push(ch, alloc)?;
                 }
             }
             Ok(true)
@@ -2280,24 +2284,24 @@ fn decode_rust_string_literal(
                     if chars.next() != Some('\n') {
                         return Ok(false);
                     }
-                    out.try_push('\n')?;
+                    out.try_push('\n', alloc)?;
                     continue;
                 }
                 if ch != '\\' {
-                    out.try_push(ch)?;
+                    out.try_push(ch, alloc)?;
                     continue;
                 }
                 let Some(esc) = chars.next() else {
                     return Ok(false);
                 };
                 match esc {
-                    'n' => out.try_push('\n')?,
-                    'r' => out.try_push('\r')?,
-                    't' => out.try_push('\t')?,
-                    '\\' => out.try_push('\\')?,
-                    '\'' => out.try_push('\'')?,
-                    '"' => out.try_push('"')?,
-                    '0' => out.try_push('\0')?,
+                    'n' => out.try_push('\n', alloc)?,
+                    'r' => out.try_push('\r', alloc)?,
+                    't' => out.try_push('\t', alloc)?,
+                    '\\' => out.try_push('\\', alloc)?,
+                    '\'' => out.try_push('\'', alloc)?,
+                    '"' => out.try_push('"', alloc)?,
+                    '0' => out.try_push('\0', alloc)?,
                     '\n' | '\r' => {
                         if esc == '\r' && chars.next() != Some('\n') {
                             return Ok(false);
@@ -2328,7 +2332,7 @@ fn decode_rust_string_literal(
                             return Ok(false);
                         }
                         if let Some(c) = char::from_u32(val) {
-                            out.try_push(c)?;
+                            out.try_push(c, alloc)?;
                         }
                     }
                     'u' => {
@@ -2364,7 +2368,7 @@ fn decode_rust_string_literal(
                         let Some(c) = char::from_u32(code) else {
                             return Ok(false);
                         };
-                        out.try_push(c)?;
+                        out.try_push(c, alloc)?;
                     }
                     _ => return Ok(false),
                 }
@@ -2708,7 +2712,7 @@ fn use_tree_imports(
                     None
                 }
             });
-            ({ parents.try_push(matched) }).map_err(|r| r.why)?;
+            ({ parents.try_push(matched, alloc) }).map_err(|r| r.why)?;
         } else {
             if let Some(pos) = prefix {
                 if pos == path_len + 2 {
@@ -3379,7 +3383,8 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                         byte_start: name.start,
                         byte_end: tokens.get(close_idx).ok_or(invalid)?.start,
                         replacement: repl,
-                    })
+                    },
+                    alloc)
                     .map_err(|r| r.why)?;
                 i = close_idx + 1;
                 continue;
@@ -3409,7 +3414,8 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                     byte_start: tok.start,
                     byte_end: tokens.get(i + 2).ok_or(invalid)?.end,
                     replacement,
-                })
+                },
+                alloc)
                 .map_err(|r| r.why)?;
             i += 3;
             continue;
@@ -3507,7 +3513,8 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                             byte_start: tok.start,
                             byte_end: tokens.get(gt_idx).ok_or(invalid)?.end,
                             replacement: repl,
-                        })
+                        },
+                        alloc)
                         .map_err(|r| r.why)?;
                     i = gt_idx + 1;
                     continue;
@@ -3520,7 +3527,8 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                         byte_start: tok.start,
                         byte_end: tok.end,
                         replacement: repl,
-                    })
+                    },
+                    alloc)
                     .map_err(|r| r.why)?;
                 i += 1;
                 continue;

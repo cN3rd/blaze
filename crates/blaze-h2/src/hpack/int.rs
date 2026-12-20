@@ -33,7 +33,7 @@ pub fn put_int(out: &mut Vec<u8>, flags: u8, n: u8, value: u32, alloc: Alloc<'_>
     })?;
     let flags = flags & !low_byte(mask);
     let Some(mut rest) = value.checked_sub(mask) else {
-        return out.try_extend_from_slice(&[flags | low_byte(value)]);
+        return out.try_extend_from_slice(&[flags | low_byte(value)], alloc);
     };
     // The first byte and at most five seven-bit groups for a u32.
     let mut bytes = [0u8; 6];
@@ -44,7 +44,7 @@ pub fn put_int(out: &mut Vec<u8>, flags: u8, n: u8, value: u32, alloc: Alloc<'_>
         let slot = bytes.get_mut(i).ok_or(overflow)?;
         if rest < 128 {
             *slot = low_byte(rest);
-            return out.try_extend_from_slice(bytes.get(..=i).ok_or(overflow)?);
+            return out.try_extend_from_slice(bytes.get(..=i).ok_or(overflow)?, alloc);
         }
         *slot = low_byte(rest & 0x7f) | 0x80;
         rest >>= 7;

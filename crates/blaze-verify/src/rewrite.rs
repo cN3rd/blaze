@@ -225,7 +225,7 @@ fn rewrite<'id, 'a>(
     let limit = ir.limits().max_depth;
     let mut work = crate::scratch_vec(scratch);
     steps.step()?;
-    ({ let alloc = scratch; work.try_push(Task::Visit(root, 0)) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({ let alloc = scratch; work.try_push(Task::Visit(root, 0), alloc) }).map_err(|_| VerifyError::AllocFailure)?;
     while let Some(task) = work.pop() {
         match task {
             Task::Visit(node, depth) => {
@@ -236,12 +236,12 @@ fn rewrite<'id, 'a>(
                     return Err(VerifyError::DepthExceeded { depth: deepest, limit });
                 }
                 if cached.is_none() {
-                    ({ let alloc = scratch; work.try_push(Task::Finish(node)) }).map_err(|_| VerifyError::AllocFailure)?;
+                    ({ let alloc = scratch; work.try_push(Task::Finish(node), alloc) }).map_err(|_| VerifyError::AllocFailure)?;
                     children(ir, node, |child| {
                         steps.step()?;
                         let next = depth.checked_add(1)
                             .ok_or(VerifyError::DepthExceeded { depth, limit })?;
-                        ({ let alloc = scratch; work.try_push(Task::Visit(child, next)) })
+                        ({ let alloc = scratch; work.try_push(Task::Visit(child, next), alloc) })
                             .map_err(|_| VerifyError::AllocFailure)
                     })?;
                 }
@@ -352,7 +352,7 @@ fn rebuild_expr<'id>(
             let args = ir.app_args(args_start, args_len);
             let mut actual = crate::scratch_vec(*alloc.alloc());
             for &arg in args {
-                ({ let alloc = *alloc.alloc(); actual.try_push(done.expr(arg, ir)?) }).map_err(|_| VerifyError::AllocFailure)?;
+                ({ let alloc = *alloc.alloc(); actual.try_push(done.expr(arg, ir)?, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
             }
             if actual.as_slice() == args { Ok(id) } else { ir.app_n(func, actual.as_slice(), alloc) }
         }
@@ -402,6 +402,6 @@ fn define_choice<'id>(
     let positive_case = ir.and(cond, then_eq, alloc)?;
     let negative_case = ir.and(negative, else_eq, alloc)?;
     let definition = ir.or(positive_case, negative_case, alloc)?;
-    ({ let alloc = *alloc.alloc(); done.definitions.try_push(definition) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({ let alloc = *alloc.alloc(); done.definitions.try_push(definition, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
     Ok(value)
 }

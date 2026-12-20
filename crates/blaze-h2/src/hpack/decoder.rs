@@ -156,7 +156,7 @@ impl<'a> Decoder<'a> {
                 let (name, _) = lookup(&self.table, index)?;
                 let len = u64::try_from(name.len()).map_err(HpackFault::Conversion)?;
                 if len <= budget {
-                    self.name.vec_mut().try_extend_from_slice(name)?;
+                    self.name.vec_mut().try_extend_from_slice(name, alloc)?;
                 }
                 len
             };
@@ -198,7 +198,7 @@ fn read_string(block: &[u8], at: &mut usize, into: &mut Vec<u8>, budget: u64, al
         huffman::decode_bounded(bytes, into, budget, alloc)
     } else {
         if u64::from(length) <= budget {
-            into.try_extend_from_slice(bytes)?;
+            into.try_extend_from_slice(bytes, alloc)?;
         }
         Ok(u64::from(length))
     }

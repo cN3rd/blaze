@@ -104,12 +104,12 @@ impl<'a> Encoder<'a> {
     ) -> Result<(), AllocFailure> {
         if let Some(last) = self.pending_final.take() {
             if let Some(min) = self.pending_min.take().filter(|&min| min < last) {
-                put_int(out, 0x20, 5, min)?;
+                put_int(out, 0x20, 5, min, alloc)?;
             }
-            put_int(out, 0x20, 5, last)?;
+            put_int(out, 0x20, 5, last, alloc)?;
         }
         for field in fields {
-            self.field(field, out)?;
+            self.field(field, out, alloc)?;
         }
         Ok(())
     }
@@ -122,7 +122,7 @@ impl<'a> Encoder<'a> {
             return self.literal(0x10, 4, name_index, field, out, alloc);
         }
         if let Some(index) = static_full.or(dynamic_full.and_then(|i| i.checked_add(STATIC_LEN))) {
-            return put_int(out, 0x80, 7, index);
+            return put_int(out, 0x80, 7, index, alloc);
         }
         if entry_size(field.name, field.value) > u64::from(self.table.max()) {
             return self.literal(0x00, 4, name_index, field, out, alloc);
@@ -142,13 +142,13 @@ impl<'a> Encoder<'a> {
         alloc: Alloc<'_>,
     ) -> Result<(), AllocFailure> {
         match name_index {
-            Some(index) => put_int(out, flags, n, index)?,
+            Some(index) => put_int(out, flags, n, index, alloc)?,
             None => {
-                put_int(out, flags, n, 0)?;
-                self.string(field.name, out)?;
+                put_int(out, flags, n, 0, alloc)?;
+                self.string(field.name, out, alloc)?;
             }
         }
-        self.string(field.value, out)
+        self.string(field.value, out, alloc)
     }
 
     fn string(&self, bytes: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
@@ -160,11 +160,11 @@ impl<'a> Encoder<'a> {
         };
         let len = if use_huffman { coded } else { bytes.len() };
         let length = crate::wire_len("HPACK string length", len)?;
-        put_int(out, if use_huffman { 0x80 } else { 0 }, 7, length)?;
+        put_int(out, if use_huffman { 0x80 } else { 0 }, 7, length, alloc)?;
         if use_huffman {
-            huffman::encode(bytes, out)
+            huffman::encode(bytes, out, alloc)
         } else {
-            out.try_extend_from_slice(bytes)
+            out.try_extend_from_slice(bytes, alloc)
         }
     }
 

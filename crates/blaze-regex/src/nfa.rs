@@ -475,7 +475,7 @@ impl<A: Allocator> Nfa<A> {
         let erased = Erased::new(&dest.storage);
         { let alloc = erased.handle();
             eps_stack.clear();
-            eps_stack.try_push(EpsFrame::Explore(start)).map_err(|r| RegexError::alloc(r.why))?;
+            eps_stack.try_push(EpsFrame::Explore(start), alloc).map_err(|r| RegexError::alloc(r.why))?;
 
             while let Some(frame) = eps_stack.pop() {
                 match frame {
@@ -504,10 +504,10 @@ impl<A: Allocator> Nfa<A> {
                             Inst::Split { primary, secondary } => {
                                 // Push secondary first so primary is popped and explored first.
                                 eps_stack
-                                    .try_push(EpsFrame::Explore(secondary))
+                                    .try_push(EpsFrame::Explore(secondary), alloc)
                                     .map_err(|r| RegexError::alloc(r.why))?;
                                 eps_stack
-                                    .try_push(EpsFrame::Explore(primary))
+                                    .try_push(EpsFrame::Explore(primary), alloc)
                                     .map_err(|r| RegexError::alloc(r.why))?;
                             }
                             Inst::Save { slot, next } => {
@@ -515,18 +515,18 @@ impl<A: Allocator> Nfa<A> {
                                     if let Some(cell) = work_slots.get_mut(slot) {
                                         let prev = cell.replace(at_pos);
                                         eps_stack
-                                            .try_push(EpsFrame::RestoreSlot { slot, prev })
+                                            .try_push(EpsFrame::RestoreSlot { slot, prev }, alloc)
                                             .map_err(|r| RegexError::alloc(r.why))?;
                                     }
                                 }
                                 eps_stack
-                                    .try_push(EpsFrame::Explore(next))
+                                    .try_push(EpsFrame::Explore(next), alloc)
                                     .map_err(|r| RegexError::alloc(r.why))?;
                             }
                             Inst::Anchor { kind, next } => {
                                 if anchor_matches(kind, text, at_pos) {
                                     eps_stack
-                                        .try_push(EpsFrame::Explore(next))
+                                        .try_push(EpsFrame::Explore(next), alloc)
                                         .map_err(|r| RegexError::alloc(r.why))?;
                                 }
                             }
@@ -535,11 +535,11 @@ impl<A: Allocator> Nfa<A> {
                             | Inst::Class { .. }
                             | Inst::Match => {
                                 dest.states
-                                    .try_push(state_id)
+                                    .try_push(state_id, alloc)
                                     .map_err(|r| RegexError::alloc(r.why))?;
                                 if !work_slots.is_empty() {
                                     dest.slots
-                                        .try_extend_from_slice(work_slots)
+                                        .try_extend_from_slice(work_slots, alloc)
                                         .map_err(RegexError::alloc)?;
                                 }
                             }
@@ -725,7 +725,7 @@ impl<S: Allocator> PikeVmScratch<S> {
         let mut captures = super::Captures { storage: alloc, groups: Vec::new() };
         let erased = Erased::new(&captures.storage);
         { let alloc = erased.handle();
-            captures.groups.try_reserve_exact(num_groups.min(crate::INITIAL_ITEMS))
+            captures.groups.try_reserve_exact(num_groups.min(crate::INITIAL_ITEMS), alloc)
                 .map_err(RegexError::alloc)?;
             for g in 0..num_groups {
                 let base = g.checked_mul(2);
@@ -739,7 +739,7 @@ impl<S: Allocator> PikeVmScratch<S> {
                     (Some(start), Some(end)) => Some(Match { start, end }),
                     (None, None | Some(_)) | (Some(_), None) => None,
                 };
-                captures.groups.try_push(entry).map_err(|r| RegexError::alloc(r.why))?;
+                captures.groups.try_push(entry, alloc).map_err(|r| RegexError::alloc(r.why))?;
             }
         }
         Ok(captures)
@@ -814,7 +814,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
         push_state(&mut states, Inst::Save { slot: 1, next: match_state }, limits.most_states, alloc)?;
 
     frames
-        .try_push(CompileFrame::Emit { node: ast.root, next: save_end })
+        .try_push(CompileFrame::Emit { node: ast.root, next: save_end }, alloc)
         .map_err(|r| RegexError::alloc(r.why))?;
 
     while let Some(frame) = frames.pop() {
@@ -823,7 +823,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                 let ast_node = node_at(&ast.nodes, node).ok_or(invalid)?;
                 match ast_node {
                     Node::Empty => {
-                        results.try_push(next).map_err(|r| RegexError::alloc(r.why))?;
+                        results.try_push(next, alloc).map_err(|r| RegexError::alloc(r.why))?;
                     }
                     Node::Literal { ch, case_insensitive } => {
                         let s = push_state(
@@ -832,7 +832,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             limits.most_states,
                             alloc,
                         )?;
-                        results.try_push(s).map_err(|r| RegexError::alloc(r.why))?;
+                        results.try_push(s, alloc).map_err(|r| RegexError::alloc(r.why))?;
                     }
                     Node::AnyChar { dot_all } => {
                         let s = push_state(
@@ -841,7 +841,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             limits.most_states,
                             alloc,
                         )?;
-                        results.try_push(s).map_err(|r| RegexError::alloc(r.why))?;
+                        results.try_push(s, alloc).map_err(|r| RegexError::alloc(r.why))?;
                     }
                     Node::Class { range_start, range_len, negated } => {
                         let s = push_state(
@@ -850,7 +850,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             limits.most_states,
                             alloc,
                         )?;
-                        results.try_push(s).map_err(|r| RegexError::alloc(r.why))?;
+                        results.try_push(s, alloc).map_err(|r| RegexError::alloc(r.why))?;
                     }
                     Node::Anchor(kind) => {
                         let s = push_state(
@@ -859,7 +859,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             limits.most_states,
                             alloc,
                         )?;
-                        results.try_push(s).map_err(|r| RegexError::alloc(r.why))?;
+                        results.try_push(s, alloc).map_err(|r| RegexError::alloc(r.why))?;
                     }
                     Node::Capture { group, inner } => {
                         let slot_start = group.checked_mul(2).ok_or_else(|| {
@@ -881,15 +881,15 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             alloc,
                         )?;
                         frames
-                            .try_push(CompileFrame::CaptureStart { slot_start })
+                            .try_push(CompileFrame::CaptureStart { slot_start }, alloc)
                             .map_err(|r| RegexError::alloc(r.why))?;
                         frames
-                            .try_push(CompileFrame::Emit { node: inner, next: s_end })
+                            .try_push(CompileFrame::Emit { node: inner, next: s_end }, alloc)
                             .map_err(|r| RegexError::alloc(r.why))?;
                     }
                     Node::Concat { children_start, children_len } => {
                         if children_len == 0 {
-                            results.try_push(next).map_err(|r| RegexError::alloc(r.why))?;
+                            results.try_push(next, alloc).map_err(|r| RegexError::alloc(r.why))?;
                         } else {
                             let last_idx = children_len.saturating_sub(1);
                             let last_child = child_at(&ast.children, children_start, last_idx)?;
@@ -898,31 +898,32 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                                     .try_push(CompileFrame::ConcatStep {
                                         children_start,
                                         remaining: last_idx,
-                                    })
+                                    },
+                                    alloc)
                                     .map_err(|r| RegexError::alloc(r.why))?;
                             }
                             frames
-                                .try_push(CompileFrame::Emit { node: last_child, next })
+                                .try_push(CompileFrame::Emit { node: last_child, next }, alloc)
                                 .map_err(|r| RegexError::alloc(r.why))?;
                         }
                     }
                     Node::Alt { children_start, children_len } => {
                         if children_len == 0 {
-                            results.try_push(next).map_err(|r| RegexError::alloc(r.why))?;
+                            results.try_push(next, alloc).map_err(|r| RegexError::alloc(r.why))?;
                         } else if children_len == 1 {
                             let child = child_at(&ast.children, children_start, 0)?;
                             frames
-                                .try_push(CompileFrame::Emit { node: child, next })
+                                .try_push(CompileFrame::Emit { node: child, next }, alloc)
                                 .map_err(|r| RegexError::alloc(r.why))?;
                         } else {
                             frames
-                                .try_push(CompileFrame::AltFinish { count: children_len })
+                                .try_push(CompileFrame::AltFinish { count: children_len }, alloc)
                                 .map_err(|r| RegexError::alloc(r.why))?;
                             // Push in reverse order so branch 0 is compiled first and branch k-1 last.
                             for idx in (0..children_len).rev() {
                                 let child = child_at(&ast.children, children_start, idx)?;
                                 frames
-                                    .try_push(CompileFrame::Emit { node: child, next })
+                                    .try_push(CompileFrame::Emit { node: child, next }, alloc)
                                     .map_err(|r| RegexError::alloc(r.why))?;
                             }
                         }
@@ -951,10 +952,11 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                                         inner,
                                         remaining_min,
                                         return_split,
-                                    })
+                                    },
+                                    alloc)
                                     .map_err(|r| RegexError::alloc(r.why))?;
                                 frames
-                                    .try_push(CompileFrame::Emit { node: inner, next: split })
+                                    .try_push(CompileFrame::Emit { node: inner, next: split }, alloc)
                                     .map_err(|r| RegexError::alloc(r.why))?;
                             }
                             Some(max_val) => {
@@ -967,24 +969,26 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                                             exit: next,
                                             greedy: effective_greedy,
                                             remaining_min: min,
-                                        })
+                                        },
+                                        alloc)
                                         .map_err(|r| RegexError::alloc(r.why))?;
                                     frames
-                                        .try_push(CompileFrame::Emit { node: inner, next })
+                                        .try_push(CompileFrame::Emit { node: inner, next }, alloc)
                                         .map_err(|r| RegexError::alloc(r.why))?;
                                 } else if min > 0 {
                                     frames
                                         .try_push(CompileFrame::RepeatReqStep {
                                             inner,
                                             remaining_min: min.saturating_sub(1),
-                                        })
+                                        },
+                                        alloc)
                                         .map_err(|r| RegexError::alloc(r.why))?;
                                     frames
-                                        .try_push(CompileFrame::Emit { node: inner, next })
+                                        .try_push(CompileFrame::Emit { node: inner, next }, alloc)
                                         .map_err(|r| RegexError::alloc(r.why))?;
                                 } else {
                                     results
-                                        .try_push(next)
+                                        .try_push(next, alloc)
                                         .map_err(|r| RegexError::alloc(r.why))?;
                                 }
                             }
@@ -1000,7 +1004,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                     limits.most_states,
                     alloc,
                 )?;
-                results.try_push(s_start).map_err(|r| RegexError::alloc(r.why))?;
+                results.try_push(s_start, alloc).map_err(|r| RegexError::alloc(r.why))?;
             }
             CompileFrame::ConcatStep { children_start, remaining } => {
                 let tail_entry = results.pop().ok_or(invalid)?;
@@ -1008,11 +1012,11 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                 let prev_child = child_at(&ast.children, children_start, prev_idx)?;
                 if prev_idx > 0 {
                     frames
-                        .try_push(CompileFrame::ConcatStep { children_start, remaining: prev_idx })
+                        .try_push(CompileFrame::ConcatStep { children_start, remaining: prev_idx }, alloc)
                         .map_err(|r| RegexError::alloc(r.why))?;
                 }
                 frames
-                    .try_push(CompileFrame::Emit { node: prev_child, next: tail_entry })
+                    .try_push(CompileFrame::Emit { node: prev_child, next: tail_entry }, alloc)
                     .map_err(|r| RegexError::alloc(r.why))?;
             }
             CompileFrame::AltFinish { count } => {
@@ -1026,7 +1030,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                         alloc,
                     )?;
                 }
-                results.try_push(tail).map_err(|r| RegexError::alloc(r.why))?;
+                results.try_push(tail, alloc).map_err(|r| RegexError::alloc(r.why))?;
             }
             CompileFrame::RepeatOptWrap {
                 inner,
@@ -1052,23 +1056,25 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             exit,
                             greedy,
                             remaining_min,
-                        })
+                        },
+                        alloc)
                         .map_err(|r| RegexError::alloc(r.why))?;
                     frames
-                        .try_push(CompileFrame::Emit { node: inner, next: split })
+                        .try_push(CompileFrame::Emit { node: inner, next: split }, alloc)
                         .map_err(|r| RegexError::alloc(r.why))?;
                 } else if remaining_min > 0 {
                     frames
                         .try_push(CompileFrame::RepeatReqStep {
                             inner,
                             remaining_min: remaining_min.saturating_sub(1),
-                        })
+                        },
+                        alloc)
                         .map_err(|r| RegexError::alloc(r.why))?;
                     frames
-                        .try_push(CompileFrame::Emit { node: inner, next: split })
+                        .try_push(CompileFrame::Emit { node: inner, next: split }, alloc)
                         .map_err(|r| RegexError::alloc(r.why))?;
                 } else {
-                    results.try_push(split).map_err(|r| RegexError::alloc(r.why))?;
+                    results.try_push(split, alloc).map_err(|r| RegexError::alloc(r.why))?;
                 }
             }
             CompileFrame::RepeatReqStep { inner, remaining_min } => {
@@ -1078,13 +1084,14 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                         .try_push(CompileFrame::RepeatReqStep {
                             inner,
                             remaining_min: remaining_min.saturating_sub(1),
-                        })
+                        },
+                        alloc)
                         .map_err(|r| RegexError::alloc(r.why))?;
                     frames
-                        .try_push(CompileFrame::Emit { node: inner, next: tail_entry })
+                        .try_push(CompileFrame::Emit { node: inner, next: tail_entry }, alloc)
                         .map_err(|r| RegexError::alloc(r.why))?;
                 } else {
-                    results.try_push(tail_entry).map_err(|r| RegexError::alloc(r.why))?;
+                    results.try_push(tail_entry, alloc).map_err(|r| RegexError::alloc(r.why))?;
                 }
             }
             CompileFrame::RepeatLoopFinish {
@@ -1128,13 +1135,14 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                         .try_push(CompileFrame::RepeatReqStep {
                             inner,
                             remaining_min: remaining_min.saturating_sub(1),
-                        })
+                        },
+                        alloc)
                         .map_err(|r| RegexError::alloc(r.why))?;
                     frames
-                        .try_push(CompileFrame::Emit { node: inner, next: loop_entry })
+                        .try_push(CompileFrame::Emit { node: inner, next: loop_entry }, alloc)
                         .map_err(|r| RegexError::alloc(r.why))?;
                 } else {
-                    results.try_push(loop_entry).map_err(|r| RegexError::alloc(r.why))?;
+                    results.try_push(loop_entry, alloc).map_err(|r| RegexError::alloc(r.why))?;
                 }
             }
         }
@@ -1149,7 +1157,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
     drop(frames);
     Ok(Nfa {
         storage,
-        ranges: Vec::try_from_slice(ast.ranges.as_slice()).map_err(RegexError::alloc)?,
+        ranges: Vec::try_from_slice(ast.ranges.as_slice(), alloc).map_err(RegexError::alloc)?,
         states: LinearGuard::dismiss(states),
         start,
         num_groups: ast.num_groups,
@@ -1172,7 +1180,7 @@ fn plan_nodes<A: Allocator>(
     alloc: Alloc<'_>,
 ) -> Result<(), RegexError> {
     let invalid = RegexError::new(0, RegexErrorKind::InvalidQuantifier);
-    plan.try_reserve_exact(ast.nodes.len().min(crate::INITIAL_ITEMS)).map_err(RegexError::alloc)?;
+    plan.try_reserve_exact(ast.nodes.len().min(crate::INITIAL_ITEMS), alloc).map_err(RegexError::alloc)?;
     for index in 0..ast.nodes.len() {
         let node = *ast.nodes.get(index).ok_or(invalid)?;
         let child = |id: NodeId| {
@@ -1250,7 +1258,7 @@ fn plan_nodes<A: Allocator>(
             }
         };
         *ast.nodes.get_mut(index).ok_or(invalid)? = if states == 0 { Node::Empty } else { simplified };
-        plan.try_push(NodePlan { states, nullable }).map_err(|r| RegexError::alloc(r.why))?;
+        plan.try_push(NodePlan { states, nullable }, alloc).map_err(|r| RegexError::alloc(r.why))?;
     }
     Ok(())
 }
@@ -1267,7 +1275,7 @@ fn push_state(
     let Ok(id) = u32::try_from(states.len()) else {
         return Err(RegexError::new(0, RegexErrorKind::TooManyStates { limit }));
     };
-    states.try_push(inst).map_err(|r| RegexError::alloc(r.why))?;
+    states.try_push(inst, alloc).map_err(|r| RegexError::alloc(r.why))?;
     Ok(StateId(id))
 }
 
@@ -1383,9 +1391,9 @@ fn try_fill_vec<T: Copy, A: Allocator>(
 ) -> Result<(), RegexError> {
     let erased = Erased::new(storage);
     { let alloc = erased.handle();
-        out.try_reserve_exact(len.min(crate::INITIAL_ITEMS)).map_err(RegexError::alloc)?;
+        out.try_reserve_exact(len.min(crate::INITIAL_ITEMS), alloc).map_err(RegexError::alloc)?;
         for _ in 0..len {
-            out.try_push(value).map_err(|r| RegexError::alloc(r.why))?;
+            out.try_push(value, alloc).map_err(|r| RegexError::alloc(r.why))?;
         }
         Ok(())
     }

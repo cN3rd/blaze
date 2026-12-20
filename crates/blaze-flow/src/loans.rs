@@ -948,7 +948,7 @@ pub(crate) fn facts_with_inits<A: Allocator + Copy>(
     let cap = erased.handle();
     let eb = flow.stmt_block[flow.entry().index()].index();
     let mut block_order = LinearGuard::new(
-        { let alloc = cap; Soa::from_elem((0u32, 0u32, 0u8), nb) },
+        { let alloc = cap; Soa::from_elem((0u32, 0u32, 0u8), nb, alloc) },
         move |s| s.drop_with(cap),
     );
     let mut cyclic = false;
@@ -1013,7 +1013,7 @@ pub(crate) fn facts_with_inits<A: Allocator + Copy>(
     if o > 0 {
         // Single SoA slab for per-local mapping columns: `(local_to_ol, local_to_dl, has_drop_origin)`.
         let mut local_state = LinearGuard::new(
-            { let alloc = cap; Soa::from_elem((u32::MAX, u32::MAX, 0u8), locals) },
+            { let alloc = cap; Soa::from_elem((u32::MAX, u32::MAX, 0u8), locals, alloc) },
             move |s| s.drop_with(cap),
         );
         let (local_to_ol, local_to_dl, has_drop_origin) = local_state.columns_mut();
@@ -1156,7 +1156,7 @@ pub(crate) fn facts_with_inits<A: Allocator + Copy>(
                     let (solved, stats) = { let alloc = cap;
                         solve_gen_kill_squaring(nb, &cfg_edges, &generated, &trans, words, alloc)
                     }?;
-                    let solved = { let alloc = cap; guarded(solved) };
+                    let solved = { let alloc = cap; guarded(solved, alloc) };
                     liveness_squaring_steps = stats.squaring_steps;
                     for &(b, s) in &cfg_edges {
                         block_live_out.union_row_from(
@@ -1741,7 +1741,7 @@ pub(crate) fn facts_with_inits<A: Allocator + Copy>(
                 let (solved, stats) = { let alloc = cap;
                     solve_gen_kill_squaring(nb, &dependencies, &generated, &trans, words, alloc)
                 }?;
-                let solved = { let alloc = cap; guarded(solved) };
+                let solved = { let alloc = cap; guarded(solved, alloc) };
                 activation_squaring_steps = stats.squaring_steps;
                 for &(s, b) in &dependencies {
                     block_active.union_row_from(
@@ -2002,7 +2002,7 @@ impl<'f, A: Allocator + Copy> LocalBorrowQueries<'f, A> {
             Err(_) => (None, Csr::empty_in(alloc), Csr::empty_in(alloc), 0),
         };
         let erased = Erased::new(alloc);
-        let storage = { let alloc = erased.handle(); Soa::from_elem((0u32, 0u32), len) };
+        let storage = { let alloc = erased.handle(); Soa::from_elem((0u32, 0u32), len, alloc) };
         let release: fn(WalkStorage<A>) = |(storage, alloc)| {
             storage.drop_with(Erased::new(alloc).handle());
         };
@@ -2504,7 +2504,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
             // that set once in `O(O + E)` without allocating `O × L` matrices.
             // Single SoA slab holds `(visit_epoch, dead_at, reaches_placeholder)` for all `o` origins.
             let mut origin_state = LinearGuard::new(
-                { let alloc = cap; Soa::from_elem((0u64, u32::MAX, 0u8), o) },
+                { let alloc = cap; Soa::from_elem((0u64, u32::MAX, 0u8), o, alloc) },
                 move |s| s.drop_with(cap),
             );
             let (visit_epoch, dead_at, reaches_placeholder) = origin_state.columns_mut();
@@ -2613,7 +2613,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
                     && subset_is_cyclic(&out, o)
                 {
                     let data = { let alloc = cap; scratch_words(bit_matrix_words(o, o), alloc) }?;
-                    let mut adjacency_data = { let alloc = cap; guarded(data) };
+                    let mut adjacency_data = { let alloc = cap; guarded(data, alloc) };
                     let mut adjacency = BitMatrixMut::new(o, o, &mut adjacency_data)?;
                     for from in 0..o {
                         for &to in out.row(from) {
@@ -2622,7 +2622,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
                     }
                     let (closed, stats) = { let alloc = cap; reflexive_transitive_closure(adjacency.as_view(), alloc) }?;
                     *squaring_steps = stats.squaring_steps;
-                    Some({ let alloc = cap; guarded(closed) })
+                    Some({ let alloc = cap; guarded(closed, alloc) })
                 } else {
                     None
                 };
@@ -2753,7 +2753,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
                 Csr::from_iter(o, flow.known.iter().map(|&(a, b)| (a.index(), b)), alloc)
             });
             let mut ph_seen = LinearGuard::new(
-                { let alloc = cap; Soa::from_elem((u32::MAX, u32::MAX), o) },
+                { let alloc = cap; Soa::from_elem((u32::MAX, u32::MAX), o, alloc) },
                 move |s| s.drop_with(cap),
             );
             let (seen_reach, seen_known) = ph_seen.columns_mut();

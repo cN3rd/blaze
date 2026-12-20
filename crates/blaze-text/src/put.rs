@@ -186,12 +186,12 @@ impl TextSink<'_, '_> {
 impl Put for TextSink<'_, '_> {
     #[inline]
     fn put_str(&mut self, text: &str) {
-        { let alloc = self.1; self.0.push_str(text) };
+        { let alloc = self.1; self.0.push_str(text, alloc) };
     }
 
     #[inline]
     fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional) };
+        { let alloc = self.1; self.0.reserve(additional, alloc) };
     }
 }
 
@@ -212,7 +212,7 @@ fn write_cap(
     write: impl for<'o, 's, 'a> FnOnce(&'o mut TextSink<'s, 'a>) -> &'o mut TextSink<'s, 'a>,
     alloc: Alloc<'_>,
 ) -> cap::String {
-    let mut text = LinearGuard::new(cap::String::with_capacity(capacity), |s: cap::String| s.drop_with(alloc));
+    let mut text = LinearGuard::new(cap::String::with_capacity(capacity, alloc), |s: cap::String| s.drop_with(alloc));
     write(&mut TextSink(&mut *text, alloc));
     LinearGuard::dismiss(text)
 }

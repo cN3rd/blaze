@@ -208,7 +208,7 @@ impl<A: Allocator> Asked<A> {
         if self.index.insert(key) {
             let storage = Erased::new(self.index.allocator());
             { let alloc = storage.handle();
-                self.names.push(key);
+                self.names.push(key, alloc);
             }
         }
     }
@@ -274,7 +274,7 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
             let mut extra = cap::Vec::new();
             for (key, _) in map.iter() {
                 if !asked.contains(key) {
-                    extra.push(key);
+                    extra.push(key, alloc);
                 }
             }
             let result = if extra.is_empty() {
@@ -284,7 +284,7 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
                 note_unknown(&mut error.note, "field", extra.as_slice(), asked.names.iter().copied());
                 Err(error)
             };
-            extra.free();
+            extra.free(alloc);
             result
         }
     }

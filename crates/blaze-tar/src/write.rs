@@ -166,7 +166,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         out: &mut impl Output,
         alloc: Alloc<'_>,
     ) -> Result<(), WriteError> {
-        self.publish(path, make, Payload::Stream(size), out)
+        self.publish(path, make, Payload::Stream(size), out, alloc)
     }
 
     /// Stage and output commit together. All fallible work ends at room().
@@ -210,7 +210,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         };
         // The name as written: a directory's ends in `/`.
         if make == Make::Dir {
-            full.try_push(b'/').map_err(|e| fail(WriteWhy::Alloc(e.why)))?;
+            full.try_push(b'/', alloc).map_err(|e| fail(WriteWhy::Alloc(e.why)))?;
         }
         let split = split(&full);
         let long_link = target.len() > 100;
@@ -357,7 +357,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         out: &mut impl Output,
         alloc: Alloc<'_>,
     ) -> Result<(), WriteError> {
-        self.publish(path, make, Payload::Complete(bytes), out)
+        self.publish(path, make, Payload::Complete(bytes), out, alloc)
     }
 }
 
@@ -460,12 +460,12 @@ fn pax_record(key: &[u8], value: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>
         return Err(over(written));
     }
     let len = usize::try_from(len_u64).map_err(|_| over(written))?;
-    out.try_reserve(len).map_err(WriteWhy::Alloc)?;
-    out.extend_from_slice(decimal(len_u64, &mut digits));
-    out.push(b' ');
-    out.extend_from_slice(key);
-    out.push(b'=');
-    out.extend_from_slice(value);
-    out.push(b'\n');
+    out.try_reserve(len, alloc).map_err(WriteWhy::Alloc)?;
+    out.extend_from_slice(decimal(len_u64, &mut digits), alloc);
+    out.push(b' ', alloc);
+    out.extend_from_slice(key, alloc);
+    out.push(b'=', alloc);
+    out.extend_from_slice(value, alloc);
+    out.push(b'\n', alloc);
     Ok(())
 }

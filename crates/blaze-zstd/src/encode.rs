@@ -35,7 +35,7 @@ const WINDOW_DESC_2M: u8 = 11u8 << 3;
 fn ensure_zeroed<T: Copy>(table: &mut cap::Vec<T>, len: usize, zero: T, alloc: Alloc<'_>) -> Result<(), ZstdError>
 {
     table.clear();
-    table.try_resize(len, zero)?;
+    table.try_resize(len, zero, alloc)?;
     Ok(())
 }
 
@@ -453,23 +453,23 @@ impl<A: Allocator + Copy> ZstdEncoder<A> {
                 if let Some((db, ft, dt)) = dict {
                     if self.dict_work.as_slice().get(..db.len()) != Some(db) {
                         self.dict_work.clear();
-                        self.dict_work.try_reserve(db.len().saturating_add(input.len()))?;
-                        self.dict_work.try_extend_from_slice(db)?;
+                        self.dict_work.try_reserve(db.len().saturating_add(input.len()), alloc)?;
+                        self.dict_work.try_extend_from_slice(db, alloc)?;
                     } else {
                         self.dict_work.truncate(db.len());
-                        self.dict_work.try_reserve(input.len())?;
+                        self.dict_work.try_reserve(input.len(), alloc)?;
                     }
-                    self.dict_work.try_extend_from_slice(input)?;
+                    self.dict_work.try_extend_from_slice(input, alloc)?;
                     if fast_mode {
                         if self.hash_table.len() != LZ77_FAST_HASH_SIZE {
                             self.hash_table.clear();
-                            self.hash_table.try_extend_from_slice(ft)?;
+                            self.hash_table.try_extend_from_slice(ft, alloc)?;
                         } else {
                             self.hash_table.as_mut_slice().copy_from_slice(ft);
                         }
                     } else if self.hash_table_dfast.len() != LZ77_DEF_BUCKETS {
                         self.hash_table_dfast.clear();
-                        self.hash_table_dfast.try_extend_from_slice(dt)?;
+                        self.hash_table_dfast.try_extend_from_slice(dt, alloc)?;
                     } else {
                         self.hash_table_dfast.as_mut_slice().copy_from_slice(dt);
                     }

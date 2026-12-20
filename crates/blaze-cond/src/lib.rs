@@ -105,17 +105,17 @@ fn reserve<T: Copy>(column: &mut CompactVec<T>, additional: usize, alloc: Alloc<
         return Ok(());
     }
     if capacity == 0 {
-        return column.try_reserve(additional);
+        return column.try_reserve(additional, alloc);
     }
     let required = len.checked_add(additional).ok_or(AllocFailure::CapacityOverflow {
         what: "condition column", len, additional,
     })?;
     let doubled = capacity.saturating_mul(2).min(blaze_int::idx(u32::MAX));
     let mut next = LinearGuard::new(
-        CompactVec::<T>::try_with_capacity(required.max(doubled))?,
+        CompactVec::<T>::try_with_capacity(required.max(doubled), alloc)?,
         |v: CompactVec<T>| v.drop_in_bump(),
     );
-    next.try_extend_from_slice(column.as_slice())?;
+    next.try_extend_from_slice(column.as_slice(), alloc)?;
     replace_linear(column, LinearGuard::dismiss(next)).drop_in_bump();
     Ok(())
 }
@@ -123,12 +123,12 @@ fn reserve<T: Copy>(column: &mut CompactVec<T>, additional: usize, alloc: Alloc<
 #[inline]
 fn append<T: Copy>(column: &mut CompactVec<T>, values: &[T], alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
-    reserve(column, values.len())?;
-    column.try_extend_from_slice(values)
+    reserve(column, values.len(), alloc)?;
+    column.try_extend_from_slice(values, alloc)
 }
 
 #[inline]
 fn spush<T: Copy>(arena: Arena<'_>, column: &mut CompactVec<T>, value: T) -> Result<(), CondError> {
-    { let alloc = arena.alloc(); append(column, &[value])? };
+    { let alloc = arena.alloc(); append(column, &[value], alloc)? };
     Ok(())
 }

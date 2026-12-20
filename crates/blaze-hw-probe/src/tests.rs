@@ -565,7 +565,7 @@ fn standard_cpu_probe_calibrates_and_synthesizes_schedule() {
     {
         const L1_BYTES: u64 = 128 * KIB;
         let mut measurements = LinearGuard::new(
-            blaze_own::cap::Vec::with_capacity(plan.len()),
+            blaze_own::cap::Vec::with_capacity(plan.len(), alloc),
             |v| v.drop_with(alloc),
         );
         for kind in plan {
@@ -583,7 +583,7 @@ fn standard_cpu_probe_calibrates_and_synthesizes_schedule() {
                 ProbeKind::ComputeRoofline { flops_per_elem } => compute_probe(flops_per_elem, 1_500),
                 ProbeKind::LaunchOverhead => launch_probe(250),
             };
-            measurements.push(sample);
+            measurements.push(sample, alloc);
         }
         assert_eq!(measurements.len(), plan.len());
 

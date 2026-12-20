@@ -584,7 +584,7 @@ pub fn lower<'a>(
 ) -> Result<Cond, CondError> {
     // Long postfix expressions can have a small stack. Grow only as operands accumulate.
     let mut stack = LinearGuard::new(
-        CompactVec::<Cond>::try_with_capacity(expr.ops.len().min(256))?,
+        CompactVec::<Cond>::try_with_capacity(expr.ops.len().min(256), alloc)?,
         move |v: CompactVec<Cond>| v.drop_with(alloc),
     );
     for (at, op) in expr.ops.iter().enumerate() {
@@ -595,7 +595,7 @@ pub fn lower<'a>(
                 Some(var) => bdd.var(arena, var)?,
                 None => {
                     let key = absent_key(package, atom);
-                    absent.try_push(key).map_err(|r| CondError::Alloc(r.why))?;
+                    absent.try_push(key, alloc).map_err(|r| CondError::Alloc(r.why))?;
                     Cond::FALSE
                 }
             },
@@ -620,7 +620,7 @@ pub fn lower<'a>(
                 acc
             }
         };
-        stack.try_push(value).map_err(|r| CondError::Alloc(r.why))?;
+        stack.try_push(value, alloc).map_err(|r| CondError::Alloc(r.why))?;
     }
     match (stack.pop(), stack.is_empty()) {
         (Some(c), true) => Ok(c),

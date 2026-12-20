@@ -657,7 +657,7 @@ impl<A: Allocator> Response<A> {
                 value: (field_offset(v0)?, field_offset(v1)?),
             };
             { let alloc = self.alloc.handle();
-                self.fields.try_push(field).map_err(|refused| Why::Alloc(refused.why))?;
+                self.fields.try_push(field, alloc).map_err(|refused| Why::Alloc(refused.why))?;
             }
         }
         if status == 101 {
@@ -767,7 +767,7 @@ fn read_line(
         if cr {
             let line = input.get(..=i).ok_or(malformed)?;
             let end = at.checked_add(line.len()).ok_or(over)?;
-            buf.try_extend_from_slice(line).map_err(Why::Alloc)?;
+            buf.try_extend_from_slice(line, alloc).map_err(Why::Alloc)?;
             *at = end;
             return Ok(true);
         }
@@ -782,7 +782,7 @@ fn read_line(
         return Err(over);
     }
     let end = at.checked_add(input.len()).ok_or(over)?;
-    buf.try_extend_from_slice(input).map_err(Why::Alloc)?;
+    buf.try_extend_from_slice(input, alloc).map_err(Why::Alloc)?;
     *at = end;
     Ok(false)
 }

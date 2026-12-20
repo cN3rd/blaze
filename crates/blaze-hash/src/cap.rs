@@ -190,7 +190,7 @@ where
     #[inline]
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Map<K, V, FixedState> {
-        Map::with_capacity_and_hasher(capacity, FixedState)
+        Map::with_capacity_and_hasher(capacity, FixedState, alloc)
     }
 }
 
@@ -609,10 +609,10 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
         alloc: Alloc<'_>,
     ) -> Result<Map<K, V, S>, AllocFailure> {
         let mut map = Map::with_hasher(hasher);
-        match map.try_reserve(capacity) {
+        match map.try_reserve(capacity, alloc) {
             Ok(()) => Ok(map),
             Err(failure) => {
-                map.free();
+                map.free(alloc);
                 Err(failure)
             }
         }
@@ -670,7 +670,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_reserve(additional) {
+        if let Err(failure) = self.try_reserve(additional, alloc) {
             fail(failure);
         }
     }
@@ -693,7 +693,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
     #[inline]
     #[track_caller]
     pub fn shrink_to(&mut self, min: usize, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_shrink_to(min) {
+        if let Err(failure) = self.try_shrink_to(min, alloc) {
             fail(failure);
         }
     }
@@ -702,7 +702,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
     #[inline]
     #[track_caller]
     pub fn shrink_to_fit(&mut self, alloc: Alloc<'_>) {
-        self.shrink_to(0);
+        self.shrink_to(0, alloc);
     }
 
     #[cold]
@@ -766,7 +766,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
         if let Some(index) = self.table.find(hash, key) {
             return Ok(Ok(index));
         }
-        self.try_reserve(1)?;
+        self.try_reserve(1, alloc)?;
         Ok(Err(vacant(hash, self.table.groups_usize(), |group| self.table.word(group))))
     }
 
@@ -791,7 +791,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
     #[inline]
     #[track_caller]
     pub fn insert(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Option<V> {
-        match self.try_insert(key, value) {
+        match self.try_insert(key, value, alloc) {
             Ok(old) => old,
             Err(refused) => fail(refused.why),
         }
@@ -821,7 +821,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
     #[inline]
     #[track_caller]
     pub fn entry(&mut self, key: K, alloc: Alloc<'_>) -> Entry<'_, K, V, S> {
-        match self.try_entry(key) {
+        match self.try_entry(key, alloc) {
             Ok(entry) => entry,
             Err(refused) => fail(refused.why),
         }
@@ -842,7 +842,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
             if let Some(index) = self.table.find(hash, key) {
                 return Ok(&mut self.table.slot_entry_mut(index).1);
             }
-            self.try_reserve(1)?;
+            self.try_reserve(1, alloc)?;
         }
         let slot = self.table.probe(hash, key);
         let index = match slot {
@@ -871,7 +871,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
     where
         S: KeyHash<Q>,
     {
-        match self.try_get_or_insert_with(key, make) {
+        match self.try_get_or_insert_with(key, make, alloc) {
             Ok(val) => val,
             Err(failure) => fail(failure),
         }
@@ -1054,14 +1054,14 @@ where
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Set<T, FixedState>, AllocFailure>
     {
-        Ok(Set { map: Map::try_with_capacity(capacity)? })
+        Ok(Set { map: Map::try_with_capacity(capacity, alloc)? })
     }
 
     /// [`Self::try_with_capacity`], panicking with [`AllocFailure`] on failure.
     #[inline]
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Set<T, FixedState> {
-        Set { map: Map::with_capacity(capacity) }
+        Set { map: Map::with_capacity(capacity, alloc) }
     }
 }
 
@@ -1133,7 +1133,7 @@ impl<T, S> Set<T, S> {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { map } = self;
-        map.free();
+        map.free(alloc);
     }
 
     /// Drops live elements without deallocating (for O(1) bulk-reclaimed bump arenas).
@@ -1188,43 +1188,43 @@ impl<T: Eq, S: KeyHash<T>> Set<T, S> {
     #[track_caller]
     pub fn with_capacity_and_hasher(capacity: usize, hasher: S, alloc: Alloc<'_>) -> Set<T, S>
     {
-        Set { map: Map::with_capacity_and_hasher(capacity, hasher) }
+        Set { map: Map::with_capacity_and_hasher(capacity, hasher, alloc) }
     }
 
     #[inline]
     pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
-        self.map.try_reserve(additional)
+        self.map.try_reserve(additional, alloc)
     }
 
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.map.reserve(additional);
+        self.map.reserve(additional, alloc);
     }
 
     #[inline]
     pub fn try_shrink_to(&mut self, min: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
-        self.map.try_shrink_to(min)
+        self.map.try_shrink_to(min, alloc)
     }
 
     #[inline]
     #[track_caller]
     pub fn shrink_to(&mut self, min: usize, alloc: Alloc<'_>) {
-        self.map.shrink_to(min);
+        self.map.shrink_to(min, alloc);
     }
 
     #[inline]
     #[track_caller]
     pub fn shrink_to_fit(&mut self, alloc: Alloc<'_>) {
-        self.map.shrink_to_fit();
+        self.map.shrink_to_fit(alloc);
     }
 
     /// Inserts `value`, returning `Ok(true)` if newly inserted or `Ok(false)` if already present.
     #[inline]
     pub fn try_insert(&mut self, value: T, alloc: Alloc<'_>) -> Result<bool, Refused<T>> {
-        match self.map.try_entry(value) {
+        match self.map.try_entry(value, alloc) {
             Ok(Entry::Occupied(_)) => Ok(false),
             Ok(Entry::Vacant(e)) => {
                 e.insert(());
@@ -1238,7 +1238,7 @@ impl<T: Eq, S: KeyHash<T>> Set<T, S> {
     #[inline]
     #[track_caller]
     pub fn insert(&mut self, value: T, alloc: Alloc<'_>) -> bool {
-        match self.try_insert(value) {
+        match self.try_insert(value, alloc) {
             Ok(added) => added,
             Err(refused) => fail(refused.why),
         }
@@ -1266,7 +1266,7 @@ impl<T: Eq, S: KeyHash<T>> Set<T, S> {
     #[inline]
     #[track_caller]
     pub fn replace(&mut self, value: T, alloc: Alloc<'_>) -> Option<T> {
-        match self.try_replace(value) {
+        match self.try_replace(value, alloc) {
             Ok(old) => old,
             Err(refused) => fail(refused.why),
         }
@@ -1543,7 +1543,7 @@ impl<K, V> OrderMap<K, V, FixedState> {
     #[inline]
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self::with_capacity_and_hasher(capacity, FixedState)
+        Self::with_capacity_and_hasher(capacity, FixedState, alloc)
     }
 }
 
@@ -1564,8 +1564,8 @@ impl<K, V, S> OrderMap<K, V, S> {
     pub fn try_with_capacity_and_hasher(capacity: usize, hasher: S, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
         let mut map = Self::with_hasher(hasher);
-        if let Err(err) = map.try_reserve(capacity) {
-            map.free();
+        if let Err(err) = map.try_reserve(capacity, alloc) {
+            map.free(alloc);
             return Err(err);
         }
         Ok(map)
@@ -1652,7 +1652,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             self.idx_groups_usize(),
             additional,
         )? else {
-            return self.entries.try_reserve(additional);
+            return self.entries.try_reserve(additional, alloc);
         };
         let groups = raw::groups_for(capacity)?;
         let overflow = AllocFailure::CapacityOverflow {
@@ -1672,7 +1672,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             // SAFETY: the fresh index is empty and unpublished until dense growth succeeds.
             unsafe { raw::deallocate::<u32, _>(fresh, groups, &alloc) };
         });
-        self.entries.try_reserve(additional)?;
+        self.entries.try_reserve(additional, alloc)?;
         let old_ctrl = self.idx_ctrl;
         let old_groups = self.idx_groups_usize();
         self.idx_ctrl = DropGuard::dismiss(pending);
@@ -1688,7 +1688,7 @@ impl<K, V, S> OrderMap<K, V, S> {
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(err) = self.try_reserve(additional) {
+        if let Err(err) = self.try_reserve(additional, alloc) {
             fail(err);
         }
     }
@@ -1871,7 +1871,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             // SAFETY: `c` was allocated via `raw::allocate::<u32, _>` in `alloc`.
             unsafe { raw::deallocate::<u32, _>(c, u32_usize(g), &alloc) };
         });
-        entries.free();
+        entries.free(alloc);
     }
 
     /// Drops live entries without freeing backing memory (0 instructions when `!needs_drop::<(K, V)>()`).
@@ -1943,12 +1943,12 @@ impl<K: Eq, V, S: KeyHash<K>> OrderMap<K, V, S> {
                 return Ok((at, Some(blaze_own::replace_linear(&mut entry.value, value))));
             }
         }
-        if let Err(why) = self.try_reserve(1) {
+        if let Err(why) = self.try_reserve(1, alloc) {
             return Err(Refused { value: (key, value), why });
         }
         let at = self.entries.len();
         let at_u32 = self.idx_items;
-        self.entries.push(OrderSlot { hash, key, value });
+        self.entries.push(OrderSlot { hash, key, value }, alloc);
         self.idx_insert_unique(hash, at_u32);
         Ok((at, None))
     }
@@ -1956,7 +1956,7 @@ impl<K: Eq, V, S: KeyHash<K>> OrderMap<K, V, S> {
     #[inline]
     #[track_caller]
     pub fn insert_full(&mut self, key: K, value: V, alloc: Alloc<'_>) -> (usize, Option<V>) {
-        match self.try_insert_full(key, value) {
+        match self.try_insert_full(key, value, alloc) {
             Ok(res) => res,
             Err(refused) => fail(refused.why),
         }
@@ -1965,13 +1965,13 @@ impl<K: Eq, V, S: KeyHash<K>> OrderMap<K, V, S> {
     #[inline]
     pub fn try_insert(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Result<Option<V>, Refused<(K, V)>>
     {
-        self.try_insert_full(key, value).map(|(_, old)| old)
+        self.try_insert_full(key, value, alloc).map(|(_, old)| old)
     }
 
     #[inline]
     #[track_caller]
     pub fn insert(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Option<V> {
-        self.insert_full(key, value).1
+        self.insert_full(key, value, alloc).1
     }
 
     #[inline]
@@ -2106,13 +2106,13 @@ impl<T> OrderSet<T, FixedState> {
 
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { map: OrderMap::try_with_capacity(capacity)? })
+        Ok(Self { map: OrderMap::try_with_capacity(capacity, alloc)? })
     }
 
     #[inline]
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { map: OrderMap::with_capacity(capacity) }
+        Self { map: OrderMap::with_capacity(capacity, alloc) }
     }
 }
 
@@ -2131,7 +2131,7 @@ impl<T, S> OrderSet<T, S> {
     #[inline]
     #[track_caller]
     pub fn with_capacity_and_hasher(capacity: usize, hasher: S, alloc: Alloc<'_>) -> Self {
-        Self { map: OrderMap::with_capacity_and_hasher(capacity, hasher) }
+        Self { map: OrderMap::with_capacity_and_hasher(capacity, hasher, alloc) }
     }
 
     #[inline(always)]
@@ -2157,13 +2157,13 @@ impl<T, S> OrderSet<T, S> {
     #[inline]
     pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
-        self.map.try_reserve(additional)
+        self.map.try_reserve(additional, alloc)
     }
 
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.map.reserve(additional);
+        self.map.reserve(additional, alloc);
     }
 
     #[inline]
@@ -2223,7 +2223,7 @@ impl<T, S> OrderSet<T, S> {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { map } = self;
-        map.free();
+        map.free(alloc);
     }
 
     #[inline]
@@ -2238,7 +2238,7 @@ impl<T: Eq, S: KeyHash<T>> OrderSet<T, S> {
     #[inline]
     pub fn try_insert_full(&mut self, value: T, alloc: Alloc<'_>) -> Result<(usize, bool), Refused<T>>
     {
-        match self.map.try_insert_full(value, ()) {
+        match self.map.try_insert_full(value, (), alloc) {
             Ok((idx, prev)) => Ok((idx, prev.is_none())),
             Err(Refused { value: (v, ()), why }) => Err(Refused { value: v, why }),
         }
@@ -2247,7 +2247,7 @@ impl<T: Eq, S: KeyHash<T>> OrderSet<T, S> {
     #[inline]
     #[track_caller]
     pub fn insert_full(&mut self, value: T, alloc: Alloc<'_>) -> (usize, bool) {
-        let (idx, prev) = self.map.insert_full(value, ());
+        let (idx, prev) = self.map.insert_full(value, (), alloc);
         (idx, prev.is_none())
     }
 
@@ -2259,7 +2259,7 @@ impl<T: Eq, S: KeyHash<T>> OrderSet<T, S> {
     #[inline]
     #[track_caller]
     pub fn insert(&mut self, value: T, alloc: Alloc<'_>) -> bool {
-        self.insert_full(value).1
+        self.insert_full(value, alloc).1
     }
 
     #[inline]
@@ -2477,7 +2477,7 @@ pub mod shared {
         #[inline]
         #[track_caller]
         pub fn new(alloc: Alloc<'_>) -> Self {
-            Self::with_hasher(FixedState)
+            Self::with_hasher(FixedState, alloc)
         }
 
         #[inline]
@@ -2496,7 +2496,7 @@ pub mod shared {
             K: Eq,
             FixedState: KeyHash<K>,
         {
-            Self::with_capacity_and_hasher(capacity, FixedState)
+            Self::with_capacity_and_hasher(capacity, FixedState, alloc)
         }
     }
 
@@ -2558,7 +2558,7 @@ pub mod shared {
                 if capacity > 0 {
                     let per_shard = crate::raw::groups_needed(capacity, SHARDS);
                     for shard in shards {
-                        ShardGuard::lock(shard).map_mut().try_reserve(per_shard)?;
+                        ShardGuard::lock(shard).map_mut().try_reserve(per_shard, alloc)?;
                     }
                 }
                 Ok(())
@@ -2755,13 +2755,13 @@ pub mod shared {
             let hash = self.hash_of(&key);
             let shard = self.shard_for_hash(hash);
             let mut guard = ShardGuard::lock_for_update(shard, &self.approx_len);
-            guard.map_mut().try_insert(key, value)
+            guard.map_mut().try_insert(key, value, alloc)
         }
 
         #[inline]
         #[track_caller]
         pub fn insert(&self, key: K, value: V, alloc: Alloc<'_>) -> Option<V> {
-            match self.try_insert(key, value) {
+            match self.try_insert(key, value, alloc) {
                 Ok(prev) => prev,
                 Err(refused) => fail(refused.why),
             }
@@ -2816,7 +2816,7 @@ pub mod shared {
         {
             let hash = self.hash_of(key);
             let mut guard = ShardGuard::lock_for_update(self.shard_for_hash(hash), &self.approx_len);
-            let val = guard.map_mut().try_get_or_insert_with(key, make)?;
+            let val = guard.map_mut().try_get_or_insert_with(key, make, alloc)?;
             Ok(f(val))
         }
 
@@ -2832,7 +2832,7 @@ pub mod shared {
         where
             S: KeyHash<Q>,
         {
-            match self.try_get_or_insert_with(key, make, f) {
+            match self.try_get_or_insert_with(key, make, f, alloc) {
                 Ok(out) => out,
                 Err(err) => fail(err),
             }
@@ -2875,7 +2875,7 @@ pub mod shared {
         #[inline]
         #[track_caller]
         pub fn new(alloc: Alloc<'_>) -> Self {
-            Self { map: Map::new() }
+            Self { map: Map::new(alloc) }
         }
 
         #[inline]
@@ -2884,7 +2884,7 @@ pub mod shared {
             T: Eq,
             FixedState: KeyHash<T>,
         {
-            Ok(Self { map: Map::try_with_capacity(capacity)? })
+            Ok(Self { map: Map::try_with_capacity(capacity, alloc)? })
         }
 
         #[inline]
@@ -2894,7 +2894,7 @@ pub mod shared {
             T: Eq,
             FixedState: KeyHash<T>,
         {
-            Self { map: Map::with_capacity(capacity) }
+            Self { map: Map::with_capacity(capacity, alloc) }
         }
     }
 
@@ -2907,7 +2907,7 @@ pub mod shared {
         #[inline]
         #[track_caller]
         pub fn with_hasher(hasher: S, alloc: Alloc<'_>) -> Self {
-            Self { map: Map::with_hasher(hasher) }
+            Self { map: Map::with_hasher(hasher, alloc) }
         }
     }
 
@@ -2951,7 +2951,7 @@ pub mod shared {
         #[blaze::consumes]
         pub fn free(self, alloc: Alloc<'_>) {
             let Self { map } = self;
-            map.free();
+            map.free(alloc);
         }
 
         #[inline]
@@ -2965,7 +2965,7 @@ pub mod shared {
     impl<T: Eq, S: KeyHash<T>> Set<T, S> {
         #[inline]
         pub fn try_insert(&self, value: T, alloc: Alloc<'_>) -> Result<bool, Refused<T>> {
-            match self.map.try_insert(value, ()) {
+            match self.map.try_insert(value, (), alloc) {
                 Ok(prev) => Ok(prev.is_none()),
                 Err(Refused { value: (v, ()), why }) => Err(Refused { value: v, why }),
             }
@@ -2974,7 +2974,7 @@ pub mod shared {
         #[inline]
         #[track_caller]
         pub fn insert(&self, value: T, alloc: Alloc<'_>) -> bool {
-            self.map.insert(value, ()).is_none()
+            self.map.insert(value, (), alloc).is_none()
         }
 
         #[inline]

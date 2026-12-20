@@ -169,7 +169,7 @@ pub fn reflexive_transitive_closure(
     if n != adj.cols {
         return Err(Bound::InvalidFlow { table: "square adjacency matrix" });
     }
-    let mut matrix = guarded(alloc_bit_matrix(n, n, alloc)?);
+    let mut matrix = guarded(alloc_bit_matrix(n, n, alloc)?, alloc);
     matrix.copy_from_slice(adj.data);
     {
         let mut view = BitMatrixMut::new(n, n, &mut matrix)?;
@@ -181,7 +181,7 @@ pub fn reflexive_transitive_closure(
     let mut squaring_steps = 0;
     for _ in 0..squaring_limit(n) {
         let view = BitMatrixView::new(n, n, &matrix)?;
-        let next = guarded(spgemm(view, view, alloc)?);
+        let next = guarded(spgemm(view, view, alloc)?, alloc);
         squaring_steps += 1;
         if matrix.as_slice() == next.as_slice() {
             break;
@@ -222,7 +222,7 @@ pub fn solve_gen_kill_squaring(
     if edges.iter().any(|&(b, s)| b >= n || s >= n) {
         return Err(Bound::InvalidFlow { table: "gen/kill edge endpoint" });
     }
-    let mut facts = guarded(Vec::try_from_slice(gen_words).map_err(allocation_bound)?);
+    let mut facts = guarded(Vec::try_from_slice(gen_words, alloc).map_err(allocation_bound)?, alloc);
     let limit = squaring_limit(n);
     let mut squaring_steps = 0;
     if limit == 0 || !gen_words.iter().any(|&word| word != 0) {
@@ -230,14 +230,14 @@ pub fn solve_gen_kill_squaring(
     }
 
     let pairs = n.saturating_mul(n);
-    let mut transfers = guarded(scratch_words(pairs, alloc)?);
-    let mut next_transfers = guarded(scratch_words(pairs, alloc)?);
-    let mut active_data = guarded(scratch_words(bit_matrix_words(n, n), alloc)?);
-    let mut next_active_data = guarded(scratch_words(bit_matrix_words(n, n), alloc)?);
+    let mut transfers = guarded(scratch_words(pairs, alloc)?, alloc);
+    let mut next_transfers = guarded(scratch_words(pairs, alloc)?, alloc);
+    let mut active_data = guarded(scratch_words(bit_matrix_words(n, n), alloc)?, alloc);
+    let mut next_active_data = guarded(scratch_words(bit_matrix_words(n, n), alloc)?, alloc);
     let mut active = BitMatrixMut::new(n, n, &mut active_data)?;
     let mut next_active = BitMatrixMut::new(n, n, &mut next_active_data)?;
-    let mut generated = guarded(scratch_words(n, alloc)?);
-    let mut next_generated = guarded(scratch_words(n, alloc)?);
+    let mut generated = guarded(scratch_words(n, alloc)?, alloc);
+    let mut next_generated = guarded(scratch_words(n, alloc)?, alloc);
     for word in 0..fact_words {
         for b in 0..n {
             generated[b] = gen_words[b * fact_words + word];

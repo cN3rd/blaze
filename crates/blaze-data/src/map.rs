@@ -100,7 +100,7 @@ impl<A: Allocator + Clone> MapBuilder<A> {
         let _previous = self.keys.try_insert(key, self.map.len()).map_err(|r| r.why)?;
         let erased = Erased::new(&self.map.storage);
         { let alloc = Alloc::of(&erased);
-            self.map.entries.try_push((String::new_in(storage), value)).map_err(|r| r.why)?;
+            self.map.entries.try_push((String::new_in(storage), value), alloc).map_err(|r| r.why)?;
         }
         Ok(())
     }
@@ -108,12 +108,12 @@ impl<A: Allocator + Clone> MapBuilder<A> {
     pub(crate) fn finish(mut self) -> Result<Map<A>, MapBuildError> {
         let erased = Erased::new(&self.map.storage);
         { let alloc = Alloc::of(&erased);
-            self.map.order.try_reserve(self.keys.len())?;
+            self.map.order.try_reserve(self.keys.len(), alloc)?;
             let len = self.map.len();
             for (key, index) in self.keys {
                 let entry = self.map.entries.get_mut_at(index).ok_or(MapBuildError::InvalidIndex { index, len })?;
                 entry.0 = key;
-                self.map.order.push(index);
+                self.map.order.push(index, alloc);
             }
         }
         Ok(self.map)
@@ -150,8 +150,8 @@ impl<A: Allocator> Map<A> {
         let mut map = Self::new_in(alloc);
         let erased = Erased::new(&map.storage);
         { let alloc = Alloc::of(&erased);
-            map.entries.reserve_exact(capacity);
-            map.order.reserve_exact(capacity);
+            map.entries.reserve_exact(capacity, alloc);
+            map.order.reserve_exact(capacity, alloc);
         }
         map
     }
@@ -164,8 +164,8 @@ impl<A: Allocator> Map<A> {
         let mut map = Self::new_in(alloc);
         let erased = Erased::new(&map.storage);
         { let alloc = Alloc::of(&erased);
-            map.entries.try_reserve_exact(capacity)?;
-            map.order.try_reserve_exact(capacity)?;
+            map.entries.try_reserve_exact(capacity, alloc)?;
+            map.order.try_reserve_exact(capacity, alloc)?;
         }
         Ok(map)
     }
@@ -237,8 +237,8 @@ impl<A: Allocator> Map<A> {
             Err(slot) => {
                 let erased = Erased::new(&self.storage);
                 { let alloc = Alloc::of(&erased);
-                    self.entries.try_reserve(1)?;
-                    self.order.try_reserve(1)?;
+                    self.entries.try_reserve(1, alloc)?;
+                    self.order.try_reserve(1, alloc)?;
                 }
                 self.insert_at(slot, key, value);
                 Ok(None)
@@ -251,9 +251,9 @@ impl<A: Allocator> Map<A> {
         // infallible path where a refused allocation can unwind.
         let erased = Erased::new(&self.storage);
         { let alloc = Alloc::of(&erased);
-            self.entries.reserve(1);
-            self.order.insert_shift(slot, self.entries.len());
-            self.entries.push((key, value));
+            self.entries.reserve(1, alloc);
+            self.order.insert_shift(slot, self.entries.len(), alloc);
+            self.entries.push((key, value), alloc);
         }
     }
 
@@ -265,12 +265,12 @@ impl<A: Allocator> Map<A> {
         }
         let erased = Erased::new(&self.storage);
         { let alloc = Alloc::of(&erased);
-            self.order.reserve(more.len());
-            self.entries.reserve(more.len());
+            self.order.reserve(more.len(), alloc);
+            self.entries.reserve(more.len(), alloc);
             reverse_linear(more.as_mut_slice());
             while let Some(entry) = more.pop() {
-                self.order.push(self.entries.len());
-                self.entries.push(entry);
+                self.order.push(self.entries.len(), alloc);
+                self.entries.push(entry, alloc);
             }
         }
         let entries = &self.entries;
@@ -429,7 +429,7 @@ impl<'v, A: Allocator, B: Allocator + Clone> MapCopy<'v, A, B> {
         let key = String::from_str_in(key, self.prefix.storage.clone());
         let erased = Erased::new(&self.prefix.storage);
         { let alloc = Alloc::of(&erased);
-            self.prefix.entries.push((key, value));
+            self.prefix.entries.push((key, value), alloc);
         }
     }
 
@@ -440,7 +440,7 @@ impl<'v, A: Allocator, B: Allocator + Clone> MapCopy<'v, A, B> {
         }
         let erased = Erased::new(&self.prefix.storage);
         { let alloc = Alloc::of(&erased);
-            self.prefix.order.extend_from_slice(self.source.order.as_slice());
+            self.prefix.order.extend_from_slice(self.source.order.as_slice(), alloc);
         }
         ControlFlow::Break(self.prefix)
     }

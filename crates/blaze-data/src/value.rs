@@ -386,7 +386,7 @@ impl<A: Allocator> Value<A> {
                     Value::List(list) => {
                         let out = ArrayBuilder::with_capacity(list.len(), owner.clone());
                         if let Some((first, rest)) = list.as_slice().split_first() {
-                            open.push(CopyFrame::List(rest, out));
+                            open.push(CopyFrame::List(rest, out), alloc);
                             next = first;
                             continue;
                         }
@@ -394,7 +394,7 @@ impl<A: Allocator> Value<A> {
                     }
                     Value::Map(map) => match MapCopy::new_in(map, owner.clone()).next_entry() {
                         ControlFlow::Continue((prefix, key, child)) => {
-                            open.push(CopyFrame::Map(prefix, key));
+                            open.push(CopyFrame::Map(prefix, key), alloc);
                             next = child;
                             continue;
                         }
@@ -404,13 +404,13 @@ impl<A: Allocator> Value<A> {
                 loop {
                     value = match open.pop() {
                         None => {
-                            open.free();
+                            open.free(alloc);
                             return value;
                         }
                         Some(CopyFrame::List(rest, mut list)) => {
                             list.push_value(value);
                             if let Some((child, tail)) = rest.split_first() {
-                                open.push(CopyFrame::List(tail, list));
+                                open.push(CopyFrame::List(tail, list), alloc);
                                 next = child;
                                 continue 'descend;
                             }
@@ -420,7 +420,7 @@ impl<A: Allocator> Value<A> {
                             prefix.push(key, value);
                             match prefix.next_entry() {
                                 ControlFlow::Continue((prefix, key, child)) => {
-                                    open.push(CopyFrame::Map(prefix, key));
+                                    open.push(CopyFrame::Map(prefix, key), alloc);
                                     next = child;
                                     continue 'descend;
                                 }

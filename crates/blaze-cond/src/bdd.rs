@@ -776,10 +776,10 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
             // Reserve both before changing either length, so a refusal can be retried.
             let more = n - self.stamp.len();
             { let alloc = arena.alloc();
-                crate::reserve(&mut self.stamp, more)?;
-                crate::reserve(&mut self.slot, more)?;
-                self.stamp.try_resize(n, 0)?;
-                self.slot.try_resize(n, 0)?;
+                crate::reserve(&mut self.stamp, more, alloc)?;
+                crate::reserve(&mut self.slot, more, alloc)?;
+                self.stamp.try_resize(n, 0, alloc)?;
+                self.slot.try_resize(n, 0, alloc)?;
             };
         }
         self.epoch = self.epoch.wrapping_add(1);
@@ -868,7 +868,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
                 let b = bits.trailing_zeros();
                 bits &= bits - 1;
                 let v = (w * 64 + idx(b)).narrow_or_stop::<u16>();
-                out.try_push(Var(v)).map_err(|r| CondError::Alloc(r.why))?;
+                out.try_push(Var(v), alloc).map_err(|r| CondError::Alloc(r.why))?;
             }
         }
         Ok(())
@@ -882,7 +882,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
         }
         self.post_order(arena, f)?;
         self.counts.clear();
-        { let alloc = arena.alloc(); crate::reserve(&mut self.counts, self.order.len())? };
+        { let alloc = arena.alloc(); crate::reserve(&mut self.counts, self.order.len(), alloc)? };
         // Models of edge `e` over the variables from its node's on.
         let from = |bdd: &Self, e: Cond| -> Result<(u128, u32), CondError> {
             let lvl = u32::from(bdd.level(e)).min(n);
@@ -932,7 +932,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
             let low = Cond(node.low ^ c);
             let v = Var(node.var);
             let high = low.is_false();
-            out.try_push((v, high)).map_err(|r| CondError::Alloc(r.why))?;
+            out.try_push((v, high), alloc).map_err(|r| CondError::Alloc(r.why))?;
             e = if high { Cond(node.high ^ c) } else { low };
         }
         Ok(true)

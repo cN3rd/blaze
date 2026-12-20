@@ -410,7 +410,7 @@ impl<A: Allocator> Regex<A> {
             let nfa = nfa::compile_ast(&mut ast, limits, storage, plant, alloc)?;
             Ok(Self {
                 nfa,
-                named_captures: cap::Vec::try_from_slice(ast.named_captures.as_slice())
+                named_captures: cap::Vec::try_from_slice(ast.named_captures.as_slice(), alloc)
                     .map_err(RegexError::alloc)?,
                 capture_names: replace_linear(&mut ast.capture_names, cap::String::new()),
             })
@@ -525,7 +525,7 @@ impl<A: Allocator> Regex<A> {
             let Some(m) = vm.match_zero() else {
                 break;
             };
-            out.try_push(m).map_err(|r| RegexError::alloc(r.why))?;
+            out.try_push(m, alloc).map_err(|r| RegexError::alloc(r.why))?;
             if m.end > m.start {
                 search_pos = m.end;
             } else if let Some(next_pos) = next_char_boundary(text, m.end) {
@@ -586,7 +586,7 @@ impl<A: Allocator> Regex<A> {
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), slots, alloc)?;
         let mut out = LinearGuard::new(
-            cap::String::try_with_capacity(text.len().min(INITIAL_ITEMS)).map_err(RegexError::alloc)?,
+            cap::String::try_with_capacity(text.len().min(INITIAL_ITEMS), alloc).map_err(RegexError::alloc)?,
             move |v| v.drop_with(alloc),
         );
         let mut remaining = max_steps;
@@ -601,7 +601,7 @@ impl<A: Allocator> Regex<A> {
                 break;
             };
             if let Some(prefix) = text.get(last_copied..m.start) {
-                out.try_push_str(prefix).map_err(RegexError::alloc)?;
+                out.try_push_str(prefix, alloc).map_err(RegexError::alloc)?;
             }
             if uses_captures {
                 expand_replacement(
@@ -613,7 +613,7 @@ impl<A: Allocator> Regex<A> {
                     alloc,
                 )?;
             } else {
-                out.try_push_str(replacement).map_err(RegexError::alloc)?;
+                out.try_push_str(replacement, alloc).map_err(RegexError::alloc)?;
             }
             last_copied = m.end;
             if m.end > m.start {
@@ -625,7 +625,7 @@ impl<A: Allocator> Regex<A> {
             }
         }
         if let Some(tail) = text.get(last_copied..) {
-            out.try_push_str(tail).map_err(RegexError::alloc)?;
+            out.try_push_str(tail, alloc).map_err(RegexError::alloc)?;
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -653,7 +653,7 @@ impl<A: Allocator> Regex<A> {
                 break;
             };
             let piece = text.get(last_end..m.start).unwrap_or("");
-            out.try_push(piece).map_err(|r| RegexError::alloc(r.why))?;
+            out.try_push(piece, alloc).map_err(|r| RegexError::alloc(r.why))?;
             last_end = m.end;
             if m.end > m.start {
                 search_pos = m.end;
@@ -664,7 +664,7 @@ impl<A: Allocator> Regex<A> {
             }
         }
         let tail = text.get(last_end..).unwrap_or("");
-        out.try_push(tail).map_err(|r| RegexError::alloc(r.why))?;
+        out.try_push(tail, alloc).map_err(|r| RegexError::alloc(r.why))?;
         Ok(LinearGuard::dismiss(out))
     }
 }
@@ -702,14 +702,14 @@ fn expand_replacement(
                 i = i.saturating_add(1);
             }
             if let Some(lit) = replacement.get(start..i) {
-                out.try_push_str(lit).map_err(RegexError::alloc)?;
+                out.try_push_str(lit, alloc).map_err(RegexError::alloc)?;
             }
             continue;
         }
         // Found `$` at `i`.
         match bytes.get(i.saturating_add(1)).copied() {
             Some(b'$') => {
-                out.try_push('$').map_err(RegexError::alloc)?;
+                out.try_push('$', alloc).map_err(RegexError::alloc)?;
                 i = i.saturating_add(2);
             }
             Some(b'{') => {
@@ -734,7 +734,7 @@ fn expand_replacement(
                     }
                     i = j.saturating_add(1);
                 } else {
-                    out.try_push('$').map_err(RegexError::alloc)?;
+                    out.try_push('$', alloc).map_err(RegexError::alloc)?;
                     i = i.saturating_add(1);
                 }
             }
@@ -759,7 +759,7 @@ fn expand_replacement(
                 i = j;
             }
             Some(_) | None => {
-                out.try_push('$').map_err(RegexError::alloc)?;
+                out.try_push('$', alloc).map_err(RegexError::alloc)?;
                 i = i.saturating_add(1);
             }
         }
@@ -786,7 +786,7 @@ fn push_group_span(
     };
     if let (Some(Some(s)), Some(Some(e))) = (slots.get(start_slot), slots.get(end_slot)) {
         if let Some(slice) = text.get(*s..*e) {
-            out.try_push_str(slice).map_err(RegexError::alloc)?;
+            out.try_push_str(slice, alloc).map_err(RegexError::alloc)?;
         }
     }
     Ok(())

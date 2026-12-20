@@ -145,7 +145,7 @@ pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Archive<'a>, ArErro
                     return Err(ArError::Header { at: at32, why: "invalid GNU long-name entry or missing slash-newline" });
                 }
             }
-            let names = Names::new(table, b'\n').map_err(ArError::Alloc)?;
+            let names = Names::new(table, b'\n', alloc).map_err(ArError::Alloc)?;
             long_names = Some(LinearGuard::new(names, |v| v.drop_with(alloc)));
             continue;
         }
@@ -183,7 +183,7 @@ pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Archive<'a>, ArErro
         if members.len() >= most {
             return Err(ArError::TooMany { most: MOST_MEMBERS });
         }
-        members.try_push(Member { name, offset: at32, bytes: body }).map_err(|e| ArError::Alloc(e.why))?;
+        members.try_push(Member { name, offset: at32, bytes: body }, alloc).map_err(|e| ArError::Alloc(e.why))?;
     }
     Ok(Archive { members: LinearGuard::dismiss(members) })
 }
@@ -250,7 +250,7 @@ impl<'a> Names<'a> {
         for (i, &byte) in table.iter().enumerate() {
             if byte == terminator {
                 if i - start >= Self::SHORT {
-                    ends.try_push(i).map_err(|e| e.why)?;
+                    ends.try_push(i, alloc).map_err(|e| e.why)?;
                 }
                 start = i + 1;
             }
@@ -276,7 +276,7 @@ fn indexed_names_stop_at_the_terminator_and_reject_missing_ends() {
     table[64] = b'\n';
     let alloc = blaze_own::testing::heap().alloc();
     let names = {
-        match Names::new(&table, b'\n') {
+        match Names::new(&table, b'\n', alloc) {
             Ok(names) => names,
             Err(error) => panic!("name index: {error:?}"),
         }
@@ -308,7 +308,7 @@ mod archive_tests {
 
     fn parse(bytes: &[u8]) -> Result<(), ArError> {
         let alloc = blaze_own::testing::heap().alloc();
-        let archive = { read(bytes)? };
+        let archive = { read(bytes, alloc)? };
         archive.drop_with(alloc);
         Ok(())
     }
@@ -368,7 +368,7 @@ mod archive_tests {
         bytes[72..].copy_from_slice(&member(b"/0", b"0", b"....")[8..68]);
         let alloc = blaze_own::testing::heap().alloc();
         let archive = {
-            match read(&bytes) {
+            match read(&bytes, alloc) {
                 Ok(archive) => archive,
                 Err(error) => panic!("GNU archive: {error:?}"),
             }

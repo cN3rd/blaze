@@ -23,7 +23,7 @@ use crate::{
 fn grow_lit_buf(buf: &mut cap::Vec<u8>, target: usize, alloc: Alloc<'_>) -> Result<(), ZstdError>
 {
     if buf.len() < target {
-        buf.try_resize(target, 0)?;
+        buf.try_resize(target, 0, alloc)?;
     }
     Ok(())
 }

@@ -502,7 +502,7 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
                     let published = unsafe { &*slot.get() };
                     // SAFETY: acquiring len observes initialization of every slot below len.
                     let op = unsafe { published.assume_init_ref() };
-                    ops.push(op);
+                    ops.push(op, alloc);
                 }
                 if chunk_ptr == tail || len < CHUNK_CAP {
                     break;
@@ -517,10 +517,10 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
         let erased = Erased::new(self.alloc);
         let cx = erased.handle();
         let mut ops = LinearGuard::new(CapVec::new(), |v: CapVec<&Op<A>>| v.drop_with(cx));
-        { let alloc = cx; self.snapshot(&mut ops) };
+        { let alloc = cx; self.snapshot(&mut ops, alloc) };
         let id_to_idx = |id: u64| id.wrapping_sub(1).saturate::<usize>();
         let hint = self.next_id.load(Ordering::Acquire).saturate::<usize>().saturating_sub(1).min(ops.len());
-        let storage = { let alloc = cx; CapVec::with_capacity(hint) };
+        let storage = { let alloc = cx; CapVec::with_capacity(hint, alloc) };
         let mut slots = LinearGuard::new(storage, |v: CapVec<Option<Captured<A>>>| v.drop_with(cx));
 
         // Pass 1: materialize every created span and event indexed by `id - 1`.
@@ -530,9 +530,9 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
                 if slots.len() <= idx {
                     let additional = idx + 1 - slots.len();
                     { let alloc = cx;
-                        slots.reserve(additional);
+                        slots.reserve(additional, alloc);
                         while slots.len() <= idx {
-                            slots.push(None);
+                            slots.push(None, alloc);
                         }
                     };
                 }
@@ -553,7 +553,7 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
                     }
                 }
                 Op::Record { id, order, fields } => {
-                    { let alloc = cx; updates.push((*order, *id, fields)) };
+                    { let alloc = cx; updates.push((*order, *id, fields), alloc) };
                 }
                 Op::Close { id, tick } => {
                     if let Some(Some(kept)) = slots.get_mut(id_to_idx(*id)) {

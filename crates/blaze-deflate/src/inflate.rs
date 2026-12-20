@@ -1008,10 +1008,10 @@ pub struct PlantedInflate<A: Allocator, P> {
 impl<A: Allocator, P> Drop for PlantedInflate<A, P> {
     fn drop(&mut self) {
         { let alloc = self.storage.handle();
-            replace_linear(&mut self.window, cap::Vec::new()).free();
+            replace_linear(&mut self.window, cap::Vec::new()).free(alloc);
             let ended = Error::new(Format::Deflate, 0, Why::Truncated);
             if let Ok(core) = replace_linear(&mut self.core, Err(ended)) {
-                core.free();
+                core.free(alloc);
             }
         }
     }
@@ -1032,12 +1032,12 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedInflate<A, P> {
     pub fn new_planted(limits: Limits, alloc: A, plant: P) -> PlantedInflate<A, P> {
         let storage = Erased::new(alloc);
         let (core, window) = { let alloc = storage.handle();
-            match cap::Box::try_new(Core::new(limits, Path::Careful, plant)) {
+            match cap::Box::try_new(Core::new(limits, Path::Careful, plant), alloc) {
                 Err(refused) => (Err(Error::new(Format::Deflate, 0, Why::Alloc(refused.why))), cap::Vec::new()),
                 Ok(core) => match cap::Vec::try_from_elem(0u8, WINDOW, alloc) {
                     Ok(window) => (Ok(core), window),
                     Err(why) => {
-                        core.free();
+                        core.free(alloc);
                         (Err(Error::new(Format::Deflate, 0, Why::Alloc(why))), cap::Vec::new())
                     }
                 },

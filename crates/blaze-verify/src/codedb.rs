@@ -418,13 +418,13 @@ impl<'id> CodeDb<'id> {
         let item_id = ItemId(count);
         { let alloc = *alloc.alloc();
             // Reserve all buffers before publishing any part of the item.
-            self.items.try_reserve(1).map_err(|_| CodeDbError::AllocFailure)?;
-            self.current_keys.try_reserve(1).map_err(|_| CodeDbError::AllocFailure)?;
-            self.obligations.try_reserve(opts.unsafe_obligations.len())
+            self.items.try_reserve(1, alloc).map_err(|_| CodeDbError::AllocFailure)?;
+            self.current_keys.try_reserve(1, alloc).map_err(|_| CodeDbError::AllocFailure)?;
+            self.obligations.try_reserve(opts.unsafe_obligations.len(), alloc)
                 .map_err(|_| CodeDbError::AllocFailure)?;
-            self.names.try_extend_from_slice(name_bytes).map_err(|_| CodeDbError::AllocFailure)?;
+            self.names.try_extend_from_slice(name_bytes, alloc).map_err(|_| CodeDbError::AllocFailure)?;
             for &ob in opts.unsafe_obligations {
-                self.obligations.try_push(UnsafeObligation { item_id, ..ob })
+                self.obligations.try_push(UnsafeObligation { item_id, ..ob }, alloc)
                     .map_err(|_| CodeDbError::AllocFailure)?;
             }
         }
@@ -442,9 +442,9 @@ impl<'id> CodeDb<'id> {
         let slot = SpinMutex::new(SpinMutexOpts {
             name: "CodeDb proof key", value: None, yielder: KeyYield, rounds: 0,
         });
-        ({ let alloc = *alloc.alloc(); self.current_keys.try_push(slot) })
+        ({ let alloc = *alloc.alloc(); self.current_keys.try_push(slot, alloc) })
             .map_err(|_| CodeDbError::AllocFailure)?;
-        ({ let alloc = *alloc.alloc(); self.items.try_push(record) })
+        ({ let alloc = *alloc.alloc(); self.items.try_push(record, alloc) })
             .map_err(|_| CodeDbError::AllocFailure)?;
         Ok(item_id)
     }
@@ -466,7 +466,7 @@ impl<'id> CodeDb<'id> {
                 if count >= self.limits.max_edges {
                     return Err(CodeDbError::TooManyEdges { count, limit: self.limits.max_edges });
                 }
-                ({ let alloc = *alloc.alloc(); self.call_edges.try_insert_shift(insert_pos, edge) })
+                ({ let alloc = *alloc.alloc(); self.call_edges.try_insert_shift(insert_pos, edge, alloc) })
                     .map_err(|_| CodeDbError::AllocFailure)?;
                 self.invalidate_proof(caller)
             }
@@ -569,7 +569,7 @@ impl<'id> CodeDb<'id> {
         let first = edges.partition_point(|edge| edge.caller < item_id);
         for edge in edges.iter().skip(first).take_while(|edge| edge.caller == item_id) {
             let rec = self.item(edge.callee)?;
-            ({ let alloc = *alloc.alloc(); callees.try_push((self.item_name(&rec), rec.spec_digest)) })
+            ({ let alloc = *alloc.alloc(); callees.try_push((self.item_name(&rec), rec.spec_digest), alloc) })
                 .map_err(|_| CodeDbError::AllocFailure)?;
         }
         callees.as_mut_slice().sort_unstable();
@@ -731,7 +731,8 @@ impl<'id> CodeDb<'id> {
                             item_id: rec.item_id,
                             obligation_index: ob_idx,
                             obligation: ob,
-                        })
+                        },
+                        alloc)
                     })
                     .map_err(|_| CodeDbError::AllocFailure)?;
                 }
@@ -805,7 +806,7 @@ impl<'id> CodeDb<'id> {
         );
         // Index incoming edges once. Each newly visited caller also acts as a queue entry.
         let mut incoming = LinearGuard::new(
-            { let alloc = scratch; CompactVec::try_from_slice(self.call_edges.as_slice()) }
+            { let alloc = scratch; CompactVec::try_from_slice(self.call_edges.as_slice(), alloc) }
                 .map_err(|_| CodeDbError::AllocFailure)?,
             move |v: CompactVec<CallEdge>| v.drop_with(scratch),
         );
@@ -826,7 +827,7 @@ impl<'id> CodeDb<'id> {
                 let seen = visited.get_mut(index).ok_or(unknown)?;
                 if !*seen {
                     *seen = true;
-                    ({ let alloc = scratch; affected.try_push(edge.caller) })
+                    ({ let alloc = scratch; affected.try_push(edge.caller, alloc) })
                         .map_err(|_| CodeDbError::AllocFailure)?;
                 }
             }
@@ -872,7 +873,8 @@ impl<'id> CodeDb<'id> {
                         self_cpu_ns: rec.self_cpu_ns,
                         proof_status: rec.proof_status,
                         unproven_unsafe_count: unproven_count,
-                    })
+                    },
+                    alloc)
                 })
                 .map_err(|_| CodeDbError::AllocFailure)?;
             }

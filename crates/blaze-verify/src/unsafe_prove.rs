@@ -610,15 +610,15 @@ pub fn write_unproven_diagnostic(
     let offset_len = format_u32_decimal(ob.span_offset, &mut offset_buf);
     let offset_slice = offset_buf.get(0..offset_len).ok_or(UnsafeProveError::AllocFailure)?;
 
-    push_bytes(out, b"unproven unsafe obligation: ")?;
-    push_bytes(out, item_name.as_bytes())?;
-    push_bytes(out, b" (+")?;
-    push_bytes(out, offset_slice)?;
-    push_bytes(out, b"): ")?;
-    push_bytes(out, ob.kind.tag().as_bytes())?;
-    push_bytes(out, b" (")?;
-    push_bytes(out, ob.kind.guidance().as_bytes())?;
-    push_bytes(out, b") \xe2\x80\x94 discharge with ProofWitness")?;
+    push_bytes(out, b"unproven unsafe obligation: ", alloc)?;
+    push_bytes(out, item_name.as_bytes(), alloc)?;
+    push_bytes(out, b" (+", alloc)?;
+    push_bytes(out, offset_slice, alloc)?;
+    push_bytes(out, b"): ", alloc)?;
+    push_bytes(out, ob.kind.tag().as_bytes(), alloc)?;
+    push_bytes(out, b" (", alloc)?;
+    push_bytes(out, ob.kind.guidance().as_bytes(), alloc)?;
+    push_bytes(out, b") \xe2\x80\x94 discharge with ProofWitness", alloc)?;
     Ok(true)
 }
 
@@ -627,7 +627,7 @@ fn push_bytes(
     bytes: &[u8],
     alloc: Alloc<'_>,
 ) -> Result<(), UnsafeProveError> {
-    out.try_extend_from_slice(bytes).map_err(|_| UnsafeProveError::AllocFailure)
+    out.try_extend_from_slice(bytes, alloc).map_err(|_| UnsafeProveError::AllocFailure)
 }
 
 // ============================================================================

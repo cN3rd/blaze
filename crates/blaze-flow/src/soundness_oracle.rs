@@ -257,7 +257,7 @@ impl fmt::Debug for HoleDescription<'_> {
 impl fmt::Write for HoleDescription<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { let alloc = self.text.1;
-            self.text.0.push_str(text);
+            self.text.0.push_str(text, alloc);
         }
         Ok(())
     }
@@ -429,7 +429,7 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
     runtime_index_choices: &[u8],
     alloc: Alloc<'a>,
 ) -> Guarded<'a, Vec<ResolvedCells>> {
-    let mut out = guard(Vec::new());
+    let mut out = guard(Vec::new(), alloc);
     let row = flow.place(place);
     let li = row.local.index();
     if li >= MAX_TRACKED_LOCALS {
@@ -455,14 +455,15 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
     projs[..proj_len].reverse();
 
     let release = move |v: Vec<CellRange>| v.drop_with(alloc);
-    let mut frontier = LinearGuard::new(Vec::with_capacity(4), release);
-    let mut next_frontier = LinearGuard::new(Vec::with_capacity(4), release);
+    let mut frontier = LinearGuard::new(Vec::with_capacity(4, alloc), release);
+    let mut next_frontier = LinearGuard::new(Vec::with_capacity(4, alloc), release);
     frontier.push(CellRange {
         start: 0,
         len: layout.total_cells(),
         step_index: 0,
         chosen_index: None,
-    });
+    },
+    alloc);
 
     let mut choice_cursor = 0usize;
     for &proj in &projs[..proj_len] {
@@ -486,7 +487,7 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
 
             match proj {
                 Proj::Deref | Proj::DerefBox | Proj::Fields(_) => {
-                    next_frontier.push(range);
+                    next_frontier.push(range, alloc);
                 }
                 Proj::Downcast(variant) => {
                     if layout.has_multi_downcast {
@@ -496,10 +497,11 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                                 len: stride,
                                 step_index: range.step_index.saturating_add(1),
                                 chosen_index: range.chosen_index,
-                            });
+                            },
+                            alloc);
                         }
                     } else {
-                        next_frontier.push(range);
+                        next_frontier.push(range, alloc);
                     }
                 }
                 Proj::Field(field) => {
@@ -509,7 +511,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                             len: stride,
                             step_index: range.step_index.saturating_add(1),
                             chosen_index: range.chosen_index,
-                        });
+                        },
+                        alloc);
                     }
                 }
                 Proj::ConstantIndex { offset, min_length, from_end } => {
@@ -534,7 +537,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                             len: stride,
                             step_index: range.step_index.saturating_add(1),
                             chosen_index: range.chosen_index,
-                        });
+                        },
+                        alloc);
                     }
                 }
                 Proj::Subslice { from, to, from_end } => {
@@ -551,7 +555,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                             len: (hi - lo).saturating_mul(stride),
                             step_index: range.step_index.saturating_add(1),
                             chosen_index: range.chosen_index,
-                        });
+                        },
+                        alloc);
                     }
                 }
                 Proj::Index => {
@@ -562,7 +567,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                                 len: stride,
                                 step_index: range.step_index.saturating_add(1),
                                 chosen_index: Some(c),
-                            });
+                            },
+                            alloc);
                         }
                     } else {
                         for idx in 0..elem_count {
@@ -571,7 +577,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                                 len: stride,
                                 step_index: range.step_index.saturating_add(1),
                                 chosen_index: Some(idx),
-                            });
+                            },
+                            alloc);
                         }
                     }
                 }
@@ -590,7 +597,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                 local: row.local,
                 cell_mask: mask,
                 chosen_index: range.chosen_index,
-            });
+            },
+            alloc);
         }
     }
     out
@@ -1097,7 +1105,7 @@ fn push_branch_capped(
     alloc: Alloc<'_>,
 ) {
     if out.len() < cap {
-        out.push(*branch);
+        out.push(*branch, alloc);
     }
 }
 
@@ -1288,11 +1296,11 @@ fn build_trace<'a>(
     kind: UbKind,
     alloc: Alloc<'a>,
 ) -> ConcreteUbTrace<'a> {
-    let mut path = guard(Vec::new());
-    path.0.push(final_step);
+    let mut path = guard(Vec::new(), alloc);
+    path.0.push(final_step, alloc);
     let mut cur = parent_idx;
     while let Some(prev) = nodes[cur].parent {
-        path.0.push(nodes[cur].step);
+        path.0.push(nodes[cur].step, alloc);
         cur = prev;
     }
     path.0.reverse();
@@ -1310,7 +1318,7 @@ pub fn explore_concrete_ub<'a, A: Allocator>(
     alloc: Alloc<'a>,
 ) -> Option<ConcreteUbTrace<'a>> {
     {
-        explore(flow, max_states)
+        explore(flow, max_states, alloc)
     }
 }
 
@@ -1327,7 +1335,7 @@ fn explore<'a, A: Allocator>(
     let initial = MachineState::initial(flow, &ctx.layouts);
 
     let mut nodes = LinearGuard::new(
-        Vec::with_capacity(max_states.min(256)),
+        Vec::with_capacity(max_states.min(256), alloc),
         move |v: Vec<BfsNode>| v.drop_with(alloc),
     );
     let mut hashes = LinearGuard::new(BTreeMap::new(), move |m: BTreeMap<u64, usize>| m.drop_with(alloc));
@@ -1339,12 +1347,13 @@ fn explore<'a, A: Allocator>(
         parent: None,
         step: TraceStep { stmt: flow.entry(), index_choice: None, branch_target: None },
         same_hash: None,
-    });
-    hashes.insert(init_hash, 0);
+    },
+    alloc);
+    hashes.insert(init_hash, 0, alloc);
 
     let release = move |v: Vec<BranchState>| v.drop_with(alloc);
-    let mut frontier = LinearGuard::new(Vec::with_capacity(16), release);
-    let mut next_frontier = LinearGuard::new(Vec::with_capacity(16), release);
+    let mut frontier = LinearGuard::new(Vec::with_capacity(16, alloc), release);
+    let mut next_frontier = LinearGuard::new(Vec::with_capacity(16, alloc), release);
     let branch_cap = max_states.clamp(16, 64);
 
     // Each new state is appended once, so the unread suffix is the BFS queue.
@@ -1366,7 +1375,8 @@ fn explore<'a, A: Allocator>(
             causes: cur_causes,
             index_choice: None,
             incoming_loans: 0,
-        });
+        },
+        alloc);
 
         match kind {
             StmtKind::Assign { dest, value } => match value {
@@ -2013,8 +2023,8 @@ fn enqueue_unique(
         candidate = nodes[idx].same_hash;
     }
     let new_idx = nodes.len();
-    nodes.push(BfsNode { state: *next_state, causes: *causes, parent: Some(parent_idx), step, same_hash });
-    hashes.insert(fp, new_idx);
+    nodes.push(BfsNode { state: *next_state, causes: *causes, parent: Some(parent_idx), step, same_hash }, alloc);
+    hashes.insert(fp, new_idx, alloc);
 }
 
 // --------------------------------------------------------------------------- soundness law checker
@@ -2225,7 +2235,7 @@ fn build_projection_pool<'a>(
     mode: u32,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, Vec<Place>> {
-    let mut pool = guard(Vec::with_capacity(8));
+    let mut pool = guard(Vec::with_capacity(8, alloc), alloc);
     match mode {
         0 => {
             // 1D array with ConstantIndex (start + end), Subslice (start + end), and Index.
@@ -2239,13 +2249,13 @@ fn build_projection_pool<'a>(
             let sub12 = b.project(root, Proj::Subslice { from: 1, to: 2, from_end: false });
             let sub_end = b.project(root, Proj::Subslice { from: 0, to: 1, from_end: true });
             let idx = b.project(root, Proj::Index);
-            pool.0.push(c0);
-            pool.0.push(c1);
-            pool.0.push(e1);
-            pool.0.push(sub01);
-            pool.0.push(sub12);
-            pool.0.push(sub_end);
-            pool.0.push(idx);
+            pool.0.push(c0, alloc);
+            pool.0.push(c1, alloc);
+            pool.0.push(e1, alloc);
+            pool.0.push(sub01, alloc);
+            pool.0.push(sub12, alloc);
+            pool.0.push(sub_end, alloc);
+            pool.0.push(idx, alloc);
         }
         1 => {
             // 2D `[[Box<T>; 2]; 2]` layout (Dave Plummer class).
@@ -2261,13 +2271,13 @@ fn build_projection_pool<'a>(
                 b.project(r1, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
             let ri = b.project(root, Proj::Index);
             let ri_cj = b.project(ri, Proj::Index);
-            pool.0.push(r0);
-            pool.0.push(r1);
-            pool.0.push(r0_c0);
-            pool.0.push(r0_c1);
-            pool.0.push(r1_c0);
-            pool.0.push(ri);
-            pool.0.push(ri_cj);
+            pool.0.push(r0, alloc);
+            pool.0.push(r1, alloc);
+            pool.0.push(r0_c0, alloc);
+            pool.0.push(r0_c1, alloc);
+            pool.0.push(r1_c0, alloc);
+            pool.0.push(ri, alloc);
+            pool.0.push(ri_cj, alloc);
         }
         _ => {
             // 4-field struct layout.
@@ -2275,10 +2285,10 @@ fn build_projection_pool<'a>(
             let f1 = b.project(root, Proj::Field(1));
             let f2 = b.project(root, Proj::Field(2));
             let f3 = b.project(root, Proj::Field(3));
-            pool.0.push(f0);
-            pool.0.push(f1);
-            pool.0.push(f2);
-            pool.0.push(f3);
+            pool.0.push(f0, alloc);
+            pool.0.push(f1, alloc);
+            pool.0.push(f2, alloc);
+            pool.0.push(f3, alloc);
         }
     }
     pool
@@ -2671,7 +2681,7 @@ fn generate_freeform_multiblock_flow<'a>(
                 let loan = b.borrow(refs[r_idx], bkind, p, origins[r_idx], ZERO_SPAN);
                 active_ref_mask |= 1u8 << r_idx;
                 if bkind == BorrowKind::TwoPhase {
-                    entry_tp_loans.push(loan);
+                    entry_tp_loans.push(loan, alloc);
                 }
             }
             1 => {
@@ -2689,7 +2699,7 @@ fn generate_freeform_multiblock_flow<'a>(
     let work_blocks = [bb1, bb2];
     for blk in work_blocks {
         b.start(blk);
-        let mut local_tp_loans = LinearGuard::new(Vec::from_slice(&entry_tp_loans), release);
+        let mut local_tp_loans = LinearGuard::new(Vec::from_slice(&entry_tp_loans, alloc), release);
         let mut local_ref_mask = active_ref_mask;
         let stmt_count = 2 + rng.below(3);
         for _ in 0..stmt_count {
@@ -2716,7 +2726,7 @@ fn generate_freeform_multiblock_flow<'a>(
                     let loan = b.borrow(refs[r_idx], bkind, p, origins[r_idx], ZERO_SPAN);
                     local_ref_mask |= 1u8 << r_idx;
                     if bkind == BorrowKind::TwoPhase {
-                        local_tp_loans.push(loan);
+                        local_tp_loans.push(loan, alloc);
                     }
                 }
                 4 => {
@@ -2808,7 +2818,7 @@ pub fn run_soundness_hunter_suite<'a>(
             Some(trace) if checker_accepted => {
                 summary.soundness_holes = summary.soundness_holes.saturating_add(1);
                 if summary.first_hole.is_none() {
-                    let mut description = HoleDescription { text: guard(String::new()) };
+                    let mut description = HoleDescription { text: guard(String::new(), alloc) };
                     if let Err(error) = write!(description, "gallery[{name}]: {trace}") {
                         panic!("format gallery witness: {error:?}");
                     }
@@ -2841,7 +2851,7 @@ pub fn run_soundness_hunter_suite<'a>(
             (true, Some(trace)) => {
                 summary.soundness_holes = summary.soundness_holes.saturating_add(1);
                 if summary.first_hole.is_none() {
-                    let mut description = HoleDescription { text: guard(String::new()) };
+                    let mut description = HoleDescription { text: guard(String::new(), alloc) };
                     if let Err(error) = write!(description, "random[{idx}]: {trace}\n--- FLOW ---\n") {
                         panic!("format random witness: {error:?}");
                     }
