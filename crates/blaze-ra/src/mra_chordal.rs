@@ -435,8 +435,8 @@ fn lex_bfs(
     if vertices.len() > pos.len() || pos.len() > to_idx(u32::MAX) {
         return Err(MRaError::FunctionTooLarge);
     }
-    let mut links = scratch_vec(Vec::from_elem(Vertex { link: UNLINKED, class: u32::MAX }, pos.len()));
-    let mut classes = scratch_vec(Vec::from_elem(EMPTY_CLASS, vertices.len()));
+    let mut links = scratch_vec(Vec::from_elem(Vertex { link: UNLINKED, class: u32::MAX }, pos.len(), alloc), alloc);
+    let mut classes = scratch_vec(Vec::from_elem(EMPTY_CLASS, vertices.len(), alloc), alloc);
     let mut free = u32::MAX;
     for i in (1..classes.len()).rev() {
         slice_set(classes.as_mut_slice(), i, Class { link: Link { prev: u32::MAX, next: free }, ..EMPTY_CLASS });
@@ -459,7 +459,7 @@ fn lex_bfs(
         let v = to_idx(pivot);
         let step = order.len();
         partition.remove(pivot, entry);
-        order.push(v);
+        order.push(v, alloc);
         slice_set(pos, v, step);
         for &(u, ()) in graph.row(v) {
             partition.refine(list_index(u)?, pivot);
@@ -477,9 +477,9 @@ fn verify_peo_chordal(
     graph: &Csr<'_, ()>, order: &[usize], pos: &[usize], preorder: &mut Vec<usize>,
     alloc: Alloc<'_>,
 ) -> Option<usize> {
-    let mut head = scratch_vec(Vec::from_elem(NONE, pos.len()));
-    let mut next = scratch_vec(Vec::from_elem(NONE, pos.len()));
-    let mut mark = scratch_vec(Vec::from_elem(NONE, pos.len()));
+    let mut head = scratch_vec(Vec::from_elem(NONE, pos.len(), alloc), alloc);
+    let mut next = scratch_vec(Vec::from_elem(NONE, pos.len(), alloc), alloc);
+    let mut mark = scratch_vec(Vec::from_elem(NONE, pos.len(), alloc), alloc);
     let mut root = NONE;
     let mut width = 0;
     for (step, &v) in order.iter().enumerate().rev() {
@@ -527,7 +527,7 @@ fn verify_peo_chordal(
     let mut depth = 0;
     let mut v = root;
     while v != NONE {
-        preorder.push(v);
+        preorder.push(v, alloc);
         let child = *head.as_slice().get(v)?;
         let sibling = *next.as_slice().get(v)?;
         if child != NONE {
@@ -628,7 +628,7 @@ fn interference<const PLANT_SKIP_CONFLICT_EDGE: bool>(
                     continue;
                 }
             }
-            out.push((to_idx(pair.0), to_idx(pair.1), ()));
+            out.push((to_idx(pair.0), to_idx(pair.1), ()), alloc);
         }
         Ok(())
     })
@@ -848,13 +848,13 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     }
     let bank = Bank::new(pools, kind);
     let n = meta.len();
-    let mut edges = scratch_vec(Vec::new());
-    let mut vertices = scratch_vec(Vec::new());
+    let mut edges = scratch_vec(Vec::new(), alloc);
+    let mut vertices = scratch_vec(Vec::new(), alloc);
     {
         let buckets = points.checked_mul(2).and_then(|n| n.checked_add(1))
             .ok_or(MRaError::FunctionTooLarge)?;
-        let mut heads = scratch_vec(Vec::from_elem(u32::MAX, buckets));
-        let mut events = scratch_vec(Vec::new());
+        let mut heads = scratch_vec(Vec::from_elem(u32::MAX, buckets, alloc), alloc);
+        let mut events = scratch_vec(Vec::new(), alloc);
         for (v, &m) in meta.iter().enumerate().rev().filter(|(_, m)| eligible(m)) {
             // A budget-limited walk may leave a partial range row. Its home
             // is already fixed, so it must never enter either sweep.
@@ -887,7 +887,7 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
                 let at = list_index(events.len())?;
                 let next_start = core::mem::replace(heads.as_mut_slice().get_mut(start).ok_or(MRaError::FunctionTooLarge)?, at);
                 let next_end = core::mem::replace(heads.as_mut_slice().get_mut(end).ok_or(MRaError::FunctionTooLarge)?, at);
-                events.0.push(Event { vertex, next_start, next_end });
+                events.0.push(Event { vertex, next_start, next_end }, alloc);
             }
         }
         cap_pressure(uses, heads.as_slice(), events.as_slice(), &bank, meta, loc, spills, &mut stats.chordal)?;
@@ -902,10 +902,11 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
                 let m = *meta.get(v).ok_or(MRaError::FunctionTooLarge)?;
                 let &(start, _) = meta_ranges(ranges, m).first().ok_or(MRaError::FunctionTooLarge)?;
                 if start == point {
-                    vertices.0.push(v);
+                    vertices.0.push(v, alloc);
                 }
                 Ok(())
             },
+            alloc,
         )?;
     }
     if vertices.is_empty() {
@@ -913,17 +914,17 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     }
     let directed = edges.len().checked_mul(2).ok_or(MRaError::FunctionTooLarge)?;
     // Reuse the CSR compaction scratch for copy filtering and order positions.
-    let mut pos = scratch_vec(Vec::new());
-    let mut off = scratch_vec(Vec::from_elem(0, if directed == 0 { 0 } else { n + 1 }));
-    let mut adj = scratch_vec(Vec::from_elem((NONE, ()), directed));
+    let mut pos = scratch_vec(Vec::new(), alloc);
+    let mut off = scratch_vec(Vec::from_elem(0, if directed == 0 { 0 } else { n + 1 }, alloc), alloc);
+    let mut adj = scratch_vec(Vec::from_elem((NONE, ()), directed, alloc), alloc);
     if directed != 0 {
-        pos.0.resize(n, NONE);
+        pos.0.resize(n, NONE, alloc);
         fill_csr(edges.as_slice(), off.as_mut_slice(), adj.as_mut_slice(), pos.as_mut_slice(), |(), ()| ());
     }
     drop(edges);
     let graph = Csr { off: off.as_slice(), data: adj.as_slice() };
 
-    let mut copy_edges = scratch_vec(Vec::new());
+    let mut copy_edges = scratch_vec(Vec::new(), alloc);
     for &(u, v, w) in raw_copies {
         let (u, v) = (to_idx(u), to_idx(v));
         if w != 0 && u != v && meta.get(u).is_some_and(eligible)
@@ -931,17 +932,17 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
             && slice_at(loc, u, AllocLoc::Unassigned) == AllocLoc::Unassigned
             && slice_at(loc, v, AllocLoc::Unassigned) == AllocLoc::Unassigned
         {
-            copy_edges.0.push((u, v, w));
+            copy_edges.0.push((u, v, w), alloc);
         }
     }
     let directed = copy_edges.len().checked_mul(2).ok_or(MRaError::FunctionTooLarge)?;
-    let mut copy_off = scratch_vec(Vec::from_elem(0, if directed == 0 { 0 } else { n + 1 }));
-    let mut copy_adj = scratch_vec(Vec::from_elem((NONE, 0), directed));
+    let mut copy_off = scratch_vec(Vec::from_elem(0, if directed == 0 { 0 } else { n + 1 }, alloc), alloc);
+    let mut copy_adj = scratch_vec(Vec::from_elem((NONE, 0), directed, alloc), alloc);
     let copies = if directed == 0 {
         Csr { off: &[], data: &[] }
     } else {
         pos.0.clear();
-        pos.0.resize(n, NONE);
+        pos.0.resize(n, NONE, alloc);
         fill_csr(copy_edges.as_slice(), copy_off.as_mut_slice(), copy_adj.as_mut_slice(), pos.as_mut_slice(), u64::saturating_add);
         filter_and_rank_copies(&graph, copy_off.as_mut_slice(), copy_adj.as_mut_slice(), pos.as_mut_slice());
         let copies = Csr { off: copy_off.as_slice(), data: copy_adj.as_slice() };
@@ -954,7 +955,7 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
         stats.chordal.max_clique_width += 1;
         return color(vertices.as_slice(), &graph, &copies, &bank, meta, loc, stats);
     }
-    let mut order = scratch_vec(Vec::with_capacity(vertices.len()));
+    let mut order = scratch_vec(Vec::with_capacity(vertices.len(), alloc), alloc);
     for (i, &v) in vertices.as_slice().iter().enumerate() {
         *pos.as_mut_slice().get_mut(v).ok_or(MRaError::FunctionTooLarge)? = i;
     }
@@ -963,13 +964,13 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
         // Edge copies can give one machine register multiple definitions.
         // LexBFS recovers a simplicial order when one exists. Both paths
         // use the same sparse graph, palette bound and single color pass.
-        let mut lex = scratch_vec(Vec::with_capacity(vertices.len()));
+        let mut lex = scratch_vec(Vec::with_capacity(vertices.len(), alloc), alloc);
         lex_bfs(&graph, vertices.as_slice(), &mut lex.0, pos.as_mut_slice(), alloc)?;
         width = verify_peo_chordal(&graph, lex.as_slice(), pos.as_slice(), &mut order.0, alloc);
         if width.is_none() {
             stats.chordal.chordal_fns = 0;
             for &v in lex.as_slice().iter() {
-                order.0.push(v);
+                order.0.push(v, alloc);
             }
         }
     }
@@ -999,12 +1000,13 @@ pub(super) fn allocate<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     stats.chordal.chordal_fns = 1;
     let mut planted = false;
     {
-        let mut cursors = scratch_vec(Vec::from_elem(0, use_offsets.len()));
+        let mut cursors = scratch_vec(Vec::from_elem(0, use_offsets.len(), alloc), alloc);
         cursors.as_mut_slice().copy_from_slice(use_offsets);
         let mut uses = NextUses { offsets: use_offsets, points: use_points, cursors: cursors.as_mut_slice() };
         for kind in [RegBank::Gpr, RegBank::Fp] {
             allocate_bank::<PLANT_SKIP_CONFLICT_EDGE>(
                 kind, &mut uses, raw_copies, meta, ranges, points, pools, loc, spills, stats, &mut planted,
+                alloc,
             )?;
         }
     }
@@ -1044,22 +1046,22 @@ pub mod testing {
     #[cfg(test)]
     fn check_graph(n: usize, edges: &[(usize, usize, ())], want: Option<usize>) {
         { let alloc = test_alloc();
-            let mut off = scratch_vec(Vec::from_elem(0, n + 1));
-            let mut adj = scratch_vec(Vec::from_elem((NONE, ()), edges.len() * 2));
-            let mut pos = scratch_vec(Vec::from_elem(NONE, n));
+            let mut off = scratch_vec(Vec::from_elem(0, n + 1, alloc), alloc);
+            let mut adj = scratch_vec(Vec::from_elem((NONE, ()), edges.len() * 2, alloc), alloc);
+            let mut pos = scratch_vec(Vec::from_elem(NONE, n, alloc), alloc);
             fill_csr(edges, off.as_mut_slice(), adj.as_mut_slice(), pos.as_mut_slice(), |(), ()| ());
             let graph = Csr { off: off.as_slice(), data: adj.as_slice() };
-            let mut vertices = scratch_vec(Vec::with_capacity(n));
+            let mut vertices = scratch_vec(Vec::with_capacity(n, alloc), alloc);
             for v in 0..n {
-                vertices.0.push(v);
+                vertices.0.push(v, alloc);
             }
-            let mut order = scratch_vec(Vec::with_capacity(n));
+            let mut order = scratch_vec(Vec::with_capacity(n, alloc), alloc);
             must_ok(lex_bfs(&graph, vertices.as_slice(), &mut order.0, pos.as_mut_slice(), alloc));
             assert_eq!(order.len(), n);
-            let mut preorder = scratch_vec(Vec::with_capacity(n));
+            let mut preorder = scratch_vec(Vec::with_capacity(n, alloc), alloc);
             assert_eq!(verify_peo_chordal(&graph, order.as_slice(), pos.as_slice(), &mut preorder.0, alloc), want);
             if let Some(width) = want {
-                let mut colors = scratch_vec(Vec::from_elem(0u32, n));
+                let mut colors = scratch_vec(Vec::from_elem(0u32, n, alloc), alloc);
                 let mut used = 0u32;
                 assert_eq!(preorder.len(), n);
                 for &v in preorder.as_slice().iter() {
@@ -1198,13 +1200,13 @@ pub mod testing {
             return Err("allocation has the wrong number of virtual registers");
         }
         { let alloc = test_alloc();
-            let mut busy = scratch_vec(Vec::from_elem(0u64, 2 * f.ops.len()));
-            let mut calls = scratch_vec(Vec::from_elem(None, f.ops.len()));
+            let mut busy = scratch_vec(Vec::from_elem(0u64, 2 * f.ops.len(), alloc), alloc);
+            let mut calls = scratch_vec(Vec::from_elem(None, f.ops.len(), alloc), alloc);
             for &(inst, call) in opts.call_clobbers {
                 *calls.as_mut_slice().get_mut(to_idx(inst)).ok_or("invalid call index")? = Some(call);
             }
-            let mut cursor = scratch_vec(Vec::from_elem(0usize, meta.len()));
-            let mut first = scratch_vec(Vec::from_elem(0usize, meta.len()));
+            let mut cursor = scratch_vec(Vec::from_elem(0usize, meta.len(), alloc), alloc);
+            let mut first = scratch_vec(Vec::from_elem(0usize, meta.len(), alloc), alloc);
             let mut count = 0;
             for (start, &m) in first.as_mut_slice().iter_mut().zip(meta) {
                 *start = count;
@@ -1213,10 +1215,10 @@ pub mod testing {
             if count != ranges.len() {
                 return Err("incorrect range count");
             }
-            let mut defined = scratch_vec(Vec::from_elem(false, count));
-            let mut block_at = scratch_vec(Vec::from_elem(NONE, f.ops.len()));
-            let mut bounds = scratch_vec(Vec::from_elem((0usize, 0usize), f.block_order.len()));
-            let mut starts = scratch_vec(Vec::from_elem(None, f.ops.len()));
+            let mut defined = scratch_vec(Vec::from_elem(false, count, alloc), alloc);
+            let mut block_at = scratch_vec(Vec::from_elem(NONE, f.ops.len(), alloc), alloc);
+            let mut bounds = scratch_vec(Vec::from_elem((0usize, 0usize), f.block_order.len(), alloc), alloc);
+            let mut starts = scratch_vec(Vec::from_elem(None, f.ops.len(), alloc), alloc);
             for &block in f.block_order.iter() {
                 let &(lo, hi) = linear.get(to_idx(block.0)).ok_or("missing linear block")?;
                 if lo >= hi || to_idx(hi - lo) != f.block_inst_range(block).len()
@@ -1225,14 +1227,14 @@ pub mod testing {
                     return Err("invalid linear block range");
                 }
             }
-            let mut order = scratch_vec(Vec::with_capacity(f.block_order.len()));
-            let mut returns = scratch_vec(Vec::new());
+            let mut order = scratch_vec(Vec::with_capacity(f.block_order.len(), alloc), alloc);
+            let mut returns = scratch_vec(Vec::new(), alloc);
             let mut point = 0;
             for (ord, &block) in starts.as_slice().iter().flatten().enumerate() {
                 if point / 2 != to_idx(linear.get(to_idx(block.0)).ok_or("missing block")?.0) {
                     return Err("gap or overlap in linear block ranges");
                 }
-                order.0.push(block);
+                order.0.push(block, alloc);
                 let start = point;
                 for inst in f.block_inst_range(block) {
                     *block_at.as_mut_slice().get_mut(point / 2).ok_or("block exceeds function")? = ord;
@@ -1277,7 +1279,7 @@ pub mod testing {
                         *writes |= u64::from(defs_gpr);
                     }
                     if matches!(op, MOp::Ret) {
-                        returns.0.push((point, f.ret_live_phys()));
+                        returns.0.push((point, f.ret_live_phys()), alloc);
                     }
                     if f.flags.get(inst).ok_or("missing flags")?.contains(MInstFlags::CALL)
                         || matches!(op, MOp::Bl | MOp::Blr { .. } | MOp::BExt)
@@ -1310,12 +1312,12 @@ pub mod testing {
                 if live != 0 {
                     for pred in f.block_preds(*order.as_slice().get(ord).ok_or("missing return order")?) {
                         let end = to_idx(linear.get(to_idx(pred.0)).ok_or("missing predecessor")?.1);
-                        returns.0.push((2 * end.checked_sub(1).ok_or("empty predecessor")?, live));
+                        returns.0.push((2 * end.checked_sub(1).ok_or("empty predecessor")?, live), alloc);
                     }
                 }
             }
-            let mut live_out = scratch_vec(Vec::from_elem(NONE, f.block_insts.len()));
-            let mut slots = scratch_vec(Vec::from_elem(false, 2 * meta.len()));
+            let mut live_out = scratch_vec(Vec::from_elem(NONE, f.block_insts.len(), alloc), alloc);
+            let mut slots = scratch_vec(Vec::from_elem(false, 2 * meta.len(), alloc), alloc);
             let mut frame = 0;
             for (v, (&m, &allocation)) in meta.iter().zip(loc).enumerate() {
                 // Derive the required bank and slot width from the input, independently
@@ -1467,10 +1469,10 @@ pub mod testing {
                 // Reproduce the original omission in the certificate too. The
                 // oracle must catch the overwrite without relying on the mask.
                 { let alloc = test_alloc();
-                    let mut broken = scratch_vec(Vec::from_elem(*m.first().ok_or("missing passthrough")?, m.len()));
+                    let mut broken = scratch_vec(Vec::from_elem(*m.first().ok_or("missing passthrough")?, m.len(), alloc), alloc);
                     broken.as_mut_slice().copy_from_slice(m);
                     broken.as_mut_slice().first_mut().ok_or("missing passthrough")?.forbidden_phys.0 &= !1;
-                    let mut assigned = scratch_vec(Vec::from_elem(AllocLoc::Unassigned, loc.len()));
+                    let mut assigned = scratch_vec(Vec::from_elem(AllocLoc::Unassigned, loc.len(), alloc), alloc);
                     assigned.as_mut_slice().copy_from_slice(loc);
                     *assigned.as_mut_slice().first_mut().ok_or("missing assignment")? = AllocLoc::Reg(PReg::Gpr(0));
                     match oracle(input, opts, broken.as_slice(), r, assigned.as_slice(), linear) {
@@ -1542,7 +1544,7 @@ pub mod testing {
             add_imm(&mut f, target, MReg::gpr(1), 0);
             target
         });
-        let mut gprs = { let alloc = test_alloc(); scratch_vec(Vec::with_capacity(usize::from(shape.gprs))) };
+        let mut gprs = { let alloc = test_alloc(); scratch_vec(Vec::with_capacity(usize::from(shape.gprs), alloc), alloc) };
         for i in 1..=shape.gprs {
             let v = gpr(&mut f);
             if i % 4 == 0 {
@@ -1550,9 +1552,9 @@ pub mod testing {
             } else {
                 add_imm(&mut f, v, base, i);
             }
-            { let alloc = test_alloc(); gprs.0.push(v); }
+            { let alloc = test_alloc(); gprs.0.push(v, alloc); }
         }
-        let mut fps = { let alloc = test_alloc(); scratch_vec(Vec::with_capacity(usize::from(shape.fps))) };
+        let mut fps = { let alloc = test_alloc(); scratch_vec(Vec::with_capacity(usize::from(shape.fps), alloc), alloc) };
         for i in 1..=shape.fps {
             let int = gpr(&mut f);
             add_imm(&mut f, int, base, i);
@@ -1560,7 +1562,7 @@ pub mod testing {
             f.push_inst(MOp::FpAlu {
                 op: FpAluOp::Ucvtf { int_wide: true }, dst: v, rn: int, rm: None, ra: None, double: true,
             }, MInstFlags::NONE);
-            { let alloc = test_alloc(); fps.0.push(v); }
+            { let alloc = test_alloc(); fps.0.push(v, alloc); }
         }
 
         let a_init = gpr(&mut f);
@@ -1650,7 +1652,7 @@ pub mod testing {
         if out.stats.fast_ra_hits != 0 { return Err(Violation("unexpected fast allocation")); }
         if out.spill_bytes != frame { return Err(Violation("incorrect frame size")); }
         let mut writes = 0u64;
-        let mut stores = { let alloc = test_alloc(); scratch_vec(Vec::from_elem(None, to_idx(frame / 8))) };
+        let mut stores = { let alloc = test_alloc(); scratch_vec(Vec::from_elem(None, to_idx(frame / 8), alloc), alloc) };
         for op in f.ops.iter() {
             let mut valid = Ok(());
             visit_op_uses(op, &f.copy_pairs, |r| {

@@ -345,8 +345,8 @@ impl SpawnSetting {
             return None;
         }
         let mut tools = {
-            let mut tools = Scratch::with_capacity(self.tools.len());
-            tools.extend_from_iter(self.tools.iter());
+            let mut tools = Scratch::with_capacity(self.tools.len(), alloc);
+            tools.extend_from_iter(self.tools.iter(), alloc);
             tools
         };
         tools.sort_unstable_by(|a, b| a.guest_path.cmp(&b.guest_path));
@@ -567,9 +567,9 @@ pub(crate) fn guest_dir_under_rel<'a>(
             return None;
         }
         if !rel.0.is_empty() {
-            rel.0.push('/');
+            rel.0.push('/', alloc);
         }
-        rel.0.push_str(cwd_seg);
+        rel.0.push_str(cwd_seg, alloc);
     }
     if rel.0.is_empty() {
         return None;
@@ -677,7 +677,7 @@ impl ScriptSandbox {
             Ok(answer) => answer,
             Err(why) => return Err(self.refuse(Refusal::Spawn(refused(why.to_string())))),
         };
-        let subject = { facts::subject(fact) };
+        let subject = { facts::subject(fact, alloc) };
         let digest = reply_digest(answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes());
         self.record(subject.as_str().to_owned(), Some(digest));
         self.deliver(program, spawned.modes, answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes())
@@ -845,34 +845,34 @@ impl ScriptSandbox {
         let out_dir = script.out_dir();
         let digest = tree_digest(tree).map_err(|why| self.refuse(why))?;
         let built = {
-            let text = |value: &str| { cap::String::from_str(value) };
+            let text = |value: &str| { cap::String::from_str(value, alloc) };
 
             let program_tool = Tool { name: text(&tool.name), digest: tool.digest, guest_path: text(&tool.guest_path) };
             let mut tools = cap::Vec::new();
             for other in setting.tools.iter().filter(|other| other.name != tool.name) {
-                tools.push(Tool { name: text(&other.name), digest: other.digest, guest_path: text(&other.guest_path) });
+                tools.push(Tool { name: text(&other.name), digest: other.digest, guest_path: text(&other.guest_path) }, alloc);
             }
             let mut arg_list = cap::Vec::new();
             for arg in args {
-                arg_list.push(text(arg));
+                arg_list.push(text(arg), alloc);
             }
             let mut env = cap::Vec::new();
             for (key, value) in child_env(&script.env, spawned, alloc) {
-                env.push((text(key), text(value)));
+                env.push((text(key), text(value)), alloc);
             }
             let cwd = match spawned.cwd {
                 None => script.cwd(),
                 Some(path) if path.is_empty() || path.starts_with('/') => path.to_owned(),
                 Some(path) => format!("{}/{path}", script.cwd()),
             };
-            let stdin = cap::Vec::from_slice(spawned.stdin);
+            let stdin = cap::Vec::from_slice(spawned.stdin, alloc);
             let mut reads = cap::Vec::new();
-            reads.push(Input::Tree { path: text(script.root.seen().mount()), digest });
+            reads.push(Input::Tree { path: text(script.root.seen().mount()), digest }, alloc);
             let mut writes = cap::Vec::new();
-            writes.push(text(out_dir));
+            writes.push(text(out_dir), alloc);
             let mut present = cap::Vec::new();
             for (rel, bytes) in self.out_files() {
-                present.push((text(&format!("{out_dir}/{rel}")), file_digest(bytes)));
+                present.push((text(&format!("{out_dir}/{rel}")), file_digest(bytes)), alloc);
             }
             SpawnRequest::new(
                 script.step,
@@ -900,7 +900,7 @@ impl ScriptSandbox {
         };
         let key = request.0.key(alloc);
         let answered = {
-            executor.answer(&request.0, &SpawnFiles { tree, seen: script.root.seen(), sandbox: &*self, out_dir })
+            executor.answer(&request.0, &SpawnFiles { tree, seen: script.root.seen(), sandbox: &*self, out_dir }, alloc)
         };
         let held = match answered {
             Ok(answer) => guard(answer, alloc),
@@ -972,7 +972,7 @@ impl ScriptSandbox {
                 if entries.0.len() == room - 2 {
                     return false;
                 }
-                entries.0.insert((parent, child), folder);
+                entries.0.insert((parent, child), folder, alloc);
                 if parent.is_empty() {
                     break;
                 }

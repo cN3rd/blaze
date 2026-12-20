@@ -861,9 +861,9 @@ impl DirStore {
         let alloc = Alloc::global();
         let mut whole = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
         {
-            whole.0.try_reserve_exact(len).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause) })?;
-            whole.0.extend_from_slice(bytes);
-            whole.0.extend_from_slice(&ContentId::of(SEAL, bytes).0);
+            whole.0.try_reserve_exact(len, alloc).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause) })?;
+            whole.0.extend_from_slice(bytes, alloc);
+            whole.0.extend_from_slice(&ContentId::of(SEAL, bytes).0, alloc);
         }
         if self.files.publish_if_absent(&name, &whole.0)? {
             return Ok(());
@@ -1327,9 +1327,9 @@ pub(crate) fn new_produced<'a>(tokens: TokenStream<'a>, reads: Reads<'a>, alloc:
     Produced {
         tokens,
         reads,
-        origins: blaze_expand::GuardedVec::empty(),
-        diagnostics: blaze_expand::GuardedVec::empty(),
-        text: blaze_expand::GuardedVec::empty(),
+        origins: blaze_expand::GuardedVec::empty(alloc),
+        diagnostics: blaze_expand::GuardedVec::empty(alloc),
+        text: blaze_expand::GuardedVec::empty(alloc),
     }
 }
 
@@ -1401,7 +1401,7 @@ fn tail_of(mut c: Cursor<'_>, out: &mut Produced<'_>) -> Result<(), Corrupt> {
 #[cfg(feature = "runtime")]
 fn sealed_probe<'a>(body: &[u8], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
     // put_c_probe bounds the body by MAX_RECORD_BYTES minus the seal before either write path.
-    let mut whole = GuardedVec::with_capacity(body.len() + SEAL_LEN + 1);
+    let mut whole = GuardedVec::with_capacity(body.len() + SEAL_LEN + 1, alloc);
     whole.extend_from_slice(body);
     whole.extend_from_slice(&ContentId::of(SEAL, body).0);
     whole

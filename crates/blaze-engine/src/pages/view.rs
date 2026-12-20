@@ -1626,7 +1626,7 @@ impl<'b> VerifiedPage<'b> {
                 };
                 if let Some(name) = reader {
                     let pair = (id, name);
-                    ({ let alloc = alloc.local(); pairs.try_push(pair) })
+                    ({ let alloc = alloc.local(); pairs.try_push(pair, alloc) })
                         .map_err(|refused| PagesError::allocation(page, "reader pair", refused.why))?;
                     if let Some(filter) = bloom {
                         let _old = kept.answer.reader_blooms.try_insert(pair, filter)
@@ -2548,7 +2548,7 @@ impl<'b> VerifiedPage<'b> {
             let filter = blooms.as_mut().and_then(|column| column.next()).filter(|b| *b != ModBloom::ALL);
             if delta.wakes_bloom(filter) {
                 if let Some(name) = resolve(raw_id) {
-                    if let Err(refused) = out.try_push(name) {
+                    if let Err(refused) = out.try_push(name, alloc) {
                         out.truncate(before);
                         return Err(refused.why);
                     }
@@ -2863,12 +2863,12 @@ mod field_tests {
         let cap = erased.handle();
         let mut out = guarded_column(2, cap);
         { let alloc = cap;
-            page.wake_with_mask(CellDelta::masked(id, 0), None, &mut out).require("unfiltered reader");
+            page.wake_with_mask(CellDelta::masked(id, 0), None, &mut out, alloc).require("unfiltered reader");
             assert_eq!(out.as_slice(), &[names[0]]);
             fail.fail_at(fail.seen());
-            assert!(page.wake_with_mask(CellDelta::all(id), None, &mut out).is_err());
+            assert!(page.wake_with_mask(CellDelta::all(id), None, &mut out, alloc).is_err());
             assert_eq!(out.as_slice(), &[names[0]]);
-            page.wake_with_mask(CellDelta::all(id), None, &mut out).require("retry");
+            page.wake_with_mask(CellDelta::all(id), None, &mut out, alloc).require("retry");
             assert_eq!(out.as_slice(), &[names[0], names[0], names[1]]);
         }
         let arena = erased.shared();

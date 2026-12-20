@@ -367,7 +367,8 @@ pub(crate) fn patched_module_exports(
                 kind: export.kind,
                 name: export.name.to_owned(),
                 helpers: export.helpers.iter().map(|helper| (*helper).to_owned()).collect(),
-            });
+            },
+            alloc);
         }
     }
     Some(out)
@@ -539,8 +540,8 @@ fn check_source_elision(
             continue;
         }
         let start = at;
-        let mut derives = { GuardedVec::empty() };
-        let mut attrs = { GuardedVec::empty() };
+        let mut derives = { GuardedVec::empty(alloc) };
+        let mut attrs = { GuardedVec::empty(alloc) };
         while is_punct(tokens, at, '#') {
             let attr_start = at;
             let inner = is_punct(tokens, at + 1, '!');
@@ -820,7 +821,7 @@ fn well_formed_tokens(stream: &TokenStream<'_>) -> bool {
     }
     let Ok(table) = core::str::from_utf8(stream.text_table()) else { return false };
     let mut remaining = MAX_PATCH_BYTES;
-    let mut groups = { let alloc = stream.allocator(); Scratch::new() };
+    let mut groups = { let alloc = stream.allocator(); Scratch::new(alloc) };
     for token in stream.tokens() {
         // Charge each reference, including repeated ranges of the same text.
         let Ok(start) = usize::try_from(token.text.at) else { return false };
@@ -831,7 +832,7 @@ fn well_formed_tokens(stream: &TokenStream<'_>) -> bool {
         remaining = left;
         match token.kind {
             TokenKind::Open(_) if groups.len() >= 256 => return false,
-            TokenKind::Open(delim) => { let alloc = stream.allocator(); groups.push(delim) },
+            TokenKind::Open(delim) => { let alloc = stream.allocator(); groups.push(delim, alloc) },
             TokenKind::Close(delim) if groups.pop() != Some(delim) => return false,
             TokenKind::Literal { kind, suffix_len, .. } => {
                 let Ok(suffix_len) = usize::try_from(suffix_len) else { return false };
@@ -1333,7 +1334,7 @@ pub(crate) fn is_any_ident(stream: &TokenStream<'_>, at: usize) -> bool {
 
 pub(crate) fn parse_attrs<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<'a, RawAttr>> {
     let tokens = stream.tokens();
-    let mut attrs = { let alloc = stream.allocator(); GuardedVec::empty() };
+    let mut attrs = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
     while *i < end && is_punct(stream, *i, '#') {
         // Inner attributes `#![...]` are unexpected on derive input: declined.
         if *i + 1 < end && is_punct(stream, *i + 1, '!') {
@@ -1421,13 +1422,13 @@ pub(crate) fn find_top_level(stream: &TokenStream<'_>, start: usize, end: usize,
 
 pub(crate) fn parse_generics<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<'a, GenericParam>> {
     if *i >= end || !is_punct(stream, *i, '<') {
-        return Some({ let alloc = stream.allocator(); GuardedVec::empty() });
+        return Some({ let alloc = stream.allocator(); GuardedVec::empty(alloc) });
     }
     let close = find_top_level(stream, *i + 1, end, &['>']);
     if close >= end || !is_punct(stream, close, '>') {
         return None;
     }
-    let mut params = { let alloc = stream.allocator(); GuardedVec::empty() };
+    let mut params = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
     let mut p = *i + 1;
     while p < close {
         // Attributes on generic params: declined.
@@ -1465,7 +1466,7 @@ pub(crate) fn parse_generics<'a>(stream: &TokenStream<'a>, i: &mut usize, end: u
 
 pub(crate) fn parse_where_clause<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<'a, String>> {
     if *i >= end || !is_ident(stream, *i, "where") {
-        return Some({ let alloc = stream.allocator(); GuardedVec::empty() });
+        return Some({ let alloc = stream.allocator(); GuardedVec::empty(alloc) });
     }
     *i += 1;
     let tokens = stream.tokens();
@@ -1489,7 +1490,7 @@ pub(crate) fn parse_where_clause<'a>(stream: &TokenStream<'a>, i: &mut usize, en
         clause_end += 1;
     }
 
-    let mut preds = { let alloc = stream.allocator(); GuardedVec::empty() };
+    let mut preds = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
     let mut p = *i;
     while p < clause_end {
         let comma = find_top_level(stream, p, clause_end, &[',']);
@@ -1504,7 +1505,7 @@ pub(crate) fn parse_where_clause<'a>(stream: &TokenStream<'a>, i: &mut usize, en
 }
 
 fn parse_fields<'a>(stream: &TokenStream<'a>, open: usize, close: usize, shape: FieldsShape) -> Option<GuardedVec<'a, ParsedField<'a>>> {
-    let mut fields = { let alloc = stream.allocator(); GuardedVec::empty() };
+    let mut fields = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
     let mut p = open + 1;
     while p < close {
         let attrs = parse_attrs(stream, &mut p, close)?;
@@ -1582,7 +1583,7 @@ pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt<'a>> {
             let (shape, fields) = if i + 1 == end && is_punct(stream, i, ';') {
                 match tuple {
                     Some(fields) => (FieldsShape::Tuple, fields),
-                    None => (FieldsShape::Unit, { let alloc = stream.allocator(); GuardedVec::empty() }),
+                    None => (FieldsShape::Unit, { let alloc = stream.allocator(); GuardedVec::empty(alloc) }),
                 }
             } else if tuple.is_none() && i < end && matches!(tokens.get(i)?.kind, TokenKind::Open(Delim::Brace))
                 && stream.close_of(i)? + 1 == end
@@ -1591,9 +1592,9 @@ pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt<'a>> {
             } else {
                 return None;
             };
-            let mut variants = { let alloc = stream.allocator(); GuardedVec::empty() };
+            let mut variants = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
             variants.push(ParsedVariant {
-                attrs: { let alloc = stream.allocator(); GuardedVec::empty() },
+                attrs: { let alloc = stream.allocator(); GuardedVec::empty(alloc) },
                 name: name.clone(),
                 shape,
                 fields,
@@ -1610,7 +1611,7 @@ pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt<'a>> {
                 return None;
             }
             let mut p = i + 1;
-            let mut variants = { let alloc = stream.allocator(); GuardedVec::empty() };
+            let mut variants = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
             let mut extents = None;
             while p < close {
                 let v_attrs = parse_attrs(stream, &mut p, close)?;
@@ -1629,7 +1630,7 @@ pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt<'a>> {
                         | TokenKind::Ident { .. } | TokenKind::Literal { .. }) => FieldsShape::Unit,
                 };
                 let fields = if shape == FieldsShape::Unit {
-                    { let alloc = stream.allocator(); GuardedVec::empty() }
+                    { let alloc = stream.allocator(); GuardedVec::empty(alloc) }
                 } else {
                     let c = stream.close_of(p)?;
                     let fields = parse_fields(stream, p, c, shape)?;
@@ -2049,7 +2050,7 @@ fn parse_serde_field_attrs<'a>(alloc: Alloc<'a>, attrs: &[RawAttr], variant: boo
                 match k {
                     "rename" => out.rename = Some(unquote_str(v)?),
                     "rename_all" if variant => out.rename_all = RenameRule::parse(&unquote_str(v)?)?,
-                    "alias" => out.aliases.get_or_insert_with(|| { GuardedVec::empty() }).push(unquote_str(v)?),
+                    "alias" => out.aliases.get_or_insert_with(|| { GuardedVec::empty(alloc) }).push(unquote_str(v)?),
                     "default" if !variant => {
                         out.default = true;
                         out.default_path = Some(attribute_path_value(v)?);
@@ -2111,7 +2112,7 @@ fn serde_borrowed_lifetimes<'a, 'alloc, 'scratch>(
             .then_some(g.arg.as_str())
     }));
     let Some(explicit) = attrs.borrow.as_deref() else {
-        return Some(if implied { available } else { { GuardedVec::empty() } });
+        return Some(if implied { available } else { { GuardedVec::empty(alloc) } });
     };
     if explicit.is_empty() {
         return (!available.is_empty()).then_some(available);
@@ -2279,8 +2280,8 @@ fn plan_serde_with_plant<'a>(stream: &TokenStream<'a>, is_deserialize: bool, ign
         return Err(Declined::Attribute);
     }
     let alloc = stream.allocator();
-    let mut variant_attrs = { GuardedVec::empty() };
-    let mut field_attrs = { GuardedVec::empty() };
+    let mut variant_attrs = { GuardedVec::empty(alloc) };
+    let mut field_attrs = { GuardedVec::empty(alloc) };
     for v in adt.variants.iter() {
         if adt.kind == AdtKind::Enum {
             let va = parse_serde_field_attrs(alloc, &v.attrs, true, ignore_unknown).ok_or(Declined::Attribute)?;
@@ -2296,7 +2297,7 @@ fn plan_serde_with_plant<'a>(stream: &TokenStream<'a>, is_deserialize: bool, ign
         } else {
             variant_attrs.push(SerdeFieldAttrs::default());
         }
-        let mut v_fattrs = { GuardedVec::empty() };
+        let mut v_fattrs = { GuardedVec::empty(alloc) };
         for f in v.fields.iter() {
             let fa = parse_serde_field_attrs(alloc, &f.attrs, false, ignore_unknown).ok_or(Declined::Attribute)?;
             if (fa.skip_serializing_if.is_some() && v.shape == FieldsShape::Tuple && v.fields.len() == 1)
@@ -2371,7 +2372,7 @@ impl PatchText {
 }
 
 fn collect_column<'a, T>(alloc: Alloc<'a>, items: impl Iterator<Item = T>) -> GuardedVec<'a, T> {
-    let mut column = { GuardedVec::empty() };
+    let mut column = { GuardedVec::empty(alloc) };
     for item in items {
         column.push(item);
     }
@@ -3876,7 +3877,7 @@ fn plan_thiserror<'a>(stream: &TokenStream<'a>) -> Result<ThiserrorPlan<'a>, Dec
     if adt.kind == AdtKind::Enum && adt.variants.is_empty() {
         return Err(Declined::Shape);
     }
-    let mut variants = { let alloc = stream.allocator(); GuardedVec::empty() };
+    let mut variants = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
     for v in adt.variants.iter() {
         let is_struct = adt.kind == AdtKind::Struct;
         if !is_struct && field_only(&v.attrs) {
@@ -4083,8 +4084,8 @@ fn emit_thiserror(plan: &ThiserrorPlan<'_>, stream: &TokenStream<'_>) -> Option<
     let mut display_arms = String::new();
     let mut source_arms = String::new();
     let mut from_impls = String::new();
-    let mut display_bounds = { let alloc = stream.allocator(); GuardedVec::empty() };
-    let mut error_bounds = { let alloc = stream.allocator(); GuardedVec::empty() };
+    let mut display_bounds = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+    let mut error_bounds = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
     for (v, ev) in adt.variants.iter().zip(plan.variants.iter()) {
         if ev.from.is_some() {
             from_impls.push_str(&thiserror_from_impl(stream, adt, v, ev)?);
@@ -4238,7 +4239,7 @@ fn parse_thiserror_attr<'a>(
         } else {
             "__f0".to_owned()
         };
-        let mut fields = { GuardedVec::empty() };
+        let mut fields = { GuardedVec::empty(alloc) };
         fields.push(0);
         return Ok((format!("::core::fmt::Display::fmt({target}, __f)"), true, fields));
     }
@@ -4250,8 +4251,8 @@ fn parse_thiserror_attr<'a>(
 fn format_thiserror<'a>(alloc: Alloc<'a>, args: &str, v: &ParsedVariant<'_>, is_struct: bool) -> Option<(String, bool, GuardedVec<'a, usize>)> {
     let fmt_str = unquote_str(args)?;
     let mut new_fmt = String::new();
-    let mut fmt_args = { GuardedVec::empty() };
-    let mut display_fields = { GuardedVec::empty() };
+    let mut fmt_args = { GuardedVec::empty(alloc) };
+    let mut display_fields = { GuardedVec::empty(alloc) };
     let mut chars = fmt_str.chars();
     while let Some(ch) = chars.next() {
         if ch == '{' {
@@ -4320,12 +4321,12 @@ fn format_thiserror<'a>(alloc: Alloc<'a>, args: &str, v: &ParsedVariant<'_>, is_
 /// integer literals, each followed by `:lower`/`:upper`/`:snake`/`:camel` modifiers, and pastes
 /// to a non-empty word. Its answer: the pasted words, in the order the emitter meets them.
 fn plan_paste<'a>(stream: &TokenStream<'a>) -> Result<Scratch<'a, String>, Declined> {
-    let mut pasted = { let alloc = stream.allocator(); Scratch::new() };
+    let mut pasted = { let alloc = stream.allocator(); Scratch::new(alloc) };
     let mut remaining = MAX_PATCH_BYTES;
     walk_paste(stream, |start, end| {
         if end > start + 1 {
             let word = eval_paste_group(stream, start + 2, end - 2, &mut remaining)?;
-            { let alloc = stream.allocator(); pasted.push(word); }
+            { let alloc = stream.allocator(); pasted.push(word, alloc); }
         } else {
             remaining = remaining.checked_sub(stream.text_at(start).len())?;
         }
@@ -4337,10 +4338,10 @@ fn plan_paste<'a>(stream: &TokenStream<'a>) -> Result<Scratch<'a, String>, Decli
 /// Visit one input token or one entire paste group per step. Pair brackets once,
 /// without recursing through arbitrarily deep user input.
 fn walk_paste(stream: &TokenStream<'_>, mut visit: impl FnMut(usize, usize) -> Option<()>) -> Option<()> {
-    let mut stack = { let alloc = stream.allocator(); Scratch::new() };
+    let mut stack = { let alloc = stream.allocator(); Scratch::new(alloc) };
     let mut ends = { let alloc = stream.allocator();
-        let mut ends = Scratch::new();
-        ends.resize(stream.len(), 0usize);
+        let mut ends = Scratch::new(alloc);
+        ends.resize(stream.len(), 0usize, alloc);
         ends
     };
     for (at, token) in stream.tokens().iter().enumerate() {
@@ -4349,7 +4350,7 @@ fn walk_paste(stream: &TokenStream<'_>, mut visit: impl FnMut(usize, usize) -> O
             if at > 0 && is_punct(stream, at - 1, '#') {
                 return None;
             }
-            { let alloc = stream.allocator(); stack.push(at); }
+            { let alloc = stream.allocator(); stack.push(at, alloc); }
         } else if matches!(token.kind, TokenKind::Close(Delim::Bracket)) {
             let open = stack.pop()?;
             if open + 2 < at && is_punct(stream, open + 1, '<') && is_punct(stream, at - 1, '>') {

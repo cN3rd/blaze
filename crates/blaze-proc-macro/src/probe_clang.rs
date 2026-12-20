@@ -1263,7 +1263,7 @@ fn resolve_source_date_epoch(env: &mut Vec<(&str, &str)>, alloc: Alloc<'_>) -> C
     if let Some((_, val)) = env.iter().find(|(key, _)| *key == "SOURCE_DATE_EPOCH") {
         ClockSpec::from_source_date_epoch(val)
     } else {
-        env.push(("SOURCE_DATE_EPOCH", "0"));
+        env.push(("SOURCE_DATE_EPOCH", "0"), alloc);
         ClockSpec::Fixed { unix_secs: 0 }
     }
 }
@@ -1508,7 +1508,7 @@ impl HermeticClangProbe {
     ) -> Result<ProbeAnswer<'a>, GuardedString<'a>> {
         // Materialize ONLY the probe's own OUT_DIR input files (`$IN<n><ext>` -> `<task>/in<n><ext>`)
         // through deadline-aware `bstd::fs`.
-        let mut placeholders = Scratch::new();
+        let mut placeholders = Scratch::new(alloc);
         for (spelled, rel) in probe.input_rels.iter() {
             let Some(bytes) = input_bytes(rel.as_str()) else {
                 return Err(own_fmt(format_args!("c-probe input `{}` missing from OUT_DIR", rel.as_str()), alloc));
@@ -1520,7 +1520,7 @@ impl HermeticClangProbe {
             task_dir
                 .publish(stage_cx, &file_rel, bstd::fs::Content::bytes(bytes), bstd::fs::Durable::No)
                 .map_err(|e| own_fmt(format_args!("write probe input {}: {e}", host_file.0.as_str()), alloc))?;
-            placeholders.push((spelled.as_str(), host_file));
+            placeholders.push((spelled.as_str(), host_file), alloc);
         }
 
         // Collect output placeholders strictly from structural `Segment::Placeholder` nodes so
@@ -1532,14 +1532,14 @@ impl HermeticClangProbe {
                     && !placeholders.iter().any(|(k, _)| *k == spelled.as_str()) {
                     let local_name = placeholder_filename(spelled.as_str(), alloc);
                     let host_file = format_scratch(alloc, format_args!("{task_real}/{}", local_name.0.as_str()));
-                    placeholders.push((spelled.as_str(), host_file));
+                    placeholders.push((spelled.as_str(), host_file), alloc);
                 }
             }
         }
 
         // Build canonical argv executed by pinned `clang-23` from structural segments so literal
         // sentinel text like `-DROOT="$OUT_DIR"` is preserved verbatim.
-        let mut owned_args = Scratch::with_capacity(probe.exec_args.len());
+        let mut owned_args = Scratch::with_capacity(probe.exec_args.len(), alloc);
         // Pin Clang's builtin resource directory explicitly to the shelf since `argv[0]` carries
         // the requested compiler spelling (`cc`, `c++`, `gcc`, etc.) rather than `<shelf>/bin/clang-23`.
         let resource_dir = format_scratch(alloc, format_args!("{}/lib/clang/23", self.shelf_dir.as_str()));
@@ -1547,50 +1547,50 @@ impl HermeticClangProbe {
         let sdk_str = self.sdk_dir.as_ref().map(OwnString::as_str);
         for segs in probe.exec_args.iter() {
             let rendered = render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice(), alloc)?;
-            owned_args.push(rendered);
+            owned_args.push(rendered, alloc);
         }
-        let mut arg_refs = Scratch::with_capacity(owned_args.len() + 7);
+        let mut arg_refs = Scratch::with_capacity(owned_args.len() + 7, alloc);
         if matches!(probe.row.program.as_str(), "c++" | "clang++" | "g++") {
-            arg_refs.push("--driver-mode=g++");
+            arg_refs.push("--driver-mode=g++", alloc);
         }
-        arg_refs.extend_from_slice(&["-fintegrated-cc1", "--no-default-config", "-resource-dir", resource_dir.0.as_str()]);
+        arg_refs.extend_from_slice(&["-fintegrated-cc1", "--no-default-config", "-resource-dir", resource_dir.0.as_str()], alloc);
         // Canonicalization refuses explicit sysroot flags. Place the implicit
         // root before guest arguments so neither "--" nor an option operand
         // such as "-D --sysroot" can consume or suppress it.
         if let Some(sdk) = sdk_str {
-            arg_refs.extend_from_slice(&["-isysroot", sdk]);
+            arg_refs.extend_from_slice(&["-isysroot", sdk], alloc);
         }
-        arg_refs.extend_from_iter(owned_args.iter().map(|arg| arg.0.as_str()));
+        arg_refs.extend_from_iter(owned_args.iter().map(|arg| arg.0.as_str()), alloc);
 
         // Build strictly ascending environment (`CLANG_ENV` + synchronized `SOURCE_DATE_EPOCH`).
-        let mut owned_env = Scratch::with_capacity(probe.exec_env.len());
+        let mut owned_env = Scratch::with_capacity(probe.exec_env.len(), alloc);
         for (k, segs) in probe.exec_env.iter() {
             let value = render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice(), alloc)?;
-            owned_env.push((k.as_str(), value));
+            owned_env.push((k.as_str(), value), alloc);
         }
         // Always give Clang its own confined output directory as `TMPDIR` (ambient host `TMPDIR`
         // values are intentionally excluded from `CLANG_ENV` / `ProbeKey` for machine independence).
-        let mut env_refs = Scratch::with_capacity(owned_env.len() + 2);
-        env_refs.extend_from_iter(owned_env.iter().map(|(key, value)| (*key, value.0.as_str())));
-        env_refs.push(("TMPDIR", task_real));
+        let mut env_refs = Scratch::with_capacity(owned_env.len() + 2, alloc);
+        env_refs.extend_from_iter(owned_env.iter().map(|(key, value)| (*key, value.0.as_str())), alloc);
+        env_refs.push(("TMPDIR", task_real), alloc);
         let epoch_clock = resolve_source_date_epoch(&mut env_refs, alloc);
         env_refs.sort_unstable_by(|a, b| a.0.cmp(b.0));
         let mut previous = None;
         env_refs.retain_mut(|entry| previous.replace(entry.0) != Some(entry.0));
 
         // Build hermetic roots: shelf (Tree), optional sdk (Tree), task dir (Output).
-        let mut roots_vec = Scratch::with_capacity(3);
-        let mut mounts_vec = Scratch::with_capacity(3);
-        roots_vec.push(Root { name: "clang shelf", kind: RootKind::Tree { tree: Digest(self.shelf_digest) } });
-        mounts_vec.push(Mount { spelling: self.shelf_dir.as_bytes(), root: RootId(0) });
+        let mut roots_vec = Scratch::with_capacity(3, alloc);
+        let mut mounts_vec = Scratch::with_capacity(3, alloc);
+        roots_vec.push(Root { name: "clang shelf", kind: RootKind::Tree { tree: Digest(self.shelf_digest) } }, alloc);
+        mounts_vec.push(Mount { spelling: self.shelf_dir.as_bytes(), root: RootId(0) }, alloc);
         if let (Some(sdk_dir), Some(sdk_digest)) = (sdk_str, self.sdk_digest) {
             let id = RootId::from_index(roots_vec.len()).map_err(|e| own_fmt(format_args!("too many roots: {e:?}"), alloc))?;
-            roots_vec.push(Root { name: "sdk", kind: RootKind::Tree { tree: Digest(sdk_digest) } });
-            mounts_vec.push(Mount { spelling: sdk_dir.as_bytes(), root: id });
+            roots_vec.push(Root { name: "sdk", kind: RootKind::Tree { tree: Digest(sdk_digest) } }, alloc);
+            mounts_vec.push(Mount { spelling: sdk_dir.as_bytes(), root: id }, alloc);
         }
         let out_id = RootId::from_index(roots_vec.len()).map_err(|e| own_fmt(format_args!("too many roots: {e:?}"), alloc))?;
-        roots_vec.push(Root { name: "c-probe output", kind: RootKind::Output });
-        mounts_vec.push(Mount { spelling: task_real.as_bytes(), root: out_id });
+        roots_vec.push(Root { name: "c-probe output", kind: RootKind::Output }, alloc);
+        mounts_vec.push(Mount { spelling: task_real.as_bytes(), root: out_id }, alloc);
         let roots = Roots::new(roots_vec.as_slice()).map_err(|e| own_fmt(format_args!("c-probe roots refused: {e:?}"), alloc))?;
 
         let spawner = self
@@ -1691,14 +1691,14 @@ fn normalize_reply<'a, 'p>(
     placeholders: impl Iterator<Item = (&'p str, &'p str)>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    let mut rev_pairs = Scratch::new();
-    rev_pairs.extend_from_iter(placeholders.map(|(spelled, host_file)| (host_file, spelled)));
+    let mut rev_pairs = Scratch::new(alloc);
+    rev_pairs.extend_from_iter(placeholders.map(|(spelled, host_file)| (host_file, spelled)), alloc);
     let driver_name = if requested_program.is_empty() { "clang-23" } else { requested_program };
-    rev_pairs.push((clang_path, driver_name));
-    rev_pairs.push((shelf_dir, CLANG_SHELF));
-    rev_pairs.push((task_dir, OUT_DIR));
+    rev_pairs.push((clang_path, driver_name), alloc);
+    rev_pairs.push((shelf_dir, CLANG_SHELF), alloc);
+    rev_pairs.push((task_dir, OUT_DIR), alloc);
     if let Some(sdk) = sdk_dir {
-        rev_pairs.push((sdk, SDKROOT));
+        rev_pairs.push((sdk, SDKROOT), alloc);
     }
     rev_pairs.sort_unstable_by(|a, b| b.0.len().cmp(&a.0.len()));
     replace_pairs_escape_dollar(raw, rev_pairs.as_slice(), alloc)
@@ -1715,10 +1715,10 @@ fn render_segments<'a>(
     let mut out = guard(String::new(), alloc);
     for seg in segs {
         match seg {
-            Segment::Literal(lit) => out.0.push_str(lit.as_str()),
-            Segment::OutDir => out.0.push_str(task_dir),
+            Segment::Literal(lit) => out.0.push_str(lit.as_str(), alloc),
+            Segment::OutDir => out.0.push_str(task_dir, alloc),
             Segment::SdkRoot => match sdk_dir {
-                Some(sdk) => out.0.push_str(sdk),
+                Some(sdk) => out.0.push_str(sdk, alloc),
                 None => {
                     return Err(GuardedString::from_str_in(
                         "c-probe references SDKROOT without a configured SDK root (rule 3)",
@@ -1726,10 +1726,10 @@ fn render_segments<'a>(
                     ));
                 }
             },
-            Segment::Mount => out.0.push_str("/package"),
+            Segment::Mount => out.0.push_str("/package", alloc),
             Segment::Placeholder(spelled) => {
                 if let Some((_, host_file)) = placeholders.iter().find(|(key, _)| *key == spelled.as_str()) {
-                    out.0.push_str(host_file.0.as_str());
+                    out.0.push_str(host_file.0.as_str(), alloc);
                 } else {
                     return Err(own_fmt(format_args!("unbound c-probe placeholder `{}`", spelled.as_str()), alloc));
                 }
@@ -1773,13 +1773,13 @@ fn placeholder_filename<'a>(spelled: &str, alloc: Alloc<'a>) -> Guarded<'a, Stri
     } else if let Some(rest) = spelled.strip_prefix(c_tasks_probe::OUTPUT) {
         format_scratch(alloc, format_args!("out{rest}"))
     } else {
-        guard(String::from_str("file"), alloc)
+        guard(String::from_str("file", alloc), alloc)
     }
 }
 
 #[cfg(any(target_os = "linux", test))]
 fn replace_pairs_escape_dollar<'a>(text: &str, pairs: &[(&str, &str)], alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut out = GuardedString::with_capacity(text.len());
+    let mut out = GuardedString::with_capacity(text.len(), alloc);
     let mut at = 0usize;
     'scan: while let Some(rest) = text.get(at..) {
         if rest.is_empty() {

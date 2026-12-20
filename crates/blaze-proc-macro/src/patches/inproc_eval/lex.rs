@@ -10,8 +10,8 @@ pub(super) fn tokens<'s, 'm>(source: &'s str, alloc: Alloc<'m>) -> Result<Guarde
         return Err(Limit);
     }
     let mut rest = source;
-    let mut result = GuardedVec::new();
-    let mut closers = GuardedVec::new();
+    let mut result = GuardedVec::new(alloc);
+    let mut closers = GuardedVec::new(alloc);
     while let Some(&first) = rest.as_bytes().first() {
         if first.is_ascii_whitespace() {
             rest = rest.get(1..).ok_or(Syntax)?;
@@ -96,7 +96,7 @@ fn comment_len(bytes: &[u8]) -> Result<usize, BailReason> {
 }
 
 pub(super) fn literal<'m>(token: &str, alloc: Alloc<'m>) -> Result<GuardedVec<'m, u8>, BailReason> {
-    let mut decoded = GuardedVec::with_capacity(token.len().min(SOURCE_LIMIT));
+    let mut decoded = GuardedVec::with_capacity(token.len().min(SOURCE_LIMIT), alloc);
     if scan_literal(token.as_bytes(), |byte| decoded.push(byte))? != token.len() {
         return Err(Syntax);
     }

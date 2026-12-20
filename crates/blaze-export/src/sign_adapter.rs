@@ -38,7 +38,7 @@ pub fn sign_par<R: ExportRunner>(
     if isize::try_from(end).is_err() {
         return Ok(false);
     }
-    file.try_resize(end, 0).map_err(|cause| ExportError::Allocation { what: "Mach-O code signature", cause })?;
+    file.try_resize(end, 0, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O code signature", cause })?;
     if let Err(error) = write_signature_into(file, limit, identifier, text_len, main, runner) {
         file.truncate(limit);
         return Err(error);

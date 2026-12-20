@@ -504,27 +504,28 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
             });
         }
     }).map_err(|error| ChainError::Runner { what: "Mach-O chained pointers", error })?;
-    let mut slots = LinearGuard::new(CapVec::try_with_capacity(fixups.len())
+    let mut slots = LinearGuard::new(CapVec::try_with_capacity(fixups.len(), alloc)
         .map_err(|cause| ChainError::Allocation { what: "chained slots", cause })?, move |v| v.drop_with(alloc));
     for &entry in encoded.iter() {
-        slots.push(entry.ok_or(ChainError::Incomplete { what: "Mach-O chained pointers" })??);
+        slots.push(entry.ok_or(ChainError::Incomplete { what: "Mach-O chained pointers" })??, alloc);
     }
-    LinearGuard::dismiss(encoded).free();
+    LinearGuard::dismiss(encoded).free(alloc);
 
     let alignment = ChainTooLarge { cause: None, what: "chained fixups alignment", len: u64::MAX, at: None };
     let mut blob = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     // `dyld_chained_fixups_header`, its offsets filled below.
     for _ in 0..7 {
-        bytes::u32(&mut blob, 0);
+        bytes::u32(&mut blob, 0, alloc);
     }
     bytes::pad(&mut blob, 8, ChainError::Format(alignment),
-        |cause| ChainError::Allocation { what: "chained fixups padding", cause })?;
+        |cause| ChainError::Allocation { what: "chained fixups padding", cause },
+        alloc)?;
     let starts_at = blob.len();
     let segs_len = u32::try_from(segs.len()).map_err(|cause| ChainTooLarge { cause: Some(cause), what: "chained segment count", len: usize_to_u64(segs.len()), at: None })?;
-    bytes::u32(&mut blob, segs_len);
+    bytes::u32(&mut blob, segs_len, alloc);
     let infos_at = blob.len();
     for _ in segs {
-        bytes::u32(&mut blob, 0);
+        bytes::u32(&mut blob, 0, alloc);
     }
 
     // Plan each fixup segment's exact byte range in `blob` and binary-search its sorted fixup slice.
@@ -538,7 +539,7 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
     let segs_region_start = blob.len();
     let mut seg_plans = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     let mut seg_splits = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    seg_splits.push(0);
+    seg_splits.push(0, alloc);
     let mut cursor = segs_region_start;
     let mut covered = 0;
     for (s, seg) in segs.iter().enumerate() {
@@ -581,8 +582,8 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
             .checked_add(2usize.checked_mul(pages).ok_or(ChainTooLarge { cause: None, what: "a segment's page table", len: seg.vm_size, at: None })?)
             .ok_or(ChainTooLarge { cause: None, what: "a segment's page table", len: seg.vm_size, at: None })?;
         let seg_end = aligned.checked_add(seg_bytes).ok_or(ChainTooLarge { cause: None, what: "a segment's page table", len: seg.vm_size, at: None })?;
-        seg_plans.push(SegPlan { seg_vm: seg.vm, pages, pad_lead, fixup_lo, fixup_hi });
-        seg_splits.push(seg_end - segs_region_start);
+        seg_plans.push(SegPlan { seg_vm: seg.vm, pages, pad_lead, fixup_lo, fixup_hi }, alloc);
+        seg_splits.push(seg_end - segs_region_start, alloc);
         cursor = seg_end;
     }
 
@@ -593,10 +594,10 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
     if usize_to_u64(cursor) > u64::from(u32::MAX) {
         return Err(ChainTooLarge { what: "chained starts size", len: usize_to_u64(cursor), ..alignment }.into());
     }
-    blob.try_resize(cursor, 0)
+    blob.try_resize(cursor, 0, alloc)
         .map_err(|cause| ChainError::Allocation { what: "chained page starts", cause })?;
     if !seg_plans.is_empty() {
-        let mut seg_done = LinearGuard::new(CapVec::from_elem(None, seg_plans.len()), move |v| v.drop_with(alloc));
+        let mut seg_done = LinearGuard::new(CapVec::from_elem(None, seg_plans.len(), alloc), move |v| v.drop_with(alloc));
         let seg_plans_slice = seg_plans.as_slice();
         let seg_splits_slice = seg_splits.as_slice();
         let slots_slice = slots.as_slice();
@@ -636,15 +637,17 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
             return Err(ChainError::Incomplete { what: "Mach-O chained page starts" });
         }
     }
-    LinearGuard::dismiss(seg_plans).free();
-    LinearGuard::dismiss(seg_splits).free();
+    LinearGuard::dismiss(seg_plans).free(alloc);
+    LinearGuard::dismiss(seg_splits).free(alloc);
 
     match rows {
         ImportRows::Plain => bytes::pad(&mut blob, 4, ChainError::Format(alignment),
-            |cause| ChainError::Allocation { what: "chained fixups padding", cause })?,
+            |cause| ChainError::Allocation { what: "chained fixups padding", cause },
+            alloc)?,
         #[cfg(feature = "native")]
         ImportRows::Addend64 => bytes::pad(&mut blob, 8, ChainError::Format(alignment),
-            |cause| ChainError::Allocation { what: "chained fixups padding", cause })?,
+            |cause| ChainError::Allocation { what: "chained fixups padding", cause },
+            alloc)?,
     }
     let imports_at = blob.len();
     let mut name_at = 0u64;
@@ -662,7 +665,7 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
                 }
                 let name_u32 = u32::try_from(name_at).map_err(|cause| ChainTooLarge { cause: Some(cause), what: "a chained import's 23-bit name offset", len: name_at, at: None })?;
                 // `dyld_chained_import`: lib_ordinal, weak_import, name_offset.
-                bytes::u32(&mut blob, u32::from(row.ordinal) | (u32::from(row.weak) << 8) | (name_u32 << 9));
+                bytes::u32(&mut blob, u32::from(row.ordinal) | (u32::from(row.weak) << 8) | (name_u32 << 9), alloc);
             }
             #[cfg(feature = "native")]
             ImportRows::Addend64 => {
@@ -670,8 +673,8 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
                     return Err(ChainTooLarge { cause: None, what: "a chained import's 32-bit name offset", len: name_at, at: None }.into());
                 }
                 // `dyld_chained_import_addend64`: lib_ordinal, weak_import, reserved, name_offset; addend.
-                bytes::u64(&mut blob, u64::from(row.ordinal) | (u64::from(row.weak) << 16) | (name_at << 32));
-                bytes::u64(&mut blob, u64::from_le_bytes(row.addend.to_le_bytes()));
+                bytes::u64(&mut blob, u64::from(row.ordinal) | (u64::from(row.weak) << 16) | (name_at << 32), alloc);
+                bytes::u64(&mut blob, u64::from_le_bytes(row.addend.to_le_bytes()), alloc);
             }
         }
         name_at = name_at.checked_add(usize_to_u64(row.lead.len()))
@@ -691,14 +694,14 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
         .filter(|&n| n <= u64::from(u32::MAX))
         .ok_or(pool_error)?;
     let padded_end = usize::try_from(padded_end).map_err(|cause| ChainTooLarge { cause: Some(cause), ..pool_error })?;
-    blob.try_reserve_exact(padded_end - symbols_at)
+    blob.try_reserve_exact(padded_end - symbols_at, alloc)
         .map_err(|cause| ChainError::Allocation { what: "chained symbol pool", cause })?;
     for row in imports.iter() {
-        blob.extend_from_slice(row.lead);
-        blob.extend_from_slice(row.name);
-        blob.push(0);
+        blob.extend_from_slice(row.lead, alloc);
+        blob.extend_from_slice(row.name, alloc);
+        blob.push(0, alloc);
     }
-    blob.resize(padded_end, 0);
+    blob.resize(padded_end, 0, alloc);
     let imports_count = u32::try_from(imports.len())
         .map_err(|cause| ChainTooLarge { cause: Some(cause), what: "the chained import count", len: usize_to_u64(imports.len()), at: None })?;
     let starts_at_u32 = u32::try_from(starts_at).map_err(|cause| ChainTooLarge { cause: Some(cause), what: "chained fixups starts offset", len: usize_to_u64(starts_at), at: None })?;
@@ -844,7 +847,7 @@ fn dead_strip_libraries<'n>(
             _ => true,
         };
         if keep {
-            out.push(lib.as_str());
+            out.push(lib.as_str(), alloc);
         }
     }
     out
@@ -871,29 +874,29 @@ fn chained_par<'n, R: ExportRunner>(
     runner: &R,
     alloc: Alloc<'_>,
 ) -> Result<(CapVec<u8>, CapVec<(u64, u64)>, CapVec<u32>, CapVec<Option<u32>>, CapVec<&'n str>), ExportError> {
-    let mut chain_segs = LinearGuard::new(CapVec::try_with_capacity(segs.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+    let mut chain_segs = LinearGuard::new(CapVec::try_with_capacity(segs.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
     for seg in segs {
-        chain_segs.push(ChainSeg { vm: seg.vm, vm_size: seg.vm_size, fixups: seg.fixups });
+        chain_segs.push(ChainSeg { vm: seg.vm, vm_size: seg.vm_size, fixups: seg.fixups }, alloc);
     }
     // A program import defined by the native image or synthesized by the linker becomes a rebase;
     // the rows left keep their order (`kept`, and each import's new row in `row_of`).
     // Pre-resolve into a `Sync` slice (`direct_of`) so the parallel fixup pass captures no `!Sync`
     // `Laid` reference and resolves each fixup in O(1).
-    let mut kept = LinearGuard::new(CapVec::try_with_capacity(laid.imports.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
-    let mut row_of = LinearGuard::new(CapVec::try_with_capacity(laid.imports.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
-    let mut direct_of = LinearGuard::new(CapVec::try_with_capacity(laid.imports.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+    let mut kept = LinearGuard::new(CapVec::try_with_capacity(laid.imports.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+    let mut row_of = LinearGuard::new(CapVec::try_with_capacity(laid.imports.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+    let mut direct_of = LinearGuard::new(CapVec::try_with_capacity(laid.imports.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
     for k in 0..laid.imports.len() {
         let k_u32 = u32::try_from(k).map_err(|cause| ExportError::Integer { cause, what: "a program import index", len: usize_to_u64(k) })?;
         match resolve_direct_macho(laid, native, is_dylib, k_u32) {
             None => {
                 let next_row = u32::try_from(kept.len()).map_err(|cause| ExportError::Integer { cause, what: "a program import index", len: usize_to_u64(kept.len()) })?;
-                row_of.push(Some(next_row));
-                direct_of.push(None);
-                kept.push(k_u32);
+                row_of.push(Some(next_row), alloc);
+                direct_of.push(None, alloc);
+                kept.push(k_u32, alloc);
             }
             Some(target) => {
-                row_of.push(None);
-                direct_of.push(Some(target));
+                row_of.push(None, alloc);
+                direct_of.push(Some(target), alloc);
             }
         }
     }
@@ -932,19 +935,19 @@ fn chained_par<'n, R: ExportRunner>(
             };
         }
     }).map_err(|error| ExportError::Runner { what: "Mach-O program fixups", error })?;
-    LinearGuard::dismiss(direct_of).free();
+    LinearGuard::dismiss(direct_of).free(alloc);
     #[cfg(feature = "native")]
     let native_fixups = native.map_or(0, |m| m.fixups.len());
     #[cfg(not(feature = "native"))]
     let native_fixups = 0;
     let mut all = LinearGuard::new(
-        CapVec::try_with_capacity(laid.fixups.len() + native_fixups).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?,
+        CapVec::try_with_capacity(laid.fixups.len() + native_fixups, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?,
         move |v| v.drop_with(alloc),
     );
     for &entry in prog_chains.iter() {
-        all.push(entry?);
+        all.push(entry?, alloc);
     }
-    LinearGuard::dismiss(prog_chains).free();
+    LinearGuard::dismiss(prog_chains).free(alloc);
     #[cfg(feature = "native")]
     if let Some(m) = native {
         // Rebase native import ordinals when synthetic program imports left `kept` (so `m.fixups`'s
@@ -955,7 +958,7 @@ fn chained_par<'n, R: ExportRunner>(
         let shift_ord = u32::try_from(native_base_orig.saturating_sub(native_base_actual))
             .map_err(|cause| ExportError::Integer { cause, what: "a chained import base", len: usize_to_u64(native_base_orig.saturating_sub(native_base_actual)) })?;
         if shift_ord == 0 {
-            all.extend_from_slice(&m.fixups);
+            all.extend_from_slice(&m.fixups, alloc);
         } else {
             for &(at, chain) in m.fixups.iter() {
                 let adj = match chain {
@@ -965,7 +968,7 @@ fn chained_par<'n, R: ExportRunner>(
                     },
                     Chain::Rebase { .. } => chain,
                 };
-                all.push((at, adj));
+                all.push((at, adj), alloc);
             }
         }
     }
@@ -982,22 +985,22 @@ fn chained_par<'n, R: ExportRunner>(
     } else {
         1
     };
-    let mut all_imports = LinearGuard::new(CapVec::try_with_capacity(count).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+    let mut all_imports = LinearGuard::new(CapVec::try_with_capacity(count, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
     for &k in kept.iter() {
         let Some(imp) = laid.imports.get(usize_of(u64::from(k), "a program import index")?) else {
             return Err(ExportError::TooLarge { what: "a program import index", len: u64::from(k) });
         };
         let (lead, name) = macho_sym_parts(imp.name);
-        all_imports.push(ChainImport { lead, name, ordinal: program_ordinal, weak: imp.weak, addend: 0 });
+        all_imports.push(ChainImport { lead, name, ordinal: program_ordinal, weak: imp.weak, addend: 0 }, alloc);
     }
     #[cfg(feature = "native")]
     if let Some(m) = native {
         if active_libraries.is_empty() {
             for &imp in m.imports.iter() {
-                all_imports.push(ChainImport { ordinal: 1, ..imp });
+                all_imports.push(ChainImport { ordinal: 1, ..imp }, alloc);
             }
         } else {
-            all_imports.extend_from_slice(&m.imports);
+            all_imports.extend_from_slice(&m.imports, alloc);
         }
     }
     let (blob, slots) = chained_fixups_par(&all, |c: &(u64, Chain)| *c, &chain_segs, rows, &all_imports, runner, alloc)
@@ -1109,7 +1112,7 @@ pub fn write_native_with_producer_par<R: ExportRunner>(
     times: &mut ExportLinkTimes,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 16], ExportError> {
-    write_image_par(laid, None, eh, native, symbol_names, identifier, producer, OutputKind::Executable, seed, out, runner, times)
+    write_image_par(laid, None, eh, native, symbol_names, identifier, producer, OutputKind::Executable, seed, out, runner, times, alloc)
 }
 
 pub(crate) fn write_native_with_producer_direct_par_into_sink<R: ExportRunner, S: EmitSink>(
@@ -1132,6 +1135,7 @@ pub(crate) fn write_native_with_producer_direct_par_into_sink<R: ExportRunner, S
     write_image_par_into_sink(
         laid, Some((members, text_plan)), eh, debug_line_bytes, native, symbol_names, identifier, producer,
         OutputKind::Executable, seed, sink, runner, times, plant,
+        alloc,
     )
 }
 
@@ -1166,6 +1170,7 @@ pub fn write_dylib_par<R: ExportRunner>(
         out,
         runner,
         times,
+        alloc,
     )
 }
 
@@ -1200,6 +1205,7 @@ pub(crate) fn write_dylib_direct_par<R: ExportRunner>(
         out,
         runner,
         times,
+        alloc,
     )
 }
 
@@ -1222,7 +1228,7 @@ fn write_image_par<R: ExportRunner>(
     alloc: Alloc<'_>,
 ) -> Result<[u8; 16], ExportError> {
     let mut sink = ContiguousSink(VecImageSink::new(out, alloc));
-    match write_image_par_into_sink(laid, text_emit, eh, &[], native, symbol_names, identifier, producer, kind, seed, &mut sink, runner, times, NoPlant) {
+    match write_image_par_into_sink(laid, text_emit, eh, &[], native, symbol_names, identifier, producer, kind, seed, &mut sink, runner, times, NoPlant, alloc) {
         Ok(image) => image,
         Err(never) => match never {},
     }
@@ -1245,7 +1251,7 @@ fn write_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     plant: impl Planted<Plant>,
     alloc: Alloc<'_>,
 ) -> Result<Result<[u8; 16], ExportError>, S::Error> {
-    match plan_and_write_image_par(laid, text_emit, eh, debug_line_bytes, native, symbol_names, identifier, producer, kind, seed, sink, runner, times, plant) {
+    match plan_and_write_image_par(laid, text_emit, eh, debug_line_bytes, native, symbol_names, identifier, producer, kind, seed, sink, runner, times, plant, alloc) {
         Ok(image) => image,
         Err(error) => Ok(Err(error)),
     }
@@ -1325,9 +1331,9 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     let mut file_end = text_size;
     let mut segs = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     if !is_dylib {
-        segs.push(Seg { name: "__PAGEZERO", vm: 0, vm_size: BASE, file: 0, file_size: 0, prot: 0, flags: 0, fixups: false });
+        segs.push(Seg { name: "__PAGEZERO", vm: 0, vm_size: BASE, file: 0, file_size: 0, prot: 0, flags: 0, fixups: false }, alloc);
     }
-    segs.push(Seg { name: "__TEXT", vm: 0, vm_size: text_size, file: 0, file_size: text_size, prot: VM_PROT_READ | VM_PROT_EXECUTE, flags: 0, fixups: false });
+    segs.push(Seg { name: "__TEXT", vm: 0, vm_size: text_size, file: 0, file_size: text_size, prot: VM_PROT_READ | VM_PROT_EXECUTE, flags: 0, fixups: false }, alloc);
     if has_const {
         segs.push(Seg {
             name: "__DATA_CONST",
@@ -1338,7 +1344,8 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             prot: VM_PROT_READ | VM_PROT_WRITE,
             flags: SG_READ_ONLY,
             fixups: true,
-        });
+        },
+        alloc);
         file_end = laid.const_at + const_size;
     }
     if has_data {
@@ -1355,7 +1362,8 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             prot: VM_PROT_READ | VM_PROT_WRITE,
             flags: 0,
             fixups: true,
-        });
+        },
+        alloc);
         if file_size > 0 {
             file_end = laid.data_at + data_file;
         }
@@ -1387,7 +1395,8 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             prot: VM_PROT_READ | VM_PROT_EXECUTE,
             flags: 0,
             fixups: false,
-        });
+        },
+        alloc);
         let data_file = up(m.file_end.max(m.data_at) - m.data_at, PAGE)?;
         segs.push(Seg {
             name: NATIVE_DATA,
@@ -1398,7 +1407,8 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             prot: VM_PROT_READ | VM_PROT_WRITE,
             flags: 0,
             fixups: true,
-        });
+        },
+        alloc);
         file_end = native_file + code + data_file;
         vm_end = m.end;
     }
@@ -1421,7 +1431,8 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             prot: 0,
             flags: 0,
             fixups: false,
-        });
+        },
+        alloc);
         file_end = next_file;
         vm_end = next_vm;
     }
@@ -1438,48 +1449,48 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         section(BLAZE_VER_SECTION, "__TEXT", base, ver_at, ver_len, ver_at, 0, S_REGULAR),
     ];
     let mut const_sections = LinearGuard::new(
-        CapVec::try_with_capacity(DATA_CONST_SECTIONS + laid.placed_sections.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?,
+        CapVec::try_with_capacity(DATA_CONST_SECTIONS + laid.placed_sections.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?,
         move |v| v.drop_with(alloc),
     );
     {
         let mut cursor = laid.got_at + got_size;
         if n > 0 {
-            const_sections.push(section("__got", "__DATA_CONST", base, laid.got_at, got_size, laid.got_at, 3, S_NON_LAZY_SYMBOL_POINTERS));
+            const_sections.push(section("__got", "__DATA_CONST", base, laid.got_at, got_size, laid.got_at, 3, S_NON_LAZY_SYMBOL_POINTERS), alloc);
         }
         if laid.fn_got_count > 0 {
             cursor = laid.fn_got_at + 8 * u64_of(laid.fn_got_count, "local function GOT count")?;
         }
         if let Some((at, len)) = laid.inits {
             cursor = at + len;
-            const_sections.push(section("__mod_init_func", "__DATA_CONST", base, at, len, at, 3, S_MOD_INIT_FUNC_POINTERS));
+            const_sections.push(section("__mod_init_func", "__DATA_CONST", base, at, len, at, 3, S_MOD_INIT_FUNC_POINTERS), alloc);
         }
         let const_start = up(cursor, 16)?;
         let rest = laid.regular_const_end.saturating_sub(const_start);
         if rest > 0 {
-            const_sections.push(section("__const", "__DATA_CONST", base, const_start, rest, const_start, 4, S_REGULAR));
+            const_sections.push(section("__const", "__DATA_CONST", base, const_start, rest, const_start, 4, S_REGULAR), alloc);
         }
         for s in laid.placed_sections.iter() {
             if !s.writable {
-                const_sections.push(section(s.section, "__DATA_CONST", base, s.at, s.len, s.at, s.align.trailing_zeros(), S_REGULAR));
+                const_sections.push(section(s.section, "__DATA_CONST", base, s.at, s.len, s.at, s.align.trailing_zeros(), S_REGULAR), alloc);
             }
         }
     }
     let mut data_sections = LinearGuard::new(
-        CapVec::try_with_capacity(DATA_SECTIONS + laid.placed_sections.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?,
+        CapVec::try_with_capacity(DATA_SECTIONS + laid.placed_sections.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?,
         move |v| v.drop_with(alloc),
     );
     {
         let reg_data_len = laid.regular_data_end.saturating_sub(laid.data_at);
         if reg_data_len > 0 {
-            data_sections.push(section("__data", "__DATA", base, laid.data_at, reg_data_len, laid.data_at, 4, S_REGULAR));
+            data_sections.push(section("__data", "__DATA", base, laid.data_at, reg_data_len, laid.data_at, 4, S_REGULAR), alloc);
         }
         for s in laid.placed_sections.iter() {
             if s.writable {
-                data_sections.push(section(s.section, "__DATA", base, s.at, s.len, s.at, s.align.trailing_zeros(), S_REGULAR));
+                data_sections.push(section(s.section, "__DATA", base, s.at, s.len, s.at, s.align.trailing_zeros(), S_REGULAR), alloc);
             }
         }
         if laid.zero_len > 0 {
-            data_sections.push(section("__bss", "__DATA", base, laid.zero_at, laid.zero_len, 0, 4, S_ZEROFILL));
+            data_sections.push(section("__bss", "__DATA", base, laid.zero_at, laid.zero_len, 0, 4, S_ZEROFILL), alloc);
         }
     }
 
@@ -1487,24 +1498,24 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         OutputKind::Executable => &[],
         OutputKind::Dylib { exports, .. } => exports,
     };
-    let mut extdef_nsect = LinearGuard::new(CapVec::try_with_capacity(dylib_exports.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+    let mut extdef_nsect = LinearGuard::new(CapVec::try_with_capacity(dylib_exports.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
     if !dylib_exports.is_empty() {
         let mut sect_ranges = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
         for seg in segs.iter() {
             match seg.name {
                 "__TEXT" => {
                     for s in text_sections.iter() {
-                        sect_ranges.push((s.addr - base, s.size));
+                        sect_ranges.push((s.addr - base, s.size), alloc);
                     }
                 }
                 "__DATA_CONST" => {
                     for s in const_sections.iter() {
-                        sect_ranges.push((s.addr - base, s.size));
+                        sect_ranges.push((s.addr - base, s.size), alloc);
                     }
                 }
                 "__DATA" => {
                     for s in data_sections.iter() {
-                        sect_ranges.push((s.addr - base, s.size));
+                        sect_ranges.push((s.addr - base, s.size), alloc);
                     }
                 }
 
@@ -1516,7 +1527,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
                         None => &[],
                     };
                     for s in sects {
-                        sect_ranges.push((s.at, s.len));
+                        sect_ranges.push((s.at, s.len), alloc);
                     }
                 }
                 _ => {}
@@ -1529,9 +1540,9 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         for (index, &(start, size)) in sect_ranges.iter().enumerate() {
             let end = start.checked_add(size).ok_or(ExportError::TooLarge { what: "a dylib section end", len: start })?;
             if size != 0 {
-                ranges.push((start, end, index));
+                ranges.push((start, end, index), alloc);
             }
-            ends.push((end, index));
+            ends.push((end, index), alloc);
         }
         ranges.sort_unstable();
         ends.sort_unstable();
@@ -1550,7 +1561,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
                 what: "a dylib export's section index past 255",
                 len: u64::try_from(sect_idx + 1).unwrap_or(u64::MAX),
             })?;
-            extdef_nsect.push(n_sect);
+            extdef_nsect.push(n_sect, alloc);
         }
     }
 
@@ -1564,7 +1575,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         runner,
         alloc,
     )?;
-    LinearGuard::dismiss(chain_segments).free();
+    LinearGuard::dismiss(chain_segments).free(alloc);
     let fixups_blob = LinearGuard::new(fixups_blob, move |v| v.drop_with(alloc));
     let mut slots = LinearGuard::new(slots, move |v| v.drop_with(alloc));
     if plant.has(Plant::CorruptRelocAddend) {
@@ -1579,13 +1590,14 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     let mut link = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     let link_off = file_end;
     let fixups_at = u64_of(link.len(), "fixups offset")?;
-    link.extend_from_slice(&fixups_blob);
+    link.extend_from_slice(&fixups_blob, alloc);
     bytes::pad(&mut link, 8, ExportError::TooLarge { what: "__LINKEDIT alignment", len: u64::MAX },
-        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause })?;
+        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause },
+        alloc)?;
     let (trie_at, trie_len) = if is_dylib {
-        let mut trie_entries = LinearGuard::new(CapVec::try_with_capacity(dylib_exports.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+        let mut trie_entries = LinearGuard::new(CapVec::try_with_capacity(dylib_exports.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
         for exp in dylib_exports {
-            trie_entries.push((exp.name, EXPORT_KIND_REGULAR, exp.at));
+            trie_entries.push((exp.name, EXPORT_KIND_REGULAR, exp.at), alloc);
         }
         let trie = encode_export_trie(&trie_entries, alloc).map_err(|e| match e {
             TrieError::Shape { what, .. } => ExportError::InvalidExportName { what },
@@ -1596,28 +1608,30 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         let trie = LinearGuard::new(trie, move |v| v.drop_with(alloc));
         let at = u64_of(link.len(), "exports trie offset")?;
         let len = u64_of(trie.len(), "exports trie length")?;
-        link.extend_from_slice(&trie);
+        link.extend_from_slice(&trie, alloc);
         bytes::pad(&mut link, 8, ExportError::TooLarge { what: "__LINKEDIT alignment", len: u64::MAX },
-            |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause })?;
+            |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause },
+            alloc)?;
         (at, len)
     } else {
         (0u64, 0u64)
     };
     let starts_at = u64_of(link.len(), "function starts offset")?;
-    let mut homes = LinearGuard::new(CapVec::try_with_capacity(laid.placed.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+    let mut homes = LinearGuard::new(CapVec::try_with_capacity(laid.placed.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
     for p in laid.placed.iter() {
-        homes.push(p.at);
+        homes.push(p.at, alloc);
     }
     homes.sort_unstable();
     dedup_by(&mut homes, |a, b| a == b);
     let mut last = 0u64;
     for &home in homes.iter() {
-        bytes::uleb(&mut link, home - last);
+        bytes::uleb(&mut link, home - last, alloc);
         last = home;
     }
-    link.push(0);
+    link.push(0, alloc);
     bytes::pad(&mut link, 8, ExportError::TooLarge { what: "__LINKEDIT alignment", len: u64::MAX },
-        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause })?;
+        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause },
+        alloc)?;
     let starts_len = u64_of(link.len(), "function starts end")? - starts_at;
     let symtab_at = u64_of(link.len(), "the Mach-O symbol table offset")?;
     // Parallelize `sanitized_info` scans over `symbol_names`, then build a deterministic O(1)
@@ -1650,24 +1664,24 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
                     }
                 }
                 None => {
-                    name_map.insert(sym, (name, slen, has_nul));
+                    name_map.insert(sym, (name, slen, has_nul), alloc);
                 }
             }
         }
-        local_syms.reserve(laid.placed.len().min(name_map.len()));
+        local_syms.reserve(laid.placed.len().min(name_map.len()), alloc);
         for p in laid.placed.iter() {
             if let Some(&(name, slen, has_nul)) = name_map.get(&p.symbol) {
-                local_syms.push((name, slen, has_nul, base + p.at));
+                local_syms.push((name, slen, has_nul, base + p.at), alloc);
             }
         }
-        name_map.free();
+        name_map.free(alloc);
     }
     let n_local = local_syms.len();
     let n_extdef = dylib_exports.len();
     let n_undef = kept_imports.len();
-    let mut local_strx = LinearGuard::new(CapVec::try_with_capacity(n_local).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
-    let mut extdef_strx = LinearGuard::new(CapVec::try_with_capacity(n_extdef).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
-    let mut import_strx = LinearGuard::new(CapVec::try_with_capacity(n_undef).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+    let mut local_strx = LinearGuard::new(CapVec::try_with_capacity(n_local, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+    let mut extdef_strx = LinearGuard::new(CapVec::try_with_capacity(n_extdef, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+    let mut import_strx = LinearGuard::new(CapVec::try_with_capacity(n_undef, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
     let next_strx = |at: u32, name_len: usize, extra: usize| {
         let what = "the Mach-O string table";
         let overflow = ExportError::TooLarge { what, len: u64::from(at) };
@@ -1678,11 +1692,11 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     };
     let mut strx = 2u32;
     for &(_name, slen, _has_nul, _value) in local_syms.iter() {
-        local_strx.push(strx);
+        local_strx.push(strx, alloc);
         strx = next_strx(strx, slen, 2)?;
     }
     for exp in dylib_exports {
-        extdef_strx.push(strx);
+        extdef_strx.push(strx, alloc);
         strx = next_strx(strx, exp.name.len(), 1)?;
     }
     for &k in kept_imports.iter() {
@@ -1690,7 +1704,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             return Err(ExportError::TooLarge { what: "a program import index", len: u64::from(k) });
         };
         let (lead, nb) = macho_sym_parts(import.name);
-        import_strx.push(strx);
+        import_strx.push(strx, alloc);
         strx = next_strx(strx, nb.len(), lead.len() + 1)?;
     }
     let strtab_raw_len = usize::try_from(strx)
@@ -1710,8 +1724,8 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     if tables_end > u64::from(u32::MAX) {
         return Err(ExportError::TooLarge { what: "the Mach-O symbol tables", len: tables_end });
     }
-    link.try_reserve(tail_len).map_err(|cause| ExportError::Allocation { what: "the Mach-O symbol tables", cause })?;
-    resize_zero(&mut link, nlist_start + nlist_bytes)?;
+    link.try_reserve(tail_len, alloc).map_err(|cause| ExportError::Allocation { what: "the Mach-O symbol tables", cause })?;
+    resize_zero(&mut link, nlist_start + nlist_bytes, alloc)?;
     if total_syms > 0 {
         let local_syms_slice = local_syms.as_slice();
         let local_strx_slice = local_strx.as_slice();
@@ -1732,10 +1746,10 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             // Workers must split on whole nlist_64 rows, even for uneven partitions.
             let mut splits = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
             for row in (0..total_syms).step_by(512) {
-                splits.push(row * 16);
+                splits.push(row * 16, alloc);
             }
             let mut done = LinearGuard::new(CapVec::try_from_elem(None, splits.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O worker results", cause })?, move |v| v.drop_with(alloc));
-            splits.push(nlist_bytes);
+            splits.push(nlist_bytes, alloc);
             runner.try_map_splits_mut(nlist_region, splits.as_slice(), done.as_mut_slice(), |part, chunk| {
                 for (i, slot) in chunk.chunks_exact_mut(16).enumerate() {
                     let Some(idx) = part.checked_mul(512).and_then(|n| n.checked_add(i)) else { return false };
@@ -1799,11 +1813,11 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             }
             None => INDIRECT_SYMBOL_LOCAL,
         };
-        bytes::u32(&mut link, entry);
+        bytes::u32(&mut link, entry, alloc);
     }
     let strtab_at = u64_of(link.len(), "the Mach-O string table offset")?;
     let strtab_start = link.len();
-    resize_zero(&mut link, strtab_start + strtab_raw_len)?;
+    resize_zero(&mut link, strtab_start + strtab_raw_len, alloc)?;
     let bad_table = ExportError::IncompleteWorker { what: "Mach-O string table" };
     link.get_mut(strtab_start..strtab_start + 2).ok_or(bad_table)?.copy_from_slice(b" \0");
 
@@ -1814,17 +1828,17 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     };
     if n_local > 0 {
         let num_chunks = 1 + (n_local - 1) / STRTAB_CHUNK_SYMS;
-        let mut splits = LinearGuard::new(CapVec::try_with_capacity(num_chunks + 1).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
-        splits.push(0);
+        let mut splits = LinearGuard::new(CapVec::try_with_capacity(num_chunks + 1, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
+        splits.push(0, alloc);
         for c in 1..num_chunks {
             let sym_i = c * STRTAB_CHUNK_SYMS;
             let at = *local_strx.get(sym_i).ok_or(bad_table)?;
             let off = usize_of(u64::from(at), "Mach-O local string table offset")?
                 .checked_sub(2)
                 .ok_or(bad_table)?;
-            splits.push(off);
+            splits.push(off, alloc);
         }
-        splits.push(local_strtab_end.saturating_sub(2));
+        splits.push(local_strtab_end.saturating_sub(2), alloc);
         let mut done = LinearGuard::new(CapVec::try_from_elem(None, num_chunks, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O worker results", cause })?, move |v| v.drop_with(alloc));
         let local_syms_slice = local_syms.as_slice();
         if let Some(region) = link.get_mut(strtab_start + 2..strtab_start + local_strtab_end) {
@@ -1881,10 +1895,12 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         return Err(bad_table);
     }
     bytes::pad(&mut link, 8, ExportError::TooLarge { what: "__LINKEDIT alignment", len: u64::MAX },
-        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause })?;
+        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause },
+        alloc)?;
     let strtab_len = u64_of(link.len(), "the Mach-O string table size")? - strtab_at;
     bytes::pad(&mut link, sign::ALIGNMENT, ExportError::TooLarge { what: "__LINKEDIT alignment", len: u64::MAX },
-        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause })?;
+        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause },
+        alloc)?;
     let link_pre_sig = u64_of(link.len(), "__LINKEDIT")?;
     let code_limit = link_off.checked_add(link_pre_sig).ok_or(ExportError::TooLarge {
         what: "the Mach-O pre-signature size", len: u64::MAX,
@@ -1909,12 +1925,12 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     };
     base.checked_add(vm_end).and_then(|n| n.checked_add(link_seg.vm_size))
         .ok_or(ExportError::TooLarge { what: "__LINKEDIT VM end", len: vm_end })?;
-    segs.push(link_seg);
+    segs.push(link_seg, alloc);
 
     // The header and load commands, built first as a list (commands.rs): `ncmds` and
     // `sizeofcmds` are the list's, and the room `plan_for` / `plan_for_dylib` kept before the
     // code (`text_at`) is checked against it in every build.
-    let mut cmds = LinearGuard::new(Commands::new(), |cmds| cmds.free());
+    let mut cmds = LinearGuard::new(Commands::new(), |cmds| cmds.free(alloc));
     for seg in segs.iter() {
         match seg.name {
             "__TEXT" => cmds.segment(segment(seg, base), text_sections, alloc),
@@ -1965,11 +1981,11 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     let native_flags = 0;
     let (header, what_header) = match kind {
         OutputKind::Executable => {
-            tail(&t, None, libraries, |command| cmds.push(command));
+            tail(&t, None, libraries, |command| cmds.push(command, alloc));
             (Header { filetype: MH_EXECUTE, flags: MH_FLAGS | native_flags }, "the executable")
         }
         OutputKind::Dylib { install_name, .. } => {
-            tail(&t, Some(install_name), libraries, |command| cmds.push(command));
+            tail(&t, Some(install_name), libraries, |command| cmds.push(command, alloc));
             (Header { filetype: MH_DYLIB, flags: MH_DYLIB_FLAGS | native_flags }, "the dylib")
         }
     };
@@ -1979,8 +1995,8 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     let code_limit_usize = usize_of(code_limit, "the Mach-O pre-signature size")?;
 
     let mut header_bytes = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    let written = cmds.write(&mut header_bytes, header, laid.text_at);
-    LinearGuard::dismiss(cmds).free();
+    let written = cmds.write(&mut header_bytes, header, laid.text_at, alloc);
+    LinearGuard::dismiss(cmds).free(alloc);
     let uuid_at = match written {
         Ok(written) => written.uuid_at,
         Err(CommandsError::Room { need, room }) => return Err(ExportError::HeaderRoom { what: what_header, need, room }),
@@ -1990,7 +2006,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
 
     // The sink owns the complete file, including the space for the code signature.
     Ok(sink.emit(final_file_len, |out| {
-        out.copy(0, &header_bytes, runner)?;
+        out.copy(0, &header_bytes, runner, alloc)?;
         times.aot_io_backend = out.backend();
         let mut direct_reloc_ns = 0u64;
         if let Some((members, text_plan)) = text_emit {
@@ -2000,22 +2016,22 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             direct_reloc_ns = runner.now_ns().saturating_sub(t_reloc_emit);
             times.reloc_ns = times.reloc_ns.saturating_add(direct_reloc_ns);
         } else {
-            out.copy(laid.text_at, &laid.text, runner)?;
+            out.copy(laid.text_at, &laid.text, runner, alloc)?;
         }
-        out.copy(eh.eh_frame_at, &eh.eh_frame, runner)?;
-        out.copy(eh.except_tab_at, &eh.except_tab, runner)?;
-        out.copy(laid.const_at, &laid.konst, runner)?;
-        out.copy(laid.data_at, &laid.data, runner)?;
-        out.copy(eh.unwind_info_at, &eh.unwind_info, runner)?;
-        out.copy(ver_at, producer.as_bytes(), runner)?;
+        out.copy(eh.eh_frame_at, &eh.eh_frame, runner, alloc)?;
+        out.copy(eh.except_tab_at, &eh.except_tab, runner, alloc)?;
+        out.copy(laid.const_at, &laid.konst, runner, alloc)?;
+        out.copy(laid.data_at, &laid.data, runner, alloc)?;
+        out.copy(eh.unwind_info_at, &eh.unwind_info, runner, alloc)?;
+        out.copy(ver_at, producer.as_bytes(), runner, alloc)?;
         #[cfg(feature = "native")]
         if let Some(m) = native {
-            out.copy(native_file, m.bytes, runner)?;
+            out.copy(native_file, m.bytes, runner, alloc)?;
         }
         if debug_len != 0 {
-            out.copy(debug_file, debug_line_bytes, runner)?;
+            out.copy(debug_file, debug_line_bytes, runner, alloc)?;
         }
-        out.copy(link_off, &link, runner)?;
+        out.copy(link_off, &link, runner, alloc)?;
 
         #[cfg(feature = "native")]
         let file_of = |at: u64| native.map_or(Ok(at), |m| m.file_of(at, native_file).map_err(ExportError::Native));
@@ -2024,22 +2040,22 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         let late = plant.has(Plant::SignBeforeLastFixup) && !slots.is_empty();
         let written = if late { slots.len() - 1 } else { slots.len() };
         for &(at, value) in slots.iter().take(written) {
-            out.copy(file_of(at)?, &value.to_le_bytes(), runner)?;
+            out.copy(file_of(at)?, &value.to_le_bytes(), runner, alloc)?;
         }
         times.write_ns = runner.now_ns().saturating_sub(t_write).saturating_sub(direct_reloc_ns);
 
         let t_uuid = runner.now_ns();
-        let digest = out.digest(UUID_DOMAIN, seed, code_limit_usize, runner)?;
+        let digest = out.digest(UUID_DOMAIN, seed, code_limit_usize, runner, alloc)?;
         let uuid: [u8; 16] = digest.get(..16).and_then(|bytes| bytes.try_into().ok())
             .ok_or(ExportError::IncompleteWorker { what: "Mach-O UUID digest" })?;
-        out.copy(usize_to_u64(uuid_at), &uuid, runner)?;
+        out.copy(usize_to_u64(uuid_at), &uuid, runner, alloc)?;
         times.uuid_ns = runner.now_ns().saturating_sub(t_uuid);
 
         let t_sign = runner.now_ns();
         out.sign(code_limit_usize, identifier, text_size, !is_dylib, runner, alloc)?;
         if late {
             if let Some(&(at, value)) = slots.last() {
-                out.copy(file_of(at)?, &value.to_le_bytes(), runner)?;
+                out.copy(file_of(at)?, &value.to_le_bytes(), runner, alloc)?;
             }
         }
         times.sign_ns = runner.now_ns().saturating_sub(t_sign);
@@ -2050,9 +2066,9 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
 
 /// The segments in load-command order with `__LINKEDIT` last, as the chained fixups count them.
 fn segs_with_linkedit(segs: &[Seg], end: u64, alloc: Alloc<'_>) -> CapVec<Seg> {
-    let mut all = CapVec::with_capacity(segs.len() + 1);
-    all.extend_from_slice(segs);
-    all.push(Seg { name: "__LINKEDIT", vm: end, vm_size: 0, file: 0, file_size: 0, prot: VM_PROT_READ, flags: 0, fixups: false });
+    let mut all = CapVec::with_capacity(segs.len() + 1, alloc);
+    all.extend_from_slice(segs, alloc);
+    all.push(Seg { name: "__LINKEDIT", vm: end, vm_size: 0, file: 0, file_size: 0, prot: VM_PROT_READ, flags: 0, fixups: false }, alloc);
     all
 }
 
@@ -2085,7 +2101,7 @@ pub fn macho_aux_digest(
         for &(sym, name) in symbol_names {
             let (slen, _) = sanitized_info(name);
             if slen > 0 {
-                canon.push((sym, name));
+                canon.push((sym, name), alloc);
             }
         }
         canon.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
@@ -2096,7 +2112,7 @@ pub fn macho_aux_digest(
             h.update(&u64::try_from(name.len()).unwrap_or(u64::MAX).to_le_bytes());
             h.update(name.as_bytes());
         }
-        canon.free();
+        canon.free(alloc);
     }
     h.finish().0
 }
@@ -2109,7 +2125,7 @@ fn mark_dirty_pages(start: usize, len: usize, page_bytes: usize, dirty_pages: &m
     let first = start / page_bytes;
     let last = start.saturating_add(len.saturating_sub(1)) / page_bytes;
     for p in first..=last {
-        dirty_pages.push(p);
+        dirty_pages.push(p, alloc);
     }
 }
 
@@ -2403,7 +2419,7 @@ fn patch_macho_in_place(
     }
 
     let mut dirty_pages = LinearGuard::new(
-        CapVec::try_with_capacity(plan.patches_len().saturating_mul(2).min(parsed.n_code_slots))
+        CapVec::try_with_capacity(plan.patches_len().saturating_mul(2).min(parsed.n_code_slots), alloc)
             .map_err(|cause| ExportError::Allocation { what: "Mach-O dirty pages", cause })?,
         move |v| v.drop_with(alloc),
     );

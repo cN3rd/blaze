@@ -5,42 +5,42 @@
 use blaze_own::{Alloc, cap::Vec};
 
 pub fn u8(out: &mut Vec<u8>, value: u8, alloc: Alloc<'_>) {
-    out.push(value);
+    out.push(value, alloc);
 }
 
 pub fn u16(out: &mut Vec<u8>, value: u16, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes());
+    out.extend_from_slice(&value.to_le_bytes(), alloc);
 }
 
 pub fn u32(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes());
+    out.extend_from_slice(&value.to_le_bytes(), alloc);
 }
 
 pub fn u64(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes());
+    out.extend_from_slice(&value.to_le_bytes(), alloc);
 }
 
 pub fn uleb(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
     if let Ok(byte) = u8::try_from(value) {
         if byte < 0x80 {
-            out.push(byte);
+            out.push(byte, alloc);
             return;
         }
     }
     let (bytes, len) = blaze_leb128::encode_u64(value);
-    out.extend_from_iter(bytes.iter().copied().take(len));
+    out.extend_from_iter(bytes.iter().copied().take(len), alloc);
 }
 
 pub fn sleb(out: &mut Vec<u8>, value: i64, alloc: Alloc<'_>) {
     if let Ok(byte) = i8::try_from(value) {
         if (-64..64).contains(&byte) {
             let [bits] = byte.to_le_bytes();
-            out.push(bits & 0x7f);
+            out.push(bits & 0x7f, alloc);
             return;
         }
     }
     let (bytes, len) = blaze_leb128::encode_i64(value);
-    out.extend_from_iter(bytes.iter().copied().take(len));
+    out.extend_from_iter(bytes.iter().copied().take(len), alloc);
 }
 
 /// Refuse invalid alignment and unrepresentable buffer lengths before resizing.
@@ -56,7 +56,7 @@ pub(crate) fn pad<E>(
     }
     let mask = align - 1;
     let len = out.len().checked_add(mask).ok_or(invalid)? & !mask;
-    out.try_resize(len, 0).map_err(allocation)
+    out.try_resize(len, 0, alloc).map_err(allocation)
 }
 
 /// Stage-0 needs an explicit guard for disjoint mutable ranges.

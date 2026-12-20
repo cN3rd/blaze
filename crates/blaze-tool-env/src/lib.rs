@@ -69,7 +69,7 @@ impl Put for EnvText<'_> {
         // Put cannot return errors. Keep the first failure until the caller reads the text.
         if self.status.is_ok() {
             { let alloc = self.buffer.1;
-                self.status = self.buffer.0.try_push_str(text);
+                self.status = self.buffer.0.try_push_str(text, alloc);
             }
         }
     }
@@ -385,11 +385,11 @@ fn lock_repo_env<'a>(
     let verified_blaze = local_artifact(cx, home, &pins,
         PkgSpec::attested("blaze", blaze_ver, host.platform), arena)?;
     let alloc = arena.alloc();
-    let mut verified_pkgs = { Scratch::new() };
+    let mut verified_pkgs = { Scratch::new(alloc) };
     for spec in manifest.packages.as_slice() {
         let art = local_artifact(cx, home, &pins, *spec, arena)?;
         {
-            verified_pkgs.try_push(art).map_err(|refused| alloc_err(refused.why))?;
+            verified_pkgs.try_push(art, alloc).map_err(|refused| alloc_err(refused.why))?;
         }
     }
 
@@ -1162,9 +1162,9 @@ fn run_os(
             let vars = embedded.map_or_else(Default::default, |h| h.vars.as_slice());
             let home_packages = embedded.map_or_else(Default::default, |h| h.packages.as_slice());
             let packages = { let alloc = arena.alloc();
-                let mut rows = Scratch::new();
+                let mut rows = Scratch::new(alloc);
                 for &pkg in spec.packages.as_slice().iter().chain(home_packages) {
-                    rows.try_push(pkg).map_err(|refused| alloc_err(refused.why))?;
+                    rows.try_push(pkg, alloc).map_err(|refused| alloc_err(refused.why))?;
                 }
                 rows.as_mut_slice().sort_unstable_by_key(|pkg| (pkg.name, pkg.target));
                 rows

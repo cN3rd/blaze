@@ -424,38 +424,38 @@ impl LastAnswer for SimLast {
     fn readers(&self, cell: u32, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {
         let found = SimLast::range(&self.readers, cell);
         self.touched_readers.fetch_add(sat_u64(found.len()), Ordering::Relaxed);
-        let mut out = cap::Vec::with_capacity(found.len());
+        let mut out = cap::Vec::with_capacity(found.len(), alloc);
         for (_, reader) in found.iter() {
-            out.push(*reader);
+            out.push(*reader, alloc);
         }
         Ok(out)
     }
 
     fn file_tasks(&self, file: u32, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {
         let found = SimLast::range(&self.by_file, file);
-        let mut out = cap::Vec::with_capacity(found.len());
+        let mut out = cap::Vec::with_capacity(found.len(), alloc);
         for (_, one) in found.iter() {
-            out.push(*one);
+            out.push(*one, alloc);
         }
         Ok(out)
     }
 
     fn owed(&self, alloc: Alloc<'_>) -> Result<cap::Vec<Planned>, LastError> {
-        Ok(cap::Vec::from_slice(&self.owed))
+        Ok(cap::Vec::from_slice(&self.owed, alloc))
     }
 
     fn owed_cells(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(u32, Serial)>, LastError> {
-        let mut out = cap::Vec::with_capacity(self.owed_cells.len());
+        let mut out = cap::Vec::with_capacity(self.owed_cells.len(), alloc);
         for (cell, at) in self.owed_cells.iter() {
-            out.push((*cell, Serial(*at)));
+            out.push((*cell, Serial(*at)), alloc);
         }
         Ok(out)
     }
 
     fn with_findings(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(u32, u32)>, LastError> {
-        let mut out = cap::Vec::with_capacity(self.findings.len());
+        let mut out = cap::Vec::with_capacity(self.findings.len(), alloc);
         for task in self.findings.iter() {
-            out.push((*task, self.found_row(*task).map_or(0, |row| row.findings)));
+            out.push((*task, self.found_row(*task).map_or(0, |row| row.findings)), alloc);
         }
         Ok(out)
     }

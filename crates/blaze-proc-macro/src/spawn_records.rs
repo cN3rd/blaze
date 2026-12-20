@@ -56,8 +56,8 @@ impl<E: Executor> Executor for Recorded<'_, E> {
         let program = request.program.name.as_str();
         let refused = |what: String| {
             SpawnRefused::Refused {
-                program: cap::String::from_str(program),
-                what: cap::String::from_str(&what),
+                program: cap::String::from_str(program, alloc),
+                what: cap::String::from_str(&what, alloc),
             }
         };
         let lookup = || {
@@ -65,7 +65,7 @@ impl<E: Executor> Executor for Recorded<'_, E> {
                 .map_err(|error| refused(format!("the spawn record {}: {error}", Hex(&key.0))))?;
             match bytes {
                 None => Ok(None),
-                Some(bytes) => SpawnAnswer::decode(&bytes)
+                Some(bytes) => SpawnAnswer::decode(&bytes, alloc)
                     .map(|answer| Some(guard(answer, alloc)))
                     .map_err(|why| refused(format!("the spawn record {} is not an answer: {why:?}", Hex(&key.0)))),
             }
@@ -79,12 +79,12 @@ impl<E: Executor> Executor for Recorded<'_, E> {
             if let Some(answer) = lookup()? {
                 return Ok(answer);
             }
-            let answer = guard(self.inner.answer(request, files)?, alloc);
+            let answer = guard(self.inner.answer(request, files, alloc)?, alloc);
             if !answer_fits(&answer.0) {
                 return Err(refused(format!("spawn answer {} exceeds record limit", Hex(&key.0))));
             }
-            let mut encoded = Scratch::new();
-            answer.0.encode(&mut encoded);
+            let mut encoded = Scratch::new(alloc);
+            answer.0.encode(&mut encoded, alloc);
             self.records.put_spawn(&key, encoded.as_slice())
                 .map_err(|error| refused(format!("the spawn record {}: {error}", Hex(&key.0))))?;
             Ok(answer)

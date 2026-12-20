@@ -1088,9 +1088,9 @@ pub fn ensure_shelf_with(
     let required_members = toolchain::shelf_members_for(paths.sysroot);
     let alloc = heap.alloc();
     let archive_members = {
-        let mut members = Scratch::new();
+        let mut members = Scratch::new(alloc);
         for member in required_members {
-            members.try_push(cat_str(&[&paths.archive_top, "/", member]))
+            members.try_push(cat_str(&[&paths.archive_top, "/", member]), alloc)
                 .map_err(|err| ClangShelfError::Unpack {
                     archive: archive_path.display().to_string(),
                     detail: std::format!("allocating archive member list: {}", err.why),
@@ -1173,14 +1173,14 @@ fn resolve_stage_symlink_target(
             target.display()
         ));
     }
-    let mut parts = Scratch::new();
+    let mut parts = Scratch::new(alloc);
     if let Some(parent) = link_rel.parent() {
         for comp in parent.components() {
             if let Component::Normal(seg) = comp {
                 let s = seg.to_str().ok_or_else(|| {
                     std::format!("non-UTF-8 directory component in symlink `{}`", link_rel.display())
                 })?;
-                parts.try_push(s).map_err(|err| std::format!("allocating symlink components: {}", err.why))?;
+                parts.try_push(s, alloc).map_err(|err| std::format!("allocating symlink components: {}", err.why))?;
             }
         }
     }
@@ -1195,7 +1195,7 @@ fn resolve_stage_symlink_target(
                         target.display()
                     )
                 })?;
-                parts.try_push(s).map_err(|err| std::format!("allocating symlink components: {}", err.why))?;
+                parts.try_push(s, alloc).map_err(|err| std::format!("allocating symlink components: {}", err.why))?;
             }
             Component::ParentDir => {
                 if parts.pop().is_none() {
@@ -1249,10 +1249,10 @@ fn collect_dangling_symlinks<'a>(
 ) -> Result<Scratch<'a, (OwnedStr, OwnedStr)>, OwnedStr> {
     let root = fs::canonicalize(stage_dir)
         .map_err(|err| std::format!("resolving {}: {err}", stage_dir.display()))?;
-    let mut dangling = Scratch::new();
-    let mut dirs = Scratch::new();
+    let mut dangling = Scratch::new(alloc);
+    let mut dirs = Scratch::new(alloc);
     let dir_error = |err: blaze_own::Refused<PathBuf>| std::format!("allocating directory stack: {}", err.why);
-    dirs.try_push(PathBuf::new()).map_err(dir_error)?;
+    dirs.try_push(PathBuf::new(), alloc).map_err(dir_error)?;
     let mut entries_left = MAX_SHELF_ENTRIES;
     let mut bytes_left = MAX_SHELF_PATH_BYTES;
     let path_limit = || std::format!("staged clang paths exceed {MAX_SHELF_PATH_BYTES} bytes");
@@ -1265,7 +1265,7 @@ fn collect_dangling_symlinks<'a>(
         let read_dir = fs::read_dir(&abs_dir).map_err(|err| {
             std::format!("scanning staged directory `{}` for symlinks: {err}", abs_dir.display())
         })?;
-        let mut names = Scratch::new();
+        let mut names = Scratch::new(alloc);
         for entry in read_dir {
             let entry = entry.map_err(|err| {
                 std::format!("reading staged directory `{}`: {err}", abs_dir.display())
@@ -1276,7 +1276,7 @@ fn collect_dangling_symlinks<'a>(
             bytes_left = bytes_left.checked_sub(rel_dir.as_os_str().len())
                 .and_then(|left| left.checked_sub(name.len() + 1))
                 .ok_or_else(path_limit)?;
-            names.try_push(name).map_err(|err| std::format!("allocating directory entries: {}", err.why))?;
+            names.try_push(name, alloc).map_err(|err| std::format!("allocating directory entries: {}", err.why))?;
         }
         names.as_mut_slice().sort_unstable();
         for name in names.as_slice() {
@@ -1301,7 +1301,7 @@ fn collect_dangling_symlinks<'a>(
                         "symlink `{}` escapes the shelf root via `{}`", rel_path.display(), path.display()
                     )),
                     Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                        dangling.try_push((rel_path.to_string_lossy().into_owned(), target_rel))
+                        dangling.try_push((rel_path.to_string_lossy().into_owned(), target_rel), alloc)
                             .map_err(|err| std::format!("allocating dangling symlinks: {}", err.why))?;
                     }
                     Err(err) => return Err(std::format!(
@@ -1309,7 +1309,7 @@ fn collect_dangling_symlinks<'a>(
                     )),
                 }
             } else if sym_meta.file_type().is_dir() {
-                dirs.try_push(rel_path).map_err(dir_error)?;
+                dirs.try_push(rel_path, alloc).map_err(dir_error)?;
             }
         }
     }
@@ -1344,7 +1344,7 @@ fn resolve_dangling_symlinks(
             ));
         }
         let mut bytes_left = MAX_SHELF_PATH_BYTES;
-        let mut archive_targets = Scratch::new();
+        let mut archive_targets = Scratch::new(alloc);
         for target_rel in missing {
             bytes_left = bytes_left.checked_sub(archive_top.len())
                 .and_then(|left| left.checked_sub(target_rel.len() + 1))
@@ -1354,7 +1354,7 @@ fn resolve_dangling_symlinks(
                     "symlink target `{target_rel}` remained missing after extraction from archive"
                 ));
             }
-            archive_targets.try_push(std::format!("{archive_top}/{target_rel}"))
+            archive_targets.try_push(std::format!("{archive_top}/{target_rel}"), alloc)
                 .map_err(|err| std::format!("allocating archive targets: {}", err.why))?;
         }
         unpacker.unpack(archive_path, stage_path, archive_targets.as_slice())?;
@@ -1758,8 +1758,8 @@ fn hash_file(path: &Path, alloc: Alloc<'_>) -> io::Result<(u64, [u8; 32])> {
     let mut file = file.take(meta.len() + 1);
     let mut sha = blaze_sha256::Sha256::new();
     let mut buf = {
-        let mut buf = Scratch::new();
-        buf.try_resize(HASH_BUF_BYTES, 0u8).map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;
+        let mut buf = Scratch::new(alloc);
+        buf.try_resize(HASH_BUF_BYTES, 0u8, alloc).map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;
         buf
     };
     loop {

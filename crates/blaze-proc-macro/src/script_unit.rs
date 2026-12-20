@@ -361,7 +361,7 @@ fn push_unit_deps<'g, 'u>(
                 | UnitKind::IntegrationTest(_) | UnitKind::Example(_) | UnitKind::Bench(_) => continue,
             };
             *slot = true;
-            stack.push((unit, kind_word));
+            stack.push((unit, kind_word), alloc);
         }
     }
 }
@@ -370,7 +370,7 @@ fn enqueue_package<E>(id: LockId, seen: &mut [bool], stack: &mut CapVec<LockId>,
     let slot = seen.get_mut(id.index()).ok_or(DepsDigestError::InvalidPackage(id))?;
     if !*slot {
         *slot = true;
-        stack.push(id);
+        stack.push(id, alloc);
     }
     Ok(())
 }
@@ -387,10 +387,10 @@ fn write_path_pin_cached<'a, S: AsRef<str>, E>(
         Some(hex) => hex,
         None => {
             let pin = path_files(pkg_id).map_err(|error| DepsDigestError::Path { package: pkg_id, error })?;
-            slot.insert(guard(CapString::from_str(pin.as_ref()), alloc))
+            slot.insert(guard(CapString::from_str(pin.as_ref(), alloc), alloc))
         }
     };
-    format_into(row, format_args!("files:{}", hex.0.as_str()));
+    format_into(row, format_args!("files:{}", hex.0.as_str()), alloc);
     Ok(())
 }
 
@@ -487,9 +487,9 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             return Ok(None);
         }
 
-        let mut visited = Scratch::with_capacity(active_graph.units.len());
-        visited.resize(active_graph.units.len(), false);
-        let mut stack = Scratch::new();
+        let mut visited = Scratch::with_capacity(active_graph.units.len(), alloc);
+        visited.resize(active_graph.units.len(), false, alloc);
+        let mut stack = Scratch::new(alloc);
         if let Some(slot) = visited.get_mut(active_root.index()) {
             *slot = true;
         }
@@ -500,15 +500,15 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
         // Memoize `path_files(pkg_id)` inside this call so each `LockId` is hashed at most once even
         // when multiple units in `active_graph` share a package.
         let mut path_cache: Scratch<'a, Option<Guarded<'a, CapString>>> =
-            Scratch::with_capacity(lock.packages.len());
+            Scratch::with_capacity(lock.packages.len(), alloc);
         for _ in 0..lock.packages.len() {
-            path_cache.push(None);
+            path_cache.push(None, alloc);
         }
 
-        let mut lock_seen = Scratch::with_capacity(if source.is_wasm() { 0 } else { lock.packages.len() });
-        let mut lock_stack = Scratch::new();
+        let mut lock_seen = Scratch::with_capacity(if source.is_wasm() { 0 } else { lock.packages.len() }, alloc);
+        let mut lock_stack = Scratch::new(alloc);
         if !source.is_wasm() {
-            lock_seen.resize(lock.packages.len(), false);
+            lock_seen.resize(lock.packages.len(), false, alloc);
             // Without a unique `wasm_graph` match, seed the lock walk from `root.package` so WASI-only
             // registry/git build-deps (absent from the host `UnitGraph`) still enter the digest.
             // Path packages NOT in `active_graph` are NEVER hashed via `path_files` here because
@@ -520,17 +520,17 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             }
         }
 
-        let mut lines = Scratch::new();
+        let mut lines = Scratch::new(alloc);
         if let Some(active_root_unit) = active_root_unit.filter(|_| source.has_extra_wasm_root_feats()) {
             let root_feats = sorted_unit_features(active_root_unit, alloc);
-            let mut row = guard(CapString::from_str("root-wasm-features "), scratch_alloc);
+            let mut row = guard(CapString::from_str("root-wasm-features ", alloc), scratch_alloc);
             for (i, f) in root_feats.iter().enumerate() {
                 if i > 0 {
-                    row.0.push(',');
+                    row.0.push(',', alloc);
                 }
-                row.0.push_str(f);
+                row.0.push_str(f, alloc);
             }
-            lines.push(row);
+            lines.push(row, alloc);
         }
         while let Some((u, kind_word)) = stack.pop() {
             let pkg = package(u.package)?;
@@ -550,27 +550,27 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             let mut row = format_scratch(scratch_alloc, format_args!("{} {} {} ", u.name.as_str(), u.version.as_str(), kind_word));
             for (i, f) in feats.iter().enumerate() {
                 if i > 0 {
-                    row.0.push(',');
+                    row.0.push(',', alloc);
                 }
-                row.0.push_str(f);
+                row.0.push_str(f, alloc);
             }
-            row.0.push(' ');
+            row.0.push(' ', alloc);
             match (&pkg.checksum, &pkg.source) {
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. }) => {
-                    format_into(&mut row.0, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()));
+                    format_into(&mut row.0, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()), alloc);
                 }
                 (Checksum::Absent, LockSource::Path) => write_path_pin_cached(&mut path_cache, &mut path_files, &mut row.0, u.package, alloc)?,
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
-                    format_into(&mut row.0, format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str()));
+                    format_into(&mut row.0, format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str()), alloc);
                 }
                 (Checksum::Absent, LockSource::Registry { .. }) => {
-                    format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()));
+                    format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()), alloc);
                 }
             }
-            lines.push(row);
+            lines.push(row, alloc);
         }
 
-        let mut lock_lines = Scratch::new();
+        let mut lock_lines = Scratch::new(alloc);
         while let Some(pkg_id) = lock_stack.pop() {
             let pkg = package(pkg_id)?;
             for &child in pkg.deps.iter() {
@@ -579,7 +579,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             let mut row = format_scratch(scratch_alloc, format_args!("lock {} {} ", pkg.name.as_str(), pkg.version));
             match (&pkg.checksum, &pkg.source) {
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. }) => {
-                    format_into(&mut row.0, format_args!("checksum:{}", sum.as_str()));
+                    format_into(&mut row.0, format_args!("checksum:{}", sum.as_str()), alloc);
                 }
                 // When `wasm_graph` was supplied for a wasm script but lacked an exact side-and-feature
                 // match, pin lock-reachable path dependencies by their actual file contents so WASI-only
@@ -591,17 +591,17 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                     if wasm_graph.is_some() {
                         write_path_pin_cached(&mut path_cache, &mut path_files, &mut row.0, pkg_id, alloc)?;
                     } else {
-                        row.0.push_str("path:lock");
+                        row.0.push_str("path:lock", alloc);
                     }
                 }
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
-                    format_into(&mut row.0, format_args!("git:{}", commit.as_str()));
+                    format_into(&mut row.0, format_args!("git:{}", commit.as_str()), alloc);
                 }
                 (Checksum::Absent, LockSource::Registry { .. }) => {
-                    format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()));
+                    format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()), alloc);
                 }
             }
-            lock_lines.push(row);
+            lock_lines.push(row, alloc);
         }
         if lines.is_empty() && lock_lines.is_empty() {
             return Ok(None);
@@ -616,9 +616,9 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                     continue;
                 }
                 if !joined.0.is_empty() {
-                    joined.0.push('\n');
+                    joined.0.push('\n', alloc);
                 }
-                joined.0.push_str(text);
+                joined.0.push_str(text, alloc);
                 previous = Some(text);
             }
         }

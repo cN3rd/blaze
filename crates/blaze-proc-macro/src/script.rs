@@ -681,7 +681,7 @@ impl ScriptRuntime {
 
         let mut saw_rustc = false;
         let mut env_pairs = guard(CapVec::new(), alloc);
-        ({ env_pairs.0.try_reserve_exact(script.env.len().saturating_add(3)) })
+        ({ env_pairs.0.try_reserve_exact(script.env.len().saturating_add(3), alloc) })
             .map_err(|e| named(ScriptWhy::Limit(ScriptLimit::Memory, format!("script environment: {e}"))))?;
         for (k, v) in &script.env {
             let mapped = if k == "CARGO_MANIFEST_DIR" {
@@ -696,14 +696,14 @@ impl ScriptRuntime {
             } else {
                 v.as_str()
             };
-            { env_pairs.0.push((k.as_str(), mapped)); }
+            { env_pairs.0.push((k.as_str(), mapped), alloc); }
         }
         if !saw_rustc {
-            { env_pairs.0.push(("RUSTC", pinned_rustc_str.as_str())); }
+            { env_pairs.0.push(("RUSTC", pinned_rustc_str.as_str()), alloc); }
         }
         for (name, value) in [("HOST", &script.host), ("TARGET", &script.target)] {
             if !script.env.iter().any(|(key, _)| key == name) {
-                { env_pairs.0.push((name, value.as_str())); }
+                { env_pairs.0.push((name, value.as_str()), alloc); }
             }
         }
 
@@ -983,7 +983,7 @@ fn run_native_build_script_in<'a>(
     let manifest_str = canon_manifest.to_str().ok_or_else(|| "non-UTF-8 manifest_dir path".to_owned())?;
     let out_str = canon_out.to_str().ok_or_else(|| "non-UTF-8 out_dir path".to_owned())?;
 
-    let mut canon_extra = GuardedVec::with_capacity(extra_read_dirs.len());
+    let mut canon_extra = GuardedVec::with_capacity(extra_read_dirs.len(), alloc);
     for dir in extra_read_dirs {
         let c = fs::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let s = c.to_str().ok_or_else(|| "non-UTF-8 extra read dir".to_owned())?.to_owned();
@@ -1002,22 +1002,22 @@ fn run_native_build_script_in<'a>(
     let zsh_tmp_prefix = format!("{blaze_tmp_str}/zsh");
 
     let det = blaze_build_script::toolchain::DETERMINISTIC_SCRIPT_ENV;
-    let mut env = Scratch::new();
-    env.try_reserve_exact(env_vars.len().saturating_add(det.len()).saturating_add(4))
+    let mut env = Scratch::new(alloc);
+    env.try_reserve_exact(env_vars.len().saturating_add(det.len()).saturating_add(4), alloc)
         .map_err(|e| format!("native script environment: {e}"))?;
-    env.push(("CARGO_MANIFEST_DIR", manifest_str));
-    env.push(("OUT_DIR", out_str));
+    env.push(("CARGO_MANIFEST_DIR", manifest_str), alloc);
+    env.push(("OUT_DIR", out_str), alloc);
     for (k, v) in det {
-        env.push((k, v));
+        env.push((k, v), alloc);
     }
-    env.push(("TMPDIR", blaze_tmp_str));
-    env.push(("TMPPREFIX", zsh_tmp_prefix.as_str()));
+    env.push(("TMPDIR", blaze_tmp_str), alloc);
+    env.push(("TMPPREFIX", zsh_tmp_prefix.as_str()), alloc);
     for &(k, v) in env_vars {
-        env.push((k, v));
+        env.push((k, v), alloc);
     }
     env.sort_by(|a, b| a.0.cmp(b.0));
-    let mut dedup_env = Scratch::<(&str, &str)>::new();
-    dedup_env.try_reserve_exact(env.len()).map_err(|e| format!("deduplicated script environment: {e}"))?;
+    let mut dedup_env = Scratch::<(&str, &str)>::new(alloc);
+    dedup_env.try_reserve_exact(env.len(), alloc).map_err(|e| format!("deduplicated script environment: {e}"))?;
     for &pair in env.iter() {
         match dedup_env.last_mut() {
             Some(last) if last.0 == pair.0 => {
@@ -1025,11 +1025,11 @@ fn run_native_build_script_in<'a>(
                     return Err(format!("conflicting direct build-script environment values for {:?}", pair.0));
                 }
             }
-            Some(_) | None => dedup_env.push(pair),
+            Some(_) | None => dedup_env.push(pair, alloc),
         }
     }
 
-    let mut helper_paths = GuardedVec::new();
+    let mut helper_paths = GuardedVec::new(alloc);
     let mut needs_sh = bin_bytes.starts_with(b"#!");
     if let Some(&(_, value)) = dedup_env.iter().find(|&&(k, _)| k == "RUSTC") {
         let path = executable_path(Path::new(value)).map_err(|e| format!("RUSTC {e}"))?;
@@ -1047,8 +1047,8 @@ fn run_native_build_script_in<'a>(
     if needs_sh {
         append_posix_sh_confinement(&mut helper_paths, &mut canon_extra);
     }
-    let mut helper_refs = Scratch::with_capacity(helper_paths.len());
-    helper_refs.extend_from_iter(helper_paths.iter().map(String::as_str));
+    let mut helper_refs = Scratch::with_capacity(helper_paths.len(), alloc);
+    helper_refs.extend_from_iter(helper_paths.iter().map(String::as_str), alloc);
 
     let world = fs_root.world();
     let spawner = world
@@ -1065,23 +1065,23 @@ fn run_native_build_script_in<'a>(
     let tree = RootKind::Tree { tree: bin_digest };
     let mut roots = guard(CapVec::new(), alloc);
     let mut spellings = guard(CapVec::new(), alloc);
-    roots.0.push(Root { name: "manifest_dir", kind: tree });
-    spellings.0.push(manifest_str);
+    roots.0.push(Root { name: "manifest_dir", kind: tree }, alloc);
+    spellings.0.push(manifest_str, alloc);
     for extra in canon_extra.iter() {
         if !spellings.0.contains(&extra.as_str()) && extra.as_str() != out_str {
-            roots.0.push(Root { name: "extra_read", kind: tree });
-            spellings.0.push(extra.as_str());
+            roots.0.push(Root { name: "extra_read", kind: tree }, alloc);
+            spellings.0.push(extra.as_str(), alloc);
         }
     }
     let roots_err = |e: blaze_roots::RootsError| format!("hermetic roots error: {e:?}");
     let output_id = RootId::from_index(roots.0.len()).map_err(roots_err)?;
     let mut mounts = guard(CapVec::new(), alloc);
-    roots.0.push(Root { name: "OUT_DIR", kind: RootKind::Output });
-    spellings.0.push(out_str);
+    roots.0.push(Root { name: "OUT_DIR", kind: RootKind::Output }, alloc);
+    spellings.0.push(out_str, alloc);
 
     for (idx, spelling) in spellings.0.iter().enumerate() {
         let id = RootId::from_index(idx).map_err(roots_err)?;
-        mounts.0.push(Mount { spelling: spelling.as_bytes(), root: id });
+        mounts.0.push(Mount { spelling: spelling.as_bytes(), root: id }, alloc);
     }
     let roots = Roots::new(&roots.0).map_err(roots_err)?;
 
@@ -1135,7 +1135,7 @@ fn run_native_build_script_in<'a>(
         Exit::Signaled(sig) => sig.checked_neg().ok_or_else(|| format!("invalid signal {sig}"))?,
     };
     let tmp_prefix = format!("{}/", crate::native_script::BLAZE_TMP_DIR);
-    let mut output_files = GuardedVec::new();
+    let mut output_files = GuardedVec::new(alloc);
     output_files.extend_from_iter(ran.outputs.entries()
         .filter(|o| !o.path.as_str().starts_with(tmp_prefix.as_str()))
         .map(|o| (o.path.as_str().to_owned(), o.digest, o.len)));

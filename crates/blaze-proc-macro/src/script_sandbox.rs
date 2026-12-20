@@ -1135,7 +1135,7 @@ impl ScriptSandbox {
             Some(last) if *last == entries => self.c_states.0.len() - 1,
             Some(_) | None => {
                 let state = self.c_states.0.len();
-                { let alloc = self.c_states.1; self.c_states.0.push(entries); }
+                { let alloc = self.c_states.1; self.c_states.0.push(entries, alloc); }
                 state
             }
         };
@@ -1706,7 +1706,7 @@ fn git_fact<'a>(tree: &Tree, folder: &str, words: &[&str], alloc: Alloc<'a>) -> 
 /// run's spawn reads it by ([`GitView`]), with what it listed and read of the ignore files.
 pub fn git_question<'a>(tree: &Tree, folder: &str, question: git::Question, alloc: Alloc<'a>) -> Result<(git::Answer<'a>, GitCounts), git::Refused> {
     let mut view = GitView::for_fact(tree, alloc);
-    let answer = { git::answer(question, folder, tree.vcs(), &mut view) };
+    let answer = { git::answer(question, folder, tree.vcs(), &mut view, alloc) };
     match view.fault {
         Some(why) => Err(why),
         None => answer.map(|answer| (answer, view.counts)),
@@ -1754,12 +1754,12 @@ pub fn status_scope<'f>(tree: &Tree, mut folder: &'f str, alloc: Alloc<'_>) -> &
     {
         while !folder.is_empty() {
             marker.0.clear();
-            marker.0.push_str(folder);
-            marker.0.push_str("/.git");
+            marker.0.push_str(folder, alloc);
+            marker.0.push_str("/.git", alloc);
             if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
                 break;
             }
-            marker.0.push_str("/HEAD");
+            marker.0.push_str("/HEAD", alloc);
             if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
                 break;
             }
@@ -1882,8 +1882,8 @@ impl<'s> GitView<'s> {
             }
             let alloc = self.real_folders.1;
             {
-                let known = crate::guarded::guard(blaze_own::cap::String::from_str(folder), alloc);
-                self.real_folders.0.insert_shift(at, known);
+                let known = crate::guarded::guard(blaze_own::cap::String::from_str(folder, alloc), alloc);
+                self.real_folders.0.insert_shift(at, known, alloc);
             }
         }
         Reach::At(root.join(rel))
@@ -1956,11 +1956,11 @@ impl GitFiles for GitView<'_> {
                     if n == 0 {
                         return crate::include_reads::verify_unchanged(&file, &meta);
                     }
-                    if into.try_reserve(n).is_err() {
+                    if into.try_reserve(n, alloc).is_err() {
                         return Err(std::io::Error::from(std::io::ErrorKind::OutOfMemory));
                     }
                     let part = chunk.get(..n).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))?;
-                    into.extend_from_slice(part);
+                    into.extend_from_slice(part, alloc);
                 }
             });
             if read.is_err() {
@@ -1983,7 +1983,7 @@ impl GitFiles for GitView<'_> {
         };
         self.noted(rel, bytes.as_deref());
         let Some(bytes) = bytes else { return false };
-        into.extend_from_slice(&bytes);
+        into.extend_from_slice(&bytes, alloc);
         true
     }
 
@@ -2010,12 +2010,12 @@ impl GitFiles for GitView<'_> {
                 if at.checked_add(raw_len).map_or(true, |end| end > meta.len()) {
                     return false;
                 }
-                if into.try_reserve(len).is_err() {
+                if into.try_reserve(len, alloc).is_err() {
                     self.fault.get_or_insert(git::Refused::CannotAnswerYet);
                     return false;
                 }
                 let Some(end) = start.checked_add(len) else { return false };
-                into.resize(end, 0);
+                into.resize(end, 0, alloc);
                 #[cfg(unix)]
                 let read_ok = {
                     use std::os::unix::fs::FileExt;
@@ -2079,7 +2079,7 @@ impl GitFiles for GitView<'_> {
                 let Ok(start) = usize::try_from(at) else { return false };
                 let Some(end) = start.checked_add(len) else { return false };
                 let Some(range) = bytes.get(start..end) else { return false };
-                if into.try_extend_from_slice(range).is_err() {
+                if into.try_extend_from_slice(range, alloc).is_err() {
                     self.fault.get_or_insert(git::Refused::CannotAnswerYet);
                     return false;
                 }
@@ -2218,7 +2218,7 @@ impl GitFiles for GitView<'_> {
                     self.fault.get_or_insert(git::Refused::QuotedPath);
                     return;
                 };
-                into.push(blaze_build_script::guarded::GuardedString::from_str(&name));
+                into.push(blaze_build_script::guarded::GuardedString::from_str(&name, alloc), alloc);
             }
             let Some(names) = into.as_mut_slice().get_mut(start..) else {
                 self.fault.get_or_insert(git::Refused::CannotAnswerYet);
@@ -2237,7 +2237,7 @@ impl GitFiles for GitView<'_> {
         };
         for (name, _) in entries {
             if let Ok(name) = core::str::from_utf8(&name) {
-                into.push(blaze_build_script::guarded::GuardedString::from_str(name));
+                into.push(blaze_build_script::guarded::GuardedString::from_str(name, alloc), alloc);
             }
         }
     }
@@ -2260,7 +2260,7 @@ impl GitFiles for GitView<'_> {
             std::io::ErrorKind::InvalidInput | std::io::ErrorKind::NotFound => git::LinkUnread::NotALink,
             _ => git::LinkUnread::Unreadable,
         })?;
-        into.extend_from_slice(crate::sandbox::os_bytes(target.as_os_str()));
+        into.extend_from_slice(crate::sandbox::os_bytes(target.as_os_str()), alloc);
         Ok(())
     }
 }

@@ -187,7 +187,7 @@ impl<'g> Run<'g> {
         let cap = alloc().local();
         let mut out = crate::last::guard_column(CapVec::new(), cap);
         self.now += 1;
-        ({ let alloc = cap; self.pool.step(Time(self.now), event, &mut out) })
+        ({ let alloc = cap; self.pool.step(Time(self.now), event, &mut out, alloc) })
             .map_err(|e| Broke::Harness(format!("event {event:?} at {}: {e:?}", self.now)))?;
         for &action in out.iter() {
             match action {
@@ -464,35 +464,35 @@ fn refused_actions_do_not_claim_work_or_consume_a_worker() -> Result<(), Error> 
     let mut refused = crate::last::guard_column(CapVec::new(), erased.handle());
     let mut reject = |pool: &mut CodePool<'_>, event: Event<'_>| {
         fail.fail_at(fail.seen());
-        let result = { let alloc = erased.handle(); pool.step(Time(1), event, &mut refused) };
+        let result = { let alloc = erased.handle(); pool.step(Time(1), event, &mut refused, alloc) };
         assert!(matches!(result, Err(Error::Allocation { column: "actions", .. })));
         assert!(refused.is_empty());
     };
     { let alloc = cap;
         reject(&mut pool, demand);
         assert!(pool.find(k).is_none());
-        pool.step(Time(1), demand, &mut out)?;
+        pool.step(Time(1), demand, &mut out, alloc)?;
         assert_eq!(out.as_slice(), &[Action::Lookup(k)]);
         out.clear();
-        pool.step(Time(1), Event::Looked { key: k, result: Ok(None) }, &mut out)?;
+        pool.step(Time(1), Event::Looked { key: k, result: Ok(None) }, &mut out, alloc)?;
         reject(&mut pool, Event::Free(w));
-        pool.step(Time(1), Event::Tick, &mut out)?;
+        pool.step(Time(1), Event::Tick, &mut out, alloc)?;
         assert_eq!(out.as_slice(), &[Action::Build { worker: w, key: k, speculative: false }]);
         out.clear();
         let hint = key(LEFT);
-        pool.step(Time(1), Event::Direct { worker: w, key: k, callees: &[hint] }, &mut out)?;
+        pool.step(Time(1), Event::Direct { worker: w, key: k, callees: &[hint] }, &mut out, alloc)?;
         out.clear();
-        pool.step(Time(1), Event::Looked { key: hint, result: Ok(None) }, &mut out)?;
+        pool.step(Time(1), Event::Looked { key: hint, result: Ok(None) }, &mut out, alloc)?;
         reject(&mut pool, Event::Finished { worker: w, key: k, result: Finished::Refused(Cause::Build(k.0)) });
         assert_eq!(pool.next_wait(), Some((Wait::Build { key: k, worker: w }, Time(10))));
         let need = Event::Finished { worker: w, key: k, result: Finished::Need(Graph::producer(k)) };
         reject(&mut pool, need);
         assert_eq!(pool.next_wait(), Some((Wait::Build { key: k, worker: w }, Time(10))));
-        pool.step(Time(1), need, &mut out)?;
+        pool.step(Time(1), need, &mut out, alloc)?;
         assert_eq!(out.as_slice(), &[Action::AwaitProducer { key: k, producer: Graph::producer(k) }]);
         out.clear();
         reject(&mut pool, Event::Exited(Child(0)));
-        pool.step(Time(1), Event::Exited(Child(0)), &mut out)?;
+        pool.step(Time(1), Event::Exited(Child(0)), &mut out, alloc)?;
         assert_eq!(out.as_slice(), &[Action::Cancel(hint)]);
         assert!(pool.queue.is_empty() && pool.frontier.is_empty());
     }
@@ -519,11 +519,11 @@ fn a_producer_wait_keeps_the_request_deadline() {
     let mut out = crate::last::guard_column(CapVec::new(), cap);
     for (i, (event, waiting)) in steps.into_iter().enumerate() {
         out.clear();
-        ({ let alloc = cap; pool.step(Time(sat_u64(i) + 1), event, &mut out) }).checked_value();
+        ({ let alloc = cap; pool.step(Time(sat_u64(i) + 1), event, &mut out, alloc) }).checked_value();
         assert_eq!(pool.next_wait(), Some((waiting, deadline)));
     }
     out.clear();
-    assert_eq!({ let alloc = cap; pool.step(deadline, Event::Tick, &mut out) }, Err(Error::Deadline { waiting: Wait::Producer { key: k, producer }, deadline }));
+    assert_eq!({ let alloc = cap; pool.step(deadline, Event::Tick, &mut out, alloc) }, Err(Error::Deadline { waiting: Wait::Producer { key: k, producer }, deadline }));
     assert!(out.is_empty());
 }
 
@@ -545,7 +545,7 @@ fn producer_retries_and_new_demands_preserve_queue_order() {
         Event::Looked { key: waiting, result: Ok(None) },
     ] {
         out.clear();
-        ({ let alloc = cap; pool.step(Time(1), event, &mut out) }).checked_value();
+        ({ let alloc = cap; pool.step(Time(1), event, &mut out, alloc) }).checked_value();
     }
     for (running, next, key, thread) in [
         (retry, waiting, key(LEFT), Thread(1)),
@@ -553,10 +553,10 @@ fn producer_retries_and_new_demands_preserve_queue_order() {
     ] {
         let producer = Graph::producer(running);
         out.clear();
-        ({ let alloc = cap; pool.step(Time(2), Event::Finished { worker, key: running, result: Finished::Need(producer) }, &mut out) }).checked_value();
+        ({ let alloc = cap; pool.step(Time(2), Event::Finished { worker, key: running, result: Finished::Need(producer) }, &mut out, alloc) }).checked_value();
         assert_eq!(out.as_slice(), &[Action::AwaitProducer { key: running, producer }]);
         out.clear();
-        ({ let alloc = cap; pool.step(Time(2), Event::Produced { key: running, producer, result: Ok(()) }, &mut out) }).checked_value();
+        ({ let alloc = cap; pool.step(Time(2), Event::Produced { key: running, producer, result: Ok(()) }, &mut out, alloc) }).checked_value();
 
         // Each release sees a fresh higher row id. A rotating cursor would
         // choose LEFT on the second release instead of wrapping to the retry.
@@ -566,7 +566,7 @@ fn producer_retries_and_new_demands_preserve_queue_order() {
             Event::Free(worker),
         ] {
             out.clear();
-            ({ let alloc = cap; pool.step(Time(2), event, &mut out) }).checked_value();
+            ({ let alloc = cap; pool.step(Time(2), event, &mut out, alloc) }).checked_value();
         }
         assert_eq!(out.as_slice(), &[Action::Build { worker, key: next, speculative: false }]);
     }
@@ -608,7 +608,7 @@ fn serial_demands_reuse_most_recently_warm_worker() {
     let mut t = 1u64;
     let mut step = |pool: &mut CodePool<'_>, event: Event<'_>, out: &mut CapVec<Action>| {
         out.clear();
-        ({ let alloc = cap; pool.step(Time(t), event, out) }).checked_value();
+        ({ let alloc = cap; pool.step(Time(t), event, out, alloc) }).checked_value();
         t += 1;
     };
     for w in 0..3 {
@@ -664,7 +664,7 @@ fn multi_suite_demands_route_by_suite_affinity_with_bounded_skip() {
     let mut t = 1u64;
     let mut step = |pool: &mut CodePool<'_>, event: Event<'_>, out: &mut CapVec<Action>| {
         out.clear();
-        ({ let alloc = cap; pool.step(Time(t), event, out) }).checked_value();
+        ({ let alloc = cap; pool.step(Time(t), event, out, alloc) }).checked_value();
         t += 1;
     };
     for w in 0..3 {
@@ -761,39 +761,39 @@ fn reopen_exited_child_resets_slots_and_rejects_live_reopen() {
     .checked_value();
     let cap = alloc().local();
     let mut out = crate::last::guard_column(CapVec::new(), cap);
-    ({ let alloc = cap; pool.step(Time(1), Event::Free(Worker(0)), &mut out) }).checked_value();
+    ({ let alloc = cap; pool.step(Time(1), Event::Free(Worker(0)), &mut out, alloc) }).checked_value();
 
     // Reopening a live child must fail loudly.
     out.clear();
-    assert_eq!({ let alloc = cap; pool.step(Time(2), Event::Reopen(Child(0)), &mut out) }, Err(Error::ChildAlreadyLive(Child(0))));
+    assert_eq!({ let alloc = cap; pool.step(Time(2), Event::Reopen(Child(0)), &mut out, alloc) }, Err(Error::ChildAlreadyLive(Child(0))));
 
     // Incarnation 1 asks k0 (Slot(0)), k1 (Slot(1)), then exits.
     let (k0, k1) = (key(1), key(2));
     for (t, k) in [(3u64, k0), (4u64, k1)] {
         out.clear();
-        ({ let alloc = cap; pool.step(Time(t), Event::Demand { child: Child(0), thread: Thread(0), key: k, affinity: Affinity(0) }, &mut out) }).checked_value();
+        ({ let alloc = cap; pool.step(Time(t), Event::Demand { child: Child(0), thread: Thread(0), key: k, affinity: Affinity(0) }, &mut out, alloc) }).checked_value();
         out.clear();
-        ({ let alloc = cap; pool.step(Time(t), Event::Looked { key: k, result: Ok(Some(Record { identity: k.0, direct: &[] })) }, &mut out) }).checked_value();
+        ({ let alloc = cap; pool.step(Time(t), Event::Looked { key: k, result: Ok(Some(Record { identity: k.0, direct: &[] })) }, &mut out, alloc) }).checked_value();
     }
     out.clear();
-    ({ let alloc = cap; pool.step(Time(5), Event::Exited(Child(0)), &mut out) }).checked_value();
+    ({ let alloc = cap; pool.step(Time(5), Event::Exited(Child(0)), &mut out, alloc) }).checked_value();
     assert_eq!(pool.next_wait(), None);
 
     // Double exit without reopen still fails loudly.
     out.clear();
-    assert_eq!({ let alloc = cap; pool.step(Time(6), Event::Exited(Child(0)), &mut out) }, Err(Error::ExitedChild(Child(0))));
+    assert_eq!({ let alloc = cap; pool.step(Time(6), Event::Exited(Child(0)), &mut out, alloc) }, Err(Error::ExitedChild(Child(0))));
 
     // Reopen Child(0): incarnation 2 asks k1 FIRST and must receive fresh Slot(0), not stale Slot(1).
     out.clear();
-    ({ let alloc = cap; pool.step(Time(7), Event::Reopen(Child(0)), &mut out) }).checked_value();
+    ({ let alloc = cap; pool.step(Time(7), Event::Reopen(Child(0)), &mut out, alloc) }).checked_value();
     out.clear();
-    ({ let alloc = cap; pool.step(Time(8), Event::Demand { child: Child(0), thread: Thread(0), key: k1, affinity: Affinity(0) }, &mut out) }).checked_value();
+    ({ let alloc = cap; pool.step(Time(8), Event::Demand { child: Child(0), thread: Thread(0), key: k1, affinity: Affinity(0) }, &mut out, alloc) }).checked_value();
     let published_slot = out.iter().find_map(|a| match *a {
         Action::Publish { demand, .. } => Some(demand.slot),
         Action::Lookup(_) | Action::AwaitProducer { .. } | Action::Build { .. } | Action::Refuse { .. } | Action::Cancel(_) => None,
     });
     assert_eq!(published_slot, Some(Slot(0)), "reopened child must start with fresh Slot(0) ordinals");
     out.clear();
-    ({ let alloc = cap; pool.step(Time(9), Event::Exited(Child(0)), &mut out) }).checked_value();
+    ({ let alloc = cap; pool.step(Time(9), Event::Exited(Child(0)), &mut out, alloc) }).checked_value();
     assert_eq!(pool.next_wait(), None);
 }

@@ -301,7 +301,7 @@ impl fmt::Debug for Needs<'_> {
 
 impl Drop for Needs<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local(); self.cells.clear_and_free() };
+        { let alloc = self.alloc.local(); self.cells.clear_and_free(alloc) };
     }
 }
 
@@ -309,7 +309,7 @@ impl<'a> Needs<'a> {
     /// A need of `first`.
     pub fn new(first: CellId, alloc: SharedAlloc<'a>) -> Result<Needs<'a>, AllocFailure> {
         let mut needs = Needs { first, cells: CapVec::new(), alloc };
-        { let alloc = alloc.local(); needs.cells.try_push(first).map_err(|refused| refused.why)? };
+        { let alloc = alloc.local(); needs.cells.try_push(first, alloc).map_err(|refused| refused.why)? };
         Ok(needs)
     }
 
@@ -320,7 +320,7 @@ impl<'a> Needs<'a> {
             Err(_) if self.cells.len() >= NEEDS_CAP => Err(NeedError::Full),
             Err(at) => {
                 { let alloc = self.alloc.local();
-                    self.cells.try_insert_shift(at, cell).map_err(|refused| NeedError::Allocation(refused.why))?
+                    self.cells.try_insert_shift(at, cell, alloc).map_err(|refused| NeedError::Allocation(refused.why))?
                 };
                 if at == 0 {
                     self.first = cell;
@@ -377,7 +377,7 @@ pub struct Out<'a> {
 
 impl Drop for Out<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local(); self.made.clear_and_free() };
+        { let alloc = self.alloc.local(); self.made.clear_and_free(alloc) };
     }
 }
 
@@ -407,7 +407,7 @@ impl<'a> Out<'a> {
     pub fn make(&mut self, planned: Planned, key: Key, outcome: Outcome<'a>, findings: u32) -> Result<(), Refusal> {
         let name = planned.name;
         { let alloc = self.alloc.local();
-            self.made.try_push(MadeRecord { planned, key, outcome, findings })
+            self.made.try_push(MadeRecord { planned, key, outcome, findings }, alloc)
                 .map_err(|refused| Refusal::Allocation { name, error: refused.why })
         }
     }

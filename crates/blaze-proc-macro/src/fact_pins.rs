@@ -105,15 +105,15 @@ impl core::fmt::Display for CommandPinsError<'_> {
 fn owned_userland<'a>(error: UserlandError<'_>, alloc: Alloc<'a>) -> CommandPinsError<'a> {
     match error {
         UserlandError::NoKey { key } => CommandPinsError::NoUserlandKey { key },
-        UserlandError::Malformed { what, text } => CommandPinsError::MalformedUserland { what, text: GuardedString::from_str(text) },
+        UserlandError::Malformed { what, text } => CommandPinsError::MalformedUserland { what, text: GuardedString::from_str(text, alloc) },
     }
 }
 
 fn owned_pin<'a>(error: FactPinsError<'_>, alloc: Alloc<'a>) -> CommandPinsError<'a> {
     match error {
         FactPinsError::Pin { field } => CommandPinsError::ClangPin { field },
-        FactPinsError::VersionMismatch { pinned } => CommandPinsError::VersionMismatch { pinned: GuardedString::from_str(pinned) },
-        FactPinsError::NoTriple { target } => CommandPinsError::NoTriple { target: GuardedString::from_str(target) },
+        FactPinsError::VersionMismatch { pinned } => CommandPinsError::VersionMismatch { pinned: GuardedString::from_str(pinned, alloc) },
+        FactPinsError::NoTriple { target } => CommandPinsError::NoTriple { target: GuardedString::from_str(target, alloc) },
     }
 }
 
@@ -122,17 +122,17 @@ fn owned_pin<'a>(error: FactPinsError<'_>, alloc: Alloc<'a>) -> CommandPinsError
 fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, CommandPinsError<'a>> {
     let name = blaze_sys::posix::thread::system_name()
         .map_err(|errno| CommandPinsError::KernelRelease { error: std::io::Error::from_raw_os_error(i32::from(errno.raw())) })?;
-    let mut bytes = Scratch::with_capacity(name.release.len());
+    let mut bytes = Scratch::with_capacity(name.release.len(), alloc);
     for &c in name.release.iter() {
         let [byte] = c.to_ne_bytes();
         if byte == 0 {
             break;
         }
-        bytes.push(byte);
+        bytes.push(byte, alloc);
     }
     let text = core::str::from_utf8(&bytes)
         .map_err(|error| CommandPinsError::KernelRelease { error: std::io::Error::new(std::io::ErrorKind::InvalidData, error) })?;
-    Ok(guard(CapString::from_str(text), alloc))
+    Ok(guard(CapString::from_str(text, alloc), alloc))
 }
 
 /// The kernel's release: `uname` is Unix-only (used only for Apple userland pins).
@@ -148,7 +148,7 @@ fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Comman
 pub(crate) fn read_apple_userland<'a>(alloc: Alloc<'a>) -> Result<UserlandText<'a>, CommandPinsError<'a>> {
     let read = std::fs::read_to_string(SYSTEM_VERSION_PLIST).map_err(|error| CommandPinsError::ReadUserland { path: SYSTEM_VERSION_PLIST, error })?;
     let darwin_release = { kernel_release(alloc)? };
-    let plist = { guard(CapString::from_str(&read), alloc) };
+    let plist = { guard(CapString::from_str(&read, alloc), alloc) };
     Ok(UserlandText { plist, darwin_release })
 }
 
@@ -247,13 +247,13 @@ fn fact_now_pinned(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> 
         return FactNow::NotAFact;
     }
     let Some(pins) = pins else { return FactNow::NoPins };
-    let mut args = Scratch::new();
+    let mut args = Scratch::new(alloc);
     for line in lines {
         // Replay cannot legitimately need more arguments than a spawn can carry.
         if args.len() >= crate::wide(crate::spawn_route::MAX_ARGUMENTS) {
             return FactNow::Answer(None);
         }
-        args.push(line);
+        args.push(line, alloc);
     }
     let compiler_arg: [&str; 1];
     let question = match (head, args.as_slice()) {

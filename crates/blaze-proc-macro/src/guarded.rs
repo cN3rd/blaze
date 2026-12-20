@@ -105,7 +105,7 @@ impl<'a, T> Scratch<'a, T> {
     }
 
     pub(crate) fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::with_capacity(capacity.min(65_536)), alloc))
+        Self(guard(Vec::with_capacity(capacity.min(65_536), alloc), alloc))
     }
 }
 
@@ -128,7 +128,7 @@ struct Writer<'s, 'a>(&'s mut String, Alloc<'a>);
 impl fmt::Write for Writer<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { let alloc = self.1;
-            self.0.push_str(text);
+            self.0.push_str(text, alloc);
         }
         Ok(())
     }
@@ -144,7 +144,7 @@ pub(crate) fn format_scratch<'a>(
 ) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
     {
-        format_into(&mut buffer.0, args);
+        format_into(&mut buffer.0, args, alloc);
     }
     buffer
 }
@@ -153,7 +153,7 @@ pub(crate) fn format_scratch<'a>(
 pub(crate) fn join_parts<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
     let mut out = guard(String::new(), alloc);
     for part in parts {
-        out.0.push_str(part);
+        out.0.push_str(part, alloc);
     }
     out
 }

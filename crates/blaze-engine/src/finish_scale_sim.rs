@@ -296,11 +296,11 @@ impl<'s> LastAnswer for &'s ScaleLast {
     fn readers(&self, cell: u32, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {
         let mut out = guarded_column(0, alloc);
         match cell < self.shape.owed_cells {
-            true => out.extend_from_iter((0..self.shape.readers_of_owed()).map(|i| cell % self.shape.classes + self.shape.classes * i)),
+            true => out.extend_from_iter((0..self.shape.readers_of_owed()).map(|i| cell % self.shape.classes + self.shape.classes * i), alloc),
             false => {
                 let [lo, hi, ..] = cell.to_le_bytes();
                 let cell = u16::from_le_bytes([lo, hi]);
-                out.extend_from_iter((0..self.shape.rows).filter(|r| self.row_sorted(*r).binary_search(&cell).is_ok()));
+                out.extend_from_iter((0..self.shape.rows).filter(|r| self.row_sorted(*r).binary_search(&cell).is_ok()), alloc);
             }
         }
         Ok(LinearGuard::dismiss(out))
@@ -315,9 +315,9 @@ impl<'s> LastAnswer for &'s ScaleLast {
     }
 
     fn owed_cells(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(u32, Serial)>, LastError> {
-        let mut out = cap::Vec::with_capacity(sat_usize(self.shape.owed_cells));
+        let mut out = cap::Vec::with_capacity(sat_usize(self.shape.owed_cells), alloc);
         for cell in 0..self.shape.owed_cells {
-            out.push((cell, Serial(2)));
+            out.push((cell, Serial(2)), alloc);
         }
         Ok(out)
     }
@@ -387,7 +387,7 @@ fn judge(last: &ScaleLast, finished: &Finished<'static, Work<'static>>, bounded:
     let mut want_settled = 0u32;
     for cell in 0..shape.owed_cells {
         let cap = Alloc::from(alloc());
-        let readers = { let alloc = cap; LastAnswer::readers(&last, cell) }.map_err(|error| Broke::Harness(format!("readers of {cell}: {error}")))?;
+        let readers = { let alloc = cap; LastAnswer::readers(&last, cell, alloc) }.map_err(|error| Broke::Harness(format!("readers of {cell}: {error}")))?;
         let readers = guard_column(readers, cap);
         let every = readers.iter().all(|r| scope.runs_reader(*r));
         want_settled += u32::from(every);

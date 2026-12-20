@@ -424,7 +424,7 @@ fn run_interactive_tui(
 
         let erased = Erased::new(cx.frame());
         let alloc = erased.handle();
-        let mut frame_buf = { guard(String::with_capacity(16 * 1024), alloc) };
+        let mut frame_buf = { guard(String::with_capacity(16 * 1024, alloc), alloc) };
         let mut scratch = Frame::with_reserve(256 * 1024, bstd::mem::Tag::Other)
             .map_err(|err| CliError::context("blaze top: cannot allocate scratch frame", err))?;
 
@@ -585,7 +585,7 @@ pub(crate) fn render_snapshot_tab<'f>(
     let value = build_snapshot_value(snap, sort, alloc);
     let mut text = guard(String::new(), alloc);
     {
-        bstd::tab::write_into(&value, &mut text.0, bstd::tab::WriteOptions::PRETTY)
+        bstd::tab::write_into(&value, &mut text.0, bstd::tab::WriteOptions::PRETTY, alloc)
             .map_err(|err| CliError::context("blaze top: failed to encode blaze-tab snapshot", err))?;
     }
     Ok(text)

@@ -724,7 +724,7 @@ impl Runtime {
                 let at = next.fetch_add(1, Ordering::Relaxed);
                 let Some(module) = modules.get(at) else { return done };
                 { let alloc = shared.local();
-                    done.0.push((at, self.load(module)));
+                    done.0.push((at, self.load(module)), alloc);
                 }
             }
         };
@@ -1075,8 +1075,8 @@ pub(crate) fn output_from_host(ctx: &mut CallContext, slice: &[u8]) {
         return;
     }
     { let alloc = ctx.comptime_reply.1;
-        let mut output = Scratch::new();
-        match output.try_extend_from_slice(slice) {
+        let mut output = Scratch::new(alloc);
+        match output.try_extend_from_slice(slice, alloc) {
             Ok(()) => ctx.output = Some(output),
             Err(error) => ctx.stop = Some(Stop(format!("copying {} bytes of macro output: {error:?}", slice.len()))),
         }
@@ -1321,7 +1321,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
         Call::EnvAll => {
             let package = ctx.sandbox.track_env_names();
             let alloc = ctx.comptime_reply.1;
-            let mut words = { Scratch::new() };
+            let mut words = { Scratch::new(alloc) };
             for name in package.env_names() {
                 match ctx.sandbox.var(name) {
                     Ok(Some(val)) => {
@@ -1334,14 +1334,14 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
                             return -1;
                         };
                         {
-                            if let Err(error) = words.try_reserve(additional) {
+                            if let Err(error) = words.try_reserve(additional, alloc) {
                                 ctx.stop = Some(Stop(format!("allocating the environment list: {error:?}")));
                                 return -1;
                             }
-                            words.extend_from_slice(name.as_bytes());
-                            words.push(b'=');
-                            words.extend_from_slice(val.as_bytes());
-                            words.push(0);
+                            words.extend_from_slice(name.as_bytes(), alloc);
+                            words.push(b'=', alloc);
+                            words.extend_from_slice(val.as_bytes(), alloc);
+                            words.push(0, alloc);
                         }
                     }
                     Ok(None) => {}
@@ -1409,8 +1409,8 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
                 write_comptime_answer(ctx, &Answer::Error(SysError::TooLarge))
             } else {
                 let alloc = ctx.comptime_reply.1;
-                let mut zeros = { Scratch::new() };
-                if let Err(error) = ({ zeros.try_resize(crate::wide(len), 0u8) }) {
+                let mut zeros = { Scratch::new(alloc) };
+                if let Err(error) = ({ zeros.try_resize(crate::wide(len), 0u8, alloc) }) {
                     ctx.stop = Some(Stop(format!("allocating {len} bytes of deterministic entropy: {error:?}")));
                     return -1;
                 }

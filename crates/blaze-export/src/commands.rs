@@ -262,7 +262,7 @@ fn name16(out: &mut Vec<u8>, name: &str, what: &'static str, alloc: Alloc<'_>) -
     for (dst, byte) in field.iter_mut().zip(name.bytes()) {
         *dst = byte;
     }
-    out.extend_from_slice(&field);
+    out.extend_from_slice(&field, alloc);
     Ok(())
 }
 
@@ -273,9 +273,9 @@ fn padded(out: &mut Vec<u8>, name: &str, len: u64, alloc: Alloc<'_>) -> Result<(
     // alignment padding take between one and eight bytes.
     let padding = width.checked_sub(name.len()).filter(|n| (1..=8).contains(n))
         .ok_or(CommandsError::Field { what: "command name padding", value: len })?;
-    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(name.as_bytes(), alloc);
     for _ in 0..padding {
-        bytes::u8(out, 0);
+        bytes::u8(out, 0, alloc);
     }
     Ok(())
 }
@@ -288,19 +288,19 @@ impl<'n> Commands<'n> {
     #[blaze::consumes]
     pub(crate) fn free(self, alloc: Alloc<'_>) {
         let Self { items, sections } = self;
-        items.free();
-        sections.free();
+        items.free(alloc);
+        sections.free(alloc);
     }
 
     /// `segment` with `sections`, its `nsects` their count.
     pub(crate) fn segment(&mut self, segment: Segment<'n>, sections: impl IntoIterator<Item = Section<'n>>, alloc: Alloc<'_>) {
         let first = self.sections.len();
-        self.sections.extend_from_iter(sections);
-        self.items.push(Item::Segment { segment, first, count: self.sections.len() - first });
+        self.sections.extend_from_iter(sections, alloc);
+        self.items.push(Item::Segment { segment, first, count: self.sections.len() - first }, alloc);
     }
 
     pub(crate) fn push(&mut self, command: Command<'n>, alloc: Alloc<'_>) {
-        self.items.push(Item::Other(command));
+        self.items.push(Item::Other(command), alloc);
     }
 
     /// `ncmds`.
@@ -333,46 +333,46 @@ impl<'n> Commands<'n> {
             .ok_or(CommandsError::Field { what: "load command end", value: need })?;
         isize::try_from(output_end)
             .map_err(|cause| CommandsError::Integer { what: "load command end", value: output_end, cause })?;
-        bytes::u32(out, macho::MH_MAGIC_64);
-        bytes::u32(out, macho::CPU_TYPE_ARM64);
-        bytes::u32(out, 0); // CPU_SUBTYPE_ARM64_ALL
-        bytes::u32(out, header.filetype);
-        bytes::u32(out, field("mach_header_64.ncmds", usize_to_u64(self.count()))?);
-        bytes::u32(out, command_bytes);
-        bytes::u32(out, header.flags);
-        bytes::u32(out, 0); // reserved
+        bytes::u32(out, macho::MH_MAGIC_64, alloc);
+        bytes::u32(out, macho::CPU_TYPE_ARM64, alloc);
+        bytes::u32(out, 0, alloc); // CPU_SUBTYPE_ARM64_ALL
+        bytes::u32(out, header.filetype, alloc);
+        bytes::u32(out, field("mach_header_64.ncmds", usize_to_u64(self.count()))?, alloc);
+        bytes::u32(out, command_bytes, alloc);
+        bytes::u32(out, header.flags, alloc);
+        bytes::u32(out, 0, alloc); // reserved
         let mut uuid_at = None;
         let mut ends = SegmentEnds::default();
         for item in self.items.iter() {
             match *item {
                 Item::Segment { segment, first, count } => {
                     let start = out.len();
-                    bytes::u32(out, macho::LC_SEGMENT_64);
-                    bytes::u32(out, field("segment_command_64.cmdsize", segment_size(usize_to_u64(count)))?);
-                    name16(out, segment.name, "segment_command_64.segname")?;
-                    bytes::u64(out, segment.vmaddr);
-                    bytes::u64(out, segment.vm_size);
-                    bytes::u64(out, segment.file);
-                    bytes::u64(out, segment.file_size);
-                    bytes::u32(out, segment.prot);
-                    bytes::u32(out, segment.prot);
-                    bytes::u32(out, field("segment_command_64.nsects", usize_to_u64(count))?);
-                    bytes::u32(out, segment.flags);
+                    bytes::u32(out, macho::LC_SEGMENT_64, alloc);
+                    bytes::u32(out, field("segment_command_64.cmdsize", segment_size(usize_to_u64(count)))?, alloc);
+                    name16(out, segment.name, "segment_command_64.segname", alloc)?;
+                    bytes::u64(out, segment.vmaddr, alloc);
+                    bytes::u64(out, segment.vm_size, alloc);
+                    bytes::u64(out, segment.file, alloc);
+                    bytes::u64(out, segment.file_size, alloc);
+                    bytes::u32(out, segment.prot, alloc);
+                    bytes::u32(out, segment.prot, alloc);
+                    bytes::u32(out, field("segment_command_64.nsects", usize_to_u64(count))?, alloc);
+                    bytes::u32(out, segment.flags, alloc);
                     let rows = self.sections.as_slice().get(first..).and_then(|tail| tail.get(..count))
                         .ok_or(CommandsError::Field { what: "segment section range", value: usize_to_u64(count) })?;
                     for s in rows {
-                        name16(out, s.name, "section_64.sectname")?;
-                        name16(out, s.seg, "section_64.segname")?;
-                        bytes::u64(out, s.addr);
-                        bytes::u64(out, s.size);
-                        bytes::u32(out, field("section_64.offset", s.offset)?);
-                        bytes::u32(out, s.align);
-                        bytes::u32(out, 0); // reloff
-                        bytes::u32(out, 0); // nreloc
-                        bytes::u32(out, s.flags);
-                        bytes::u32(out, s.reserved1);
-                        bytes::u32(out, 0); // reserved2
-                        bytes::u32(out, 0); // reserved3
+                        name16(out, s.name, "section_64.sectname", alloc)?;
+                        name16(out, s.seg, "section_64.segname", alloc)?;
+                        bytes::u64(out, s.addr, alloc);
+                        bytes::u64(out, s.size, alloc);
+                        bytes::u32(out, field("section_64.offset", s.offset)?, alloc);
+                        bytes::u32(out, s.align, alloc);
+                        bytes::u32(out, 0, alloc); // reloff
+                        bytes::u32(out, 0, alloc); // nreloc
+                        bytes::u32(out, s.flags, alloc);
+                        bytes::u32(out, s.reserved1, alloc);
+                        bytes::u32(out, 0, alloc); // reserved2
+                        bytes::u32(out, 0, alloc); // reserved3
                     }
                     let command = out.as_slice().get(start..)
                         .ok_or(CommandsError::Field { what: "segment command offset", value: usize_to_u64(start) })?;
@@ -382,24 +382,24 @@ impl<'n> Commands<'n> {
                     let cmdsize = command.size();
                     match command {
                         Command::LinkeditData { cmd, off, size } => {
-                            bytes::u32(out, cmd);
-                            bytes::u32(out, field("linkedit_data_command.cmdsize", cmdsize)?);
-                            bytes::u32(out, field("linkedit_data_command.dataoff", off)?);
-                            bytes::u32(out, field("linkedit_data_command.datasize", size)?);
+                            bytes::u32(out, cmd, alloc);
+                            bytes::u32(out, field("linkedit_data_command.cmdsize", cmdsize)?, alloc);
+                            bytes::u32(out, field("linkedit_data_command.dataoff", off)?, alloc);
+                            bytes::u32(out, field("linkedit_data_command.datasize", size)?, alloc);
                         }
                         Command::Symtab { symoff, nsyms, stroff, strsize } => {
-                            bytes::u32(out, macho::LC_SYMTAB);
-                            bytes::u32(out, field("symtab_command.cmdsize", cmdsize)?);
-                            bytes::u32(out, field("symtab_command.symoff", symoff)?);
-                            bytes::u32(out, field("symtab_command.nsyms", nsyms)?);
-                            bytes::u32(out, field("symtab_command.stroff", stroff)?);
-                            bytes::u32(out, field("symtab_command.strsize", strsize)?);
+                            bytes::u32(out, macho::LC_SYMTAB, alloc);
+                            bytes::u32(out, field("symtab_command.cmdsize", cmdsize)?, alloc);
+                            bytes::u32(out, field("symtab_command.symoff", symoff)?, alloc);
+                            bytes::u32(out, field("symtab_command.nsyms", nsyms)?, alloc);
+                            bytes::u32(out, field("symtab_command.stroff", stroff)?, alloc);
+                            bytes::u32(out, field("symtab_command.strsize", strsize)?, alloc);
                         }
                         Command::Dysymtab { fields } => {
-                            bytes::u32(out, macho::LC_DYSYMTAB);
-                            bytes::u32(out, field("dysymtab_command.cmdsize", cmdsize)?);
+                            bytes::u32(out, macho::LC_DYSYMTAB, alloc);
+                            bytes::u32(out, field("dysymtab_command.cmdsize", cmdsize)?, alloc);
                             for value in fields {
-                                bytes::u32(out, field("a dysymtab_command field", value)?);
+                                bytes::u32(out, field("a dysymtab_command field", value)?, alloc);
                             }
                         }
                         Command::Dylinker { name } => {
@@ -409,30 +409,30 @@ impl<'n> Commands<'n> {
                             if name.as_bytes().contains(&0) {
                                 return Err(CommandsError::Field { what: "NUL in dylinker name", value: usize_to_u64(name.len()) });
                             }
-                            bytes::u32(out, macho::LC_LOAD_DYLINKER);
-                            bytes::u32(out, field("dylinker_command.cmdsize", cmdsize)?);
-                            bytes::u32(out, field("dylinker_command.name", DYLINKER_NAME_AT)?);
-                            padded(out, name, cmdsize - DYLINKER_NAME_AT)?;
+                            bytes::u32(out, macho::LC_LOAD_DYLINKER, alloc);
+                            bytes::u32(out, field("dylinker_command.cmdsize", cmdsize)?, alloc);
+                            bytes::u32(out, field("dylinker_command.name", DYLINKER_NAME_AT)?, alloc);
+                            padded(out, name, cmdsize - DYLINKER_NAME_AT, alloc)?;
                         }
                         Command::Uuid => {
-                            bytes::u32(out, macho::LC_UUID);
-                            bytes::u32(out, field("uuid_command.cmdsize", cmdsize)?);
+                            bytes::u32(out, macho::LC_UUID, alloc);
+                            bytes::u32(out, field("uuid_command.cmdsize", cmdsize)?, alloc);
                             uuid_at = Some(out.len());
-                            out.extend_from_slice(&[0u8; UUID_LEN]);
+                            out.extend_from_slice(&[0u8; UUID_LEN], alloc);
                         }
                         Command::BuildVersion { platform, minos, sdk } => {
-                            bytes::u32(out, macho::LC_BUILD_VERSION);
-                            bytes::u32(out, field("build_version_command.cmdsize", cmdsize)?);
-                            bytes::u32(out, platform);
-                            bytes::u32(out, minos);
-                            bytes::u32(out, sdk);
-                            bytes::u32(out, 0); // ntools
+                            bytes::u32(out, macho::LC_BUILD_VERSION, alloc);
+                            bytes::u32(out, field("build_version_command.cmdsize", cmdsize)?, alloc);
+                            bytes::u32(out, platform, alloc);
+                            bytes::u32(out, minos, alloc);
+                            bytes::u32(out, sdk, alloc);
+                            bytes::u32(out, 0, alloc); // ntools
                         }
                         Command::Main { entry, stack } => {
-                            bytes::u32(out, macho::LC_MAIN);
-                            bytes::u32(out, field("entry_point_command.cmdsize", cmdsize)?);
-                            bytes::u64(out, entry);
-                            bytes::u64(out, stack);
+                            bytes::u32(out, macho::LC_MAIN, alloc);
+                            bytes::u32(out, field("entry_point_command.cmdsize", cmdsize)?, alloc);
+                            bytes::u64(out, entry, alloc);
+                            bytes::u64(out, stack, alloc);
                         }
                         Command::Dylib { cmd, name, timestamp, current, compat } => {
                             if name.is_empty() {
@@ -441,13 +441,13 @@ impl<'n> Commands<'n> {
                             if name.as_bytes().contains(&0) {
                                 return Err(CommandsError::Field { what: "NUL in dylib name", value: usize_to_u64(name.len()) });
                             }
-                            bytes::u32(out, cmd);
-                            bytes::u32(out, field("dylib_command.cmdsize", cmdsize)?);
-                            bytes::u32(out, field("dylib_command.name", DYLIB_NAME_AT)?);
-                            bytes::u32(out, timestamp);
-                            bytes::u32(out, current);
-                            bytes::u32(out, compat);
-                            padded(out, name, cmdsize - DYLIB_NAME_AT)?;
+                            bytes::u32(out, cmd, alloc);
+                            bytes::u32(out, field("dylib_command.cmdsize", cmdsize)?, alloc);
+                            bytes::u32(out, field("dylib_command.name", DYLIB_NAME_AT)?, alloc);
+                            bytes::u32(out, timestamp, alloc);
+                            bytes::u32(out, current, alloc);
+                            bytes::u32(out, compat, alloc);
+                            padded(out, name, cmdsize - DYLIB_NAME_AT, alloc)?;
                         }
                     }
                 }

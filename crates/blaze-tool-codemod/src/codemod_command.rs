@@ -67,8 +67,8 @@ pub(crate) fn command(
     let erased = Erased::new(frame);
     let frame_alloc = erased.handle();
     let argv = { let alloc = frame_alloc;
-        let mut argv = Scratch::with_capacity(args.len().saturating_sub(1));
-        argv.extend_from_iter(args.each().skip(1));
+        let mut argv = Scratch::with_capacity(args.len().saturating_sub(1), alloc);
+        argv.extend_from_iter(args.each().skip(1), alloc);
         argv
     };
 
@@ -123,13 +123,13 @@ pub(crate) fn command(
             "`blaze codemod`: cannot reserve planning memory: {err}"
         )))
     })?;
-    let mut plans = { let alloc = heap_alloc; Scratch::new() };
-    let mut sources = { let alloc = heap_alloc; Scratch::new() };
+    let mut plans = { let alloc = heap_alloc; Scratch::new(alloc) };
+    let mut sources = { let alloc = heap_alloc; Scratch::new(alloc) };
     let mut raw_buf = Bytes::new_in(frame, "codemod source");
-    let mut candidates = { let alloc = heap_alloc; Scratch::new() };
+    let mut candidates = { let alloc = heap_alloc; Scratch::new(alloc) };
     let (dir, prefix) = match scope {
         TargetScope::SingleFile { dir, rel, display_prefix } => {
-            { let alloc = heap_alloc; candidates.push(rel); }
+            { let alloc = heap_alloc; candidates.push(rel, alloc); }
             (dir, display_prefix)
         }
         TargetScope::Walk { dir, start, display_prefix } => {
@@ -150,9 +150,9 @@ pub(crate) fn command(
         let display = match prefix {
             Some(pre) => {
                 { let alloc = heap_alloc;
-                    joined.0.push_str(pre);
-                    joined.0.push('/');
-                    joined.0.push_str(rel.as_str());
+                    joined.0.push_str(pre, alloc);
+                    joined.0.push('/', alloc);
+                    joined.0.push_str(rel.as_str(), alloc);
                 }
                 joined.as_str()
             }
@@ -184,16 +184,16 @@ pub(crate) fn command(
             }
             if apply {
                 if src == plan.rewritten.as_str() {
-                    { let alloc = heap_alloc; sources.push(None); }
+                    { let alloc = heap_alloc; sources.push(None, alloc); }
                 } else if original.mode & 0o111 != 0 {
                     return Err(CliError::UsageText(crate::format_usage_text(&format_args!(
                         "`blaze codemod`: cannot preserve executable mode on `{display}`"
                     ))));
                 } else {
-                    { let alloc = heap_alloc; sources.push(Some((rel.clone(), original, blake3(src.as_bytes())))); }
+                    { let alloc = heap_alloc; sources.push(Some((rel.clone(), original, blake3(src.as_bytes()))), alloc); }
                 }
             }
-            { let alloc = heap_alloc; plans.push(plan); }
+            { let alloc = heap_alloc; plans.push(plan, alloc); }
         }
     }
 
@@ -438,7 +438,7 @@ fn collect_rs_files(
                         "`blaze codemod`: `{name}` exceeds {MAX_FILE_BYTES}-byte safety cap"
                     ))));
                 }
-                out.push(path);
+                out.push(path, alloc);
             }
             EntryKind::Link | EntryKind::Other => {}
             EntryKind::Gone | EntryKind::Unknown => {

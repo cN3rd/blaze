@@ -397,15 +397,15 @@ pub fn assemble(
         .map_err(|cause| BundleError::Integer { what: "payload offset", cause })?;
     let launcher = launcher.get(..payload_offset).ok_or(BundleError::Bounds)?;
     let marker = launcher_marker(launcher)?;
-    let mut out = LinearGuard::new(Vec::try_with_capacity(final_len).map_err(BundleError::Allocation)?, move |v| v.drop_with(alloc));
-    out.extend_from_slice(launcher);
+    let mut out = LinearGuard::new(Vec::try_with_capacity(final_len, alloc).map_err(BundleError::Allocation)?, move |v| v.drop_with(alloc));
+    out.extend_from_slice(launcher, alloc);
     *out.get_mut(marker + BUNDLE_LAUNCHER_MARKER.len() - 1).ok_or(BundleError::LauncherMarker)? = BUNDLE_REQUIRED_BYTE;
-    out.extend_from_slice(payload);
+    out.extend_from_slice(payload, alloc);
     let trailer_offset = usize::try_from(code_limit)
         .map_err(|cause| BundleError::Integer { what: "trailer offset", cause })?
         .checked_sub(TRAILER_LEN).ok_or(BundleError::Bounds)?;
-    out.resize(trailer_offset, 0);
-    out.extend_from_slice(&trailer.encode());
+    out.resize(trailer_offset, 0, alloc);
+    out.extend_from_slice(&trailer.encode(), alloc);
     if let Some((signature, text, linkedit, dataoff, datasize, filesize, vmsize)) = signature {
         let linkedit_command = usize::try_from(linkedit.command)
             .map_err(|cause| BundleError::Integer { what: "__LINKEDIT command offset", cause })?;
@@ -419,7 +419,7 @@ pub fn assemble(
             .ok_or(BundleError::MachoCommands)?;
         bytes::put32(signature, 8, dataoff).ok_or(BundleError::MachoCommands)?;
         bytes::put32(signature, 12, datasize).ok_or(BundleError::MachoCommands)?;
-        if !sign::sign(&mut out, SIGNATURE_ID, text.size, true) {
+        if !sign::sign(&mut out, SIGNATURE_ID, text.size, true, alloc) {
             return Err(BundleError::TooLarge);
         }
     }

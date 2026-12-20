@@ -352,10 +352,10 @@ impl<'a> TracedGrantBacking<'a> {
         let run_env = env.for_run(blaze_build_script::Jobs::One, alloc);
         let det = blaze_build_script::toolchain::DETERMINISTIC_SCRIPT_ENV;
         {
-            let tree_mount = guard(OwnString::from_str(seen.mount()), alloc);
-            let out_mount = guard(OwnString::from_str(out_dir), alloc);
+            let tree_mount = guard(OwnString::from_str(seen.mount(), alloc), alloc);
+            let out_mount = guard(OwnString::from_str(out_dir, alloc), alloc);
             let cwd = format_scratch(alloc, format_args!("{seen}"));
-            let mut mounted_deps = Scratch::with_capacity(mount_count);
+            let mut mounted_deps = Scratch::with_capacity(mount_count, alloc);
             for i in 0..mount_count {
                 let (Some(at), Some(label)) = (deps.mount_at(i), deps.mount_links(i)) else {
                     return Err(ComptimeScriptError::Grants {
@@ -363,22 +363,22 @@ impl<'a> TracedGrantBacking<'a> {
                         why: format!("missing dependency mount {i}"),
                     });
                 };
-                mounted_deps.push((guard(OwnString::from_str(&at), alloc), guard(OwnString::from_str(label), alloc)));
+                mounted_deps.push((guard(OwnString::from_str(&at, alloc), alloc), guard(OwnString::from_str(label, alloc), alloc)), alloc);
             }
             let env_count = run_env.vars.len().checked_add(det.len()).ok_or_else(|| ComptimeScriptError::Grants {
                 package: package.to_owned(),
                 why: "environment entry count overflow".to_owned(),
             })?;
-            let mut env_pairs = Scratch::new();
-            env_pairs.try_reserve_exact(env_count).map_err(|error| ComptimeScriptError::Grants {
+            let mut env_pairs = Scratch::new(alloc);
+            env_pairs.try_reserve_exact(env_count, alloc).map_err(|error| ComptimeScriptError::Grants {
                 package: package.to_owned(),
                 why: format!("environment entries: {error}"),
             })?;
             for (k, v) in det {
-                env_pairs.push((guard(OwnString::from_str(k), alloc), guard(OwnString::from_str(v), alloc)));
+                env_pairs.push((guard(OwnString::from_str(k, alloc), alloc), guard(OwnString::from_str(v, alloc), alloc)), alloc);
             }
             for (k, v) in run_env.vars.iter() {
-                env_pairs.push((guard(OwnString::from_str(k.as_str()), alloc), guard(OwnString::from_str(v.as_str()), alloc)));
+                env_pairs.push((guard(OwnString::from_str(k.as_str(), alloc), alloc), guard(OwnString::from_str(v.as_str(), alloc), alloc)), alloc);
             }
             env_pairs.sort_by(|(left, _), (right, _)| left.0.as_str().cmp(right.0.as_str()));
             let mut kept = 0;
@@ -414,31 +414,31 @@ pub struct TracedGrantSlices<'g, 'a> {
 impl<'g, 'a> TracedGrantSlices<'g, 'a> {
     pub fn new(backing: &'g TracedGrantBacking<'_>, alloc: Alloc<'a>) -> Result<Self, ComptimeScriptError> {
         {
-            let mut roots = Scratch::with_capacity(2 + backing.deps.len());
-            let mut mounts = Scratch::with_capacity(2 + backing.deps.len());
+            let mut roots = Scratch::with_capacity(2 + backing.deps.len(), alloc);
+            let mut mounts = Scratch::with_capacity(2 + backing.deps.len(), alloc);
 
-            roots.push(Root { name: "tree", kind: RootKind::Tree { tree: Digest([0; 32]) } });
-            mounts.push(Mount { spelling: backing.tree_mount.0.as_bytes(), root: TREE_ROOT });
+            roots.push(Root { name: "tree", kind: RootKind::Tree { tree: Digest([0; 32]) } }, alloc);
+            mounts.push(Mount { spelling: backing.tree_mount.0.as_bytes(), root: TREE_ROOT }, alloc);
 
-            roots.push(Root { name: "out", kind: RootKind::Output });
-            mounts.push(Mount { spelling: backing.out_mount.0.as_bytes(), root: OUT_ROOT });
+            roots.push(Root { name: "out", kind: RootKind::Output }, alloc);
+            mounts.push(Mount { spelling: backing.out_mount.0.as_bytes(), root: OUT_ROOT }, alloc);
 
             for (idx, (mount, label)) in backing.deps.iter().enumerate() {
                 let root_id = RootId::from_index(usize::from(FIRST_DEP_ROOT) + idx).map_err(|error| ComptimeScriptError::Grants {
                     package: String::new(),
                     why: format!("too many dependency mounts ({}): {error:?}", backing.deps.len()),
                 })?;
-                roots.push(Root { name: label.0.as_str(), kind: RootKind::Tree { tree: Digest([0; 32]) } });
-                mounts.push(Mount { spelling: mount.0.as_bytes(), root: root_id });
+                roots.push(Root { name: label.0.as_str(), kind: RootKind::Tree { tree: Digest([0; 32]) } }, alloc);
+                mounts.push(Mount { spelling: mount.0.as_bytes(), root: root_id }, alloc);
             }
 
-            let mut env = Scratch::new();
-            env.try_reserve_exact(backing.env_pairs.len()).map_err(|error| ComptimeScriptError::Grants {
+            let mut env = Scratch::new(alloc);
+            env.try_reserve_exact(backing.env_pairs.len(), alloc).map_err(|error| ComptimeScriptError::Grants {
                 package: String::new(),
                 why: format!("environment grants: {error}"),
             })?;
             for (k, v) in backing.env_pairs.iter() {
-                env.push(EnvGrant { name: k.0.as_bytes(), value: EnvValue::Set(v.0.as_bytes()) });
+                env.push(EnvGrant { name: k.0.as_bytes(), value: EnvValue::Set(v.0.as_bytes()) }, alloc);
             }
 
             Ok(Self { roots, mounts, env, cwd: backing.cwd.0.as_bytes() })
@@ -877,7 +877,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
                 };
                 let borrowed = pins.as_pins();
                 let answer = facts::answer(&fact, &borrowed, alloc).map_err(|why| refused(why.to_string()))?;
-                let subject = { facts::subject(&fact) };
+                let subject = { facts::subject(&fact, alloc) };
                 let digest = reply_digest(answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes());
                 self.record_spawn_read(subject.as_str().to_owned(), Some(digest))?;
                 Ok(ProbeReply {
@@ -1378,7 +1378,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                         errno: i32::from(blaze_sys::Errno::Overflow.raw()),
                     })?;
                     {
-                        incoming.0.try_extend_from_slice(chunk).map_err(|error| ComptimeScriptError::FrameAllocation {
+                        incoming.0.try_extend_from_slice(chunk, alloc).map_err(|error| ComptimeScriptError::FrameAllocation {
                             package: script.package.to_owned(),
                             error,
                         })?;
@@ -1481,8 +1481,8 @@ impl InprocScriptContext<'_, '_, '_, '_, NoPlant> {
     fn exchange(&mut self, call: Call<'_>) -> Result<Option<blaze_comptime::Answer<'_>>, BailReason> {
         let limits = WireLimits::SHIPPED;
         let request = { let alloc = self.alloc;
-            let mut request = Scratch::new();
-            write_call(&call, &mut request, limits).map_err(BailReason::Wire)?;
+            let mut request = Scratch::new(alloc);
+            write_call(&call, &mut request, limits, alloc).map_err(BailReason::Wire)?;
             request
         };
         self.on_frame(&request).map_err(|status| {
@@ -1748,7 +1748,7 @@ impl<P: Planted<ComptimePlant>> InprocFrameHandler for InprocScriptContext<'_, '
         let package = self.driver.package;
         match self.driver.drain_effects(self.host, now_ns, alloc, |frame| {
             {
-                reply.try_extend_from_slice(frame).map_err(|error| ComptimeScriptError::Inproc {
+                reply.try_extend_from_slice(frame, alloc).map_err(|error| ComptimeScriptError::Inproc {
                     package: package.to_owned(),
                     why: format!("buffer reply frame: {error}"),
                 })?;
@@ -1946,8 +1946,8 @@ pub unsafe fn run_traced_inproc_fn_planted<'a, P: Planted<ComptimePlant>>(
         Ok(Ok(exit_code)) => {
             if !host.state().ended() {
                 let exit_frame = {
-                    let mut exit_frame = Scratch::new();
-                    write_call(&Call::Exit { code: exit_code }, &mut exit_frame, WireLimits::SHIPPED).map_err(
+                    let mut exit_frame = Scratch::new(alloc);
+                    write_call(&Call::Exit { code: exit_code }, &mut exit_frame, WireLimits::SHIPPED, alloc).map_err(
                         |error| ComptimeScriptError::Wire { package: script.package.to_owned(), error },
                     )?;
                     exit_frame

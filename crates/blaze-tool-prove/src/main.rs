@@ -58,7 +58,7 @@ impl CliError {
     ) -> Self {
         let reason = blaze_own::text::format(frame, format_args!("{error}"));
         let storage = Alloc::from(diagnostics);
-        let saved = { let alloc = storage; blaze_own::cap::String::try_from_str(reason.as_str()) };
+        let saved = { let alloc = storage; blaze_own::cap::String::try_from_str(reason.as_str(), alloc) };
         match saved {
             Ok(text) => Self::Layout(guard(text, storage)),
             Err(source) => Self::LayoutAllocation { reason: blaze_own::TextHead::of(reason.as_str()), source },
@@ -190,11 +190,11 @@ pub(crate) mod units {
         }
         let Some(first) = parts.next() else { return Ok("") };
         { let alloc = Alloc::of(frame);
-            let mut joined = guard(String::with_capacity(manifest_path.len().min(4096)), alloc);
-            joined.0.push_str(first);
+            let mut joined = guard(String::with_capacity(manifest_path.len().min(4096), alloc), alloc);
+            joined.0.push_str(first, alloc);
             for part in parts {
-                joined.0.push('/');
-                joined.0.push_str(part);
+                joined.0.push('/', alloc);
+                joined.0.push_str(part, alloc);
             }
             Ok(&*frame.alloc_str(joined.as_str()))
         }
@@ -226,14 +226,14 @@ pub(crate) mod sweep {
                 None => return Ok(None),
             }
         };
-        let mut entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listed.len()) };
+        let mut entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listed.len(), alloc) };
         for idx in 0..listed.len() {
             let name = listed.name(idx);
             if matches!(name, ".git" | "target" | ".blaze") {
                 continue;
             }
             let is_dir = matches!(listed.kind(idx), EntryKind::Dir);
-            { let alloc = Alloc::of(frame); entries.push(Entry { name: &*frame.alloc_str(name), is_dir }) };
+            { let alloc = Alloc::of(frame); entries.push(Entry { name: &*frame.alloc_str(name), is_dir }, alloc) };
         }
         Ok(Some(entries))
     }
@@ -371,7 +371,7 @@ fn run_check_hook(
     let frame = cx.frame();
     let mut dir: Option<&str> = None;
     let mut manifest_path: Option<&str> = None;
-    let mut packages = { let alloc = Alloc::of(frame); Scratch::new() };
+    let mut packages = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
     let mut explicit = false;
     let mut view: Option<View> = None;
     let mut color = Choice::Auto;
@@ -399,7 +399,7 @@ fn run_check_hook(
                 let pkg = iter
                     .next()
                     .ok_or(CliError::Usage("--check-hook: -p requires a package name"))?;
-                { let alloc = Alloc::of(frame); packages.push(pkg) };
+                { let alloc = Alloc::of(frame); packages.push(pkg, alloc) };
             }
             "--explicit" => explicit = true,
             "--view" => {
@@ -445,8 +445,8 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
     }
 
     let frame_alloc = Alloc::of(cx.frame());
-    let mut raw = { let alloc = frame_alloc; Scratch::with_capacity(args.len()) };
-    { let alloc = frame_alloc; raw.extend_from_iter(args.each()) };
+    let mut raw = { let alloc = frame_alloc; Scratch::with_capacity(args.len(), alloc) };
+    { let alloc = frame_alloc; raw.extend_from_iter(args.each(), alloc) };
     let norm = normalize_tool_argv("prove", &["prove"], raw.as_slice(), frame_alloc);
     let arg_list = ArgList::from_slices_in(norm.as_slice(), heap.shared());
     let norm_args = Args::from_list(arg_list);

@@ -332,8 +332,8 @@ pub fn parse_binary(bytes: &[u8], alloc: Alloc<'_>) -> Result<BinaryImage, DiffE
     }, move |image| image.drop_with(alloc));
     {
         match format {
-            BinaryFormat::MachO64 => macho::parse(bytes, &mut image)?,
-            BinaryFormat::Elf64 => elf::parse(bytes, &mut image)?,
+            BinaryFormat::MachO64 => macho::parse(bytes, &mut image, alloc)?,
+            BinaryFormat::Elf64 => elf::parse(bytes, &mut image, alloc)?,
         }
     }
     Ok(LinearGuard::dismiss(image))
@@ -363,24 +363,24 @@ pub fn diff_images(
     let mut items = Vec::new();
     {
         if left.format != right.format {
-            items.push(DiffItem::FormatMismatch);
+            items.push(DiffItem::FormatMismatch, alloc);
         }
         if left.machine != right.machine {
-            items.push(DiffItem::MachineMismatch { left: left.machine, right: right.machine });
+            items.push(DiffItem::MachineMismatch { left: left.machine, right: right.machine }, alloc);
         }
         if left.entry != right.entry {
-            items.push(DiffItem::EntryMismatch { left: left.entry, right: right.entry });
+            items.push(DiffItem::EntryMismatch { left: left.entry, right: right.entry }, alloc);
         }
         for (source, other, added) in [(left, right, false), (right, left, true)] {
-            let mut names = blaze_hash::cap::Set::<&str>::with_capacity(other.dylibs.len());
+            let mut names = blaze_hash::cap::Set::<&str>::with_capacity(other.dylibs.len(), alloc);
             for name in other.dylibs.iter() {
-                names.insert(name.as_str());
+                names.insert(name.as_str(), alloc);
             }
             for name in source.dylibs.iter().filter(|name| !names.contains(&name.as_str())) {
-                let name = String::from_str(name.as_str());
-                items.push(if added { DiffItem::DylibAdded(name) } else { DiffItem::DylibRemoved(name) });
+                let name = String::from_str(name.as_str(), alloc);
+                items.push(if added { DiffItem::DylibAdded(name) } else { DiffItem::DylibRemoved(name) }, alloc);
             }
-            names.free();
+            names.free(alloc);
         }
         diff_sections(left, left_bytes, right, right_bytes, &mut items, alloc);
         diff_symbols(&left.symbols, &right.symbols, &mut items, alloc);
@@ -388,17 +388,18 @@ pub fn diff_images(
         let a = &left.integrity;
         let b = &right.integrity;
         if a.uuid_or_build_id.as_slice() != b.uuid_or_build_id.as_slice() || a.build_id_present != b.build_id_present {
-            items.push(DiffItem::UuidOrBuildIdMismatch);
+            items.push(DiffItem::UuidOrBuildIdMismatch, alloc);
         }
         if (a.code_signature_present, a.code_signature_valid, a.bad_signature_page)
             != (b.code_signature_present, b.code_signature_valid, b.bad_signature_page)
         {
-            items.push(DiffItem::CodeSignatureMismatch);
+            items.push(DiffItem::CodeSignatureMismatch, alloc);
         }
         if items.is_empty() && left_bytes != right_bytes {
             items.push(DiffItem::FileContentMismatch {
                 first_diff_offset: usize_to_u64(first_diff(left_bytes, right_bytes)),
-            });
+            },
+            alloc);
         }
     }
     DiffReport { identical: items.is_empty(), format_left: left.format, format_right: right.format, items }
@@ -432,13 +433,13 @@ fn compare_by_key<'a, T, K: Copy + Ord, V: Ord>(
 ) {
     // Each existing row contributes exactly one key. Retain its original
     // position as the tie-breaker and its reference for the merge.
-    let mut left_keys = LinearGuard::new(Vec::with_capacity(left.len()), move |v| v.drop_with(alloc));
-    let mut right_keys = LinearGuard::new(Vec::with_capacity(right.len()), move |v| v.drop_with(alloc));
+    let mut left_keys = LinearGuard::new(Vec::with_capacity(left.len(), alloc), move |v| v.drop_with(alloc));
+    let mut right_keys = LinearGuard::new(Vec::with_capacity(right.len(), alloc), move |v| v.drop_with(alloc));
     for (index, item) in left.iter().enumerate() {
-        left_keys.push(((key(item), value(item), index), item));
+        left_keys.push(((key(item), value(item), index), item), alloc);
     }
     for (index, item) in right.iter().enumerate() {
-        right_keys.push(((key(item), value(item), index), item));
+        right_keys.push(((key(item), value(item), index), item), alloc);
     }
     left_keys.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0));
     right_keys.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -480,7 +481,7 @@ fn symbol_spans<'a>(
     let mut starts = Vec::new();
     for (index, symbol) in symbols.iter().enumerate() {
         if symbol.kind != SymbolKind::Imported && !symbol.name.is_empty() {
-            starts.push(((symbol.addr, symbol.kind == SymbolKind::Exported, index), symbol));
+            starts.push(((symbol.addr, symbol.kind == SymbolKind::Exported, index), symbol), alloc);
         }
     }
     starts.as_mut_slice().sort_unstable_by_key(|entry| entry.0);
@@ -490,7 +491,7 @@ fn symbol_spans<'a>(
         while let Some(&(last, owner)) = stack.last() {
             if cursor < start && cursor <= last {
                 let end = last.min(start - 1);
-                spans.push((cursor, end, owner));
+                spans.push((cursor, end, owner), alloc);
                 cursor = end + 1;
             }
             if last >= start {
@@ -499,17 +500,17 @@ fn symbol_spans<'a>(
             stack.pop();
         }
         cursor = start;
-        stack.push((start.saturating_add(symbol.size.saturating_sub(1)), symbol));
+        stack.push((start.saturating_add(symbol.size.saturating_sub(1)), symbol), alloc);
     }
     while let Some((last, owner)) = stack.pop() {
         if cursor <= last {
-            spans.push((cursor, last, owner));
+            spans.push((cursor, last, owner), alloc);
             let Some(next) = last.checked_add(1) else { break };
             cursor = next;
         }
     }
-    starts.free();
-    stack.free();
+    starts.free(alloc);
+    stack.free(alloc);
 }
 
 fn diff_sections(
@@ -530,26 +531,27 @@ fn diff_sections(
         let (a, b) = match pair {
             Pair::Both(a, b) => (a, b),
             Pair::Left(a) => {
-                items.push(DiffItem::SectionRemoved(String::from_str(a.name.as_str())));
+                items.push(DiffItem::SectionRemoved(String::from_str(a.name.as_str(), alloc)), alloc);
                 return;
             }
             Pair::Right(b) => {
-                items.push(DiffItem::SectionAdded(String::from_str(b.name.as_str())));
+                items.push(DiffItem::SectionAdded(String::from_str(b.name.as_str(), alloc)), alloc);
                 return;
             }
         };
         let name = a.name.as_str();
         if (a.flags, a.align, a.vaddr, a.file_offset, a.size) != (b.flags, b.align, b.vaddr, b.file_offset, b.size) {
-            items.push(DiffItem::SectionMetadataMismatch { section: String::from_str(name) });
+            items.push(DiffItem::SectionMetadataMismatch { section: String::from_str(name, alloc) }, alloc);
         }
         let a_bytes = section_bytes(a, left_bytes);
         let b_bytes = section_bytes(b, right_bytes);
         let (Ok(a_bytes), Ok(b_bytes)) = (a_bytes, b_bytes) else {
             items.push(DiffItem::SectionRangeInvalid {
-                section: String::from_str(name),
+                section: String::from_str(name, alloc),
                 left_invalid: a_bytes.is_err(),
                 right_invalid: b_bytes.is_err(),
-            });
+            },
+            alloc);
             return;
         };
         if a.content_blake3 != b.content_blake3 && a_bytes != b_bytes {
@@ -567,17 +569,18 @@ fn diff_sections(
                 left_symbol().or_else(right_symbol)
             };
             items.push(DiffItem::SectionContentMismatch {
-                section: String::from_str(name),
+                section: String::from_str(name, alloc),
                 first_diff_offset,
                 left_byte: a_bytes.get(offset).copied(),
                 right_byte: b_bytes.get(offset).copied(),
-                symbol: symbol.map(|name| String::from_str(name)),
-            });
+                symbol: symbol.map(|name| String::from_str(name, alloc)),
+            },
+            alloc);
         }
     },
     alloc);
-    left_spans.free();
-    right_spans.free();
+    left_spans.free(alloc);
+    right_spans.free(alloc);
 }
 
 fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffItem>, alloc: Alloc<'_>) {
@@ -586,11 +589,11 @@ fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffI
     }
     compare_by_key(left, right, |symbol| symbol.name.as_str(), value, |pair| match pair {
         Pair::Both(a, b) if value(a) != value(b) => {
-            items.push(DiffItem::SymbolChanged { symbol: String::from_str(a.name.as_str()) });
+            items.push(DiffItem::SymbolChanged { symbol: String::from_str(a.name.as_str(), alloc) }, alloc);
         }
-        Pair::Left(a) => items.push(DiffItem::SymbolRemoved(String::from_str(a.name.as_str()))),
+        Pair::Left(a) => items.push(DiffItem::SymbolRemoved(String::from_str(a.name.as_str(), alloc)), alloc),
         Pair::Right(b) => {
-            items.push(DiffItem::SymbolAdded(String::from_str(b.name.as_str())));
+            items.push(DiffItem::SymbolAdded(String::from_str(b.name.as_str(), alloc)), alloc);
         }
         Pair::Both(_, _) => {}
     },
@@ -608,12 +611,13 @@ fn diff_relocs(left: &[RelocInfo], right: &[RelocInfo], items: &mut Vec<DiffItem
                 right_is_bind: b.is_bind,
                 left_addend: a.addend,
                 right_addend: b.addend,
-                left_symbol: String::from_str(a.symbol.as_str()),
-                right_symbol: String::from_str(b.symbol.as_str()),
-            });
+                left_symbol: String::from_str(a.symbol.as_str(), alloc),
+                right_symbol: String::from_str(b.symbol.as_str(), alloc),
+            },
+            alloc);
         }
-        Pair::Left(a) => items.push(DiffItem::RelocRemoved { offset: a.offset }),
-        Pair::Right(b) => items.push(DiffItem::RelocAdded { offset: b.offset }),
+        Pair::Left(a) => items.push(DiffItem::RelocRemoved { offset: a.offset }, alloc),
+        Pair::Right(b) => items.push(DiffItem::RelocAdded { offset: b.offset }, alloc),
         Pair::Both(_, _) => {}
     },
     alloc);

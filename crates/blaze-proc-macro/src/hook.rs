@@ -574,23 +574,23 @@ impl<'r> ProcMacros<'r> {
         // Group once instead of scanning all packages again for every table.
         let alloc = self.runtime.heap().alloc();
         let no_room = |base, cause| RecordError::NoRoom { base, cause };
-        let mut slots = { Scratch::new() };
+        let mut slots = { Scratch::new(alloc) };
         for slot in self.slots.iter() {
-            ({ slots.try_push(slot) })
+            ({ slots.try_push(slot, alloc) })
                 .map_err(|failure| no_room(slot.results.krate(), failure.why))?;
         }
         // Visit tables by crate identity so the first write failure is independent
         // of allocation addresses and which worker registered its package first.
         slots.as_mut_slice().sort_unstable_by_key(|slot| slot.results.krate().0);
-        let mut verdicts = { Scratch::new() };
+        let mut verdicts = { Scratch::new(alloc) };
         let mut remaining = slots.as_slice().iter().peekable();
         while let Some(first) = remaining.next() {
             let results = &first.results;
             verdicts.clear();
-            ({ verdicts.try_push(&first.verdicts) })
+            ({ verdicts.try_push(&first.verdicts, alloc) })
                 .map_err(|failure| no_room(results.krate(), failure.why))?;
             while let Some(slot) = remaining.next_if(|slot| Arc::ptr_eq(&slot.results, results)) {
-                ({ verdicts.try_push(&slot.verdicts) })
+                ({ verdicts.try_push(&slot.verdicts, alloc) })
                     .map_err(|failure| no_room(results.krate(), failure.why))?;
             }
             if let Kept::Written { rows, bytes } = results.keep(self.store, verdicts.as_slice())? {
@@ -655,7 +655,7 @@ impl<'r> ProcMacros<'r> {
             loaded: PublishOnce::new(),
         };
         { let alloc = self.crates.1.local();
-            self.crates.0.push(krate);
+            self.crates.0.push(krate, alloc);
         }
     }
 
@@ -713,11 +713,11 @@ impl<'r> ProcMacros<'r> {
     /// The findings so far, taken, with the compiled records the runtime refused.
     pub fn take_findings(&self) -> Vec<Finding> {
         let alloc = self.runtime.heap().alloc();
-        let mut findings = { Scratch::new() };
+        let mut findings = { Scratch::new(alloc) };
         let keyed = |finding: Finding| (finding.to_string(), finding);
-        self.findings.drain_into(|finding| { findings.push(keyed(finding)) });
+        self.findings.drain_into(|finding| { findings.push(keyed(finding), alloc) });
         for finding in self.runtime.take_findings() {
-            { findings.push(keyed(Finding::Compiled(finding))); }
+            { findings.push(keyed(Finding::Compiled(finding)), alloc); }
         }
         // Consumers report the first finding per kind. Worker completion order
         // must not decide which diagnostic is shown.
@@ -734,7 +734,7 @@ impl<'r> ProcMacros<'r> {
     /// load is reported once, as its first call would. Gives how many modules were compiled
     /// (the rest came from their compiled records).
     pub fn load_all(&self, workers: usize) -> Result<u64, RuntimeError> {
-        let mut modules = { let alloc = self.runtime.heap().alloc(); blaze_expand::GuardedVec::empty() };
+        let mut modules = { let alloc = self.runtime.heap().alloc(); blaze_expand::GuardedVec::empty(alloc) };
         for krate in self.crates.0.iter() {
             if let Ok(module) = &krate.module {
                 modules.push(module);

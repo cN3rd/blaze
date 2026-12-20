@@ -27,13 +27,13 @@ pub(crate) fn scan_and_reap_live_slots<'f>(
     let name = dir.name().name().ok_or(CliError::Text { what: "blaze top: missing live directory name" })?;
     let folder = Path::new(name.as_str())?;
     let Some(entries) = dir.world().need_fs()?.root().entries_confined(cx, &folder)? else {
-        return Ok(({ Scratch::new() }, 0));
+        return Ok(({ Scratch::new(alloc) }, 0));
     };
     let limit = MAX_SCAN_ENTRIES + usize::from(entries.find(LIVE_SLOT_LOCK).is_some());
     if entries.len() > limit {
         return Err(CliError::Text { what: "blaze top: live directory exceeds scan limit" });
     }
-    let mut live = { Scratch::with_capacity(entries.len().min(MAX_TOP_PROCS)) };
+    let mut live = { Scratch::with_capacity(entries.len().min(MAX_TOP_PROCS), alloc) };
     let mut reaped = 0usize;
     let mut raw = Bytes::new_in(frame, "live slot read");
 
@@ -74,7 +74,7 @@ pub(crate) fn scan_and_reap_live_slots<'f>(
             if live.len() == MAX_TOP_PROCS {
                 return Err(CliError::Text { what: "blaze top: too many live processes for snapshot" });
             }
-            { live.push(slot); }
+            { live.push(slot, alloc); }
         } else {
             // Recheck before unlinking. A reused PID can already have
             // published a new record while we queried the old identity.

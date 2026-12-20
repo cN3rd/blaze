@@ -633,9 +633,9 @@ impl<'a> DropWith<Alloc<'a>> for IndexVec {
 impl IndexVec {
     fn try_column(len: usize, compact: bool, alloc: Alloc<'_>) -> Result<Self, blaze_own::AllocFailure> {
         if compact {
-            Ok(Self::U32(CapVec::try_with_capacity(len)?))
+            Ok(Self::U32(CapVec::try_with_capacity(len, alloc)?))
         } else {
-            Ok(Self::Usize(CapVec::try_with_capacity(len)?))
+            Ok(Self::Usize(CapVec::try_with_capacity(len, alloc)?))
         }
     }
 
@@ -661,16 +661,16 @@ impl IndexVec {
     fn push_end(&mut self, end: usize, alloc: Alloc<'_>) {
         match self {
             Self::U32(v) => match u32::try_from(end) {
-                Ok(n) => v.push(n),
+                Ok(n) => v.push(n, alloc),
                 Err(_) => {
                     // Only a host wider than u32 can reach this arm.
-                    let mut wide = CapVec::<usize>::with_capacity(v.len().saturating_add(1));
-                    wide.extend_from_iter(v.iter().map(|&n| usize::try_from(n).unwrap_or(usize::MAX)));
-                    wide.push(end);
+                    let mut wide = CapVec::<usize>::with_capacity(v.len().saturating_add(1), alloc);
+                    wide.extend_from_iter(v.iter().map(|&n| usize::try_from(n).unwrap_or(usize::MAX)), alloc);
+                    wide.push(end, alloc);
                     replace_linear(self, Self::Usize(wide)).drop_with(alloc);
                 }
             },
-            Self::Usize(v) => v.push(end),
+            Self::Usize(v) => v.push(end, alloc),
         }
     }
 }
@@ -716,10 +716,10 @@ impl<'a> Readers<'a> {
         // Install the owner before the first reservation so every allocation is guarded.
         let mut out = Self::new_in(alloc);
         { let alloc = alloc.local();
-            out.keys.reserve_exact(cells);
-            out.items.reserve_exact(edges);
+            out.keys.reserve_exact(cells, alloc);
+            out.items.reserve_exact(edges, alloc);
             if let IndexVec::U32(ends) = &mut out.ends {
-                ends.reserve_exact(cells);
+                ends.reserve_exact(cells, alloc);
             }
         }
         out
@@ -761,7 +761,7 @@ impl<'a> Readers<'a> {
         let Some(size) = Self::slot_count(keys.len()) else {
             return;
         };
-        { slots.resize(size, empty) }
+        { slots.resize(size, empty, alloc) }
         for (id, row) in keys.iter().zip(rows) {
             let home = Self::home(id, size);
             for at in (home..size).chain(0..home) {
@@ -796,8 +796,8 @@ impl<'a> Readers<'a> {
     #[inline]
     fn push_csr_slice(&mut self, id: CellId, slice: &[Name]) {
         { let alloc = self.alloc.local();
-            self.keys.push(id);
-            self.items.extend_from_slice(slice);
+            self.keys.push(id, alloc);
+            self.items.extend_from_slice(slice, alloc);
             self.ends.push_end(self.items.len(), alloc);
         }
     }
@@ -881,9 +881,9 @@ impl<'a> Readers<'a> {
                     if !self.keys.is_empty() {
                         self.ends.push_end(self.items.len(), alloc);
                     }
-                    self.keys.push(cell);
+                    self.keys.push(cell, alloc);
                 }
-                self.items.push(reader);
+                self.items.push(reader, alloc);
             }
             if !self.keys.is_empty() {
                 self.ends.push_end(self.items.len(), alloc);
@@ -900,7 +900,7 @@ impl<'a> Readers<'a> {
         { let alloc = alloc.local();
             for (&name, row) in rows.iter() {
                 for &(id, _) in row.reads.iter() {
-                    pairs.push((id, name));
+                    pairs.push((id, name), alloc);
                 }
             }
         }
@@ -928,8 +928,8 @@ impl<'a> Readers<'a> {
         let mut out = Self::new_in(alloc);
         let cap = alloc.local();
         { let alloc = cap;
-            out.keys.try_reserve_exact(cells)?;
-            out.items.try_reserve_exact(pairs.len())?;
+            out.keys.try_reserve_exact(cells, alloc)?;
+            out.items.try_reserve_exact(pairs.len(), alloc)?;
             let ends = IndexVec::try_column(cells, u32::try_from(pairs.len()).is_ok(), alloc)?;
             replace_linear(&mut out.ends, ends).drop_with(cap);
             let index = IndexVec::try_column(slots, Self::compact_slots(cells), alloc)?;
@@ -967,9 +967,9 @@ impl<'a> Readers<'a> {
             { let alloc = alloc.local();
                 for (id, delta) in edits.iter() {
                     let start = next.items.len();
-                    next.items.extend_from_iter(delta.iter().filter_map(|(reader, added)| added.then_some(reader)));
+                    next.items.extend_from_iter(delta.iter().filter_map(|(reader, added)| added.then_some(reader)), alloc);
                     if next.items.len() != start {
-                        next.keys.push(id);
+                        next.keys.push(id, alloc);
                         next.ends.push_end(next.items.len(), alloc);
                     }
                 }
@@ -1009,7 +1009,7 @@ impl<'a> Readers<'a> {
                         scratch.clear();
                         for (reader, added) in delta.iter() {
                             if added {
-                                { let alloc = alloc.local(); scratch.push(reader) }
+                                { let alloc = alloc.local(); scratch.push(reader, alloc) }
                             }
                         }
                         if !scratch.is_empty() {
@@ -1028,7 +1028,7 @@ impl<'a> Readers<'a> {
                             scratch.clear();
                             for (reader, added) in delta.iter() {
                                 if added {
-                                    { let alloc = alloc.local(); scratch.push(reader) }
+                                    { let alloc = alloc.local(); scratch.push(reader, alloc) }
                                 }
                             }
                             if !scratch.is_empty() {
@@ -1046,29 +1046,29 @@ impl<'a> Readers<'a> {
                             match (oi.peek().copied(), di.peek().copied()) {
                                 (None, None) => break,
                                 (Some(o), None) => {
-                                    { let alloc = alloc.local(); scratch.push(o) }
+                                    { let alloc = alloc.local(); scratch.push(o, alloc) }
                                     let _ = oi.next();
                                 }
                                 (None, Some((d, added))) => {
                                     if added {
-                                        { let alloc = alloc.local(); scratch.push(d) }
+                                        { let alloc = alloc.local(); scratch.push(d, alloc) }
                                     }
                                     let _ = di.next();
                                 }
                                 (Some(o), Some((d, added))) => match o.cmp(&d) {
                                     core::cmp::Ordering::Less => {
-                                        { let alloc = alloc.local(); scratch.push(o) }
+                                        { let alloc = alloc.local(); scratch.push(o, alloc) }
                                         let _ = oi.next();
                                     }
                                     core::cmp::Ordering::Greater => {
                                         if added {
-                                            { let alloc = alloc.local(); scratch.push(d) }
+                                            { let alloc = alloc.local(); scratch.push(d, alloc) }
                                         }
                                         let _ = di.next();
                                     }
                                     core::cmp::Ordering::Equal => {
                                         if added {
-                                            { let alloc = alloc.local(); scratch.push(o) }
+                                            { let alloc = alloc.local(); scratch.push(o, alloc) }
                                         }
                                         let _ = oi.next();
                                         let _ = di.next();
@@ -1213,7 +1213,7 @@ impl<'a> Answer<'a> {
         for name in self.with_findings.iter() {
             let row = self.row_facts(*name)?.ok_or(LastError::FindingRow { task: *name })?;
             if row.inline || scope.runs(&row.planned(*name)) {
-                out.push((*name, row.findings));
+                out.push((*name, row.findings), alloc);
             }
         }
         Ok(LinearGuard::dismiss(out))
@@ -1930,10 +1930,10 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         for planned in prior_tasks.iter() {
             engine.has_prior_rows = true;
             let names = owed_before.entry(NameKey(planned.file)).or_insert_with(CapVec::new);
-            { let alloc = cap; names.try_push(planned.name).map_err(|refused| refused.why)?; }
+            { let alloc = cap; names.try_push(planned.name, alloc).map_err(|refused| refused.why)?; }
         }
         drop(prior_tasks);
-        let mut cells = guard_column({ let alloc = cap; engine.view.owed_cells()? }, cap);
+        let mut cells = guard_column({ let alloc = cap; engine.view.owed_cells(alloc)? }, cap);
         if !cells.is_empty() {
             engine.has_prior_rows = true;
         }
@@ -1941,7 +1941,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if engine.plant == Plant::None {
             let mut retire_stack = guarded_column(0, alloc.local());
             let mut file_entries = LinearGuard::new(
-                { let alloc = cap; CapVec::try_with_capacity(edit.files.len())? },
+                { let alloc = cap; CapVec::try_with_capacity(edit.files.len(), alloc)? },
                 |v: CapVec<(Name, Option<crate::overlay::StandingKeys<'a>>, SVec<'a, Name>, &[Planned])>| v.drop_with(alloc.local()),
             );
             for (file, plan) in edit.files.iter() {
@@ -1952,12 +1952,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                         engine.has_prior_rows = true;
                         for name in old_names.iter() {
                             engine.view.unowe(*name);
-                            { let alloc = alloc.local(); retire_stack.try_push(*name).map_err(|refused| refused.why)?; }
+                            { let alloc = alloc.local(); retire_stack.try_push(*name, alloc).map_err(|refused| refused.why)?; }
                         }
                     }
                     for &name in owed {
                         engine.view.unowe(name);
-                        { let alloc = alloc.local(); retire_stack.try_push(name).map_err(|refused| refused.why)?; }
+                        { let alloc = alloc.local(); retire_stack.try_push(name, alloc).map_err(|refused| refused.why)?; }
                     }
                     continue;
                 }
@@ -1972,9 +1972,9 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 canonicalize(&mut names, Alloc::from(alloc), |&name| name_order(name))?;
                 for name in removed_members(&old.names, &names).chain(removed_members(owed, &names)) {
                     engine.view.unowe(name);
-                    { let alloc = alloc.local(); retire_stack.try_push(name).map_err(|refused| refused.why)?; }
+                    { let alloc = alloc.local(); retire_stack.try_push(name, alloc).map_err(|refused| refused.why)?; }
                 }
-                { let alloc = alloc.local(); file_entries.push((*file, old.standing.take(), names, *plan)) }
+                { let alloc = alloc.local(); file_entries.push((*file, old.standing.take(), names, *plan), alloc) }
             }
             batch.detached = Some(Set::new(SetOpts { hasher: DigestState, alloc, capacity: None }));
             engine.retire_batch(&mut retire_stack, None, Some((&mut batch, &cells)))?;
@@ -2106,7 +2106,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut wave = 0;
         while let Some((&phase, names)) = self.pending.range(Phase::new(stage, wave)..=Phase::new(stage, u16::MAX)).next() {
             let mut selected = guarded_column(0, self.alloc.local());
-            { let alloc = self.alloc.local(); selected.try_extend_from_iter(names.iter().copied().filter(|name| ready(phase, *name, &|producer| self.unsettled(producer))))?; }
+            { let alloc = self.alloc.local(); selected.try_extend_from_iter(names.iter().copied().filter(|name| ready(phase, *name, &|producer| self.unsettled(producer))), alloc)?; }
             let all = selected.len() == names.len();
             if all {
                 self.pending.remove(&phase);
@@ -2174,12 +2174,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 continue;
             }
             if let Some(stale) = self.consider(phase, name)?.filter(|&stale| made_seen.insert(stale)) {
-                { let alloc = self.alloc.local(); made_rows.try_push(stale).map_err(|refused| refused.why)?; }
+                { let alloc = self.alloc.local(); made_rows.try_push(stale, alloc).map_err(|refused| refused.why)?; }
             }
         }
         for name in selected {
             if self.plant != Plant::RemakesUnneeded && !self.planned.contains_key(&name) && self.view.made_only(name)? && made_seen.insert(name) {
-                { let alloc = self.alloc.local(); made_rows.try_push(name).map_err(|refused| refused.why)?; }
+                { let alloc = self.alloc.local(); made_rows.try_push(name, alloc).map_err(|refused| refused.why)?; }
             }
         }
         // Revalidate a made row only if another row the scope runs, and this batch does not
@@ -2187,7 +2187,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut needed = guarded_column(0, self.alloc.local());
         for name in made_rows.iter() {
             if self.still_needed(*name)? && self.scratch.tasks.binary_search_by_key(name, |task| task.planned.name).is_err() {
-                { let alloc = self.alloc.local(); needed.try_push(*name).map_err(|refused| refused.why)?; }
+                { let alloc = self.alloc.local(); needed.try_push(*name, alloc).map_err(|refused| refused.why)?; }
             }
         }
         if !needed.is_empty() {
@@ -2196,16 +2196,16 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 let _deferred_for = self.consider(phase, *name)?;
             }
             let cap = self.alloc.local();
-            let mut pairs = guard_column({ let alloc = cap; CapVec::try_with_capacity(self.scratch.tasks.len())? }, cap);
+            let mut pairs = guard_column({ let alloc = cap; CapVec::try_with_capacity(self.scratch.tasks.len(), alloc)? }, cap);
             for (task, cause) in self.scratch.tasks.iter().zip(self.scratch.opened.iter()) {
-                { let alloc = self.alloc.local(); pairs.push((*task, *cause)) }
+                { let alloc = self.alloc.local(); pairs.push((*task, *cause), alloc) }
             }
             pairs.sort_unstable_by_key(|(task, _)| task.planned.name);
             self.scratch.tasks.clear();
             self.scratch.opened.clear();
             for (task, cause) in pairs.iter() {
-                { let alloc = self.alloc.local(); self.scratch.tasks.push(*task) }
-                { let alloc = self.alloc.local(); self.scratch.opened.push(*cause) }
+                { let alloc = self.alloc.local(); self.scratch.tasks.push(*task, alloc) }
+                { let alloc = self.alloc.local(); self.scratch.opened.push(*cause, alloc) }
             }
         }
         if self.scratch.tasks.is_empty() {
@@ -2302,10 +2302,10 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
         }
         { let alloc = self.alloc.local();
-            self.scratch.opened.try_reserve(1)?;
-            self.scratch.tasks.try_reserve(1)?;
-            self.scratch.opened.push(cause);
-            self.scratch.tasks.push(Task { planned, key });
+            self.scratch.opened.try_reserve(1, alloc)?;
+            self.scratch.tasks.try_reserve(1, alloc)?;
+            self.scratch.opened.push(cause, alloc);
+            self.scratch.tasks.push(Task { planned, key }, alloc);
         }
         Ok(None)
     }
@@ -2325,7 +2325,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut names = guard_column(replace_linear(&mut self.scratch.names, CapVec::new()), self.alloc.local());
         let mut needed = false;
         let cap = self.alloc.local();
-        let cells = guard_column({ let alloc = cap; self.view.defines(made)? }, cap);
+        let cells = guard_column({ let alloc = cap; self.view.defines(made, alloc)? }, cap);
         for cell in cells.iter() {
             self.readers_into(CellId { of: made, cell: *cell }, &mut names)?;
             for reader in names.iter() {
@@ -2520,7 +2520,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             return Ok(false);
         }
         let cap = self.alloc.local();
-        let cells = guard_column({ let alloc = cap; self.view.defines(made)? }, cap);
+        let cells = guard_column({ let alloc = cap; self.view.defines(made, alloc)? }, cap);
         let mut names = guard_column(replace_linear(&mut self.scratch.names, CapVec::new()), self.alloc.local());
         let mut wanted = false;
         let mut failed = None;
@@ -2657,7 +2657,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             for name in removed_members(&old.names, &names) {
                 self.view.unowe(name);
                 self.planned.remove(&name);
-                { let alloc = self.alloc.local(); stack.try_push(name).map_err(|refused| refused.why)?; }
+                { let alloc = self.alloc.local(); stack.try_push(name, alloc).map_err(|refused| refused.why)?; }
             }
             self.retire_batch(&mut stack, Some(after), None)?;
         } else {
@@ -2729,14 +2729,14 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         let cap = self.alloc.local();
         if let Some(members) = self.scratch.body_members.get_mut(&file) {
-            { let alloc = cap; members.try_push(name).map_err(|refused| refused.why)?; }
+            { let alloc = cap; members.try_push(name, alloc).map_err(|refused| refused.why)?; }
         } else {
             if self.planned_of(file)?.is_some_and(|owner| owner.file != file) {
                 return Err(EngineError::FiledUnplanned { file });
             }
             // A failed first append must not leave an empty membership entry
             // that bars later growth, replanning or retirement of this file.
-            let first = guard_column({ let alloc = cap; CapVec::try_from_slice(&[name]) }?, cap);
+            let first = guard_column({ let alloc = cap; CapVec::try_from_slice(&[name], alloc) }?, cap);
             self.view.ensure_body_plan(file)?;
             let blaze_own::btree::Entry::Vacant(slot) = self.scratch.body_members.entry(file) else {
                 return Err(EngineError::OutOfTurn);
@@ -2834,7 +2834,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             for name in removed_members(&old.names, &names) {
                 self.view.unowe(name);
                 self.planned.remove(&name);
-                { let alloc = self.alloc.local(); stack.try_push(name).map_err(|refused| refused.why)?; }
+                { let alloc = self.alloc.local(); stack.try_push(name, alloc).map_err(|refused| refused.why)?; }
             }
             self.retire_batch(&mut stack, Some(own.phase), None)?;
         } else {
@@ -2970,7 +2970,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     }
                     let mut read = false;
                     let cap = self.alloc.local();
-                    let cells = guard_column({ let alloc = cap; self.view.defines(name)? }, cap);
+                    let cells = guard_column({ let alloc = cap; self.view.defines(name, alloc)? }, cap);
                     for cell in cells.iter() {
                         self.readers_into(CellId { of: name, cell: *cell }, &mut names)?;
                         if names.iter().any(|reader| *reader != name) {
@@ -2980,7 +2980,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     }
                     if !read {
                         self.view.unowe(name);
-                        { let alloc = self.alloc.local(); dead.try_push(name).map_err(|refused| refused.why)?; }
+                        { let alloc = self.alloc.local(); dead.try_push(name, alloc).map_err(|refused| refused.why)?; }
                     }
                 }
                 swap_linear(&mut self.scratch.names, &mut *names);
@@ -2999,7 +2999,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             let mut read = false;
             let mut names = guard_column(replace_linear(&mut self.scratch.names, CapVec::new()), self.alloc.local());
             let cap = self.alloc.local();
-            let cells = guard_column({ let alloc = cap; self.view.defines(name)? }, cap);
+            let cells = guard_column({ let alloc = cap; self.view.defines(name, alloc)? }, cap);
             for cell in cells.iter() {
                 self.readers_into(CellId { of: name, cell: *cell }, &mut names)?;
                 if names.iter().any(|reader| *reader != name) {
@@ -3038,14 +3038,14 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         self.scratch.tasks.clear();
         self.scratch.opened.clear();
         { let alloc = self.alloc.local();
-            self.scratch.tasks.try_reserve(count)?;
-            self.scratch.opened.try_reserve(count)?;
+            self.scratch.tasks.try_reserve(count, alloc)?;
+            self.scratch.opened.try_reserve(count, alloc)?;
         }
         let tasks = self.saved.remove(&phase).ok_or(EngineError::OutOfTurn)?;
         self.merge_error = Some(EngineError::OutOfTurn);
         for (_, (task, cause)) in tasks {
-            { let alloc = self.alloc.local(); self.scratch.tasks.push(task) }
-            { let alloc = self.alloc.local(); self.scratch.opened.push(cause) }
+            { let alloc = self.alloc.local(); self.scratch.tasks.push(task, alloc) }
+            { let alloc = self.alloc.local(); self.scratch.opened.push(cause, alloc) }
         }
         self.merge_saved(phase, buffers)
     }
@@ -3059,7 +3059,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             return Err(error);
         }
         let mut names = guarded_column(0, self.alloc.local());
-        { let alloc = self.alloc.local(); names.try_extend_from_iter(buffers.iter().flat_map(|buffer| buffer.done.iter().map(|done| done.name)))?; }
+        { let alloc = self.alloc.local(); names.try_extend_from_iter(buffers.iter().flat_map(|buffer| buffer.done.iter().map(|done| done.name)), alloc)?; }
         names.sort_unstable();
         let Some(first) = names.first().copied() else { return Err(EngineError::OutOfTurn) };
         if let Some(name) = repeated_name(&names) {
@@ -3076,14 +3076,14 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         self.scratch.tasks.clear();
         self.scratch.opened.clear();
         { let alloc = self.alloc.local();
-            self.scratch.tasks.try_reserve(names.len())?;
-            self.scratch.opened.try_reserve(names.len())?;
+            self.scratch.tasks.try_reserve(names.len(), alloc)?;
+            self.scratch.opened.try_reserve(names.len(), alloc)?;
         }
         self.merge_error = Some(EngineError::OutOfTurn);
         for &name in names.iter() {
             let (task, cause) = saved.remove(&name).ok_or(EngineError::Unplanned { name })?;
-            { let alloc = self.alloc.local(); self.scratch.tasks.push(task) }
-            { let alloc = self.alloc.local(); self.scratch.opened.push(cause) }
+            { let alloc = self.alloc.local(); self.scratch.tasks.push(task, alloc) }
+            { let alloc = self.alloc.local(); self.scratch.opened.push(cause, alloc) }
         }
         if saved.is_empty() {
             self.saved.remove(&phase);
@@ -3134,10 +3134,10 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut cell_masks = guarded_column(0, self.alloc.local());
         for buffer in buffers.iter_mut() {
             { let alloc = cap;
-                done.try_extend_from_iter(buffer.done.drain(..))?;
-                made.try_extend_from_iter(buffer.made.drain(..))?;
-                owed.try_extend_from_iter(buffer.owed.drain(..))?;
-                cell_masks.try_extend_from_iter(buffer.cell_masks.drain(..))?;
+                done.try_extend_from_iter(buffer.done.drain(..), alloc)?;
+                made.try_extend_from_iter(buffer.made.drain(..), alloc)?;
+                owed.try_extend_from_iter(buffer.owed.drain(..), alloc)?;
+                cell_masks.try_extend_from_iter(buffer.cell_masks.drain(..), alloc)?;
             }
         }
         cell_masks.sort_unstable_by_key(|(id, _)| *id);
@@ -3170,8 +3170,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         };
         if let Some(entered) = given {
             { let alloc = cap;
-                tasks.try_extend_from_iter(entered.iter().map(|&(task, _)| task))?;
-                opened.try_extend_from_iter(entered.iter().map(|&(_, cause)| cause))?;
+                tasks.try_extend_from_iter(entered.iter().map(|&(task, _)| task), alloc)?;
+                opened.try_extend_from_iter(entered.iter().map(|&(_, cause)| cause), alloc)?;
             }
         }
         self.merged_from = self.entered.len();
@@ -3367,7 +3367,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     fn audit_makers(&self, done: &[Done<'a>], made: &[Made<'a>]) -> Result<(), EngineError> {
         let mut claims = guarded_column(0, self.alloc.local());
         { let alloc = self.alloc.local();
-            claims.try_extend_from_iter(made.iter().map(|one| (one.by, one.planned.name)))?;
+            claims.try_extend_from_iter(made.iter().map(|one| (one.by, one.planned.name)), alloc)?;
         }
         claims.sort_unstable();
         let mut owners = guarded_column(0, self.alloc.local());
@@ -3387,7 +3387,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     return Err(EngineError::ReadsTooMany { name: reader, count: reads.len() });
                 }
                 owners.clear();
-                { let alloc = self.alloc.local(); owners.try_extend_from_iter(reads.iter().map(|(id, _)| id.of))?; }
+                { let alloc = self.alloc.local(); owners.try_extend_from_iter(reads.iter().map(|(id, _)| id.of), alloc)?; }
                 owners.sort_unstable();
                 previous = Some(reader);
             }
@@ -3643,7 +3643,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 self.planned_of(*reader)?
             };
             if let Some(planned) = plan {
-                { let alloc = self.alloc.local(); found.try_push(planned).map_err(|refused| refused.why)?; }
+                { let alloc = self.alloc.local(); found.try_push(planned, alloc).map_err(|refused| refused.why)?; }
             }
         }
         if let Some(reader) = after_merge {
@@ -3726,7 +3726,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 }
             }
             for (cell, _) in row.defines.iter() {
-                { let alloc = self.alloc.local(); retired_cells.try_push(CellId { of: name, cell: *cell }).map_err(|refused| refused.why)?; }
+                { let alloc = self.alloc.local(); retired_cells.try_push(CellId { of: name, cell: *cell }, alloc).map_err(|refused| refused.why)?; }
             }
             if row.facts.file != name && has_grown {
                 let cap = self.alloc.local();
@@ -3736,15 +3736,15 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     if self.planned.get(one).is_some_and(|p| p.file == name) {
                         self.planned.remove(one);
                     }
-                    { let alloc = self.alloc.local(); stack.try_push(*one).map_err(|refused| refused.why)?; }
+                    { let alloc = self.alloc.local(); stack.try_push(*one, alloc).map_err(|refused| refused.why)?; }
                 }
             }
         }
         if !orphan_candidates.is_empty() {
             let cap = alloc.local();
-            let mut sorted_orphans = guard_column({ let alloc = cap; CapVec::try_with_capacity(orphan_candidates.len())? }, cap);
+            let mut sorted_orphans = guard_column({ let alloc = cap; CapVec::try_with_capacity(orphan_candidates.len(), alloc)? }, cap);
             for key in orphan_candidates.iter() {
-                { let alloc = self.alloc.local(); sorted_orphans.push(key.0) }
+                { let alloc = self.alloc.local(); sorted_orphans.push(key.0, alloc) }
             }
             canonicalize(&mut sorted_orphans, Alloc::from(alloc), |&name| name_order(name))?;
             for &definer in sorted_orphans.iter() {
@@ -3774,7 +3774,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// it is not its own file (an outline is its file's namesake, never a grower).
     fn remove_row(&mut self, name: Name, phase: Option<Phase>) -> Result<(), EngineError> {
         let mut stack = guarded_column(0, self.alloc.local());
-        { let alloc = self.alloc.local(); stack.try_push(name).map_err(|refused| refused.why)?; }
+        { let alloc = self.alloc.local(); stack.try_push(name, alloc).map_err(|refused| refused.why)?; }
         while let Some(name) = stack.pop() {
             let Some(row) = self.view.take_row(name)? else { continue };
             self.clear_bloom_skipped_for_reader(name);
@@ -3793,7 +3793,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     self.view.unowe(*one);
                     self.planned.remove(one);
                     self.report.retired = self.report.retired.saturating_add(u32::from(self.view.row(*one)?.is_some()));
-                    { let alloc = self.alloc.local(); stack.try_push(*one).map_err(|refused| refused.why)?; }
+                    { let alloc = self.alloc.local(); stack.try_push(*one, alloc).map_err(|refused| refused.why)?; }
                 }
             }
         }
@@ -3907,21 +3907,21 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                             !self.view.has_cell(&id)
                         };
                     if changed {
-                        { let alloc = alloc.local(); moved.try_push((id, Some(n.1))).map_err(|refused| refused.why)?; }
+                        { let alloc = alloc.local(); moved.try_push((id, Some(n.1)), alloc).map_err(|refused| refused.why)?; }
                     }
                     let _ = previous.next();
                     let _ = current.next();
                 }
                 (Some(b), Some(n)) if b.0 < n.0 => {
-                    { let alloc = alloc.local(); moved.try_push((CellId { of: name, cell: b.0 }, None)).map_err(|refused| refused.why)?; }
+                    { let alloc = alloc.local(); moved.try_push((CellId { of: name, cell: b.0 }, None), alloc).map_err(|refused| refused.why)?; }
                     let _ = previous.next();
                 }
                 (Some(b), None) => {
-                    { let alloc = alloc.local(); moved.try_push((CellId { of: name, cell: b.0 }, None)).map_err(|refused| refused.why)?; }
+                    { let alloc = alloc.local(); moved.try_push((CellId { of: name, cell: b.0 }, None), alloc).map_err(|refused| refused.why)?; }
                     let _ = previous.next();
                 }
                 (Some(_) | None, Some(n)) => {
-                    { let alloc = alloc.local(); moved.try_push((CellId { of: name, cell: n.0 }, Some(n.1))).map_err(|refused| refused.why)?; }
+                    { let alloc = alloc.local(); moved.try_push((CellId { of: name, cell: n.0 }, Some(n.1)), alloc).map_err(|refused| refused.why)?; }
                     let _ = current.next();
                 }
                 (None, None) => break,
@@ -4022,7 +4022,7 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     self.view.owe_cell(*id, self.serial);
                 }
             }
-            let prior_owed = guard_column({ let alloc = cap; self.view.owed_cells()? }, cap);
+            let prior_owed = guard_column({ let alloc = cap; self.view.owed_cells(alloc)? }, cap);
             let mut settled_prior = guarded_column(0, self.alloc.local());
             for id in prior_owed.iter() {
                 if self.moved.contains_key(id) {
@@ -4033,7 +4033,7 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 match self.view.stale_of(id) {
                     Some(count) if count == skipped => {
                         settled_count = settled_count.saturating_add(1);
-                        { let alloc = self.alloc.local(); settled_prior.try_push(*id).map_err(|refused| refused.why)?; }
+                        { let alloc = self.alloc.local(); settled_prior.try_push(*id, alloc).map_err(|refused| refused.why)?; }
                     }
                     Some(_) => {}
                     None => return Err(EngineError::StaleCount { cell: *id }),
@@ -4054,12 +4054,12 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             // A cell is settled when every woken stale reader's row saw its digest: its stale
             // count equals `bloom_skipped_count(id)` (the exact count of still-untouched readers
             // skipped by Bloom-masked wake).
-            let owed = guard_column({ let alloc = cap; self.view.owed_cells()? }, cap);
+            let owed = guard_column({ let alloc = cap; self.view.owed_cells(alloc)? }, cap);
             let mut settled = guarded_column(0, self.alloc.local());
             for id in owed.iter() {
                 let skipped = self.bloom_skipped_count(id);
                 match self.view.stale_of(id) {
-                    Some(count) if count == skipped => { let alloc = cap; settled.try_push(*id).map_err(|refused| refused.why)?; },
+                    Some(count) if count == skipped => { let alloc = cap; settled.try_push(*id, alloc).map_err(|refused| refused.why)?; },
                     Some(_) => {}
                     None => return Err(EngineError::StaleCount { cell: *id }),
                 }
@@ -4491,7 +4491,7 @@ mod readers_csr_tests {
             let fail = blaze_own::testing::FailAt::at(heap, at);
             let erased = blaze_own::Erased::new(&fail);
             let mut pairs = guarded_column(3, heap.local());
-            { let alloc = heap.local(); pairs.extend_from_slice(&[b, a, b]) }
+            { let alloc = heap.local(); pairs.extend_from_slice(&[b, a, b], alloc) }
             assert!(matches!(Readers::try_from_cap_pairs(&mut pairs, erased.shared()),
                 Err(blaze_own::AllocFailure::Refused { .. })));
             let restored = Readers::try_from_cap_pairs(&mut pairs, erased.shared()).require("retry after refusal");
@@ -4530,12 +4530,12 @@ mod readers_csr_tests {
             let cid = cell(c, u8::try_from(c % 3).require("remainder below 3"));
             for r in 0..6u32 {
                 if (c + r) % 2 == 0 {
-                    { let alloc = alloc.local(); cold_raw.push(((cid, reader(r)), true)) }
+                    { let alloc = alloc.local(); cold_raw.push(((cid, reader(r)), true), alloc) }
                     oracle.entry(cid).or_default().insert(reader(r));
                 }
             }
         }
-        { let alloc = alloc.local(); cold_raw.push(((cell(99, 1), reader(0)), false)) }
+        { let alloc = alloc.local(); cold_raw.push(((cell(99, 1), reader(0)), false), alloc) }
         cold_raw.sort_unstable_by_key(|&(k, _)| k);
         let cold_edits = ReaderEdits::from_sorted_flat(LinearGuard::dismiss(cold_raw), alloc);
         csr.apply_edits(&cold_edits);
@@ -4562,19 +4562,19 @@ mod readers_csr_tests {
         let mut inc_raw = guarded_column(0, alloc.local());
         let c0 = cell(0, 0);
         for &r in oracle[&c0].iter() {
-            { let alloc = alloc.local(); inc_raw.push(((c0, r), false)) }
+            { let alloc = alloc.local(); inc_raw.push(((c0, r), false), alloc) }
         }
         oracle.remove(&c0);
 
         let c2 = cell(2, 2);
-        { let alloc = alloc.local(); inc_raw.push(((c2, reader(0)), false)) }
-        { let alloc = alloc.local(); inc_raw.push(((c2, reader(10)), true)) }
+        { let alloc = alloc.local(); inc_raw.push(((c2, reader(0)), false), alloc) }
+        { let alloc = alloc.local(); inc_raw.push(((c2, reader(10)), true), alloc) }
         oracle.entry(c2).or_default().remove(&reader(0));
         oracle.entry(c2).or_default().insert(reader(10));
 
         let c_new = cell(50, 7);
-        { let alloc = alloc.local(); inc_raw.push(((c_new, reader(3)), true)) }
-        { let alloc = alloc.local(); inc_raw.push(((c_new, reader(1)), true)) }
+        { let alloc = alloc.local(); inc_raw.push(((c_new, reader(3)), true), alloc) }
+        { let alloc = alloc.local(); inc_raw.push(((c_new, reader(1)), true), alloc) }
         oracle.entry(c_new).or_default().insert(reader(3));
         oracle.entry(c_new).or_default().insert(reader(1));
 
@@ -4825,7 +4825,7 @@ mod readers_csr_tests {
             };
             // Read order deliberately differs from canonical retirement order.
             let mut inputs = guarded_column(0, alloc.local());
-            { let alloc = alloc.local(); inputs.try_extend_from_iter((0..n).map(|i| (cell(i, 1), old)))?; }
+            { let alloc = alloc.local(); inputs.try_extend_from_iter((0..n).map(|i| (cell(i, 1), old)), alloc)?; }
             inputs.sort_unstable_by_key(|&(id, _)| core::cmp::Reverse(id));
             for &(id, digest) in inputs.iter() {
                 add(id.of, removed, names, &[(id.cell, digest)], &[])?;
@@ -4838,7 +4838,7 @@ mod readers_csr_tests {
             // One surviving debt has a non-ABSENT target. Its reader must
             // reuse the retirement projection and still see the correct digest.
             let debt = CellId { of: unrelated, cell: Cell([11; 16]) };
-            { let alloc = alloc.local(); inputs.try_push((debt, old)).map_err(|refused| refused.why)?; }
+            { let alloc = alloc.local(); inputs.try_push((debt, old), alloc).map_err(|refused| refused.why)?; }
             add(shared, kept, heads, &[(output.cell, old), (later.cell, old)], &inputs)?;
             add(already_absent, kept, heads, &[], &[(first, ABSENT)])?;
             add(unrelated, kept, names, &[(debt.cell, old)], &[(CellId { of: first.of, cell: Cell([2; 16]) }, ABSENT)])?;
@@ -4970,11 +4970,11 @@ mod readers_csr_tests {
         prior.by_file.insert(hub_file, hub_members);
 
         let mut edit_files = guarded_column::<(Name, &[Planned])>(100, alloc.local());
-        { let alloc = alloc.local(); edit_files.push((hub_file, &[])) }
+        { let alloc = alloc.local(); edit_files.push((hub_file, &[]), alloc) }
         let mut prev_chain: Option<(CellId, ContentId)> = None;
         for f in 1u32..100 {
             let file = Name::new(Kind::FileItems, make_id(1, f));
-            { let alloc = alloc.local(); edit_files.push((file, &[])) }
+            { let alloc = alloc.local(); edit_files.push((file, &[]), alloc) }
             let mut members = Vec::with_capacity_in(10, alloc);
             for k in 0u32..10 {
                 let idx = (f - 1) * 10 + k + 1;
@@ -4993,10 +4993,10 @@ mod readers_csr_tests {
                 prior.cells.insert(own_cid, (out, Gen(1)));
                 let mut reads = Vec::with_capacity_in(2, alloc);
                 reads.push((hub_cid, hub_out));
-                { let alloc = alloc.local(); reader_pairs.push((hub_cid, name)) }
+                { let alloc = alloc.local(); reader_pairs.push((hub_cid, name), alloc) }
                 if let Some((prev_cid, prev_out)) = prev_chain {
                     reads.push((prev_cid, prev_out));
-                    { let alloc = alloc.local(); reader_pairs.push((prev_cid, name)) }
+                    { let alloc = alloc.local(); reader_pairs.push((prev_cid, name), alloc) }
                 }
                 let bc = by_cell(name, &reads, alloc).require("by_cell");
                 prev_chain = Some((own_cid, out));
@@ -5030,7 +5030,7 @@ mod readers_csr_tests {
         let mut grown_reads = Vec::with_capacity_in(1, alloc);
         grown_reads.push((hub_cid, hub_out));
         let grown_bc = by_cell(grown_child, &grown_reads, alloc).require("grown by_cell");
-        { let alloc = alloc.local(); reader_pairs.push((hub_cid, grown_child)) }
+        { let alloc = alloc.local(); reader_pairs.push((hub_cid, grown_child), alloc) }
         prior.rows.insert(
             grown_child,
             Row {

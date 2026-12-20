@@ -130,7 +130,7 @@ pub(crate) fn plan_pin_project<'a>(
     }
     adt.check_attributes()?;
 
-    let mut fields = { let alloc = stream.allocator(); blaze_expand::GuardedVec::empty() };
+    let mut fields = { let alloc = stream.allocator(); blaze_expand::GuardedVec::empty(alloc) };
     let mut item = String::new();
     let mut copy_from = 0;
     at += 1;

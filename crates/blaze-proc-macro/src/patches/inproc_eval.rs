@@ -130,7 +130,7 @@ impl<'m> Value<'m> {
         if token.starts_with(|c: char| c.is_ascii_digit()) {
             return token.parse().map(V::Int).map_err(BailReason::Integer);
         }
-        let bytes = lex::literal(token)?;
+        let bytes = lex::literal(token, alloc)?;
         if token.starts_with("b'") {
             let [byte] = bytes.as_slice() else { return Err(Unsupported) };
             Ok(V::Int(u64::from(*byte)))
@@ -185,15 +185,15 @@ struct Machine<'a, 'm, H> {
 
 pub(crate) fn interpret(source: &str, host: &mut impl Host, alloc: Alloc<'_>) -> Result<String, BailReason> {
     {
-        let program = parse::parse(&lex::tokens(source)?)?;
-        let mut checked = GuardedVec::new();
+        let program = parse::parse(&lex::tokens(source, alloc)?, alloc)?;
+        let mut checked = GuardedVec::new(alloc);
         checked.resize(program.checks, false);
         let mut vm = Machine {
-            program: &program, host, globals: GuardedVec::new(), stack: GuardedVec::new(),
+            program: &program, host, globals: GuardedVec::new(alloc), stack: GuardedVec::new(alloc),
             stdout: String::new(), fuel: 4096, depth: 0, bytes: 1024 * 1024,
             checked,
         };
-        match vm.run() {
+        match vm.run(alloc) {
             Ok(V::Unit) => {
                 if vm.checked.iter().all(|done| *done) { Ok(vm.stdout) } else { Err(Unsupported) }
             }
@@ -209,10 +209,10 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
     fn run(&mut self, alloc: Alloc<'m>) -> Eval<'m> {
         let program = self.program;
         for (name, expr) in &program.globals {
-            let value = self.eval(expr, &mut GuardedVec::new())?;
+            let value = self.eval(expr, &mut GuardedVec::new(alloc), alloc)?;
             self.globals.push((name.clone(), value));
         }
-        self.local("main", GuardedVec::new())
+        self.local("main", GuardedVec::new(alloc), alloc)
     }
 
     fn charge(&mut self, bytes: usize) -> Result<(), BailReason> {
@@ -229,7 +229,7 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
     fn bind(&self, pattern: &Pattern, value: Value<'m>, scope: &mut Scope<'m>, alloc: Alloc<'m>) -> Result<bool, BailReason> {
         let (name, value) = match pattern {
             Pattern::Bind(name) => (name, value),
-            Pattern::Literal(lit) => return value.equal(&V::literal(lit)?),
+            Pattern::Literal(lit) => return value.equal(&V::literal(lit, alloc)?),
             Pattern::Variant(want, name) => {
                 let V::Variant(tag, inner) = value else { return Err(Unsupported) };
                 if tag != want.as_str() { return Ok(false); }
@@ -248,10 +248,10 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
         if self.stack.contains(&function.name.as_str()) { return Err(BailReason::Recursion.into()); }
         if self.stack.len() >= 16 { return Err(Limit.into()); }
         if args.len() != function.params.len() { return Err(Unsupported.into()); }
-        let mut locals = GuardedVec::with_capacity(args.len());
+        let mut locals = GuardedVec::with_capacity(args.len(), alloc);
         locals.extend_from_iter(function.params.iter().cloned().zip(args));
         self.stack.push(&function.name);
-        let result = self.eval(&function.body, &mut locals);
+        let result = self.eval(&function.body, &mut locals, alloc);
         self.stack.pop();
         match result {
             Ok(v) | Err(Stop::Return(v)) => Ok(v),
@@ -263,7 +263,7 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
         self.fuel = self.fuel.checked_sub(1).ok_or(Limit)?;
         if self.depth >= 64 { return Err(Limit.into()); }
         self.depth += 1;
-        let result = self.step(expr, scope);
+        let result = self.step(expr, scope, alloc);
         self.depth -= 1;
         if let Ok(V::Text(s) | V::Path(s)) = &result { self.charge(s.len())?; }
         result
@@ -272,59 +272,59 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
     fn step(&mut self, expr: &Expr<'m>, scope: &mut Scope<'m>, alloc: Alloc<'m>) -> Eval<'m> {
         match expr {
             Expr::Checked(index, inner) => {
-                let value = self.eval(inner, scope)?;
+                let value = self.eval(inner, scope, alloc)?;
                 *self.checked.get_mut(*index).ok_or(BailReason::Syntax)? = true;
                 Ok(value)
             }
             Expr::Unit => Ok(V::Unit),
-            Expr::Literal(token) => Ok(V::literal(token)?),
+            Expr::Literal(token) => Ok(V::literal(token, alloc)?),
             Expr::Name(name) if name == "None" => Ok(V::variant("None", V::Unit)),
             Expr::Name(name) => Ok(self.lookup(name, scope)?),
-            Expr::Array(items) => Ok(V::Array(Rc::new(self.args(items, scope)?))),
-            Expr::Not(inner) => Ok(V::Bool(!self.eval(inner, scope)?.boolean()?)),
+            Expr::Array(items) => Ok(V::Array(Rc::new(self.args(items, scope, alloc)?))),
+            Expr::Not(inner) => Ok(V::Bool(!self.eval(inner, scope, alloc)?.boolean()?)),
             Expr::Binary(left, op, right) => {
-                let left = self.eval(left, scope)?;
+                let left = self.eval(left, scope, alloc)?;
                 Ok(V::Bool(match op.as_str() {
-                    "&&" => left.boolean()? && self.eval(right, scope)?.boolean()?,
-                    "||" => left.boolean()? || self.eval(right, scope)?.boolean()?,
-                    "==" | "!=" => left.equal(&self.eval(right, scope)?)? == (op == "=="),
+                    "&&" => left.boolean()? && self.eval(right, scope, alloc)?.boolean()?,
+                    "||" => left.boolean()? || self.eval(right, scope, alloc)?.boolean()?,
+                    "==" | "!=" => left.equal(&self.eval(right, scope, alloc)?)? == (op == "=="),
                     _unknown => return Err(Unsupported.into()),
                 }))
             }
             Expr::Block(body) => {
                 let start = scope.len();
                 let mut value = V::Unit;
-                for stmt in body { value = self.eval(stmt, scope)?; }
+                for stmt in body { value = self.eval(stmt, scope, alloc)?; }
                 scope.truncate(start);
                 Ok(value)
             }
             Expr::Let(pattern, rhs, otherwise) => {
-                let value = self.eval(rhs, scope)?;
-                if !self.bind(pattern, value, scope)? {
-                    self.eval(otherwise.as_deref().ok_or(Unsupported)?, scope)?;
+                let value = self.eval(rhs, scope, alloc)?;
+                if !self.bind(pattern, value, scope, alloc)? {
+                    self.eval(otherwise.as_deref().ok_or(Unsupported)?, scope, alloc)?;
                     return Err(Unsupported.into());
                 }
                 Ok(V::Unit)
             }
             Expr::If(pattern, condition, yes, no) => {
                 let start = scope.len();
-                let test = self.eval(condition, scope)?;
+                let test = self.eval(condition, scope, alloc)?;
                 let matched = match pattern {
                     None => test.boolean()?,
-                    Some(pat) => self.bind(pat, test, scope)?,
+                    Some(pat) => self.bind(pat, test, scope, alloc)?,
                 };
-                let result = if matched { self.eval(yes, scope) }
-                    else if let Some(no) = no { self.eval(no, scope) }
+                let result = if matched { self.eval(yes, scope, alloc) }
+                    else if let Some(no) = no { self.eval(no, scope, alloc) }
                     else { Ok(V::Unit) };
                 scope.truncate(start);
                 result
             }
             Expr::Match(test, arms) => {
-                let value = self.eval(test, scope)?;
+                let value = self.eval(test, scope, alloc)?;
                 let start = scope.len();
                 for (pat, arm) in arms {
-                    if self.bind(pat, value.clone(), scope)? {
-                        let result = self.eval(arm, scope);
+                    if self.bind(pat, value.clone(), scope, alloc)? {
+                        let result = self.eval(arm, scope, alloc);
                         scope.truncate(start);
                         return result;
                     }
@@ -332,16 +332,16 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
                 Err(Unsupported.into())
             }
             Expr::Return(expr) => Err(Stop::Return(match expr {
-                Some(expr) => self.eval(expr, scope)?,
+                Some(expr) => self.eval(expr, scope, alloc)?,
                 None => V::Unit,
             })),
             Expr::Call(name, items) => {
-                let args = self.args(items, scope)?;
-                self.call(name, args, scope)
+                let args = self.args(items, scope, alloc)?;
+                self.call(name, args, scope, alloc)
             }
             Expr::Method(receiver, name, items) => {
-                let value = self.eval(receiver, scope)?;
-                let args = self.args(items, scope)?;
+                let value = self.eval(receiver, scope, alloc)?;
+                let args = self.args(items, scope, alloc)?;
                 if name == "push" {
                     let (Expr::Name(id), V::Path(path), [part]) = (&**receiver, &value, args.as_slice())
                         else { return Err(Unsupported.into()) };
@@ -355,9 +355,9 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
     }
 
     fn args(&mut self, items: &[Expr<'m>], scope: &mut Scope<'m>, alloc: Alloc<'m>) -> Result<GuardedVec<'m, Value<'m>>, Stop<'m>> {
-        let mut args = GuardedVec::with_capacity(items.len());
+        let mut args = GuardedVec::with_capacity(items.len(), alloc);
         for item in items {
-            args.push(self.eval(item, scope)?);
+            args.push(self.eval(item, scope, alloc)?);
         }
         Ok(args)
     }
@@ -401,7 +401,7 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
                 if !matches!(program, "git" | "rustc") {
                     return Err(BailReason::Command.into());
                 }
-                V::Command { program: program.to_owned(), args: GuardedVec::new(), cwd: None }
+                V::Command { program: program.to_owned(), args: GuardedVec::new(alloc), cwd: None }
             }
             "std::path::Path::new" | "std::path::PathBuf::from" | "String::from" => {
                 let [arg] = args_ref else { return Err(Unsupported.into()) };
@@ -416,7 +416,7 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
                 let tag = if name == "Some" { "Some" } else if name == "Ok" { "Ok" } else { "Err" };
                 V::variant(tag, arg.clone())
             }
-            _unknown => return self.local(name, args),
+            _unknown => return self.local(name, args, alloc),
         };
         Ok(value)
     }

@@ -520,10 +520,10 @@ fn scan_segz_dir<'a>(
     dir: &Dir<ReadOnly>,
     frame: &'a Frame,
 ) -> Result<SegzIndex<'a>, PeerError> {
-    let mut index = { let alloc = frame.arena().alloc(); SegzIndex::new() };
+    let mut index = { let alloc = frame.arena().alloc(); SegzIndex::new(alloc) };
     let mut worklist: Scratch<'a, (Option<Path>, u8)> = { let alloc = frame.arena().alloc();
-        let mut worklist = Scratch::new();
-        worklist.push((None, 0));
+        let mut worklist = Scratch::new(alloc);
+        worklist.push((None, 0), alloc);
         worklist
     };
     while let Some((prefix, depth)) = worklist.pop() {
@@ -546,7 +546,7 @@ fn scan_segz_dir<'a>(
             let Ok(Some(meta)) = dir.stat(cx, &rel) else { continue };
             if meta.dir {
                 if depth < SEGZ_SCAN_DEPTH_MOST {
-                    { let alloc = frame.arena().alloc(); worklist.push((Some(rel), depth + 1)); }
+                    { let alloc = frame.arena().alloc(); worklist.push((Some(rel), depth + 1), alloc); }
                 }
                 continue;
             }
@@ -560,7 +560,7 @@ fn scan_segz_dir<'a>(
                 let digest = ContentId(bytes);
                 if got == WIRE_HEADER && check_bzs1_public_header(&hdr, digest) {
                     { let alloc = frame.arena().alloc();
-                        index.push((digest, SegzEntry { path: rel, len: meta.len, kind: SegzKind::PreEncoded }));
+                        index.push((digest, SegzEntry { path: rel, len: meta.len, kind: SegzKind::PreEncoded }), alloc);
                     }
                 }
                 continue;
@@ -581,7 +581,7 @@ fn scan_segz_dir<'a>(
                 if let Ok(desc) = check_segment(buf.as_slice()) {
                     if desc.namespace == Namespace::PUBLIC && desc.digest == digest {
                         { let alloc = frame.arena().alloc();
-                            index.push((digest, SegzEntry { path: rel, len: meta.len, kind: SegzKind::RawBlps }));
+                            index.push((digest, SegzEntry { path: rel, len: meta.len, kind: SegzKind::RawBlps }), alloc);
                         }
                     }
                 }
@@ -614,7 +614,7 @@ fn scan_cargo_cache<'a>(
         .map_err(PeerError::CacheOpen)?
         .read_only();
     let cache_path = Path::new(CARGO_CACHE_IN_REGISTRY)?;
-    let mut index = { let alloc = frame.arena().alloc(); CrateIndex::new() };
+    let mut index = { let alloc = frame.arena().alloc(); CrateIndex::new(alloc) };
     let Some(folders) = registry.entries(cx, &cache_path)? else {
         return Ok((registry, index));
     };
@@ -645,7 +645,7 @@ fn scan_cargo_cache<'a>(
             }
             let digest = sha256(buf.as_slice());
             let len = u64::try_from(buf.as_slice().len()).unwrap_or(meta.len);
-            { let alloc = frame.arena().alloc(); index.push((digest, CrateEntry { path: rel_path, len })); }
+            { let alloc = frame.arena().alloc(); index.push((digest, CrateEntry { path: rel_path, len }), alloc); }
         }
     }
     index.as_mut_slice().sort_by_key(|(k, _)| *k);
@@ -1545,7 +1545,7 @@ fn serve_loop_with_cache(
         .min(PEER_WORKERS_MOST);
     let mut conn_tx: Option<blaze_core::chan::Sender<Conn>> = None;
     let mut worker_tasks: Scratch<'_, bstd::task::Task<'_, ()>> = { let alloc = cx.frame().arena().alloc();
-        Scratch::with_capacity(PEER_WORKERS_MOST)
+        Scratch::with_capacity(PEER_WORKERS_MOST, alloc)
     };
     if max_workers > 0 {
         let (tx, rx) = blaze_core::chan::bounded::<Conn>(PEER_QUEUE_CAP);
@@ -1589,7 +1589,7 @@ fn serve_loop_with_cache(
                 Ok(())
             });
             match spawned_res {
-                Ok(task) => { let alloc = cx.frame().arena().alloc(); worker_tasks.push(task); },
+                Ok(task) => { let alloc = cx.frame().arena().alloc(); worker_tasks.push(task, alloc); },
                 // Fewer workers serve (none: the accept loop serves inline), counted.
                 Err(_) => {
                     counts.workers_failed.fetch_add(1, Ordering::Relaxed);
@@ -2218,7 +2218,7 @@ pub fn run(
             let segs = scan_segz_dir(cx, &opened, frame)?;
             (Some(opened), segs)
         }
-        None => (None, { let alloc = frame.arena().alloc(); SegzIndex::new() }),
+        None => (None, { let alloc = frame.arena().alloc(); SegzIndex::new(alloc) }),
     };
     let (listener, tcp_port, first_conn) =
         open_listener(cx, net, clock, rng, cfg.bind_ip, cfg.bind_port, frame)?;

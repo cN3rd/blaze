@@ -523,10 +523,10 @@ fn view_inner<'a>(
     allow_stored: bool,
     alloc: Alloc<'a>,
 ) -> Result<Viewed<'a>, DepViewError> {
-    let resolved = { resolve(Sight::Wasm, producers, deps) }?;
+    let resolved = { resolve(Sight::Wasm, producers, deps, alloc) }?;
     let mut mounts: Vec<Mounted> = Vec::new();
     for &(mount, producer) in resolved.serve.iter() {
-        mounts.push({ mounted(mount, producer, reader, allow_stored) }?);
+        mounts.push({ mounted(mount, producer, reader, allow_stored, alloc) }?);
     }
     mounts.sort_by(|a, b| a.parts.cmp(&b.parts));
     // One mount serves every pair under it (two pairs under one `OUT_DIR`, say).
@@ -549,8 +549,8 @@ pub(crate) struct Resolved<'p, 'a> {
 /// `sight` sees that tree. Used by the wasm sandbox ([`view`]) and the native run
 /// ([`native::lay`]) alike; a value under neither tree of any candidate is refused by name.
 pub(crate) fn resolve<'p, 'a>(sight: Sight<'_>, producers: &[(&'p str, &'p DepProducer)], deps: &[DepMetadata<'p>], alloc: Alloc<'a>) -> Result<Resolved<'p, 'a>, DepViewError> {
-    let mut values = GuardedVec::with_capacity(deps.len().min(4096));
-    let mut serve = Scratch::new();
+    let mut values = GuardedVec::with_capacity(deps.len().min(4096), alloc);
+    let mut serve = Scratch::new(alloc);
     for dep in deps {
         let direct = producers.iter().find(|(name, _)| *name == dep.links)
             .map(|(_, producer)| *producer)
@@ -576,7 +576,7 @@ pub(crate) fn resolve<'p, 'a>(sight: Sight<'_>, producers: &[(&'p str, &'p DepPr
             return Err(DepViewError::Outside { links: dep.links.to_owned(), key: dep.key.to_owned(), path: dep.value.to_owned() });
         };
         for mount in plan.mounts.iter() {
-            serve.push((*mount, producer));
+            serve.push((*mount, producer), alloc);
         }
         let Some(value) = plan.values.pop() else {
             return Err(DepViewError::Outside { links: dep.links.to_owned(), key: dep.key.to_owned(), path: dep.value.to_owned() });
@@ -609,8 +609,8 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>
     let mut directories = 1;
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut total_bytes: usize = 0;
-    let mut stack = Scratch::new();
-    stack.push(guard(CapString::new(), alloc));
+    let mut stack = Scratch::new(alloc);
+    stack.push(guard(CapString::new(), alloc), alloc);
     let fault = |rel: &str, why: super::TreeFault| match why {
         super::TreeFault::Outside(_) => DepViewError::Outside {
             links: links.to_owned(),
@@ -633,17 +633,17 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>
             }
             let mut rel = guard(CapString::new(), alloc);
             if !rel_dir.0.is_empty() {
-                rel.0.push_str(rel_dir.0.as_str());
-                rel.0.push('/');
+                rel.0.push_str(rel_dir.0.as_str(), alloc);
+                rel.0.push('/', alloc);
             }
-            rel.0.push_str(name);
+            rel.0.push_str(name, alloc);
             if kind == Filetype::Directory {
                 // Directory symlinks can lead back to an ancestor even in an empty tree.
                 if directories >= MAX_MEMBER_MOUNT_FILES {
                     return Err(snapshot(rel.0.as_str(), format!("directory limit {MAX_MEMBER_MOUNT_FILES} exceeded")));
                 }
                 directories += 1;
-                stack.push(rel);
+                stack.push(rel, alloc);
             } else if kind == Filetype::RegularFile {
                 if files.len() >= MAX_MEMBER_MOUNT_FILES {
                     return Err(snapshot(rel.0.as_str(), format!("file limit {MAX_MEMBER_MOUNT_FILES} exceeded")));
@@ -660,9 +660,9 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>
                 total_bytes += size;
                 let bytes = crate::include_reads::read_bytes(file, &meta).map_err(|error| snapshot(name, format!("read: {error}")))?;
                 let mut full = guard(CapString::new(), alloc);
-                full.0.push_str(dir);
-                full.0.push('/');
-                full.0.push_str(rel.0.as_str());
+                full.0.push_str(dir, alloc);
+                full.0.push('/', alloc);
+                full.0.push_str(rel.0.as_str(), alloc);
                 files.push((full.0.as_str().into(), bytes));
             }
         }

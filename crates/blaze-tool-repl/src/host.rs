@@ -375,75 +375,79 @@ pub fn parse_store_usage_json_to_table(
     let invalid = |err: bstd::json::Error| {
         CompactString::from_str(format_usage_text(&format_args!(
             "invalid JSON from `blaze store --json`: {err}"
-        )).as_str())
+        )).as_str(),
+        alloc)
     };
     // Small scalars and unknown fields can cost far more in a Value tree than on the wire.
     let mut reader = bstd::json::Reader::new_in(json_text.as_bytes(), limits, alloc).map_err(invalid)?;
     let mut remaining = 65_536usize;
     while reader.next().map_err(invalid)?.is_some() {
         remaining = remaining.checked_sub(1)
-            .ok_or_else(|| CompactString::from_str("store report exceeds the JSON event limit"))?;
+            .ok_or_else(|| CompactString::from_str("store report exceeds the JSON event limit", alloc))?;
     }
     let parsed = bstd::json::read_in(json_text.as_bytes(), limits, alloc).map_err(invalid)?;
     let Value::Map(ref root) = parsed else {
         return Err(CompactString::from_str(
             "expected JSON object from `blaze store --json`",
+            alloc,
         ));
     };
     let Some(Value::List(row_vals)) = root.get("rows") else {
         return Err(CompactString::from_str(
             "missing `rows` array in `blaze store --json` output",
+            alloc,
         ));
     };
 
     // Validate the complete wire report before constructing any linear table cells.
     if row_vals.len() > 4096 || tty_view.is_some_and(|text| text.len() > MAX_SESSION_FRAME_BYTES) {
-        return Err(CompactString::from_str("store report exceeds the row or display limit"));
+        return Err(CompactString::from_str("store report exceeds the row or display limit", alloc));
     }
-    let mut checked = Scratch::new();
+    let mut checked = Scratch::new(alloc);
     for item in row_vals.iter() {
         let Value::Map(ref m) = *item else {
-            return Err(CompactString::from_str("expected an object in `blaze store --json` rows"));
+            return Err(CompactString::from_str("expected an object in `blaze store --json` rows", alloc));
         };
         let text = |key: &str| {
             m.get(key).and_then(Value::as_str).ok_or_else(|| {
-                CompactString::from_str("missing or invalid text field in `blaze store --json` row")
+                CompactString::from_str("missing or invalid text field in `blaze store --json` row", alloc)
             })
         };
         let number = |key: &str| {
             m.get(key).and_then(Value::as_i64).filter(|n| *n >= 0).ok_or_else(|| {
-                CompactString::from_str("missing or out-of-range integer in `blaze store --json` row")
+                CompactString::from_str("missing or out-of-range integer in `blaze store --json` row", alloc)
             })
         };
         let pct = number("pct")?;
         if pct > 100 {
-            return Err(CompactString::from_str("invalid percentage in `blaze store --json` row"));
+            return Err(CompactString::from_str("invalid percentage in `blaze store --json` row", alloc));
         }
         checked.push((
             text("path")?, text("kind")?, number("bytes")?, text("human")?,
             pct, number("records")?, number("reclaimable_bytes")?,
-        ));
+        ),
+        alloc);
     }
 
     let col_names = ["path", "kind", "bytes", "human", "pct", "records", "reclaimable_bytes"];
-    let mut columns = CompactVec::with_capacity(col_names.len());
+    let mut columns = CompactVec::with_capacity(col_names.len(), alloc);
     for c in col_names {
-        columns.push(CompactString::from_str(c));
+        columns.push(CompactString::from_str(c, alloc), alloc);
     }
     let mut rows = CompactVec::new();
     for &(path, kind, bytes, human, pct, records, reclaimable) in checked.iter() {
-        let mut row = CompactVec::with_capacity(col_names.len());
-        row.push(CellValue::Text(CompactString::from_str(path)));
-        row.push(CellValue::Text(CompactString::from_str(kind)));
-        row.push(CellValue::Int(bytes));
-        row.push(CellValue::Text(CompactString::from_str(human)));
-        row.push(CellValue::Int(pct));
-        row.push(CellValue::Int(records));
-        row.push(CellValue::Int(reclaimable));
-        rows.push(row);
+        let mut row = CompactVec::with_capacity(col_names.len(), alloc);
+        row.push(CellValue::Text(CompactString::from_str(path, alloc)), alloc);
+        row.push(CellValue::Text(CompactString::from_str(kind, alloc)), alloc);
+        row.push(CellValue::Int(bytes), alloc);
+        row.push(CellValue::Text(CompactString::from_str(human, alloc)), alloc);
+        row.push(CellValue::Int(pct), alloc);
+        row.push(CellValue::Int(records), alloc);
+        row.push(CellValue::Int(reclaimable), alloc);
+        rows.push(row, alloc);
     }
 
-    let tty_owned = tty_view.map(|s| CompactString::from_str(s.trim_end_matches('\n')));
+    let tty_owned = tty_view.map(|s| CompactString::from_str(s.trim_end_matches('\n'), alloc));
     Ok(TableValue::with_tty_view(columns, rows, tty_owned))
 }
 
@@ -462,26 +466,27 @@ pub fn collect_store_usage_via_blaze(
 
     let json_args = ["store", "--json", "-d", depth_s.0.as_str(), "--top", top_s.0.as_str(), "--by", by_s];
     let json_out = run_sibling_blaze_capture(host, env, &json_args, None, shared)
-        .map_err(|msg| CompactString::from_str(msg.as_str()))?;
+        .map_err(|msg| CompactString::from_str(msg.as_str(), alloc))?;
     if json_out.exit_code != 0 {
         let detail = if !json_out.stderr.as_str().trim().is_empty() {
             json_out.stderr.as_str().trim()
         } else {
             "`blaze store --json` failed"
         };
-        return Err(CompactString::from_str(detail));
+        return Err(CompactString::from_str(detail, alloc));
     }
 
     let tty_out = if format == OutputFormat::Tty {
         let tty_args = ["store", "-d", depth_s.0.as_str(), "--top", top_s.0.as_str(), "--by", by_s];
         let out = run_sibling_blaze_capture(host, env, &tty_args, None, shared)
-            .map_err(|msg| CompactString::from_str(msg.as_str()))?;
+            .map_err(|msg| CompactString::from_str(msg.as_str(), alloc))?;
         if out.exit_code != 0 || out.stdout.as_str().trim().is_empty() {
             return Err(CompactString::from_str(if out.stderr.as_str().trim().is_empty() {
                 "`blaze store` failed to produce a TTY report"
             } else {
                 out.stderr.as_str().trim()
-            }));
+            },
+            alloc));
         }
         Some(out.stdout)
     } else {
@@ -546,7 +551,7 @@ pub mod pkg_selector {
         let text = core::str::from_utf8(read_buf.as_slice()).map_err(|err| {
             CliError::UsageText(format_usage_text(&format_args!("invalid UTF-8 in {rel_path}: {err}")))
         })?;
-        Ok(Some(guard(CompactString::from_str(text), alloc)))
+        Ok(Some(guard(CompactString::from_str(text, alloc), alloc)))
     }
 
     pub fn discover_workspace_member_dirs(
@@ -585,7 +590,7 @@ pub mod pkg_selector {
             };
 
             // Patterns borrow the document only while it is alive.
-            let mut exclude_pats = Scratch::new();
+            let mut exclude_pats = Scratch::new(alloc);
             if let Some(excludes) = ws.get("exclude") {
                 if !excludes.is_array() {
                     return Err(CliError::Usage("workspace.exclude must be an array"));
@@ -598,7 +603,7 @@ pub mod pkg_selector {
                     let clean = raw.strip_prefix("./").unwrap_or(raw).trim_end_matches('/');
                     let pat = Pattern::new_in(clean, alloc)
                         .map_err(|err| CliError::UsageText(format_usage_text(&err)))?;
-                    exclude_pats.push(pat);
+                    exclude_pats.push(pat, alloc);
                 }
             }
 
@@ -610,7 +615,7 @@ pub mod pkg_selector {
                         return Ok(());
                     }
                 }
-                dirs.0.insert(full);
+                dirs.0.insert(full, alloc);
                 if dirs.0.len() > MAX_WORKSPACE_MEMBERS {
                     return Err(CliError::Usage("workspace exceeds the REPL catalog member limit"));
                 }
@@ -628,7 +633,7 @@ pub mod pkg_selector {
                 let clean = clean.strip_prefix("./").unwrap_or(clean);
                 Path::new(clean)?;
                 if !clean.contains(['*', '?', '[']) {
-                    add_member(guard(String::from_str(clean), alloc), &mut work_left)?;
+                    add_member(guard(String::from_str(clean, alloc), alloc), &mut work_left)?;
                     continue;
                 }
                 let (parent, leaf_pat) = clean.rsplit_once('/').unwrap_or(("", clean));
@@ -657,16 +662,16 @@ pub mod pkg_selector {
                         continue;
                     }
                     let full = if parent.is_empty() {
-                        guard(String::from_str(name), alloc)
+                        guard(String::from_str(name, alloc), alloc)
                     } else {
                         format_scratch(alloc, format_args!("{parent}/{name}"))
                     };
                     add_member(full, &mut work_left)?;
                 }
             }
-            let mut out = Vec::with_capacity(dirs.0.len().min(MAX_WORKSPACE_MEMBERS));
-            while let Some(dir) = dirs.0.pop_first() {
-                out.push(dir.dismiss().0);
+            let mut out = Vec::with_capacity(dirs.0.len().min(MAX_WORKSPACE_MEMBERS), alloc);
+            while let Some(dir) = dirs.0.pop_first(alloc) {
+                out.push(dir.dismiss().0, alloc);
             }
             Ok(out)
         })
@@ -685,7 +690,7 @@ mod tests {
         let shared = blaze_own::testing::heap().shared();
         assert!(read_sibling_pipe(&b"bad\xfe"[..], "stdout", MAX_SESSION_FRAME_BYTES, shared).is_err());
         let alloc = blaze_own::testing::heap().alloc();
-        let oversized = { guard(Vec::from_elem(b' ', MAX_SESSION_FRAME_BYTES + 1), alloc) };
+        let oversized = { guard(Vec::from_elem(b' ', MAX_SESSION_FRAME_BYTES + 1, alloc), alloc) };
         let bytes = oversized.0.as_slice();
         assert!(read_sibling_pipe(bytes, "stderr", MAX_SESSION_FRAME_BYTES, shared).is_err());
         assert!(read_sibling_pipe(bytes, "stdout", bytes.len(), shared).is_ok());
@@ -722,10 +727,10 @@ mod tests {
             };
             assert_eq!(tbl.0.columns.len(), 7);
             assert_eq!(tbl.0.rows.len(), 2);
-            let tab_s = guard(tbl.0.render_in(OutputFormat::Tab), alloc);
+            let tab_s = guard(tbl.0.render_in(OutputFormat::Tab, alloc), alloc);
             assert!(!tab_s.0.as_str().contains('\x1b'));
             assert!(tab_s.0.as_str().contains("store/CodeRecord"));
-            let tty_s = guard(tbl.0.render_in(OutputFormat::Tty), alloc);
+            let tty_s = guard(tbl.0.render_in(OutputFormat::Tty, alloc), alloc);
             assert!(tty_s.0.as_str().contains("└── ~/.blaze"));
         }
     }

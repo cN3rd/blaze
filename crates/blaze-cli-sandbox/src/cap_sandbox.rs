@@ -434,7 +434,7 @@ impl Put for BytePut<'_, '_> {
         if self.failed {
             return;
         }
-        let appended = { let alloc = self.alloc; self.buf.try_extend_from_slice(text.as_bytes()) };
+        let appended = { let alloc = self.alloc; self.buf.try_extend_from_slice(text.as_bytes(), alloc) };
         if appended.is_err() {
             self.failed = true;
         }

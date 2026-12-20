@@ -264,7 +264,7 @@ impl<'b> ManifestEntries<'b> {
         let release: fn((Self, Alloc<'a>)) = Self::release;
         let mut guard = LinearGuard::new((state, alloc), release);
         {
-            guard.0.entries.try_reserve_exact(cap)
+            guard.0.entries.try_reserve_exact(cap, alloc)
                 .map_err(|cause| OverlayCodecError::Allocation { what: "entries", cause })?;
         }
         Ok(guard)
@@ -273,7 +273,7 @@ impl<'b> ManifestEntries<'b> {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (state, alloc) = owned;
         {
-            state.entries.free();
+            state.entries.free(alloc);
         }
     }
 }
@@ -370,7 +370,7 @@ impl<'a, 'b> OverlayManifest<'a, 'b> {
             let record_len = usize::try_from(r.u32()?)
                 .map_err(|cause| OverlayCodecError::Integer { what: "record length", cause })?;
             let record_bytes = r.take(record_len)?;
-            let record = read_record(record_bytes, alloc)
+            let record = read_record(record_bytes)
                 .map_err(|error| OverlayCodecError::InvalidRecord { symbol, error })?;
             if record.is_x86_64() != platform.is_x86_64() {
                 return Err(OverlayCodecError::ArchMismatch { symbol });
@@ -384,7 +384,8 @@ impl<'a, 'b> OverlayManifest<'a, 'b> {
                     expected_abi_hash,
                     code_align,
                     record,
-                });
+                },
+                alloc);
             }
         }
         if r.remaining() != 0 {
@@ -417,7 +418,7 @@ pub fn encode_overlay(
 ) -> Result<CapVec<u8>, OverlayCodecError> {
     let entry_count = u32::try_from(entries.len())
         .map_err(|cause| OverlayCodecError::Integer { what: "entry count", cause })?;
-    let rows = CapVec::try_from_slice(entries)
+    let rows = CapVec::try_from_slice(entries, alloc)
         .map_err(|cause| OverlayCodecError::Allocation { what: "entry table", cause })?;
     let mut sorted = LinearGuard::new(rows, move |v| v.drop_with(alloc));
     sorted.sort_unstable_by_key(|e| e.symbol);
@@ -444,7 +445,7 @@ pub fn encode_overlay(
             .ok_or(OverlayCodecError::TooLarge { what: "overlay byte length" })?;
     }
 
-    let mut out = LinearGuard::new(CapVec::try_with_capacity(total)
+    let mut out = LinearGuard::new(CapVec::try_with_capacity(total, alloc)
         .map_err(|cause| OverlayCodecError::Allocation { what: "encoded bytes", cause })?, move |v| v.drop_with(alloc));
     let platform_tag: u32 = match platform {
         Platform::MacosArm64 => 0,
@@ -453,14 +454,14 @@ pub fn encode_overlay(
         Platform::WindowsX86_64 => 3,
         Platform::WindowsArm64 => 4,
     };
-    out.extend_from_slice(OVERLAY_MAGIC);
-    out.extend_from_slice(&OVERLAY_VERSION.to_le_bytes());
-    out.extend_from_slice(&platform_tag.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes()); // flags
-    out.extend_from_slice(&base_binary_uuid);
-    out.extend_from_slice(&base_generation.to_le_bytes());
-    out.extend_from_slice(&entry_count.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes()); // reserved
+    out.extend_from_slice(OVERLAY_MAGIC, alloc);
+    out.extend_from_slice(&OVERLAY_VERSION.to_le_bytes(), alloc);
+    out.extend_from_slice(&platform_tag.to_le_bytes(), alloc);
+    out.extend_from_slice(&0u32.to_le_bytes(), alloc); // flags
+    out.extend_from_slice(&base_binary_uuid, alloc);
+    out.extend_from_slice(&base_generation.to_le_bytes(), alloc);
+    out.extend_from_slice(&entry_count.to_le_bytes(), alloc);
+    out.extend_from_slice(&0u32.to_le_bytes(), alloc); // reserved
 
     for entry in sorted.iter() {
         let align = 1u32
@@ -471,15 +472,15 @@ pub fn encode_overlay(
         let rec_bytes = entry.record.bytes();
         let rec_len = u32::try_from(rec_bytes.len())
             .map_err(|cause| OverlayCodecError::Integer { what: "record byte length", cause })?;
-        out.extend_from_slice(&entry.symbol.0);
-        out.extend_from_slice(&entry.expected_abi_hash);
-        out.extend_from_slice(&align.to_le_bytes());
-        out.extend_from_slice(&rec_len.to_le_bytes());
-        out.extend_from_slice(rec_bytes);
+        out.extend_from_slice(&entry.symbol.0, alloc);
+        out.extend_from_slice(&entry.expected_abi_hash, alloc);
+        out.extend_from_slice(&align.to_le_bytes(), alloc);
+        out.extend_from_slice(&rec_len.to_le_bytes(), alloc);
+        out.extend_from_slice(rec_bytes, alloc);
     }
 
     let checksum = Hasher::new(OVERLAY_CHECKSUM_DOMAIN).update(out.as_slice()).finish().0;
-    out.extend_from_slice(&checksum);
+    out.extend_from_slice(&checksum, alloc);
     Ok(LinearGuard::dismiss(out))
 }
 
@@ -528,9 +529,9 @@ impl OverlayPlanBuffers {
         let release: fn((Self, Alloc<'a>)) = Self::release;
         let mut guard = LinearGuard::new((state, alloc), release);
         {
-            guard.0.code_bytes.try_reserve_exact(code_cap)
+            guard.0.code_bytes.try_reserve_exact(code_cap, alloc)
                 .map_err(|cause| OverlayApplyError::Allocation { what: "slab", cause })?;
-            guard.0.got_swaps.try_reserve_exact(swaps_cap)
+            guard.0.got_swaps.try_reserve_exact(swaps_cap, alloc)
                 .map_err(|cause| OverlayApplyError::Allocation { what: "GOT swaps", cause })?;
         }
         Ok(guard)
@@ -539,8 +540,8 @@ impl OverlayPlanBuffers {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (state, alloc) = owned;
         {
-            state.code_bytes.free();
-            state.got_swaps.free();
+            state.code_bytes.free(alloc);
+            state.got_swaps.free(alloc);
         }
     }
 }
@@ -788,7 +789,7 @@ fn plan_overlay<'a>(
     if !entries.is_empty() && image_base_addr % 8 != 0 {
         return Err(OverlayApplyError::AddressOverflow { what: "unaligned GOT base" });
     }
-    let mut entry_offsets = LinearGuard::new(CapVec::try_with_capacity(entries.len())
+    let mut entry_offsets = LinearGuard::new(CapVec::try_with_capacity(entries.len(), alloc)
         .map_err(|cause| OverlayApplyError::Allocation { what: "entry offsets", cause })?,
         move |v| v.drop_with(alloc));
     let mut cursor: u64 = 0;
@@ -799,7 +800,7 @@ fn plan_overlay<'a>(
         if overlay_exec_base % align != 0 {
             return Err(OverlayApplyError::AddressOverflow { what: "unaligned overlay base" });
         }
-        entry_offsets.push(cursor);
+        entry_offsets.push(cursor, alloc);
         cursor = cursor
             .checked_add(usize_to_u64(entry.record.code().len()))
             .ok_or(OverlayApplyError::AddressOverflow { what: "overlay entry offset" })?;
@@ -876,7 +877,7 @@ fn plan_overlay<'a>(
                         symbol: entry.symbol, at: pc, what: "invalid veneer destination", cause: None,
                     });
                 }
-                veneer_targets.try_push((target_abs, target.symbol))
+                veneer_targets.try_push((target_abs, target.symbol), alloc)
                     .map_err(|e| OverlayApplyError::Allocation { what: "veneer targets", cause: e.why })?;
             }
         }
@@ -895,7 +896,7 @@ fn plan_overlay<'a>(
     overlay_exec_base.checked_add(total_slab_u64)
         .ok_or(OverlayApplyError::AddressOverflow { what: "overlay slab address" })?;
 
-    let mut placed_veneers = LinearGuard::new(CapVec::try_with_capacity(veneer_count)
+    let mut placed_veneers = LinearGuard::new(CapVec::try_with_capacity(veneer_count, alloc)
         .map_err(|cause| OverlayApplyError::Allocation { what: "veneers", cause })?,
         move |v| v.drop_with(alloc));
     for (i, &(target_addr, symbol)) in veneer_targets.iter().enumerate() {
@@ -904,13 +905,14 @@ fn plan_overlay<'a>(
             at: overlay_exec_base + off,
             target_addr,
             symbol,
-        });
+        },
+        alloc);
     }
     // The unique input targets were already sorted by runtime address.
     drop(veneer_targets);
 
     let mut buffers = OverlayPlanBuffers::guarded(total_slab_len, entries.len(), alloc)?;
-    buffers.0.code_bytes.resize(total_slab_len, 0);
+    buffers.0.code_bytes.resize(total_slab_len, 0, alloc);
     fill_traps(buffers.0.code_bytes.as_mut_slice(), x86);
 
     // Pass 3: emit and relocate every overlay function body.
@@ -961,7 +963,8 @@ fn plan_overlay<'a>(
             new_exec_addr: exec_addr,
             home_vm_addr: image_addr(slot.home_at)?,
             has_live_got_stub: slot.at != slot.home_at,
-        });
+        },
+        alloc);
     }
 
     // Pass 4: emit 16-byte 64-bit absolute jump veneers into the slab tail.
