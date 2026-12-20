@@ -20,6 +20,9 @@ const POW5_LEN: usize = 326;
 const POW5_INV_LEN: usize = 342;
 
 pub(crate) static POW5: [u128; POW5_LEN] = pow5_table();
+// Bounded: POW5_INV_LEN iterations of fixed-width bignum division. Slow under
+// const eval, not divergent, which is the case this lint exists to catch.
+#[allow(long_running_const_eval)]
 pub(crate) static POW5_INV: [u128; POW5_INV_LEN] = pow5_inv_table();
 
 const fn pow5_table() -> [u128; POW5_LEN] {

@@ -43,7 +43,12 @@ pub use elias_fano::{EliasFanoError, EliasFanoView};
 /// Lightweight encodings read in place (docs/plan/design/columns.md).
 pub mod enc;
 /// SoCal-style factored multi-buffer recursive tree SoA.
+///
+/// Built only by blaze (`cfg(blaze)`): it walks enum variants with `inline for` over
+/// `core::reflect::Enum`, which rustc has no equivalent for.
+#[cfg(blaze)]
 pub mod factored_tree;
+#[cfg(blaze)]
 pub use factored_tree::{
     ColumnSlot, ExprColumns, FactoredColumns, FactoredCursor, FactoredField, FactoredTree,
     RecursiveChild, Shape, variant_count, variant_name,
