@@ -238,7 +238,7 @@ fn reach(label: &str, main: &str) {
                         }
                     }
                     if let Some(r) = names.crate_of(t).and_then(|sk| all[sk].done.get(&t)) {
-                        walk.extend(r.scope.globs.iter().map(|e| e.source.key));
+                        walk.extend(r.scope.as_ref().globs.iter().map(|e| e.source.key));
                     }
                 }
             }

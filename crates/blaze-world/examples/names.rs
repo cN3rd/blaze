@@ -1534,8 +1534,8 @@ fn count(names: &blaze_scope::resolve::Names<'static>, inners: Option<&[blaze_sc
     let Some(c) = names.try_krate(here) else { panic!("missing names for `{pkg}` at {here}") };
     let mut n = Counts { modules: c.tree.modules.len() + c.made.len(), ..Counts::default() };
     for (_, d) in c.decls.values() {
-        n.imports += d.uses.len();
-        n.macro_paths += d.calls.len();
+        n.imports += d.as_ref().uses.len();
+        n.macro_paths += d.as_ref().calls.len();
     }
     for e in c.expansions.values() {
         if let Some(d) = e.decls() {
@@ -1544,17 +1544,17 @@ fn count(names: &blaze_scope::resolve::Names<'static>, inners: Option<&[blaze_sc
         }
     }
     for m in c.made.values() {
-        n.imports += m.decls.uses.len();
-        n.macro_paths += m.decls.calls.len();
+        n.imports += m.decls.as_ref().uses.len();
+        n.macro_paths += m.decls.as_ref().calls.len();
     }
     let use_loc = |fragment, index: u32| c.tables.use_locs.get(&fragment).and_then(|locs| locs.get(idx(index)).copied());
     for r in c.done.values() {
-        let mpath = c.path_of(r.scope.module).unwrap_or_default().to_string();
-        for error in r.scope.errors.iter() {
+        let mpath = c.path_of(r.scope.as_ref().module).unwrap_or_default().to_string();
+        for error in r.scope.as_ref().errors.iter() {
             match error {
                 ScopeError::Import { site, path, segment, why } => {
                     n.unresolved += 1;
-                    let fragment = site.expansion.unwrap_or(r.scope.module);
+                    let fragment = site.expansion.unwrap_or(r.scope.as_ref().module);
                     let place = use_loc(fragment, site.index).map_or_else(|| mpath.clone(), |loc| at(c, loc));
                     let segment_index = idx(*segment);
                     let seg = path.segments.get(segment_index).copied().unwrap_or("");
@@ -1565,7 +1565,7 @@ fn count(names: &blaze_scope::resolve::Names<'static>, inners: Option<&[blaze_sc
                     let before = &path.segments[..segment_index.min(path.segments.len())];
                     let at_owner = match before.is_empty() {
                         true => None,
-                        false => match names.item_at(r.scope.module, blaze_surface::Namespace::Types, blaze_scope::names::Written { kind: path.kind, segments: before }, g()) {
+                        false => match names.item_at(r.scope.as_ref().module, blaze_surface::Namespace::Types, blaze_scope::names::Written { kind: path.kind, segments: before }, g()) {
                             Ok(item) => Some(item),
                             Err(e) => {
                                 eprintln!("{place}: cannot identify the owner of {}: {e}", show_path(path));

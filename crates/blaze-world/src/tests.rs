@@ -763,7 +763,7 @@ fn the_world_resolves() {
     let Some(c) = names.try_krate(at) else { panic!("missing app names at {at}") };
     // Its root, `inner` from its file, `off` cfg'd out.
     assert_eq!(c.tree.modules.len(), 2, "{:?}", c.tree.notes);
-    let errors: usize = c.done.values().map(|r| r.scope.errors.len()).sum();
+    let errors: usize = c.done.values().map(|r| r.scope.as_ref().errors.len()).sum();
     assert_eq!(errors, 0, "app's imports all resolve");
 }
 
@@ -957,7 +957,7 @@ version = "0.1.0"
         let Some(pm2) = w.crate_of_unit[0] else { panic!("pm2") };
         let at = crate::index(pm2);
         let Some(c) = names.try_krate(at) else { panic!("missing pm2 names at {at}") };
-        let errors: usize = c.done.values().map(|r| r.scope.errors.len()).sum();
+        let errors: usize = c.done.values().map(|r| r.scope.as_ref().errors.len()).sum();
         let bound = names
             .try_lookup(c.root, blaze_surface::Namespace::Types, "TokenStream")
             .unwrap_or_else(|e| panic!("pm2 TokenStream lookup failed: {e:?}"))
@@ -1038,7 +1038,7 @@ version = "0.1.0"
             .try_lookup(c.root, blaze_surface::Namespace::Types, "TokenStream")
             .unwrap_or_else(|e| panic!("blz TokenStream lookup failed: {e:?}"))
             .and_then(|b| names.crate_of(b.def.key));
-        let errors: usize = c.done.values().map(|r| r.scope.errors.len()).sum();
+        let errors: usize = c.done.values().map(|r| r.scope.as_ref().errors.len()).sum();
         (w.sysroot.proc_macro.is_some(), blz_key, imp_key, bound, errors)
     };
 
