@@ -282,7 +282,7 @@ pub(crate) fn solve_body_in<'a, F: ScopeFacts<Name = &'a str>>(
     keys.sort_unstable();
     let mut out = GuardedVec::with_capacity_in(keys.len(), alloc);
     for &k in keys.iter() {
-        let Some((scope, unknown)) = ({ c.scope(&ix, k) }) else { continue };
+        let Some((scope, unknown)) = ({ c.scope(&ix, k, alloc) }) else { continue };
         if unknown > 0 {
             return Err(Unwritten::Unknown { module: k, count: unknown, why: c.first_unknown(&ix, k) });
         }

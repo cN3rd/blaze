@@ -63,7 +63,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // when ordinary call diagnostics are suppressed.
         let mut pending = crate::scratch_vec::<bool>(alloc);
         if verify_try {
-            ({ pending.try_resize(body.exprs.len(), false) }).map_err(table_alloc)?;
+            ({ pending.try_resize(body.exprs.len(), false, alloc) }).map_err(table_alloc)?;
             for record in self.const_try_discharges() {
                 let e = ExprId(record.expr_index);
                 let malformed = CheckError::Malformed(Malformed::Expr(e));
@@ -84,7 +84,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut ctor_exprs = crate::scratch_vec::<ExprId>(alloc);
         for &(at, def) in self.defs.iter() {
             if let (At::Expr(e), Def::Ctor { .. }) = (at, def) {
-                ({ ctor_exprs.try_push(e) }).map_err(|r| table_alloc(r.why))?;
+                ({ ctor_exprs.try_push(e, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         ctor_exprs.sort_unstable();
@@ -99,7 +99,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if name == Some(Name::of("Output")) && matches!(body.expr(e)?, Expr::Index { .. })
                     && self.reads.lang_item(LangItem::Index)? == Some(tr)
                 {
-                    ({ overloaded.try_push(e) }).map_err(|r| table_alloc(r.why))?;
+                    ({ overloaded.try_push(e, alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
             overloaded.sort_unstable();
@@ -108,11 +108,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Call checking pauses in closures, but a capture must still be local to the
         // surrounding inline constant. Keep those two contexts independent.
         let mut stack = crate::scratch_vec::<(ExprId, bool, Option<ExprId>, bool)>(alloc);
-        ({ stack.try_reserve(64) }).map_err(table_alloc)?;
+        ({ stack.try_reserve(64, alloc) }).map_err(table_alloc)?;
         let mut kids = crate::scratch_vec::<ExprId>(alloc);
         let mut pats = crate::scratch_vec::<PatId>(alloc);
         let mut bound_in = crate::scratch_vec::<Option<ExprId>>(alloc);
-        ({ stack.try_push((body.root, owner_is_const, None, initializer)) }).map_err(|r| table_alloc(r.why))?;
+        ({ stack.try_push((body.root, owner_is_const, None, initializer), alloc) }).map_err(|r| table_alloc(r.why))?;
 
         let mut remaining = body.nodes().saturating_mul(4).saturating_add(64);
         while let Some((e, in_const, mut boundary, can_discharge)) = stack.pop() {
@@ -133,7 +133,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if inline {
                 boundary = Some(e);
                 if bound_in.is_empty() {
-                    ({ bound_in.try_resize(body.pats.len(), None) }).map_err(table_alloc)?;
+                    ({ bound_in.try_resize(body.pats.len(), None, alloc) }).map_err(table_alloc)?;
                 }
             }
             if !logical && !owner_attrs.do_not_const_check()
@@ -184,9 +184,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
             if let Expr::Repeat { elem, count, .. } = x {
                 if let Some(c) = count {
-                    ({ stack.try_push((c, true, boundary, can_discharge)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ stack.try_push((c, true, boundary, can_discharge), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
-                ({ stack.try_push((elem, ctx, boundary, can_discharge)) }).map_err(|r| table_alloc(r.why))?;
+                ({ stack.try_push((elem, ctx, boundary, can_discharge), alloc) }).map_err(|r| table_alloc(r.why))?;
             } else {
                 kids.clear();
                 if let Some(block) = boundary {
@@ -210,7 +210,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let child_ctx = ctx && !matches!(x, Expr::Closure { .. } | Expr::AsyncBlock { .. });
                 let child_try = child_ctx && (inline || can_discharge);
                 for &k in kids.iter().rev() {
-                    ({ stack.try_push((k, child_ctx, boundary, child_try)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ stack.try_push((k, child_ctx, boundary, child_try), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
         }

@@ -40,7 +40,7 @@ fn queue_dyn_node<T: Copy + Eq + core::hash::Hash>(
     if work.len() >= MAX_DYN_WALK {
         return Ok(false);
     }
-    ({ work.try_push(node) }).map_err(|r| table_alloc(r.why))?;
+    ({ work.try_push(node, alloc) }).map_err(|r| table_alloc(r.why))?;
     Ok(true)
 }
 
@@ -76,7 +76,7 @@ fn unsize_shape(a: TyView, b: TyView) -> Option<UnsizeShape> {
 
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     fn push_adjustment(&mut self, kind: AdjustKind, target: Ty) -> Result<(), CheckError> {
-        ({ let alloc = self.alloc; self.deferred.value_mut().adj_scratch.try_push((kind, target)) })
+        ({ let alloc = self.alloc; self.deferred.value_mut().adj_scratch.try_push((kind, target), alloc) })
             .map_err(|r| table_alloc(r.why))
     }
 
@@ -111,7 +111,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             return Ok(true);
         }
         if self.active_inferred_err_var() == Some(b) {
-            ({ let alloc = self.alloc; self.deferred.value_mut().inferred_err_coercions.try_push((e, a)) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; self.deferred.value_mut().inferred_err_coercions.try_push((e, a), alloc) }).map_err(|r| table_alloc(r.why))?;
             return Ok(true);
         }
         if self.is_ty_var(a) {
@@ -413,7 +413,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         }
         let unsizing = self.unsize_goal(LangItem::Unsize, a, b, cause)?;
         if !equal_is_no_unsize && matches!(unsizing, Some(Unsizing::Adjust)) {
-            ({ let alloc = self.alloc; self.deferred.value_mut().dyn_unsizes.try_push((a, b)) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; self.deferred.value_mut().dyn_unsizes.try_push((a, b), alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         Ok(unsizing)
     }
@@ -439,7 +439,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let unsizing = self.unsize_goal(LangItem::CoerceUnsized, a, b, cause)?;
         if matches!(unsizing, Some(Unsizing::Adjust)) {
             if unresolved_to_dyn {
-                ({ let alloc = self.alloc; self.deferred.value_mut().dyn_unsizes.try_push((a, b)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; self.deferred.value_mut().dyn_unsizes.try_push((a, b), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             self.push_adjustment(AdjustKind::Unsize, b)?;
         }
@@ -489,7 +489,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             let dyn_ty = self.ty.shallow_resolve(self.ty.list_get(largs, 0));
             let var = self.ty.shallow_resolve(self.ty.list_get(args, 0));
             if self.is_ty_var(var) && matches!(self.view(dyn_ty), TyView::Dynamic(_)) {
-                ({ let alloc = self.alloc; candidates.try_push((var, dyn_ty)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; candidates.try_push((var, dyn_ty), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         if candidates.is_empty() {
@@ -504,7 +504,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             work.clear();
             visited.clear();
             let root = (self.ty.shallow_resolve(a), self.ty.shallow_resolve(b));
-            ({ let alloc = self.alloc; work.try_push(root) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; work.try_push(root, alloc) }).map_err(|r| table_alloc(r.why))?;
             visited.insert(root);
             let mut head = 0usize;
             while let Some(&(x, y)) = work.get(head) {
@@ -574,7 +574,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let mut work = crate::scratch_vec(self.alloc);
         let mut visited = blaze_hash::HashSet::new_in(self.alloc);
         let t = self.ty.shallow_resolve(t);
-        ({ let alloc = self.alloc; work.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; work.try_push(t, alloc) }).map_err(|r| table_alloc(r.why))?;
         visited.insert(t);
         let mut head = 0usize;
         while let Some(&x) = work.get(head) {
@@ -653,7 +653,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         }
         let mut work = crate::scratch_vec(self.alloc);
         let mut visited = blaze_hash::HashSet::new_in(self.alloc);
-        ({ let alloc = self.alloc; work.try_push((a, b)) }).map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; work.try_push((a, b), alloc) }).map_err(|r| table_alloc(r.why))?;
         visited.insert((a, b));
         let mut head = 0usize;
         while let Some(&(x, y)) = work.get(head) {
@@ -724,9 +724,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             };
             let term = self.ty.list_get(args_term, last);
             let mut args = crate::scratch_vec::<Ty>(self.alloc);
-            ({ let alloc = self.alloc; args.try_push(source) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; args.try_push(source, alloc) }).map_err(|r| table_alloc(r.why))?;
             for j in 0..last {
-                ({ let alloc = self.alloc; args.try_push(self.ty.list_get(args_term, j)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; args.try_push(self.ty.list_get(args_term, j), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             let args = self.mk_list(&args)?;
             let goal = Goal::Projection { trait_, args, name, term };
@@ -760,7 +760,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     /// by `MAX_DYN_WALK`, charging distinct argument positions before pushing.
     fn unsize_pair(&mut self, a: Ty, b: Ty) -> Result<Option<(Ty, Ty)>, Stop> {
         let mut work = crate::scratch_vec(self.alloc);
-        ({ let alloc = self.alloc; work.try_push((a, b)) }).map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; work.try_push((a, b), alloc) }).map_err(|r| table_alloc(r.why))?;
         let mut remaining = MAX_DYN_WALK - 1;
         while let Some((x, y)) = work.pop() {
             let (x, y) = (self.ty.shallow_resolve(x), self.ty.shallow_resolve(y));
@@ -784,12 +784,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                     let (p, q) = (self.ty.list_get(lx, i), self.ty.list_get(ly, i));
                     if p != q {
                         remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                        ({ let alloc = self.alloc; work.try_push((p, q)) }).map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; work.try_push((p, q), alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
             } else if let (TyView::Ref(_, px) | TyView::Ptr(_, px), TyView::Ref(_, py) | TyView::Ptr(_, py)) = pair {
                 remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                ({ let alloc = self.alloc; work.try_push((px, py)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; work.try_push((px, py), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         Ok(None)

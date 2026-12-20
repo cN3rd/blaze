@@ -347,8 +347,8 @@ pub(crate) fn facts_digest(facts: CrateFacts<'_>, alloc: Alloc<'_>) -> ContentId
         feed(&mut h, reaches);
     } else {
         {
-            let mut set = guard(Vec::with_capacity(reaches.len()), alloc);
-            set.0.extend_from_iter(reaches.iter());
+            let mut set = guard(Vec::with_capacity(reaches.len(), alloc), alloc);
+            set.0.extend_from_iter(reaches.iter(), alloc);
             set.0.sort_unstable();
             dedup_sorted(&mut set.0);
             feed(&mut h, Reaches::Keys(set.0.as_slice()));
@@ -380,16 +380,16 @@ pub fn encode_handed<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)
 /// given with that record's digest, and the questions it asked.
 pub(crate) fn encode<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {
     {
-        encode_in(here, handed, asked)
+        encode_in(here, handed, asked, alloc)
     }
 }
 
 fn encode_in<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {
-    let mut handed = guard(Vec::from_slice(handed), alloc);
+    let mut handed = guard(Vec::from_slice(handed, alloc), alloc);
     handed.0.sort_unstable();
     dedup_sorted(&mut handed.0);
     let handed = handed.0.as_slice();
-    let mut asked = guard(Vec::from_slice(asked), alloc);
+    let mut asked = guard(Vec::from_slice(asked, alloc), alloc);
     asked.0.sort_unstable();
     dedup_sorted(&mut asked.0);
     let asked = asked.0.as_slice();

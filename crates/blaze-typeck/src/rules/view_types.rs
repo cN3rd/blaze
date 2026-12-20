@@ -219,7 +219,7 @@ impl ViewScope {
     /// Binds `place` to partial view `view` in the current lexical scope (shadowing any outer binding).
     #[inline]
     pub fn bind_place(&mut self, place: BasePlaceId, view: PlaceViewTy, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
-        self.bindings.try_push(ViewBinding { place, view }).map_err(|r| ViewCheckError::Allocation(r.why.into()))
+        self.bindings.try_push(ViewBinding { place, view }, alloc).map_err(|r| ViewCheckError::Allocation(r.why.into()))
     }
 
     /// Binds `place` to a whole mutable struct `&mut S` (`FieldSet::ALL`), enabling automatic
@@ -301,7 +301,8 @@ impl ViewScope {
         self.bindings.try_extend_from_slice(&[
             ViewBinding { place: left_place, view: left },
             ViewBinding { place: right_place, view: right },
-        ]).map_err(|cause| ViewCheckError::Allocation(cause.into()))?;
+        ],
+        alloc).map_err(|cause| ViewCheckError::Allocation(cause.into()))?;
         Ok((left, right))
     }
 
@@ -323,7 +324,7 @@ impl ViewScope {
                 caller_view,
                 target_view: arg.target_view,
             };
-            ({ let alloc = scratch; staged.try_push(staged_arg) })
+            ({ let alloc = scratch; staged.try_push(staged_arg, alloc) })
                 .map_err(|r| ViewCheckError::Allocation(r.why.into()))?;
         }
         check_view_call_args(staged.as_slice())
@@ -522,7 +523,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let n = self.body.exprs.len();
         let mut consumed_local_use = crate::scratch_vec::<bool>(self.alloc);
         if !bindings.is_empty() {
-            ({ let alloc = self.alloc; consumed_local_use.try_resize(n, false) }).map_err(table_alloc)?;
+            ({ let alloc = self.alloc; consumed_local_use.try_resize(n, false, alloc) }).map_err(table_alloc)?;
         }
         let mark_chain = |body: &BodyView<'_>, start: ExprId, flags: &mut [bool]| {
             if flags.is_empty() {
@@ -542,7 +543,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if !bindings.is_empty() {
             // Compute mutable-place expressions using `mut_places::mutable_roots`.
             let mut mutable = crate::scratch_vec::<u8>(self.alloc);
-            ({ let alloc = self.alloc; mutable.try_resize(n, MUT_UNUSED) }).map_err(table_alloc)?;
+            ({ let alloc = self.alloc; mutable.try_resize(n, MUT_UNUSED, alloc) }).map_err(table_alloc)?;
             let mut roots = crate::scratch_vec::<ExprId>(self.alloc);
             self.mutable_roots(&mut roots)?;
             while let Some(root) = roots.pop() {
@@ -673,7 +674,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 for &inp in sig.inputs {
                     let is_mut_ref = matches!(sig.types.node(inp)?, PNode::Ref(Mutbl::Mut, _));
-                    ({ let alloc = self.alloc; formal_mut.try_push(is_mut_ref) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; formal_mut.try_push(is_mut_ref, alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
             if bindings.is_empty() && want_views.is_empty() {
@@ -759,7 +760,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
 
-                ({ let alloc = self.alloc; call_views.try_push((root_pat, arg_expr, want, adt_key, struct_ty)) })
+                ({ let alloc = self.alloc; call_views.try_push((root_pat, arg_expr, want, adt_key, struct_ty), alloc) })
                     .map_err(|r| table_alloc(r.why))?;
             }
 

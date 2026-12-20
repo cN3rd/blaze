@@ -173,7 +173,7 @@ impl<'a> Held<'a> {
                 let bytes = g.scope_of(m).map_err(|error| OnDemandError::Record { krate: self.name, module: m, error })?;
                 let bytes = crate::resolve::aligned(bytes, bump);
                 let view = ScopeView::read(bytes).map_err(|error| OnDemandError::Scope { krate: self.name, module: m, error })?;
-                let scope = bump.alloc_val({ ScopeBuilder::from(&view) });
+                let scope = bump.alloc_val({ ScopeBuilder::from(&view, alloc) });
                 self.scopes.insert(m, scope);
             }
         }

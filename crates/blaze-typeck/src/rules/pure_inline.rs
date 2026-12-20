@@ -214,22 +214,23 @@ pub fn check_blaze_pure<'a>(
     let mut violations = crate::scratch_vec::<PureViolation>(alloc);
 
     if !input.effects.is_pure() {
-        violations.try_push(PureViolation::ImpureEffect { effects: input.effects }).map_err(|r| crate::AllocationCause::from(r.why))?;
+        violations.try_push(PureViolation::ImpureEffect { effects: input.effects }, alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
     }
 
     for &static_item in input.mutable_statics {
-        violations.try_push(PureViolation::ReadsMutableStatic { static_item }).map_err(|r| crate::AllocationCause::from(r.why))?;
+        violations.try_push(PureViolation::ReadsMutableStatic { static_item }, alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
     }
 
     for &cap in input.capability_params {
         violations.try_push(PureViolation::TakesCapability {
             param_index: cap.param_index,
             capability: cap.capability,
-        }).map_err(|r| crate::AllocationCause::from(r.why))?;
+        },
+        alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
     }
 
     for &expr in input.inline_asm_exprs {
-        violations.try_push(PureViolation::InlineAsm { expr }).map_err(|r| crate::AllocationCause::from(r.why))?;
+        violations.try_push(PureViolation::InlineAsm { expr }, alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
     }
 
     let mut hasher = StableHasher::new(PURE_PROOF_DOMAIN);
@@ -248,7 +249,8 @@ pub fn check_blaze_pure<'a>(
                 violations.try_push(PureViolation::CallsNonPure {
                     callee: callee.item,
                     call_expr: callee.call_expr,
-                }).map_err(|r| crate::AllocationCause::from(r.why))?;
+                },
+                alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
             }
         }
     }
@@ -441,7 +443,8 @@ pub fn check_inline_fn_call<'a>(
                         param_index: arg.param_index,
                         destination: branch_target_for(jump.target),
                         carried_ty: jump.target.carried_ty(),
-                    }).map_err(|r| PureInlineError::Allocation(r.why.into()))?;
+                    },
+                    alloc).map_err(|r| PureInlineError::Allocation(r.why.into()))?;
                 }
             }
             None => {

@@ -267,7 +267,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
     /// The graph of `crates` (each dependency an index into it), ordered.
     pub fn new_in(crates: GuardedVec<'a, GraphCrate<'a, N>>, sysroot: Sysroot, alloc: Alloc<'a>) -> Result<CrateGraph<'a, N>, GraphError<'a, N>> {
         {
-            Self::build(crates, sysroot)
+            Self::build(crates, sysroot, alloc)
         }
     }
 
@@ -297,7 +297,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
             if s.index() >= n {
                 return Err(GraphError::NoSuchSysrootCrate { index: s.0 });
             }
-            stack.0.push(s.0);
+            stack.0.push(s.0, alloc);
             while let Some(c) = stack.0.pop() {
                 let Some((bits, source)) = built_from.get_mut(idx(c)).zip(crates.get(idx(c))) else {
                     return Err(GraphError::NoSuchSysrootCrate { index: c });
@@ -307,7 +307,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
                 }
                 *bits |= 1 << bit;
                 for d in source.deps.iter() {
-                    stack.0.push(d.krate.0);
+                    stack.0.push(d.krate.0, alloc);
                 }
             }
         }
@@ -316,12 +316,12 @@ impl<'a, N: Name> CrateGraph<'a, N> {
         let mut edges = guard(Vec::new(), alloc);
         for (i, (c, &bits)) in (0u32..).zip(crates.iter().zip(built_from.iter())) {
             for d in c.deps.iter() {
-                edges.0.push((d.krate.0, i));
+                edges.0.push((d.krate.0, i), alloc);
             }
             for (bit, s) in sysroot.all().iter().enumerate() {
                 if let Some(s) = s {
                     if sysroot_before(bits, bit) && !c.deps.iter().any(|d| d.krate == *s) {
-                        edges.0.push((s.0, i));
+                        edges.0.push((s.0, i), alloc);
                     }
                 }
             }
@@ -329,7 +329,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
         edges.0.sort_unstable();
         // Kahn's algorithm by waves: a crate's wave is one past its deepest dependency's.
         // Multiple dependency names may target one crate. Count edges, not crate IDs.
-        let mut left = guard(Vec::from_elem(0usize, n), alloc);
+        let mut left = guard(Vec::from_elem(0usize, n, alloc), alloc);
         let mut wave: GuardedVec<'a, u32> = GuardedVec::with_capacity_in(n, alloc);
         wave.resize(n, 0);
         for &(_, dependent) in edges.0.iter() {
@@ -339,7 +339,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
         let mut current = guard(Vec::new(), alloc);
         for (i, l) in (0u32..).zip(left.0.iter()) {
             if *l == 0 {
-                current.0.push(i);
+                current.0.push(i, alloc);
             }
         }
         let mut depth = 0u32;
@@ -352,7 +352,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
                 for &(_, dependent) in edges.0.iter().skip(start).take_while(|e| e.0 == c) {
                     left.0[idx(dependent)] -= 1;
                     if left.0[idx(dependent)] == 0 {
-                        next.0.push(dependent);
+                        next.0.push(dependent, alloc);
                     }
                 }
             }
@@ -529,7 +529,7 @@ impl<'n> NameOf for &'n str {
 /// one. Thus every unfinished node we visit has an unfinished explicit dependency.
 fn cycle_of<'a, N: Name>(crates: &[GraphCrate<'a, N>], left: &[usize], built_from: &[u8], alloc: Alloc<'a>) -> GuardedVec<'a, N> {
     let mut path = guard(Vec::new(), alloc);
-    let mut visited = guard(Vec::from_elem(usize::MAX, crates.len()), alloc);
+    let mut visited = guard(Vec::from_elem(usize::MAX, crates.len(), alloc), alloc);
     let mut out: GuardedVec<'a, N> = GuardedVec::new_in(alloc);
     let mut next = left.iter().zip(built_from).enumerate()
         .filter_map(|(i, (&count, &bits))| (count > 0).then_some((i, bits.trailing_zeros())))
@@ -546,7 +546,7 @@ fn cycle_of<'a, N: Name>(crates: &[GraphCrate<'a, N>], left: &[usize], built_fro
             break;
         }
         *first = path.0.len();
-        path.0.push(current.name);
+        path.0.push(current.name, alloc);
         next = current.deps.iter().map(|d| d.krate.index())
             .find(|&dep| left.get(dep).map_or(false, |&count| count > 0));
     }

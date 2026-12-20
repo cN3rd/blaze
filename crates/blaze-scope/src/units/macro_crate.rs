@@ -34,7 +34,7 @@ impl<'a> MacroCrates<'a> {
         {
             for u in units {
                 if u.kind == UnitKind::ProcMacro {
-                    packages.0.insert(u.package);
+                    packages.0.insert(u.package, alloc);
                 }
             }
         }

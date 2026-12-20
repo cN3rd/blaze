@@ -32,9 +32,9 @@ fn nix_probes_consume_escaped_words_without_losing_later_flags() {
 /// A side's table as scripts.rs makes it: the pinned rows for `target` and its sysroot's
 /// ships facts, sorted.
 fn table_for<'a>(target: &str, sysroot: &[&str], alloc: Alloc<'a>) -> Scratch<'a, Row> {
-    let mut rows = Scratch::with_capacity(TEMPO.len() + sysroot.len());
-    rows.extend_from_slice(&pinned_rows(target, TEMPO, alloc));
-    rows.extend_from_slice(&ships_rows(target, sysroot.iter().copied(), alloc));
+    let mut rows = Scratch::with_capacity(TEMPO.len() + sysroot.len(), alloc);
+    rows.extend_from_slice(&pinned_rows(target, TEMPO, alloc), alloc);
+    rows.extend_from_slice(&ships_rows(target, sysroot.iter().copied(), alloc), alloc);
     rows.sort_unstable_by_key(|row| row.key);
     rows
 }
@@ -232,9 +232,9 @@ fn pinned_rows_read_as_try_compiles() {
     assert_eq!(rows.len(), TEMPO.len() + SYSROOT.len());
     for known in TEMPO {
         let c = {
-            let mut args = Scratch::with_capacity(known.args.len() + 1);
-            args.extend_from_slice(known.args);
-            args.push("-");
+            let mut args = Scratch::with_capacity(known.args.len() + 1, alloc);
+            args.extend_from_slice(known.args, alloc);
+            args.push("-", alloc);
             compile(&args[..], alloc)
         };
         assert!(c.target.is_none(), "{}: a row names no --target: it is keyed for its side's", known.probe);
@@ -257,7 +257,7 @@ const RUSTIX_FEATURE: &str = "#![allow(stable_features)]\n#![feature(wasi_ext)]\
 /// blaze-scope's `lib_features` lists them (its tests read std's `os::wasi` under each cfg).
 fn listed_table<'a>(target: &str, declared: &[&str], mentioned: &[&str], alloc: Alloc<'a>) -> Scratch<'a, Row> {
     let mut rows = table_for(target, SYSROOT, alloc);
-    rows.extend_from_slice(&feature_rows(target, Needs::Std, declared, mentioned, alloc));
+    rows.extend_from_slice(&feature_rows(target, Needs::Std, declared, mentioned, alloc), alloc);
     rows.sort_unstable_by_key(|row| row.key);
     rows
 }

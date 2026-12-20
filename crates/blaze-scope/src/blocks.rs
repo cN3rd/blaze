@@ -169,7 +169,7 @@ pub(crate) fn module_text_with_blocks<'a>(
 ) -> GuardedString<'a> {
     let written = written_blocks(nested, alloc);
     let mut out = {
-        crate::expanded_blocks::render(text, nested, &written, crate::expanded_blocks::Outer::Module, copied, synthetic_blocks)
+        crate::expanded_blocks::render(text, nested, &written, crate::expanded_blocks::Outer::Module, copied, synthetic_blocks, alloc)
     };
     if !nested.head_calls.is_empty() {
         let name_start = u32::try_from(out.len().saturating_add("mod ".len())).unwrap_or(u32::MAX);

@@ -58,7 +58,7 @@ pub(super) fn heads<'a>(
             return Err(BuildError::Disagrees { table: super::TABLE, what: "impl parameter and token places" });
         }
         if token(pos - 1) != "const" {
-            parameters.0.insert(unraw(param));
+            parameters.0.insert(unraw(param), alloc);
         }
         pos += 1;
     }

@@ -1369,7 +1369,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         read: &dyn Fn(ItemKey) -> bool,
         alloc: Alloc<'a>,
     ) -> Result<Cells<'a, N>, CellError> {
-        let mut cells = { Cells::empty(facts, root, deps, plant) }?;
+        let mut cells = { Cells::empty(facts, root, deps, plant, alloc) }?;
         let made = cells.make_modules(facts, &[root])?;
         cells.walked = cells.module_count(root)?;
         cells.root = *cells.by_key.get(&root).ok_or(CellError::Facts {
@@ -1406,7 +1406,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         deps: Option<&'a dyn DepNames<N>>,
         alloc: Alloc<'a>,
     ) -> Result<Cells<'a, N>, CellError> {
-        let mut cells = { Cells::empty(facts, root, deps, CellPlant::None) }?;
+        let mut cells = { Cells::empty(facts, root, deps, CellPlant::None, alloc) }?;
         cells.make_modules_in(facts, &[root], Extent::Listed)?;
         let r = *cells.by_key.get(&root).ok_or(CellError::Facts {
             module: root, error: SurfaceError::NoRecord { fact: "ModuleDecls", item: root },
@@ -1454,7 +1454,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             frags: GuardedVec::new_in(alloc),
             textual_stack: GuardedVec::new_in(alloc),
             textual_wait: None,
-            scratch: SolverScratch::new(),
+            scratch: SolverScratch::new(alloc),
             guess_epoch: 0,
             cell_queue: GuardedVec::new_in(alloc),
             cell_queue_head: 0,

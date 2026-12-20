@@ -138,7 +138,7 @@ const _: () = assert!(core::mem::size_of::<GuardedVec<'static, u8>>() <= 4 * cor
 impl<T> Drop for GuardedVec<'_, T> {
     #[inline]
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(alloc); }
     }
 }
 
@@ -154,7 +154,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        let value = { Vec::<T>::from_slice(items) };
+        let value = { Vec::<T>::from_slice(items, alloc) };
         Self(value, alloc)
     }
 
@@ -167,12 +167,12 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional) }
+        { let alloc = self.1; self.0.reserve(additional, alloc) }
     }
 
     #[inline]
     pub(crate) fn insert_shift(&mut self, index: usize, value: T) {
-        { let alloc = self.1; self.0.insert_shift(index, value) }
+        { let alloc = self.1; self.0.insert_shift(index, value, alloc) }
     }
 
     #[inline]
@@ -211,7 +211,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub(crate) fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let vec = { Vec::<T>::with_capacity(capacity) };
+        let vec = { Vec::<T>::with_capacity(capacity, alloc) };
         Self(vec, alloc)
     }
 
@@ -242,7 +242,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value) }
+        { let alloc = self.1; self.0.push(value, alloc) }
     }
 
     #[inline]
@@ -250,7 +250,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.extend_from_slice(values) }
+        { let alloc = self.1; self.0.extend_from_slice(values, alloc) }
     }
 
     #[inline]
@@ -258,7 +258,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value) }
+        { let alloc = self.1; self.0.resize(len, value, alloc) }
     }
 
     #[inline]
@@ -331,7 +331,7 @@ impl<T: Clone> Clone for GuardedVec<'_, T> {
 impl<T> Extend<T> for GuardedVec<'_, T> {
     #[inline]
     fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
-        { let alloc = self.1; self.0.extend_from_iter(items) }
+        { let alloc = self.1; self.0.extend_from_iter(items, alloc) }
     }
 }
 

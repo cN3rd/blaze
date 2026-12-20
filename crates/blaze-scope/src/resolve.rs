@@ -480,7 +480,7 @@ impl<'a> Tables<'a> {
             Some(have) => {
                 have.extend(list);
                 {
-                    stable_order(have.as_mut_slice(), |a, b| (a.written_by, a.item.0).cmp(&(b.written_by, b.item.0)));
+                    stable_order(have.as_mut_slice(), |a, b| (a.written_by, a.item.0).cmp(&(b.written_by, b.item.0)), alloc);
                 }
             }
         }
@@ -2006,7 +2006,7 @@ impl<'a> AlignedBuf<'a> {
 
     fn copy_in(bytes: &[u8], alloc: Alloc<'a>) -> Self {
         const ALIGN: usize = blaze_format::ALIGN;
-        let mut buf = guard(Vec::with_capacity(bytes.len() + ALIGN), alloc);
+        let mut buf = guard(Vec::with_capacity(bytes.len() + ALIGN, alloc), alloc);
         let pad = buf.0.as_ptr().align_offset(ALIGN).min(ALIGN);
         buf.0.resize(pad, 0);
         buf.0.extend_from_slice(bytes);
@@ -2193,7 +2193,7 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
     }
     let root_record = |error| NamesError::RootRecord { krate: input.name, error };
     let view = CrateRootView::read(root_bytes).map_err(|e| root_record(RecordError::NotRead(e)))?;
-    let mut crate_root_record = { guard(CrateRootBuilder::from(&view), alloc) };
+    let mut crate_root_record = { guard(CrateRootBuilder::from(&view, alloc), alloc) };
     // The module tree record: only built when group solves or `BlockScopes::Bodies` read it
     // (skipping the dead re-walk and serialization on the engine `CrateScope` path).
     let needs_tree_record = par.names_groups()
@@ -2326,8 +2326,8 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
     if !added_externs.is_empty() {
         let prelude = &mut crate_root_record.0.extern_prelude;
         {
-            prelude.extend_from_slice(&added_externs);
-            stable_order(prelude.as_mut_slice(), |a, b| a.0.cmp(b.0));
+            prelude.extend_from_slice(&added_externs, alloc);
+            stable_order(prelude.as_mut_slice(), |a, b| a.0.cmp(b.0), alloc);
         }
         crate::guarded::dedup_sorted_by_key(prelude, |it| it.0);
         root_changed = true;
@@ -2454,7 +2454,7 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
     // The held bodies (D189 step 4), by key (the fill's threads held them in no fixed order),
     // each with its cut of its module's textual sequence.
     let mut bodies: GuardedVec<'a, HeldBody<'a>> = GuardedVec::new_in(alloc);
-    let held = { held_bodies.into_vec() };
+    let held = { held_bodies.into_vec(alloc) };
     bodies.extend(held.into_iter().map(|(src, writer)| HeldBody {
         src,
         writer,
@@ -2467,8 +2467,8 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
     let walked = tree.modules.iter().map(|m| (m.key, m.parent.map(|i| tree.modules[i].key)));
     let chains = module_chains(walked.chain(made.iter().map(|(&key, m)| (key, m.info.parent))), |_| None, bump)
         .map_err(|error| NamesError::Cells { krate: input.name, error })?;
-    let mut sorted_run_notes = { run_notes.into_vec() };
-    { stable_order(sorted_run_notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b))); }
+    let mut sorted_run_notes = { run_notes.into_vec(alloc) };
+    { stable_order(sorted_run_notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)), alloc); }
     notes.extend(sorted_run_notes);
     // Read the graph even for a reused tree. The finished root may contain
     // macro-written aliases and omits nameable but unimported sysroot crates.
@@ -2938,8 +2938,8 @@ pub fn solve_held_body_scratch<'a, S: SourceTexts<'a>>(
         shadowed_macros: _,
         shadowed_init: _,
     } = run;
-    let mut notes = { notes.into_vec() };
-    { stable_order(notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b))); }
+    let mut notes = { notes.into_vec(alloc) };
+    { stable_order(notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)), alloc); }
     let made = made.into_map(alloc);
     let chains = module_chains(made.iter().map(|(&key, m)| (key, m.info.parent)), |k| c.chains.get(&k).map(|v| v.as_slice()), bump)
         .map_err(|error| BodySolveError::Cells { body: at, error })?;
@@ -3303,7 +3303,7 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     let cfg = Cfg::from_atoms(atoms, alloc)
         .with_blaze_edition(host.items.std_is().blaze_edition())
         .with_cfg_version(root_view.has_feature("cfg_version"));
-    let crate_root = { guard(CrateRootBuilder::from(&root_view), alloc) };
+    let crate_root = { guard(CrateRootBuilder::from(&root_view, alloc), alloc) };
 
     let base_tables = Tables::with_by_place_in(alloc, false);
     let record_macros = RecordMacros { host, body: at, error: core::cell::RefCell::new(None) };
@@ -3480,8 +3480,8 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
         shadowed_macros: _,
         shadowed_init: _,
     } = run;
-    let mut notes = { notes.into_vec() };
-    { stable_order(notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b))); }
+    let mut notes = { notes.into_vec(alloc) };
+    { stable_order(notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)), alloc); }
     let made = made.into_map(alloc);
     let chains = module_chains(made.iter().map(|(&key, m)| (key, m.info.parent)), |k| host.names.chain(k), bump)
         .map_err(|error| BodySolveError::Cells { body: at, error })?;
@@ -3597,12 +3597,12 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
                         dirs.synthetic.insert(path, id);
                         continue;
                     }
-                    if !tried.0.insert(path) {
+                    if !tried.0.insert(path, alloc) {
                         return Err(unread(Unread { path, why: &"inventory path already probed but absent" }));
                     }
                     let text = sources.source(index, path).known().map_err(unread)?
                         .ok_or_else(|| unread(Unread { path, why: &"inventory file missing" }))?;
-                    read.0.push((path, text));
+                    read.0.push((path, text), alloc);
                 }
             }
             for path in tree.missing.iter() {
@@ -3610,9 +3610,9 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
                     continue;
                 }
                 let path = keep(path, bump);
-                tried.0.insert(path);
+                tried.0.insert(path, alloc);
                 if let Some(text) = sources.source(index, path).known().map_err(unread)? {
-                    read.0.push((path, text));
+                    read.0.push((path, text), alloc);
                 }
             }
             read
@@ -3726,7 +3726,8 @@ fn root_record_of<'a>(
                 vis: WrittenVis::Private,
                 macro_use: blaze_surface::MacroUse::None,
                 pos: 0,
-            });
+            },
+            alloc);
         }
     }
     let root_input = RootInput {
@@ -4006,7 +4007,7 @@ fn members_moved<'a>(krate: CrateItemKey, tree: &Tree<'a, 'a>, low: &Lowering<'a
         let Some(row) = record.modules.get(i) else { return true };
         let Ok(bytes) = d.0.write(key, &info, alloc) else { return true };
         let Ok(view) = ModuleDeclsView::read(aligned(&bytes, bump)) else { return true };
-        let d = { guard(DeclsBuilder::from(&view), alloc) };
+        let d = { guard(DeclsBuilder::from(&view, alloc), alloc) };
         let d = &d.0;
         if d.mods.len() != row.lines.len() || d.mods.iter().zip(row.lines.iter()).any(|(c, l)| (c.module, c.macro_use) != *l) {
             return true;
@@ -4046,7 +4047,7 @@ fn members_moved<'a>(krate: CrateItemKey, tree: &Tree<'a, 'a>, low: &Lowering<'a
 fn macros_by_module<'a, 'b>(macros: &HashMap<ItemKey, MacroSrc<'a>, Alloc<'a>>, alloc: Alloc<'b>) -> Guarded<'b, Map<ItemKey, usize>> {
     let mut defined = guard(Map::new(), alloc);
     for m in macros.values() {
-        *defined.0.entry(m.module).or_insert(0) += 1;
+        *defined.0.entry(m.module, alloc).or_insert(0) += 1;
     }
     defined
 }
@@ -4364,7 +4365,7 @@ fn bind_blaze_prelude<'a>(
             let path = crate::task::to_path(false, &["crate", source, name], krate, alloc);
             let leaf = UseForm::Named { rename: Rename::Same, types_only: false };
             {
-                decls.uses.push(UseDecl { path, leaf, vis: WrittenVis::Pub, pos });
+                decls.uses.push(UseDecl { path, leaf, vis: WrittenVis::Pub, pos }, alloc);
             }
             part.use_locs.push(module_loc);
         }
@@ -4533,7 +4534,7 @@ fn body_writes(text: &str, scratch: Alloc<'_>) -> bool {
     if u32::try_from(text.len()).is_err() {
         return true;
     }
-    let nested = { let alloc = scratch; blaze_zir::nested::scan(text) };
+    let nested = { let alloc = scratch; blaze_zir::nested::scan(text, alloc) };
     nested.end == blaze_zir::nested::NestedEnd::Whole && nested.writes()
 }
 
@@ -4704,8 +4705,8 @@ fn stable_order<T>(values: &mut [T], compare: impl Fn(&T, &T) -> core::cmp::Orde
     if values.iter().zip(values.iter().skip(1)).all(|(a, b)| !compare(a, b).is_gt()) {
         return;
     }
-    let mut positions = guard(Vec::with_capacity(values.len()), alloc);
-    positions.0.extend_from_iter(0..values.len());
+    let mut positions = guard(Vec::with_capacity(values.len(), alloc), alloc);
+    positions.0.extend_from_iter(0..values.len(), alloc);
     let order = positions.0.as_mut_slice();
     // Sorting permutes exactly 0..values.len(). Each replacement writes the
     // current in-range index back, so every cycle stays in both slices.
@@ -5811,7 +5812,7 @@ impl<'r, 'a, 'rp, 'p: 'a, S: SourceTexts<'a>> FillCx<'r, 'a, 'rp, 'p, S> {
                     }
                     for (_, m) in out.macros.iter() {
                         if !matches!(m.body, MacroBody::BuiltinFn(b) if b == m.name) {
-                            { let alloc = home; new_macros.0.insert(m.name); }
+                            { let alloc = home; new_macros.0.insert(m.name, alloc); }
                         }
                     }
                     let before_macros = self.run.tables.macros_len();
@@ -8703,7 +8704,7 @@ fn prepare_block<'a, 'o>(
     if u32::try_from(body.text.len()).is_err() {
         return Some(Err(NamesNote::Made { name: crate::blocks::BLOCK_MODULE, at: body.loc, note: MadeNote::TooMany }));
     }
-    let nested = { let alloc = scratch; blaze_zir::nested::scan(body.text) };
+    let nested = { let alloc = scratch; blaze_zir::nested::scan(body.text, alloc) };
     // An unbalanced body is the parser's error to report; nothing is read from it.
     // A block is a module when it holds an item that makes one (its head is made in the
     // block's module by the ordinary code; front2's `Locals::keep` derives the same module
@@ -8738,8 +8739,8 @@ fn prepare_block<'a, 'o>(
         }
         let column = crate::crate_roots::remap(of.column, &shifted, scratch).map_err(column_error)?;
         { let alloc = scratch;
-            let mut bytes = guard(Vec::from_slice(call_part), scratch);
-            column.write(&mut bytes.0).map_err(column_error)?;
+            let mut bytes = guard(Vec::from_slice(call_part, alloc), scratch);
+            column.write(&mut bytes.0, alloc).map_err(column_error)?;
             Ok(&*bump.alloc_slice_copy(&bytes.0))
         }
     })();
@@ -8835,7 +8836,7 @@ fn make_blocks<'a, S: SourceTexts<'a>, P: Par>(
                     prepare_block(context(), (body, *depth), call_part, shared.alloc(), arena.alloc(), shared)
                         .map(|result| {
                             // Uncommitted slots still own the prepared block on unwind.
-                            let slot = { let alloc = shared.alloc(); blaze_own::cap::Box::new(result) };
+                            let slot = { let alloc = shared.alloc(); blaze_own::cap::Box::new(result, alloc) };
                             LinearGuard::new(slot, blaze_own::cap::Box::drop_in_bump)
                         })
                 })
@@ -8844,7 +8845,7 @@ fn make_blocks<'a, S: SourceTexts<'a>, P: Par>(
         let Some((body, block_depth, copied_file)) = work.pop() else { break };
         let mut prepared = if let Some((_, shared)) = parallel.filter(|_| work.len() < ready.len()) {
             let Some(Some(slot)) = ready.pop() else { continue };
-            Some({ let alloc = shared.alloc(); LinearGuard::dismiss(slot).into_inner() })
+            Some({ let alloc = shared.alloc(); LinearGuard::dismiss(slot).into_inner(alloc) })
         } else {
             None
         };

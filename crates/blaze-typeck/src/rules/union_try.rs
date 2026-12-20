@@ -54,21 +54,21 @@ impl crate::PortableTys<'_> {
         let alloc = self.alloc();
         let mut members = crate::scratch_vec(alloc);
         let mut push = |member| {
-            ({ members.try_push(member) }).map_err(|r| crate::error::table_alloc(r.why))
+            ({ members.try_push(member, alloc) }).map_err(|r| crate::error::table_alloc(r.why))
         };
         let mut position = 0;
         for literal in view.union_literal_members(ty)? {
             let literal = literal?;
             while position < literal.position {
                 let id = types.next().ok_or(BadRow { column: "union members", tag: u16::MAX })?;
-                push(lower_type(self, id, alloc)?)?;
+                push(lower_type(self, id)?)?;
                 position += 1;
             }
             push(lower_literal(self, literal)?)?;
             position = literal.position.checked_add(1).ok_or(crate::CheckError::Limit(crate::Limit::Table))?;
         }
         for id in types {
-            push(lower_type(self, id, alloc)?)?;
+            push(lower_type(self, id)?)?;
         }
         let members = self.intern_list(&members)?;
         Ok(self.intern(crate::PNode::Union(members))?)
@@ -95,7 +95,7 @@ impl crate::PTys<'_> {
         for &member in self.list(members)? {
             let ty = lower(cx, member)?;
             if ty != Ty::NEVER {
-                ({ raw.try_push(substitute(ty)) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                ({ raw.try_push(substitute(ty), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         let union = UnionTy::from_members(cx, &raw, alloc)?;

@@ -764,14 +764,14 @@ fn each_ancestry<'m>(
     mut visit: impl FnMut(ItemKey, bool, Option<Ancestry>, Option<ScopeView<'m>>),
 ) -> Result<(), NamesRecordError> {
     let mut excluded = guard(CapSet::<ItemKey>::new(), alloc);
-    let mut memo = { guard(Map::<(usize, usize), Option<Ancestry>>::with_capacity(record.modules().len()), alloc) };
+    let mut memo = { guard(Map::<(usize, usize), Option<Ancestry>>::with_capacity(record.modules().len(), alloc), alloc) };
     record.index_chains(|module, local, range| {
         {
             if local {
-                excluded.0.insert(module);
+                excluded.0.insert(module, alloc);
             }
             if let Some(range) = range {
-                memo.0.insert(range, None);
+                memo.0.insert(range, None, alloc);
             }
         }
     });
@@ -1905,15 +1905,15 @@ fn diff_rows(old: &[CellRow], new: &[CellRow], out: &mut GuardedVec<'_, CellDelt
     if old == new {
         return Ok(());
     }
-    let mut index = { guard(Map::<[u8; 16], Option<[u8; 16]>>::with_capacity(old.len()), alloc) };
+    let mut index = { guard(Map::<[u8; 16], Option<[u8; 16]>>::with_capacity(old.len(), alloc), alloc) };
     for &(key, digest) in old {
-        let prior = { index.0.insert(key, Some(digest)) };
+        let prior = { index.0.insert(key, Some(digest), alloc) };
         if prior.is_some() {
             return Err(CellsError::TwoUnderOneKey { key });
         }
     }
     for &(key, digest) in new {
-        let prior = { index.0.insert(key, None) };
+        let prior = { index.0.insert(key, None, alloc) };
         if prior == Some(None) {
             return Err(CellsError::TwoUnderOneKey { key });
         }
@@ -2716,10 +2716,10 @@ fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>, alloc: Alloc<'b>) -> Result
     if n == 0 {
         return Ok(GuardedVec::new_in(alloc));
     }
-    let mut order = guard(Vec::with_capacity(n), alloc);
+    let mut order = guard(Vec::with_capacity(n, alloc), alloc);
     for i in 0..n {
         let row = items.impl_at(i)?.ok_or(ItemsRecordError::Short { what: "the impl rows", at: i })?;
-        order.0.push((row.module, i));
+        order.0.push((row.module, i), alloc);
     }
     order.0.sort_unstable();
     let order = order.0.as_slice();

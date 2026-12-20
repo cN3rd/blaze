@@ -86,7 +86,7 @@ impl Guarded<'_, String> {
 impl fmt::Write for Guarded<'_, String> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { let alloc = self.1;
-            self.0.push_str(text);
+            self.0.push_str(text, alloc);
         }
         Ok(())
     }
@@ -125,7 +125,7 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Bound the initial reservation. Longer inputs grow the vector as items arrive.
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::with_capacity(capacity.min(1024)), alloc))
+        Self(guard(Vec::with_capacity(capacity.min(1024), alloc), alloc))
     }
 
     pub fn into_inner(self) -> Guarded<'a, Vec<T>> {
@@ -189,7 +189,7 @@ pub fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>)
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
             { let alloc = self.1;
-                self.0.push_str(text);
+                self.0.push_str(text, alloc);
             }
             Ok(())
         }
@@ -204,7 +204,7 @@ pub fn format_scratch<'a>(
 ) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
     {
-        format_into(&mut buffer.0, args);
+        format_into(&mut buffer.0, args, alloc);
     }
     buffer
 }

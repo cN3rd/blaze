@@ -272,7 +272,7 @@ fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>, al
     } else {
         let words = scope.chunks(16).len();
         scratch.clear();
-        scratch.resize(words, 0u128);
+        scratch.resize(words, 0u128, alloc);
         let buf = blaze_own::pod::as_bytes_slice_mut(scratch.as_mut_slice());
         buf[..scope.len()].copy_from_slice(scope);
         ScopeView::read(&buf[..scope.len()])
@@ -300,7 +300,8 @@ pub(crate) fn write<'b>(parts: &Parts<'_>, alloc: Alloc<'b>) -> Result<RecordByt
         assemble(parts, |i| {
             let m = &parts.modules[i];
             scope_export_bloom(m.key, m.scope, &mut scratch.0, alloc)
-        }, Some(&[]))
+        }, Some(&[]),
+        alloc)
     }
 }
 
@@ -310,13 +311,13 @@ pub(crate) fn write_with_blooms<'b>(parts: &Parts<'_>, blooms: &[u128], declarat
     if parts.modules.len() != blooms.len() {
         return Err(BuildError::Disagrees { table: "CrateScope modules", what: "export bloom count" });
     }
-    { assemble(parts, |i| blooms[i], declarations) }
+    { assemble(parts, |i| blooms[i], declarations, alloc) }
 }
 
 fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
     let inner = declarations.is_none();
     let declarations = declarations.unwrap_or(&[]);
-    let mut reaches = guard(Vec::from_slice(parts.reaches), alloc);
+    let mut reaches = guard(Vec::from_slice(parts.reaches, alloc), alloc);
     reaches.0.sort_unstable();
     dedup_sorted(&mut reaches.0);
     let reaches = reaches.0.as_slice();
@@ -324,11 +325,11 @@ fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declara
     let permutation = if modules.windows(2).all(|w| w[0].key < w[1].key) {
         None
     } else {
-        Some(order(modules.len(), |i| modules[i].key, "CrateScope modules")?)
+        Some(order(modules.len(), |i| modules[i].key, "CrateScope modules", alloc)?)
     };
     let module_at = |i: usize| permutation.as_ref().map_or(i, |p| p[i]);
-    let enums = order(parts.enums.len(), |i| parts.enums[i].0, "CrateScope enums")?;
-    let macros = order(parts.macros.len(), |i| parts.macros[i].0, "CrateScope macros")?;
+    let enums = order(parts.enums.len(), |i| parts.enums[i].0, "CrateScope enums", alloc)?;
+    let macros = order(parts.macros.len(), |i| parts.macros[i].0, "CrateScope macros", alloc)?;
 
     let mut strings = RecordBytes::new_in(alloc);
     let name = put(&mut strings, parts.name)?;

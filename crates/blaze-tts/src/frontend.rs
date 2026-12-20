@@ -391,16 +391,16 @@ impl UtterancePlan {
     /// Releases all owned buffers back into `alloc`.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.normalized_text.free();
-        self.phonemes.free();
-        self.frames.free();
+        self.normalized_text.free(alloc);
+        self.phonemes.free(alloc);
+        self.frames.free(alloc);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for UtterancePlan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free() }
+        { self.free(alloc) }
     }
 }
 
@@ -419,7 +419,7 @@ fn push_bounded_str(
             limit: MAX_NORMALIZED_BYTES,
         });
     }
-    out.try_push_str(s).map_err(TtsError::Allocation)
+    out.try_push_str(s, alloc).map_err(TtsError::Allocation)
 }
 
 fn push_word_sep(out: &mut CompactString, alloc: Alloc<'_>) -> Result<(), TtsError> {
@@ -478,25 +478,25 @@ fn expand_under_1000(
     if hundreds > 0 {
         let idx = u32_to_usize(hundreds).unwrap_or(0);
         if let Some(&word) = ONES.get(idx) {
-            push_word(out, word)?;
-            push_word(out, "hundred")?;
+            push_word(out, word, alloc)?;
+            push_word(out, "hundred", alloc)?;
         }
     }
     if rem >= 20 {
         let ten = u32_to_usize(rem / 10).unwrap_or(0);
         let one = u32_to_usize(rem % 10).unwrap_or(0);
         if let Some(&tw) = TENS.get(ten) {
-            push_word(out, tw)?;
+            push_word(out, tw, alloc)?;
         }
         if one > 0 {
             if let Some(&word) = ONES.get(one) {
-                push_word(out, word)?;
+                push_word(out, word, alloc)?;
             }
         }
     } else if rem > 0 {
         let idx = u32_to_usize(rem).unwrap_or(0);
         if let Some(&ow) = ONES.get(idx) {
-            push_word(out, ow)?;
+            push_word(out, ow, alloc)?;
         }
     }
     Ok(())
@@ -508,7 +508,7 @@ fn expand_u32_words(
     alloc: Alloc<'_>,
 ) -> Result<(), TtsError> {
     if n == 0 {
-        return push_word(out, "zero");
+        return push_word(out, "zero", alloc);
     }
     let billions = n / 1_000_000_000;
     let millions = (n / 1_000_000) % 1_000;
@@ -516,15 +516,15 @@ fn expand_u32_words(
     let rest = n % 1_000;
     if billions > 0 {
         expand_under_1000(billions, out, alloc)?;
-        push_word(out, "billion")?;
+        push_word(out, "billion", alloc)?;
     }
     if millions > 0 {
         expand_under_1000(millions, out, alloc)?;
-        push_word(out, "million")?;
+        push_word(out, "million", alloc)?;
     }
     if thousands > 0 {
         expand_under_1000(thousands, out, alloc)?;
-        push_word(out, "thousand")?;
+        push_word(out, "thousand", alloc)?;
     }
     if rest > 0 {
         expand_under_1000(rest, out, alloc)?;
@@ -556,7 +556,7 @@ fn expand_digit_by_digit(
         if b.is_ascii_digit() {
             let idx = usize::from(b - b'0');
             if let Some(&word) = ONES.get(idx) {
-                push_word(out, word)?;
+                push_word(out, word, alloc)?;
             }
         }
     }
@@ -584,7 +584,7 @@ fn expand_numeric_token(
     }
 
     if signless.is_some() {
-        push_word(out, "minus")?;
+        push_word(out, "minus", alloc)?;
     }
     let int_part = integer.as_bytes();
     if let Some(val) = parse_u32_ascii(int_part) {
@@ -593,13 +593,13 @@ fn expand_numeric_token(
         expand_digit_by_digit(int_part, out, alloc)?;
     }
     if let Some(frac) = fraction {
-        push_word(out, "point")?;
+        push_word(out, "point", alloc)?;
         expand_digit_by_digit(frac.as_bytes(), out, alloc)?;
     }
 
     if !suffix_str.is_empty() {
         if let Some(expanded) = expand_abbreviation(suffix_str) {
-            push_word(out, expanded)?;
+            push_word(out, expanded, alloc)?;
         } else {
             push_lowercase_word(suffix_str, out, alloc)?;
         }
@@ -698,14 +698,14 @@ pub fn normalize_text(input: &str, alloc: Alloc<'_>) -> Result<CompactString, Tt
             .and_then(|tail| tail.chars().rfind(|&c| is_clause_punct(c)));
         if !core_tok.is_empty() {
             if let Some(expanded) = expand_abbreviation(core_tok) {
-                push_word(&mut out, expanded)?;
+                push_word(&mut out, expanded, alloc)?;
             } else if expand_numeric_token(core_tok, &mut out, alloc)? {
                 // Already emitted number (and optional attached unit).
             } else if core_tok.contains('-') {
                 // Hyphenated compound word -> speak each component.
                 for part in core_tok.split('-') {
                     if let Some(exp) = expand_abbreviation(part) {
-                        push_word(&mut out, exp)?;
+                        push_word(&mut out, exp, alloc)?;
                     } else if !expand_numeric_token(part, &mut out, alloc)? {
                         push_lowercase_word(part, &mut out, alloc)?;
                     }
@@ -904,7 +904,7 @@ pub fn word_to_phonemes(
                     limit: MAX_PLANNED_PHONEMES,
                 });
             }
-            out.try_push((ph, st)).map_err(|err| TtsError::Allocation(err.why))?;
+            out.try_push((ph, st), alloc).map_err(|err| TtsError::Allocation(err.why))?;
         }
         return Ok(());
     }
@@ -923,7 +923,7 @@ pub fn word_to_phonemes(
                 limit: MAX_PLANNED_PHONEMES,
             });
         }
-        vec.try_push((ph, Stress::None)).map_err(|err| TtsError::Allocation(err.why))
+        vec.try_push((ph, Stress::None), alloc).map_err(|err| TtsError::Allocation(err.why))
     };
 
     // Detect silent final 'e' on CVCe patterns (e.g., "make", "time", "code", "tune").
@@ -1167,7 +1167,7 @@ fn push_planned(
             limit: MAX_PLANNED_PHONEMES,
         });
     }
-    planned.try_push(item).map_err(|err| TtsError::Allocation(err.why))
+    planned.try_push(item, alloc).map_err(|err| TtsError::Allocation(err.why))
 }
 
 /// Normalizes `text`, converts to phonemes, and plans `10 ms` prosody frames with natural `F0`
@@ -1364,7 +1364,8 @@ pub fn plan_utterance(
                 energy: cur.energy,
                 stress: cur.stress,
                 tone: cur.tone,
-            }).map_err(|err| TtsError::Allocation(err.why))?;
+            },
+            alloc).map_err(|err| TtsError::Allocation(err.why))?;
         }
     }
 

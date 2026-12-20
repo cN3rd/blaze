@@ -80,12 +80,12 @@ impl<'a> PackagePath<'a> {
             let len = rest.clone().fold(up.saturating_mul(3), |n, s| n.saturating_add(s.len()).saturating_add(1)).saturating_sub(1);
             let bump = alloc;
             { let alloc = bump.alloc();
-                let mut out = guard(String::with_capacity(len), alloc);
+                let mut out = guard(String::with_capacity(len, alloc), alloc);
                 for segment in core::iter::repeat("..").take(up).chain(rest.copied()) {
                     if !out.0.is_empty() {
-                        out.0.push('/');
+                        out.0.push('/', alloc);
                     }
-                    out.0.push_str(segment);
+                    out.0.push_str(segment, alloc);
                 }
                 PackagePath(bump.alloc_str(out.0.as_str()))
             }
@@ -122,7 +122,7 @@ impl<'a> PackagePath<'a> {
                         up = up.checked_add(1)?;
                     }
                 } else {
-                    { at.0.push(segment) }
+                    { at.0.push(segment, alloc) }
                 }
             }
             let mut out = GuardedString::new_in(alloc);
@@ -141,7 +141,7 @@ impl<'a> PackagePath<'a> {
             if segment == ".." {
                 at.0.pop()?;
             } else {
-                { at.0.push(segment) }
+                { at.0.push(segment, alloc) }
             }
         }
         let mut out = GuardedString::new_in(alloc);
@@ -181,7 +181,7 @@ fn segments_with_up<'p, 'b>(path: &'p str, alloc: Alloc<'b>) -> (usize, Guarded<
                     up = up.saturating_add(1);
                 }
             }
-            segment => out.0.push(segment),
+            segment => out.0.push(segment, alloc),
         }
     }
     (up, out)

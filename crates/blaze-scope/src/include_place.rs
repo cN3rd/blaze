@@ -113,7 +113,7 @@ pub fn include_place<'a>(package: &str, seen: Option<SeenRoot<'_>>, calling: &st
                     }
                 }
                 name => {
-                    segments.0.push(name);
+                    segments.0.push(name, alloc);
                 },
             }
         }

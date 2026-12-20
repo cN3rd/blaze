@@ -21,7 +21,7 @@ pub(crate) struct ListIndex<'a> {
 
 impl Drop for ListIndex<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc(); self.prev.clear_and_free(); }
+        { let alloc = self.alloc(); self.prev.clear_and_free(alloc); }
     }
 }
 
@@ -56,7 +56,7 @@ impl<'a> ListIndex<'a> {
             return Err(CheckError::Limit(Limit::Table));
         }
         self.newest.try_reserve(1).map_err(table_alloc)?;
-        ({ let alloc = self.alloc(); self.prev.try_reserve(1) }).map_err(table_alloc)
+        ({ let alloc = self.alloc(); self.prev.try_reserve(1, alloc) }).map_err(table_alloc)
     }
 
     /// Adds the next list, numbered in insertion order, under `hash`.
@@ -65,7 +65,7 @@ impl<'a> ListIndex<'a> {
         let id = crate::table_index(self.prev.len())?;
         let alloc = self.alloc();
         let head = self.newest.try_get_or_insert_with(&hash, |&key| (key, NONE)).map_err(table_alloc)?;
-        ({ self.prev.try_push(*head) }).map_err(|r| table_alloc(r.why))?;
+        ({ self.prev.try_push(*head, alloc) }).map_err(|r| table_alloc(r.why))?;
         *head = id;
         Ok(id)
     }
@@ -78,7 +78,7 @@ impl<'a> ListIndex<'a> {
         }
         self.prev.clear();
         if self.prev.capacity() > 2048 {
-            { let alloc = self.alloc(); self.prev.clear_and_free(); }
+            { let alloc = self.alloc(); self.prev.clear_and_free(alloc); }
         }
     }
 }

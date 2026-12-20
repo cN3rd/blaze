@@ -112,7 +112,7 @@ impl<'k> Effects<'k> {
         }
         let mut open = guard(Vec::<ItemKey>::new(), scratch);
         // Every definition a cycle cut is on the walk from `def`, so `def`'s answer is whole.
-        let (effect, _) = { let alloc = scratch; self.step(names, def, mac, &mut open.0) };
+        let (effect, _) = { let alloc = scratch; self.step(names, def, mac, &mut open.0, alloc) };
         self.known.insert(def, effect);
         effect
     }
@@ -136,7 +136,7 @@ impl<'k> Effects<'k> {
             return (MacroEffect::ANY, false);
         }
         let Some(root) = names.root_of(def) else { return (MacroEffect::ANY, false) };
-        self.walk(names, def, root, texts, open)
+        self.walk(names, def, root, texts, open, alloc)
     }
 
     /// The effect of a `macro_rules!` written in a body (D189, point 4: a call the body's own
@@ -145,7 +145,7 @@ impl<'k> Effects<'k> {
     /// the walk only (a key derived from the body and the rules, unique to it).
     pub fn of_local<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, rules: &'a str, scratch: Alloc<'_>) -> MacroEffect {
         let mut open = guard(Vec::new(), scratch);
-        { let alloc = scratch; self.walk(names, def, root, [rules, ""], &mut open.0).0 }
+        { let alloc = scratch; self.walk(names, def, root, [rules, ""], &mut open.0, alloc).0 }
     }
 
     /// The walk of `def`'s texts, each `$crate` call resolved from `root`: `(effect, cut)` as
@@ -154,7 +154,7 @@ impl<'k> Effects<'k> {
         if open.len() >= MAX_EFFECT_DEPTH {
             return (MacroEffect::ANY, false);
         }
-        open.push(def);
+        open.push(def, alloc);
         let mut cut = false;
         let mut callee = |segments: &[&'a str]| -> MacroEffect {
             let Some((&last, through)) = segments.split_last() else { return MacroEffect::ANY };
@@ -178,7 +178,7 @@ impl<'k> Effects<'k> {
                 return persisted;
             }
             let Some(src) = names.source(key) else { return MacroEffect::ANY };
-            let (effect, inner_cut) = self.step(names, key, src, &mut *open);
+            let (effect, inner_cut) = self.step(names, key, src, &mut *open, alloc);
             if !inner_cut || effect == MacroEffect::ANY {
                 self.known.insert(key, effect);
             }
@@ -271,8 +271,8 @@ pub fn compute_crate_effects<'a, 'b>(
     alloc: Alloc<'b>,
 ) -> GuardedVec<'b, (ItemKey, MacroEffect)> {
     {
-        let mut keys = guard(Vec::with_capacity(names.tables.macros.len()), alloc);
-        keys.0.extend_from_iter(names.tables.macros.keys().copied());
+        let mut keys = guard(Vec::with_capacity(names.tables.macros.len(), alloc), alloc);
+        keys.0.extend_from_iter(names.tables.macros.keys().copied(), alloc);
         effects_for(names, built, &mut keys.0, alloc)
     }
 }

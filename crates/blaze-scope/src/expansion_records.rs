@@ -82,15 +82,15 @@ fn zigzag_dec(v: u32) -> u32 {
 #[inline]
 fn append_delta(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) -> Result<(), blaze_own::AllocFailure> {
     if value < 128 {
-        return out.try_push(value.to_le_bytes()[0]).map_err(|err| err.why);
+        return out.try_push(value.to_le_bytes()[0], alloc).map_err(|err| err.why);
     }
     let (bytes, len) = blaze_leb128::encode_u64(u64::from(value));
     let start = out.len();
     if out.capacity() - start >= 8 {
-        out.extend_from_slice(&bytes[..8]);
+        out.extend_from_slice(&bytes[..8], alloc);
         out.truncate(start + len);
     } else {
-        out.try_extend_from_slice(&bytes[..len])?;
+        out.try_extend_from_slice(&bytes[..len], alloc)?;
     }
     Ok(())
 }
@@ -133,7 +133,7 @@ fn try_encode_col_delta(column: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> R
             return Ok(false);
         }
     }
-    out.try_extend_from_slice(head)?;
+    out.try_extend_from_slice(head, alloc)?;
     // Stream 1: d_start = start - prev_end (zigzag varint).
     let mut prev_end = 0u32;
     for chunk in rows.chunks_exact(COL_ROW) {
@@ -150,7 +150,7 @@ fn try_encode_col_delta(column: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> R
     }
     // Stream 3: tag (1 byte per token).
     for chunk in rows.chunks_exact(COL_ROW) {
-        out.try_push(u32_at(chunk, 8).to_le_bytes()[0]).map_err(|err| err.why)?;
+        out.try_push(u32_at(chunk, 8).to_le_bytes()[0], alloc).map_err(|err| err.why)?;
     }
     // Stream 4: d_value = value - prev_value (zigzag varint).
     let mut prev_val = 0u32;
@@ -474,11 +474,11 @@ impl<'s> ExpansionRecord<'s> {
         let padded = pad4(text.len());
         let additional = RECORD_HEAD.checked_add(padded).and_then(|n| n.checked_add(column.len()))
             .ok_or(ExpansionRecordsError::TooBig { what: "an expansion record", bytes: usize::MAX })?;
-        out.try_reserve(additional).map_err(|err| ExpansionRecordsError::Zstd(blaze_zstd::ZstdError::Alloc(err)))?;
-        out.extend_from_slice(&head);
-        out.extend_from_slice(text.as_bytes());
-        out.extend_from_slice(padding(text.len()));
-        out.extend_from_slice(column);
+        out.try_reserve(additional, alloc).map_err(|err| ExpansionRecordsError::Zstd(blaze_zstd::ZstdError::Alloc(err)))?;
+        out.extend_from_slice(&head, alloc);
+        out.extend_from_slice(text.as_bytes(), alloc);
+        out.extend_from_slice(padding(text.len()), alloc);
+        out.extend_from_slice(column, alloc);
         Ok(())
     }
 
@@ -500,27 +500,27 @@ impl<'s> ExpansionRecord<'s> {
             .ok_or(ExpansionRecordsError::TooBig { what: "an expansion payload", bytes: usize::MAX })?;
         if raw_len >= COMPRESS_MIN {
             raw_buf.clear();
-            raw_buf.try_reserve(raw_len).map_err(|err| ExpansionRecordsError::Zstd(blaze_zstd::ZstdError::Alloc(err)))?;
-            raw_buf.extend_from_slice(text.as_bytes());
-            raw_buf.extend_from_slice(padding(text.len()));
+            raw_buf.try_reserve(raw_len, alloc).map_err(|err| ExpansionRecordsError::Zstd(blaze_zstd::ZstdError::Alloc(err)))?;
+            raw_buf.extend_from_slice(text.as_bytes(), alloc);
+            raw_buf.extend_from_slice(padding(text.len()), alloc);
             let col_transformed = try_encode_col_delta(column, raw_buf, alloc)
                 .map_err(|err| ExpansionRecordsError::Zstd(blaze_zstd::ZstdError::Alloc(err)))?;
             if !col_transformed {
-                raw_buf.extend_from_slice(column);
+                raw_buf.extend_from_slice(column, alloc);
             }
             comp_buf.clear();
             encoder
                 .compress_to(raw_buf.as_slice(), blaze_zstd::CompressOpts::FAST, |bytes| {
-                    { comp_buf.try_extend_from_slice(bytes) }
+                    { comp_buf.try_extend_from_slice(bytes, alloc) }
                 })
                 .map_err(ExpansionRecordsError::Zstd)?;
             if comp_buf.len() < raw_len {
                 let flag = if col_transformed { FLAG_ZSTD_COL } else { FLAG_ZSTD };
                 let head = head_with_flags(text, column, flag)?;
-                out.try_reserve(RECORD_HEAD + comp_buf.len())
+                out.try_reserve(RECORD_HEAD + comp_buf.len(), alloc)
                     .map_err(|err| ExpansionRecordsError::Zstd(blaze_zstd::ZstdError::Alloc(err)))?;
-                out.extend_from_slice(&head);
-                out.extend_from_slice(comp_buf.as_slice());
+                out.extend_from_slice(&head, alloc);
+                out.extend_from_slice(comp_buf.as_slice(), alloc);
                 return Ok(());
             }
         }

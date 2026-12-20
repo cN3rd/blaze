@@ -236,12 +236,12 @@ impl SoaLenEnv {
     pub fn fresh_sym_len(&mut self, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let id = crate::table_index(self.parents.len())?;
         // Reserve the entire row before changing any column length.
-        self.parents.try_reserve(1).map_err(table_alloc)?;
-        self.min_lens.try_reserve(1).map_err(table_alloc)?;
-        self.exact_lens.try_reserve(1).map_err(table_alloc)?;
-        self.parents.try_push(id).map_err(|r| table_alloc(r.why))?;
-        self.min_lens.try_push(0).map_err(|r| table_alloc(r.why))?;
-        self.exact_lens.try_push(None).map_err(|r| table_alloc(r.why))?;
+        self.parents.try_reserve(1, alloc).map_err(table_alloc)?;
+        self.min_lens.try_reserve(1, alloc).map_err(table_alloc)?;
+        self.exact_lens.try_reserve(1, alloc).map_err(table_alloc)?;
+        self.parents.try_push(id, alloc).map_err(|r| table_alloc(r.why))?;
+        self.min_lens.try_push(0, alloc).map_err(|r| table_alloc(r.why))?;
+        self.exact_lens.try_push(None, alloc).map_err(|r| table_alloc(r.why))?;
         Ok(SymLen(id))
     }
 
@@ -299,14 +299,14 @@ impl SoaLenEnv {
         if let Some(entry) = self.containers.iter_mut().find(|(c, _)| *c == container) {
             entry.1 = sym;
         } else {
-            self.containers.try_push((container, sym)).map_err(|r| table_alloc(r.why))?;
+            self.containers.try_push((container, sym), alloc).map_err(|r| table_alloc(r.why))?;
         }
         Ok(())
     }
 
     /// Registers an independent container (`Vec`, slice, array) with a fresh [`SymLen`].
     pub fn register_container(&mut self, container: ContainerRef, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
-        self.containers.try_reserve(1).map_err(table_alloc)?;
+        self.containers.try_reserve(1, alloc).map_err(table_alloc)?;
         let sym = self.fresh_sym_len(alloc)?;
         self.bind_container_sym(container, sym, alloc)?;
         Ok(sym)
@@ -316,7 +316,7 @@ impl SoaLenEnv {
     /// (`col_a.len == col_b.len == soa.len`).
     pub fn register_soa(&mut self, soa: PatId, column_names: &[Name], alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let slots = column_names.len().checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
-        self.containers.try_reserve(slots).map_err(table_alloc)?;
+        self.containers.try_reserve(slots, alloc).map_err(table_alloc)?;
         let sym = self.fresh_sym_len(alloc)?;
         self.bind_container_sym(ContainerRef::Local(soa), sym, alloc)?;
         for &field in column_names {
@@ -329,7 +329,7 @@ impl SoaLenEnv {
     /// `layout` to a single shared [`SymLen`].
     pub fn register_soa_layout(&mut self, soa: PatId, layout: &SoaColumnLayout<'_, '_>, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let slots = layout.columns().len().checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
-        self.containers.try_reserve(slots).map_err(table_alloc)?;
+        self.containers.try_reserve(slots, alloc).map_err(table_alloc)?;
         let sym = self.fresh_sym_len(alloc)?;
         self.bind_container_sym(ContainerRef::Local(soa), sym, alloc)?;
         for col in layout.columns() {
@@ -486,7 +486,7 @@ impl SoaLenEnv {
         alloc: Alloc<'_>,
     ) -> Result<LenRefinedIdx, blaze_own::AllocFailure> {
         let refined = LenRefinedIdx::new(base, len);
-        self.narrowings.try_push(NarrowEntry { local, binding: Some((refined, origin)) }).map_err(|r| r.why)?;
+        self.narrowings.try_push(NarrowEntry { local, binding: Some((refined, origin)) }, alloc).map_err(|r| r.why)?;
         Ok(refined)
     }
 
@@ -497,7 +497,8 @@ impl SoaLenEnv {
         self.narrowings.try_push(NarrowEntry {
             local: idx_local,
             binding: Some((canonical, RefinementOrigin::ExplicitAnnotation)),
-        }).map_err(|r| table_alloc(r.why))
+        },
+        alloc).map_err(|r| table_alloc(r.why))
     }
 
     /// Enters a closure-free `for idx_local in col_root.indices()` loop scope, binding
@@ -519,7 +520,8 @@ impl SoaLenEnv {
         self.narrowings.try_push(NarrowEntry {
             local: idx_local,
             binding: Some((refined, RefinementOrigin::ForIndices)),
-        }).map_err(|r| BoundsCheckRejected::Allocation(r.why.into()))?;
+        },
+        alloc).map_err(|r| BoundsCheckRejected::Allocation(r.why.into()))?;
         Ok(ForIndicesBinding { idx_local, idx, base, scope })
     }
 
@@ -538,12 +540,13 @@ impl SoaLenEnv {
         self.narrowings.try_push(NarrowEntry {
             local: idx_local,
             binding: Some((refined, RefinementOrigin::ForIndices)),
-        }).map_err(|r| table_alloc(r.why))
+        },
+        alloc).map_err(|r| table_alloc(r.why))
     }
 
     /// Invalidates `idx_local`'s refinement within the current scope (e.g. after `idx = ...`).
     pub fn invalidate_idx(&mut self, idx_local: PatId, alloc: Alloc<'_>) -> Result<(), CheckError> {
-        self.narrowings.try_push(NarrowEntry { local: idx_local, binding: None }).map_err(|r| table_alloc(r.why))
+        self.narrowings.try_push(NarrowEntry { local: idx_local, binding: None }, alloc).map_err(|r| table_alloc(r.why))
     }
 
     /// Looks up the active [`LenRefinedIdx`] and origin for `idx_local` in the current scope.
@@ -615,7 +618,7 @@ impl SoaLenEnv {
     /// Appends a verified [`BoundsCheckElided`] witness for LIR consumption.
     #[inline]
     pub fn record_witness(&mut self, witness: BoundsCheckElided, alloc: Alloc<'_>) -> Result<(), BoundsCheckRejected> {
-        self.witnesses.try_push(witness).map_err(|r| BoundsCheckRejected::Allocation(r.why.into()))
+        self.witnesses.try_push(witness, alloc).map_err(|r| BoundsCheckRejected::Allocation(r.why.into()))
     }
 
     /// Consumes a verified Flux [`IndexBoundProof`] via [`IndexBoundProof::assume_bounds_hint`],
@@ -643,10 +646,10 @@ impl SoaLenEnv {
             origin,
         };
         // Commit both facts together. Neither vector grows once both reserves succeed.
-        self.assume_hints.try_reserve(1)?;
-        self.witnesses.try_reserve(1)?;
-        self.assume_hints.try_push((expr, hint)).map_err(|r| r.why)?;
-        self.witnesses.try_push(witness).map_err(|r| r.why)?;
+        self.assume_hints.try_reserve(1, alloc)?;
+        self.witnesses.try_reserve(1, alloc)?;
+        self.assume_hints.try_push((expr, hint), alloc).map_err(|r| r.why)?;
+        self.witnesses.try_push(witness, alloc).map_err(|r| r.why)?;
         Ok(witness)
     }
 }
@@ -889,7 +892,7 @@ impl SoaSplitBorrowCheck {
         )
         .map_err(SoaSplitBorrowError::Bounds)?;
 
-        env.witnesses.try_extend_from_slice(&[col_a, col_b])
+        env.witnesses.try_extend_from_slice(&[col_a, col_b], alloc)
             .map_err(|cause| SoaSplitBorrowError::Allocation(cause.into()))?;
         Ok(InBoundsProof {
             col_a,
@@ -927,9 +930,9 @@ impl SoaSplitBorrowCheck {
                 acc.index_local,
             )
             .map_err(SoaSplitBorrowError::Bounds)?;
-            staged.try_push(w).map_err(|r| SoaSplitBorrowError::Allocation(r.why.into()))?;
+            staged.try_push(w, alloc).map_err(|r| SoaSplitBorrowError::Allocation(r.why.into()))?;
         }
-        env.witnesses.try_extend_from_slice(&staged)
+        env.witnesses.try_extend_from_slice(&staged, alloc)
             .map_err(|cause| SoaSplitBorrowError::Allocation(cause.into()))?;
         Ok(blaze_own::LinearGuard::dismiss(staged))
     }
@@ -1221,7 +1224,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let signed = base_int.is_signed();
         let pair_count = Cast::<u32, usize>::widen(n / 2);
         let mut ranges = crate::scratch_vec::<IntInterval>(self.alloc);
-        ({ let alloc = self.alloc; ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY)) })
+        ({ let alloc = self.alloc; ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY), alloc) })
             .map_err(table_alloc)?;
         let mut i = 0u32;
         while i < n {
@@ -1236,7 +1239,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let Some(lo) = decode_pat_bound(lo_bits, bit_width, signed) else { return Ok(None) };
             let Some(hi) = decode_pat_bound(hi_bits, bit_width, signed) else { return Ok(None) };
             let Ok(interval) = IntInterval::new(lo, hi) else { return Ok(None) };
-            ({ let alloc = self.alloc; ranges.try_push(interval) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; ranges.try_push(interval, alloc) }).map_err(|r| table_alloc(r.why))?;
             i += 2;
         }
         // Non-integer patterns cannot discharge this bounds check.
@@ -1459,7 +1462,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     for i in 0..self.ty.list_len(l) {
-                        ({ let alloc = self.alloc; pending.try_push(self.ty.list_get(l, i)) }).map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; pending.try_push(self.ty.list_get(l, i), alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
                 TyView::Array(elem, len_ty) => {
@@ -1470,7 +1473,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let Ok(count) = u32::try_from(bits) else {
                         return Ok(None);
                     };
-                    ({ let alloc = self.alloc; stack.try_push(Frame::Array { count }) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; stack.try_push(Frame::Array { count }, alloc) }).map_err(|r| table_alloc(r.why))?;
                     cur = (elem, depth + 1);
                 }
                 TyView::Adt(k, args) => {
@@ -1492,7 +1495,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     for &field in fields {
-                        ({ let alloc = self.alloc; pending.try_push(self.lower(adt.types, field.ty, Lower::Args(args), Cause::Body)?) }).map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; pending.try_push(self.lower(adt.types, field.ty, Lower::Args(args), Cause::Body)?, alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
                 TyView::Str
@@ -1522,7 +1525,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 ({ let alloc = self.alloc; stack.try_push(Frame::Agg {
                     start, end: pending.len(), next: start + 1, child_depth: depth + 1,
                     offset: 0, max_align: 1, any_drop: false,
-                }) }).map_err(|r| table_alloc(r.why))?;
+                },
+                alloc) }).map_err(|r| table_alloc(r.why))?;
                 cur = (first, depth + 1);
             } else if matches!(view, TyView::Tuple(_) | TyView::Record(..) | TyView::Adt(..)) {
                 resolved = Some((0, 1, false, false));
@@ -1561,8 +1565,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let Some((size, align, is_bool, needs_drop)) = self.soa_field_layout(fty)? else {
                 return Ok(None);
             };
-            ({ let alloc = self.alloc; descs.try_push(SoaFieldDesc::new(field_id, size, align, is_bool, needs_drop)) }).map_err(|r| table_alloc(r.why))?;
-            ({ let alloc = self.alloc; info.try_push((field.name, fty)) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; descs.try_push(SoaFieldDesc::new(field_id, size, align, is_bool, needs_drop), alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; info.try_push((field.name, fty), alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         let Some(plan) = soa_plan(descs.as_slice(), self.alloc)? else {
             return Ok(None);
@@ -1592,7 +1596,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Ok(None);
             }
             for &nm in names {
-                ({ let alloc = self.alloc; names_copy.try_push(nm) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; names_copy.try_push(nm, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         let mut descs = crate::scratch_vec::<SoaFieldDesc>(self.alloc);
@@ -1608,8 +1612,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let Some((size, align, is_bool, needs_drop)) = self.soa_field_layout(fty)? else {
                 return Ok(None);
             };
-            ({ let alloc = self.alloc; descs.try_push(SoaFieldDesc::new(field_id, size, align, is_bool, needs_drop)) }).map_err(|r| table_alloc(r.why))?;
-            ({ let alloc = self.alloc; info.try_push((name, fty)) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; descs.try_push(SoaFieldDesc::new(field_id, size, align, is_bool, needs_drop), alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; info.try_push((name, fty), alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         let Some(plan) = soa_plan(descs.as_slice(), self.alloc)? else {
             return Ok(None);
@@ -1822,7 +1826,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some((plan, fields)) = self.soa_layout_for_row(row)? {
                 let mut names = crate::scratch_vec::<Name>(self.alloc);
                 for &(n, _) in fields.as_slice() {
-                    ({ let alloc = self.alloc; names.try_push(n) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; names.try_push(n, alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
                 ({ let alloc = self.alloc; self.soa_len_env.value_mut().register_soa_plan(soa_pat, &plan, names.as_slice(), alloc) })?;
             }
@@ -1852,12 +1856,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut active = crate::scratch_vec::<SoaColumnAccess>(self.alloc);
         for &(sp, owner, existing) in self.soa_let_borrows.as_slice() {
             if sp == soa_pat && (skip_owner.is_none() || owner != skip_owner) {
-                ({ let alloc = self.alloc; active.try_push(existing) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; active.try_push(existing, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         for &(sp, existing) in self.soa_stmt_borrows.as_slice() {
             if sp == soa_pat && skip_expr != Some(existing.expr) && existing.expr != acc.expr {
-                ({ let alloc = self.alloc; active.try_push(existing) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; active.try_push(existing, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         for existing in active.as_slice().iter().copied() {
@@ -2182,7 +2186,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// `if 0 <= idx && idx < c.len()`), iteratively with bounded depth (`rules/control.rs` `expr_if`).
     pub(crate) fn narrow_if_cond_for_soa(&mut self, root_cond: ExprId) -> Result<(), Stop> {
         let mut stack = crate::scratch_vec::<(ExprId, u32)>(self.alloc);
-        ({ let alloc = self.alloc; stack.try_push((root_cond, 0)) }).map_err(|r| crate::error::table_alloc(r.why))?;
+        ({ let alloc = self.alloc; stack.try_push((root_cond, 0), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
         while let Some((mut cond, depth)) = stack.pop() {
             if depth >= 8 {
                 continue;
@@ -2219,7 +2223,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
                 if !paired {
-                    ({ let alloc = self.alloc; stack.try_extend_from_slice(&[(rhs, depth + 1), (lhs, depth + 1)]) })
+                    ({ let alloc = self.alloc; stack.try_extend_from_slice(&[(rhs, depth + 1), (lhs, depth + 1)], alloc) })
                         .map_err(crate::error::table_alloc)?;
                 }
             }
@@ -2316,12 +2320,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         break;
                     };
                     let bty = self.lower_prim_to_blaze_ty(fty);
-                    ({ let alloc = self.alloc; col_specs.try_push((label, bty)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; col_specs.try_push((label, bty), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
                 target_label
             } else {
                 let elem_bty = self.lower_prim_to_blaze_ty(base_ty);
-                ({ let alloc = self.alloc; col_specs.try_push(("col", elem_bty)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; col_specs.try_push(("col", elem_bty), alloc) }).map_err(|r| table_alloc(r.why))?;
                 "col"
             };
             let Ok(layout) = SoaColumnLayout::new(

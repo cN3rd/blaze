@@ -27,19 +27,19 @@ impl DropWith<Alloc<'_>> for Graph {
 impl Graph {
     fn edge<N, E>(&mut self, from: usize, to: usize, alloc: Alloc<'_>) -> Result<(), Exit<N, E>>
 {
-        append(self.succs.get_mut(from).ok_or(Exit::LIMIT)?, to)?;
-        append(self.preds.get_mut(to).ok_or(Exit::LIMIT)?, from)
+        append(self.succs.get_mut(from).ok_or(Exit::LIMIT)?, to, alloc)?;
+        append(self.preds.get_mut(to).ok_or(Exit::LIMIT)?, from, alloc)
     }
 
     fn populate<F: EffectFacts>(&mut self, body: AirBodyView<'_>, cfg: &Reachable, alloc: Alloc<'_>) -> Step<(), F>
 {
         let n = body.blocks.len();
-        if self.succs.try_reserve(n).is_err() || self.preds.try_reserve(n).is_err() {
+        if self.succs.try_reserve(n, alloc).is_err() || self.preds.try_reserve(n, alloc).is_err() {
             return Err(Exit::LIMIT);
         }
         for _ in 0..n {
-            self.succs.push(Vec::new());
-            self.preds.push(Vec::new());
+            self.succs.push(Vec::new(), alloc);
+            self.preds.push(Vec::new(), alloc);
         }
         for (b, block) in body.blocks.iter().enumerate() {
             if !*cfg.reachable.get(b).ok_or(Exit::LIMIT)? {
@@ -47,20 +47,20 @@ impl Graph {
             }
             let rows = body.statements.get(block.stmts.range()).ok_or(Exit::LIMIT)?;
             if let Some(chosen) = *cfg.selected.get(b).ok_or(Exit::LIMIT)? {
-                self.edge(b, chosen.index())?;
+                self.edge(b, chosen.index(), alloc)?;
             } else {
                 let term = rows.last().ok_or(Exit::LIMIT)?.kind;
                 let mut status: Step<(), F> = Ok(());
                 air_stmt_succs(body.cases, term, |id, _| {
                     if status.is_ok() {
-                        status = self.edge(b, idx(id));
+                        status = self.edge(b, idx(id), alloc);
                     }
                 });
                 status?;
             }
             for row in rows {
                 if let StmtKind::Defer(to) = row.kind {
-                    self.edge(b, to.index())?;
+                    self.edge(b, to.index(), alloc)?;
                 }
             }
         }
@@ -110,7 +110,7 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
         return Ok(None);
     }
     let mut graph = guard(Graph { succs: Vec::new(), preds: Vec::new() }, alloc);
-    graph.populate::<F>(body, cfg)?;
+    graph.populate::<F>(body, cfg, alloc)?;
     let Ok(visits) = Vec::try_from_elem(Visit::Fresh, n, alloc) else { return Err(Exit::LIMIT) };
     let mut visits = guard(visits, alloc);
     let Ok(inside) = Vec::try_from_elem(false, n, alloc) else { return Err(Exit::LIMIT) };
@@ -120,7 +120,7 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
     let mut dfs = guard(Vec::<(usize, usize)>::new(), alloc);
     let mut roots = guard(Vec::new(), alloc);
     let mut nested = guard(Vec::new(), alloc);
-    append(&mut nested, 0usize)?;
+    append(&mut nested, 0usize, alloc)?;
     // Components are disjoint in each round. Bound repeated visits to a
     // nested component, leaving any deeper cycle unproved.
     const MAX_LOOP_DEPTH: usize = 32;
@@ -132,7 +132,7 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
         }
         while let Some(root) = roots.pop() {
             if matches!(visits.get(root), Some(Visit::Fresh)) {
-                append(&mut dfs, (root, 0))?;
+                append(&mut dfs, (root, 0), alloc)?;
             }
             while let Some((block, cursor)) = dfs.last_mut() {
                 let b = *block;
@@ -142,13 +142,13 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
                     // be reused because no live low-link points into that suffix.
                     let index = active.len();
                     *visit = Visit::Active { index, low: index };
-                    append(&mut active, b)?;
+                    append(&mut active, b, alloc)?;
                 }
                 let edges = graph.succs.get(b).ok_or(Exit::LIMIT)?;
                 if let Some(&to) = edges.get(*cursor) {
                     *cursor += 1;
                     match *visits.get(to).ok_or(Exit::LIMIT)? {
-                        Visit::Fresh => append(&mut dfs, (to, 0))?,
+                        Visit::Fresh => append(&mut dfs, (to, 0), alloc)?,
                         Visit::Active { index, .. } => {
                             let Visit::Active { low, .. } = visits.get_mut(b).ok_or(Exit::LIMIT)?
                                 else { return Err(Exit::LIMIT) };
@@ -177,11 +177,11 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
                     let header = graph.header(body, members, &inside);
                     let h = header.unwrap_or(b);
                     if incoming.is_empty() {
-                        if incoming.try_reserve(n).is_err() {
+                        if incoming.try_reserve(n, alloc).is_err() {
                             return Err(Exit::LIMIT);
                         }
                         for _ in 0..n {
-                            incoming.push([false; 2]);
+                            incoming.push([false; 2], alloc);
                         }
                     }
                     if depth == MAX_LOOP_DEPTH || header.is_none()
@@ -196,7 +196,7 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
                     }
                     for &m in members {
                         if m != h {
-                            append(&mut nested, m)?;
+                            append(&mut nested, m, alloc)?;
                         }
                     }
                 }

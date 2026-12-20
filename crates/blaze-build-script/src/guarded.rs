@@ -429,18 +429,18 @@ fn filtered_and_unread_owners_are_released_once() {
 
     let dropped = Cell::new(0);
     fn collect_until_missing(dropped: &Cell<usize>, inputs: &[Option<&str>], alloc: Alloc<'_>) -> Option<()> {
-        let mut rows = GuardedVec::new();
+        let mut rows = GuardedVec::new(alloc);
         for &input in inputs {
-            rows.push((GuardedString::from_str(input?), Count(dropped)));
+            rows.push((GuardedString::from_str(input?, alloc), Count(dropped)));
         }
         Some(())
     }
     { let alloc = blaze_own::testing::heap().alloc();
         assert_eq!(collect_until_missing(&dropped, &[Some("a"), Some("b"), None], alloc), None);
         assert_eq!(dropped.replace(0), 2);
-        let mut rows = GuardedVec::new();
+        let mut rows = GuardedVec::new(alloc);
         for text in ["skip", "a", "a", "b", "c"] {
-            rows.push((GuardedString::from_str(text), Count(&dropped)));
+            rows.push((GuardedString::from_str(text, alloc), Count(&dropped)));
         }
         rows.retain(|row| row.0.as_str() != "skip");
         rows.dedup_by(|later, first| later.0 == first.0);

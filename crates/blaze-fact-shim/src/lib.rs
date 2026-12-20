@@ -201,7 +201,7 @@ fn read_bounded(mut reader: impl io::Read, mut remaining: usize, mut append: imp
 
 fn read_probe(reader: impl io::Read, cap: usize, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> io::Result<()> {
     read_bounded(reader, cap, |chunk| {
-        ({ out.try_extend_from_slice(chunk) })
+        ({ out.try_extend_from_slice(chunk, alloc) })
             .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))
     })
 }
@@ -275,7 +275,7 @@ fn collect_probe_env<'s>(
                     return Err(format!("probe exceeds {MAX_RPC_ENV} environment variables"));
                 }
                 {
-                    env_pairs.try_push((name, value)).map_err(|error| error.why.to_string())?;
+                    env_pairs.try_push((name, value), alloc).map_err(|error| error.why.to_string())?;
                 }
             }
             Err(std::env::VarError::NotPresent) => {}
@@ -325,7 +325,7 @@ pub fn rpc_ask_rustc_probe<'a>(
             Err(e) => return fail(&format!("inspecting stdout: {e}")),
         };
         let mut env_refs = LinearGuard::new(CapVec::new(), |pairs| pairs.drop_with(alloc));
-        if let Err(e) = env_refs.try_extend_from_iter(env_owned.iter().map(|(k, v)| (*k, v.as_str()))) {
+        if let Err(e) = env_refs.try_extend_from_iter(env_owned.iter().map(|(k, v)| (*k, v.as_str())), alloc) {
             return fail(&format!("collecting environment references: {e}"));
         }
         if let Err(e) = fact_shim::encode_probe_rpc_request(
@@ -525,7 +525,7 @@ pub fn shim_main(heap: &Heap) -> i32 {
     for arg in std::env::args_os() {
         let Ok(arg) = arg.into_string() else { return say_refused("an argument is not UTF-8") };
         {
-            if let Err(error) = argv.try_push(arg) {
+            if let Err(error) = argv.try_push(arg, alloc) {
                 return say_refused(format_args!("collecting arguments: {}", error.why));
             }
         }
@@ -533,7 +533,7 @@ pub fn shim_main(heap: &Heap) -> i32 {
     let Some((argv0, rest)) = argv.as_slice().split_first() else { return say_refused("no argv[0]") };
     let mut args = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
     {
-        if let Err(error) = args.try_extend_from_iter(rest.iter().map(|arg| arg.as_str())) {
+        if let Err(error) = args.try_extend_from_iter(rest.iter().map(|arg| arg.as_str()), alloc) {
             return say_refused(format_args!("collecting argument references: {error}"));
         }
     }

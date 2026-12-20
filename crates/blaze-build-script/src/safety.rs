@@ -1411,7 +1411,7 @@ mod tests {
 
         for &(src, expected) in cases {
             let hits = scan(src, alloc);
-            let mut got = { Scratch::with_capacity(hits.0.len()) };
+            let mut got = { Scratch::with_capacity(hits.0.len(), alloc) };
             for h in hits.0.iter() {
                 assert!(
                     h.byte_start < h.byte_end && idx(h.byte_end) <= src.len(),
@@ -1424,7 +1424,7 @@ mod tests {
                     "non-UTF8 boundary span {:?} for source {src:?}",
                     h
                 );
-                { got.push((h.line, h.col, h.kind)) };
+                { got.push((h.line, h.col, h.kind), alloc) };
             }
             assert_eq!(got.as_slice(), expected, "source: {src:?}");
         }
@@ -1666,58 +1666,58 @@ mod tests {
             let plant_any = tape.coin("plant_forbidden");
 
             {
-                let mut file_texts = Scratch::with_capacity(untrusted_count + blessed_count);
+                let mut file_texts = Scratch::with_capacity(untrusted_count + blessed_count, alloc);
                 let mut planted_total: usize = 0;
                 let mut planted_ffi: usize = 0;
 
                 for krate_idx in 0..untrusted_count {
                     let n_files = 1 + tape.index(2, "files_in_crate");
-                    let mut texts = Scratch::with_capacity(n_files);
+                    let mut texts = Scratch::with_capacity(n_files, alloc);
                     for file_idx in 0..n_files {
                         let mut src = guard(String::new(), alloc);
                         let n_frags = 1 + tape.index(3, "safe_frags");
                         for _ in 0..n_frags {
                             let frag = *tape.pick(SAFE_FRAGMENTS, "safe_frag").unwrap_or(&SAFE_FRAGMENTS[0]);
-                            src.0.push_str(frag);
+                            src.0.push_str(frag, alloc);
                         }
                         let must_plant = plant_any && krate_idx + 1 == untrusted_count && file_idx + 1 == n_files && planted_total == 0;
                         if must_plant || (plant_any && tape.coin("plant_here")) {
                             let (kind, snippet) = *tape
                                 .pick(FORBIDDEN_SNIPPETS, "forbidden_snippet")
                                 .unwrap_or(&FORBIDDEN_SNIPPETS[0]);
-                            src.0.push_str(snippet);
+                            src.0.push_str(snippet, alloc);
                             planted_total += 1;
                             if kind.is_native_ffi() {
                                 planted_ffi += 1;
                             }
                         }
-                        texts.push(src);
+                        texts.push(src, alloc);
                     }
-                    file_texts.push(texts);
+                    file_texts.push(texts, alloc);
                 }
 
                 // Blessed crates (indices >= untrusted_count) contain unsafe/FFI constructs that MUST be ignored.
                 for _ in 0..blessed_count {
-                    let mut texts = Scratch::with_capacity(1);
+                    let mut texts = Scratch::with_capacity(1, alloc);
                     let mut src = guard(String::new(), alloc);
                     for &(_, snippet) in FORBIDDEN_SNIPPETS {
-                        src.0.push_str(snippet);
+                        src.0.push_str(snippet, alloc);
                     }
-                    texts.push(src);
-                    file_texts.push(texts);
+                    texts.push(src, alloc);
+                    file_texts.push(texts, alloc);
                 }
 
-                let mut file_vecs = Scratch::with_capacity(file_texts.len());
+                let mut file_vecs = Scratch::with_capacity(file_texts.len(), alloc);
                 for texts in file_texts.iter() {
-                    let mut files = Scratch::with_capacity(texts.len());
+                    let mut files = Scratch::with_capacity(texts.len(), alloc);
                     for (i, text) in texts.iter().enumerate() {
                         let path = if i == 0 { "src/lib.rs" } else { "src/extra.rs" };
-                        files.push(ClosureFile { path, source: text.0.as_str() });
+                        files.push(ClosureFile { path, source: text.0.as_str() }, alloc);
                     }
-                    file_vecs.push(files);
+                    file_vecs.push(files, alloc);
                 }
 
-                let mut crates = Scratch::with_capacity(file_vecs.len());
+                let mut crates = Scratch::with_capacity(file_vecs.len(), alloc);
                 for (idx, files) in file_vecs.iter().enumerate() {
                     let (pkg, crate_name) = if idx < untrusted_count {
                         (PKG_NAMES[idx], PKG_NAMES[idx])
@@ -1729,7 +1729,8 @@ mod tests {
                         version: "0.1.0",
                         crate_name,
                         files: files.as_slice(),
-                    });
+                    },
+                    alloc);
                 }
 
                 let input = ClosureSafetyInput {

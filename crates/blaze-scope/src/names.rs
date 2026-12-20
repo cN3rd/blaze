@@ -452,7 +452,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
     // caller ancestor shared by every importer. A hop can only increase it.
     let mut positions = guard(Map::new(), alloc);
     for (i, &key) in chain.iter().enumerate() {
-        positions.0.insert(key, i);
+        positions.0.insert(key, i, alloc);
     }
     let admits = |cut: usize, vis: Visibility| match vis {
         Visibility::Public => true,
@@ -504,7 +504,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                 while let Some(i) = buckets[cut] {
                     let (m, next) = pending[i];
                     buckets[cut] = next;
-                    if seen.0.insert(m, spelling) == Some(spelling) {
+                    if seen.0.insert(m, spelling, alloc) == Some(spelling) {
                         continue;
                     }
                     if seen.0.len() > blaze_surface::MAX_REACHED {
@@ -546,11 +546,11 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                                     if let Some(owner) = blockers.0.get_mut(&name) {
                                         *owner = None;
                                     } else {
-                                        blockers.0.insert(name, Some(m));
+                                        blockers.0.insert(name, Some(m), alloc);
                                     }
                                 }
                                 if imports || value.is_some() {
-                                    bindings.0.insert((m, name), value);
+                                    bindings.0.insert((m, name), value, alloc);
                                 }
                             });
                             let floor = if !imports || m == caller || cut == chain.len() {
@@ -567,7 +567,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                                 }
                             }
                             let route = (floor, begin, edges.len());
-                            routes.0.insert(m, route);
+                            routes.0.insert(m, route, alloc);
                             route
                         }
                     };

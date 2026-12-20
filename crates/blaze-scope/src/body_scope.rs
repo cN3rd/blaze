@@ -211,7 +211,7 @@ pub fn reads_digest_from_records(
         h.update(&m.0.0).update(&[u8::from(names.anonymous(*m))]);
         match names.scope(*m) {
             Some(view) => {
-                let scope = { guard(ScopeBuilder::from(&view), alloc) };
+                let scope = { guard(ScopeBuilder::from(&view, alloc), alloc) };
                 let bytes = scope.0.write(alloc)?;
                 h.update(&[1]).update(&count(bytes.len())).update(&bytes);
             }
@@ -404,7 +404,7 @@ fn finish_body<'a>(
         BodyHost::Records(records, _) => records.names.key(),
     };
     // The ordinals: the body's written blocks in text order, as crate::blocks numbers them.
-    let nested = { blaze_zir::nested::scan(text) };
+    let nested = { blaze_zir::nested::scan(text, alloc) };
     let ordinals = {
         block_ordinals(krate, at, &nested, alloc)
     };
@@ -497,15 +497,15 @@ fn block_ordinals<'a>(
     alloc: Alloc<'a>,
 ) -> Guarded<'a, Vec<(ItemKey, u32)>> {
     let keys = crate::blocks::block_modules(krate, body, nested, alloc);
-    let mut ordinals = guard(Vec::with_capacity(keys.len()), alloc);
+    let mut ordinals = guard(Vec::with_capacity(keys.len(), alloc), alloc);
     for &key in keys.iter().flatten() {
         // The writer refuses the reserved value instead of aliasing a smaller ordinal.
         let ordinal = u32::try_from(ordinals.0.len()).unwrap_or(u32::MAX);
-        ordinals.0.push((key, ordinal));
+        ordinals.0.push((key, ordinal), alloc);
     }
     if !nested.head_calls.is_empty() {
         let ordinal = u32::try_from(ordinals.0.len()).unwrap_or(u32::MAX);
-        ordinals.0.push((crate::blocks::head_call_module(krate, body), ordinal));
+        ordinals.0.push((crate::blocks::head_call_module(krate, body), ordinal), alloc);
     }
     ordinals.0.sort_unstable();
     ordinals

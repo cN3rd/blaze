@@ -817,9 +817,9 @@ impl PatternDomainCheck {
             // The generic interface has no intersection operation. Both complete
             // coverage of the arm and exhaustion of the universe prove shadowing.
             if D::missing_witness(&arm, &arms).is_none() || D::missing_witness(&universe, &arms).is_none() {
-                dead_arms.try_push(i).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
+                dead_arms.try_push(i, alloc).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
             }
-            arms.try_push(arm).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
+            arms.try_push(arm, alloc).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
         }
         let missing_witness = D::missing_witness(&universe, &arms);
         let exhaustive = missing_witness.is_none();
@@ -845,7 +845,7 @@ impl PatternDomainCheck {
             let proofs = crate::zir::Guarded::new(extract_impl_proofs(view, impl_item, alloc), alloc);
             let mut methods = crate::scratch_vec::<ProofMethod<'_>>(alloc);
             for method in proof_methods(view, impl_item, ItemKind::Impl) {
-                methods.try_push(method).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
+                methods.try_push(method, alloc).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
             }
             for (name, required) in laws.as_slice().iter().map(|law| (law.name, None))
                 .chain(proof_methods(view, trait_item, ItemKind::Trait).map(|law| (law.name, Some(law))))
@@ -870,10 +870,10 @@ impl PatternDomainCheck {
                     (None, Some(_)) | (Some(_), None) => false,
                 });
                 if let Some((_, kind)) = compatible {
-                    discharged.try_push(DischargedLaw { law_name, kind })
+                    discharged.try_push(DischargedLaw { law_name, kind }, alloc)
                         .map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
                 } else {
-                    missing_laws.try_push(law_name).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
+                    missing_laws.try_push(law_name, alloc).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
                 }
             }
         }
@@ -981,9 +981,9 @@ where
             lo <= hi && gap(Interval { lo, hi }, &covered).is_some()
         }));
         if !live {
-            dead.try_push(i).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
+            dead.try_push(i, alloc).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
         } else {
-            covered.try_extend_from_slice(arm).map_err(|cause| DomainCheckError::Allocation(cause.into()))?;
+            covered.try_extend_from_slice(arm, alloc).map_err(|cause| DomainCheckError::Allocation(cause.into()))?;
             covered.as_mut_slice().sort_unstable();
             // Emit each merged interval when the next disjoint one starts.
             let mut pending: Option<Interval<T>> = None;
@@ -1000,7 +1000,7 @@ where
                 true
             });
             if let Some(last) = pending {
-                covered.try_push(last)
+                covered.try_push(last, alloc)
                     .map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
             }
         }

@@ -148,7 +148,7 @@ impl<'a> FactCache<'a> {
             let terms = args.start.checked_add(args.len)
                 .and_then(|end| self.lists.get(crate::u32_to_usize(args.start)..crate::u32_to_usize(end)))
                 .ok_or(CheckError::Malformed(Malformed::NoRecord(q)))?;
-            { let alloc = self.alloc; subst.try_extend_from_slice(terms).map_err(crate::error::table_alloc)?; }
+            { let alloc = self.alloc; subst.try_extend_from_slice(terms, alloc).map_err(crate::error::table_alloc)?; }
             let c = Conv { q, tab: INSTANCE_TAB, t: t.types };
             put.clear();
             // A failed substitution must not leave arguments in the next instance's memo.
@@ -287,9 +287,9 @@ impl<'a> FactCache<'a> {
         let items = c.t.list(l)?;
         let mut terms = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            terms.try_reserve_exact(items.len().min(INITIAL_ARGS)).map_err(crate::error::table_alloc)?;
+            terms.try_reserve_exact(items.len().min(INITIAL_ARGS), alloc).map_err(crate::error::table_alloc)?;
             for &p in items {
-                terms.try_push(self.instance_ty(c, p, subst, put, site)?).map_err(|r| crate::error::table_alloc(r.why))?;
+                terms.try_push(self.instance_ty(c, p, subst, put, site)?, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         let start = table_index(self.lists.len())?;
@@ -310,7 +310,7 @@ impl<'a> FactCache<'a> {
         site: crate::error::ParamSite,
     ) -> Result<STy, Stop> {
         self.work.value_mut().clear();
-        { let alloc = self.alloc; self.work.value_mut().try_push((root.0, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
+        { let alloc = self.alloc; self.work.value_mut().try_push((root.0, false), alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
         while let Some((n, expanded)) = self.work.value_mut().pop() {
             if self.memo.contains_key(&(c.tab, n)) {
                 continue;
@@ -320,26 +320,26 @@ impl<'a> FactCache<'a> {
                 let Some(&s) = subst.get(crate::u32_to_usize(i)) else {
                     return Err(CheckError::Malformed(Malformed::Param { index: i, args: table_index(subst.len())?, site }).into());
                 };
-                { let alloc = self.alloc; put.try_push(n).map_err(|r| crate::error::table_alloc(r.why))?; }
+                { let alloc = self.alloc; put.try_push(n, alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
                 self.memo.insert((c.tab, n), s);
                 continue;
             }
             if !expanded {
-                { let alloc = self.alloc; self.work.value_mut().try_push((n, true)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                { let alloc = self.alloc; self.work.value_mut().try_push((n, true), alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
                 self.kids.value_mut().clear();
                 { let alloc = self.alloc; crate::portable::node_children(c.t, node, self.kids.value_mut(), alloc)?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());
                     }
-                    { let alloc = self.alloc; self.work.value_mut().try_push((ch, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    { let alloc = self.alloc; self.work.value_mut().try_push((ch, false), alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
                 }
                 continue;
             }
             let k = self.convert(c, PTy(n), node)?;
             let s = STy(table_index(self.nodes.len())?);
             self.nodes.try_push(k).map_err(|r| crate::error::table_alloc(r.why))?;
-            { let alloc = self.alloc; put.try_push(n).map_err(|r| crate::error::table_alloc(r.why))?; }
+            { let alloc = self.alloc; put.try_push(n, alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
             self.memo.insert((c.tab, n), s);
         }
         self.memo.get(&(c.tab, root.0)).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }).into())

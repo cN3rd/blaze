@@ -389,20 +389,20 @@ fn facts_compiler_identity() {
 fn facts_subjects() {
     { let alloc = blaze_own::testing::heap().alloc();
         let pkg: &[&str] = &["--modversion", "libusb-1.0"];
-        assert_eq!(subject(&Fact::PkgConfig { args: pkg }).as_str(), "pkg-config\n--modversion\nlibusb-1.0");
-        assert_eq!(subject(&Fact::PkgConfig { args: &[] }).as_str(), "pkg-config");
+        assert_eq!(subject(&Fact::PkgConfig { args: pkg }, alloc).as_str(), "pkg-config\n--modversion\nlibusb-1.0");
+        assert_eq!(subject(&Fact::PkgConfig { args: &[] }, alloc).as_str(), "pkg-config");
         assert_eq!(
-            subject(&Fact::PkgConfig { args: &["--libs", "glib-2.0 >= 2.56"] }).as_str(),
+            subject(&Fact::PkgConfig { args: &["--libs", "glib-2.0 >= 2.56"] }, alloc).as_str(),
             "pkg-config\n--libs\nglib-2.0 >= 2.56"
         );
-        assert_eq!(subject(&Fact::SwVers { args: &["-productVersion"] }).as_str(), "sw_vers\n-productVersion");
-        assert_eq!(subject(&Fact::CompilerVersion { program: "/usr/bin/clang", arg: "--version" }).as_str(), "cc-version\nclang\n--version");
+        assert_eq!(subject(&Fact::SwVers { args: &["-productVersion"] }, alloc).as_str(), "sw_vers\n-productVersion");
+        assert_eq!(subject(&Fact::CompilerVersion { program: "/usr/bin/clang", arg: "--version" }, alloc).as_str(), "cc-version\nclang\n--version");
         assert_eq!(
-            subject(&Fact::RustcPrintTargetFeatures { target: Some("aarch64-unknown-linux-gnu") }).as_str(),
+            subject(&Fact::RustcPrintTargetFeatures { target: Some("aarch64-unknown-linux-gnu") }, alloc).as_str(),
             "rustc\n--print\ntarget-features\n--target\naarch64-unknown-linux-gnu"
         );
         assert_eq!(
-            subject(&Fact::RustcPrintTargetFeatures { target: None }).as_str(),
+            subject(&Fact::RustcPrintTargetFeatures { target: None }, alloc).as_str(),
             "rustc\n--print\ntarget-features"
         );
     }

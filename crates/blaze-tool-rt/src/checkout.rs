@@ -43,9 +43,9 @@ pub fn checkout<A: Allocator>(raw: Option<&str>, alloc: A) -> Result<Checkout, P
     { let alloc = erased.handle();
         for part in raw.split('/').filter(|part| !part.is_empty() && *part != ".") {
             if !canonical.is_empty() {
-                canonical.0.push('/');
+                canonical.0.push('/', alloc);
             }
-            canonical.0.push_str(part);
+            canonical.0.push_str(part, alloc);
         }
     }
     if canonical.is_empty() {
@@ -96,9 +96,9 @@ pub fn file_location(cx: &Cx, fs: &Fs, raw: &str, alloc: Alloc<'_>) -> Result<(D
             remaining = remaining.checked_sub(1)
                 .ok_or(CliError::Usage("file path exceeds 128 components"))?;
             if !normalized.is_empty() {
-                normalized.0.push('/');
+                normalized.0.push('/', alloc);
             }
-            normalized.0.push_str(part);
+            normalized.0.push_str(part, alloc);
         }
         normalized
     };
@@ -145,7 +145,7 @@ pub fn walk_confined<E>(
     let mut folders = limits.folders.checked_sub(1).ok_or(Limit("checkout folder limit exceeded"))?;
     let mut remaining = limits.entries;
     let erased = Erased::new(frame);
-    let mut pending = { let alloc = erased.handle(); Scratch::new() };
+    let mut pending = { let alloc = erased.handle(); Scratch::new(alloc) };
     let base = dir.name().name().map(|base| checked_path(base.as_str()))
         .transpose().map_err(WalkFailure::Path)?;
     let start = start.map(|path| checked_path(path.as_str())).transpose().map_err(WalkFailure::Path)?;
@@ -190,7 +190,7 @@ pub fn walk_confined<E>(
                 }
                 folders = folders.checked_sub(1).ok_or(Limit("checkout folder limit exceeded"))?;
                 { let alloc = erased.handle();
-                    pending.try_push((Some(path), depth + 1)).map_err(|error| match error.why {
+                    pending.try_push((Some(path), depth + 1), alloc).map_err(|error| match error.why {
                         AllocFailure::CapacityOverflow { .. } => Limit("checkout pending folder count overflowed"),
                         AllocFailure::Refused { .. } => Limit("checkout walk exhausted its frame"),
                     })?;

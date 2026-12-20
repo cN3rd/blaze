@@ -127,7 +127,7 @@ fn push_linear<'a, T: blaze_own::DropWith<Alloc<'a>>>(
     #[blaze::consumes] row: T,
     alloc: Alloc<'a>,
 ) -> Result<(), CheckError> {
-    ({ rows.try_push(row) }).map_err(|r| {
+    ({ rows.try_push(row, alloc) }).map_err(|r| {
         r.value.drop_with(alloc);
         error::table_alloc(r.why)
     })
@@ -524,7 +524,7 @@ pub fn check_with_extras<'a, W: World, C: TypeCtx>(
 ) -> Result<(Outcome<'a>, CheckExtrasReport), CheckError> {
     use blaze_own::LinearGuard;
     let mut sorted = scratch_vec::<CallArgSpec>(alloc);
-    ({ sorted.try_extend_from_slice(extras.named_specs.unwrap_or_default()) }).map_err(error::table_alloc)?;
+    ({ sorted.try_extend_from_slice(extras.named_specs.unwrap_or_default(), alloc) }).map_err(error::table_alloc)?;
     sorted.sort_unstable_by_key(|spec| spec.expr.0);
     let mut previous = None;
     for spec in sorted.iter() {
@@ -698,7 +698,7 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
             // The caller guards the buffers across writeback, which may still
             // suspend the check or reject a malformed type handle.
             if let Some(report) = report {
-                ({ report.bindings.try_reserve_exact(m.bindings.0.len()) })
+                ({ report.bindings.try_reserve_exact(m.bindings.0.len(), alloc) })
                     .map_err(error::table_alloc)?;
                 while let Some((call, plan)) = m.bindings.value_mut().0.pop() {
                     push_linear(&mut report.bindings, CallArgBinding { call, plan }, alloc)?;

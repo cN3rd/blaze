@@ -74,7 +74,7 @@ pub fn answer<N: Name, R: Records<N>>(
     let own = match records.held(read.module()) {
         Held::Scope { scope, krate, chain } => match read {
             Read::Name { ns, name, .. } => Own::Name(NameAnswer::from(scope.get(ns, name))),
-            Read::Globs { module } => { globs(scope.globs(), krate, chain, module) },
+            Read::Globs { module } => { globs(scope.globs(), krate, chain, module, alloc) },
             Read::TextualEntry { .. } | Read::TextualOut { .. } => Own::Digest(textual_digest(scope.textual(), alloc)),
         },
         Held::Variants { variants, krate } => match read {
@@ -90,7 +90,7 @@ pub fn answer<N: Name, R: Records<N>>(
 fn empty<N: Name>(read: Read<N>, krate: CrateItemKey, chain: Option<&[ItemKey]>, alloc: Alloc<'_>) -> Own {
     match read {
         Read::Name { .. } => Own::Name(NameAnswer::Absent),
-        Read::Globs { module } => { globs(Globs::of(&[]), krate, chain, module) },
+        Read::Globs { module } => { globs(Globs::of(&[]), krate, chain, module, alloc) },
         Read::TextualEntry { .. } | Read::TextualOut { .. } => Own::Digest(textual_digest::<N>(&[], alloc)),
     }
 }
@@ -98,7 +98,7 @@ fn empty<N: Name>(read: Read<N>, krate: CrateItemKey, chain: Option<&[ItemKey]>,
 /// A `Globs` answer's digest covers the edges, crate and chain to the crate root.
 fn globs(edges: Globs<'_>, krate: CrateItemKey, chain: Option<&[ItemKey]>, module: ItemKey, alloc: Alloc<'_>) -> Own {
     let mut edges_buf = guard(Vec::new(), alloc);
-    edges_buf.0.extend_from_iter(edges.iter());
+    edges_buf.0.extend_from_iter(edges.iter(), alloc);
     Own::Digest(globs_digest(&edges_buf.0, krate, chain.unwrap_or(&[module]), alloc))
 }
 

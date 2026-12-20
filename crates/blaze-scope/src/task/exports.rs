@@ -33,11 +33,11 @@ pub fn publish_expanded_exports<'a>(
     let mut storage = guard(Vec::<(&'a str, ItemKey, MacroShapes, u16)>::new(), alloc);
     let written = &mut storage.0;
     for r in done.values() {
-        written.extend_from_iter(r.scope.0.macro_exports.iter().map(|d| (d.name, d.def, d.shapes, d.expansion)));
+        written.extend_from_iter(r.scope.0.macro_exports.iter().map(|d| (d.name, d.def, d.shapes, d.expansion)), alloc);
     }
     // A made module's own text is inside the expansion that wrote its `mod` item: expansion 1,
     // macro-expanded as far as shadowing goes.
-    written.extend_from_iter(in_made.iter().map(|&(name, def, shapes)| (name, def, shapes, 1)));
+    written.extend_from_iter(in_made.iter().map(|&(name, def, shapes)| (name, def, shapes, 1)), alloc);
     let mut twice: GuardedVec<'a, &'a str> = GuardedVec::new_in(alloc);
     if written.is_empty() {
         return twice;
@@ -49,8 +49,8 @@ pub fn publish_expanded_exports<'a>(
     let scope = &mut resolved.scope.0;
     // Merge both sorted lists in one pass. An existing binding wins over every expansion,
     // otherwise only the first expansion for the name wins.
-    let mut bindings = { let alloc = scope_alloc; Vec::with_capacity(scope.bindings.len() + written.len()) };
-    let mut exports = Vec::with_capacity(crate_root.macro_exports.len() + written.len());
+    let mut bindings = { let alloc = scope_alloc; Vec::with_capacity(scope.bindings.len() + written.len(), alloc) };
+    let mut exports = Vec::with_capacity(crate_root.macro_exports.len() + written.len(), alloc);
     let mut pending = scope.bindings.as_slice();
     let mut pending_exports = crate_root.macro_exports.as_slice();
     let mut last: Option<&'a str> = None;
@@ -60,7 +60,7 @@ pub fn publish_expanded_exports<'a>(
             if (entry.ns, entry.name) >= key {
                 break;
             }
-            { let alloc = scope_alloc; bindings.push(*entry); }
+            { let alloc = scope_alloc; bindings.push(*entry, alloc); }
             pending = rest;
         }
         let again = last == Some(name) || pending.first().map_or(false, |entry| (entry.ns, entry.name) == key);
@@ -76,19 +76,19 @@ pub fn publish_expanded_exports<'a>(
             expansion,
             state: BindingState::Determined,
         };
-        { let alloc = scope_alloc; bindings.push(ScopeEntry { ns: Namespace::Macros, name, binding }); }
+        { let alloc = scope_alloc; bindings.push(ScopeEntry { ns: Namespace::Macros, name, binding }, alloc); }
         // Preserve lower-bound insertion even if an export has no matching root binding.
         while let Some((entry, rest)) = pending_exports.split_first() {
             if entry.0 >= name {
                 break;
             }
-            exports.push(*entry);
+            exports.push(*entry, alloc);
             pending_exports = rest;
         }
-        exports.push((name, def, shapes));
+        exports.push((name, def, shapes), alloc);
     }
-    { let alloc = scope_alloc; bindings.extend_from_slice(pending); }
-    exports.extend_from_slice(pending_exports);
+    { let alloc = scope_alloc; bindings.extend_from_slice(pending, alloc); }
+    exports.extend_from_slice(pending_exports, alloc);
     replace_linear(&mut scope.bindings, bindings).drop_with(scope_alloc);
     replace_linear(&mut crate_root.macro_exports, exports).drop_with(alloc);
     twice

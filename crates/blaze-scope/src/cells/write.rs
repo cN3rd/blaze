@@ -70,13 +70,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         }
         let mut unknown = 0u32;
         let bindings = &mut out.bindings;
-        bindings.reserve_exact(md.explicit.len() + md.named.len());
+        bindings.reserve_exact(md.explicit.len() + md.named.len(), alloc);
         for (&(ns, name), &(def, vis, origin, frag)) in md.explicit.iter() {
             if self.published_later(origin, frag) {
                 continue;
             }
             let binding = Binding { def, vis, origin, expansion: self.depth_u16(frag), state: BindingState::Determined };
-            bindings.push(ScopeEntry { ns, name, binding });
+            bindings.push(ScopeEntry { ns, name, binding }, alloc);
         }
         for (&name, imports) in md.named.iter() {
             let mut bound: [Option<Binding>; 3] = [None; 3];
@@ -100,13 +100,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 // `Duplicate` error, not a binding.
                 let Some(binding) = bound[ns_at(ns)] else { continue };
                 if !md.explicit.contains_key(&(ns, name)) {
-                    bindings.push(ScopeEntry { ns, name, binding });
+                    bindings.push(ScopeEntry { ns, name, binding }, alloc);
                 }
             }
         }
         bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         let globs = &mut out.globs;
-        globs.reserve_exact(md.edges.len());
+        globs.reserve_exact(md.edges.len(), alloc);
         let mut by_source: HashMap<ItemKey, usize, Alloc<'_>> = HashMap::with_capacity_in(md.edges.len(), self.alloc);
         for &j in md.glob_items.iter() {
             let it = &self.items[idx(j)];
@@ -122,7 +122,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             let expansion = self.depth_u16(it.at);
             let i = *by_source.entry(source).or_insert(globs.len());
             if i == globs.len() {
-                globs.push(GlobEdge { source: Def { key: source, kind }, vis, expansion });
+                globs.push(GlobEdge { source: Def { key: source, kind }, vis, expansion }, alloc);
             } else {
                 let e = &mut globs[i];
                 e.vis = self.wider(e.vis, vis, m);
@@ -223,13 +223,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     pub(crate) fn scope<'o>(&self, ix: &WriteIndex<'_, N>, module: ItemKey, alloc: Alloc<'o>) -> Option<(Guarded<'o, ScopeBuilder<'o, N>>, u32)> {
         let mut storage = guard(ScopeBuilder::<N>::new(module), alloc);
         let out = &mut storage.0;
-        let (m, mut unknown) = self.written(out)?;
+        let (m, mut unknown) = self.written(out, alloc)?;
         // The non-glob bindings met so far in tree order: a second target is `Duplicate`.
         let mut seen: ABTreeMap<'_, (Namespace, N), Def> = ABTreeMap::new_in(self.alloc);
         let mut bind = |ns: Namespace, name: N, def: Def, scope: &mut ScopeBuilder<'_, N>| {
             let first = *seen.entry((ns, name)).or_insert(def);
             if first != def {
-                scope.errors.push(ScopeError::Duplicate { ns, name, first, second: def });
+                scope.errors.push(ScopeError::Duplicate { ns, name, first, second: def }, alloc);
             }
         };
         let path = |i: ItemId| {
@@ -238,7 +238,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         };
         if let Some(rows) = ix.diagnostics.get(&m) {
             for &name in rows.bad_extern.iter() {
-                out.errors.push(ScopeError::ExternCrate { name });
+                out.errors.push(ScopeError::ExternCrate { name }, alloc);
             }
             self.vis_errors(&rows.bad_vis, &ix.call, out, alloc);
         }
@@ -276,14 +276,14 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 // read an ambiguous first segment, so the failure says nothing (r6e, D56).
                 let early = self.r6.get(&i).copied();
                 if let Some(e) = early {
-                    out.errors.push(e.error(Site::Import(site), path(i)));
+                    out.errors.push(e.error(Site::Import(site), path(i)), alloc);
                 }
                 match it.outcome {
                     Some(Outcome::Failed(_)) if early.is_some() => {}
-                    Some(Outcome::Failed(why)) => out.errors.push(ScopeError::Import { site, path: path(i), segment: it.seg, why }),
+                    Some(Outcome::Failed(why)) => out.errors.push(ScopeError::Import { site, path: path(i), segment: it.seg, why }, alloc),
                     Some(Outcome::Named(b)) if b.iter().all(Option::is_none) => {
                         let last = u32::try_from(it.segments.len().saturating_sub(1)).ok()?;
-                        out.errors.push(ScopeError::Import { site, path: path(i), segment: last, why: Unresolved::NotFound });
+                        out.errors.push(ScopeError::Import { site, path: path(i), segment: last, why: Unresolved::NotFound }, alloc);
                     }
                     Some(Outcome::Named(b)) => {
                         // E0364/E0365 (the Reference, `items.use.visibility`): a `use` re-exports
@@ -300,13 +300,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                             }
                             if vis != it.vis && self.plant != CellPlant::NoWiderReexport {
                                 if let Some(name) = leaf {
-                                    out.errors.push(ScopeError::WiderReexport { site, ns, name, def });
+                                    out.errors.push(ScopeError::WiderReexport { site, ns, name, def }, alloc);
                                 }
                             }
                         }
                         if it.binds.is_none() {
                             if let Some((def, vis)) = b[ns_at(Namespace::Types)].filter(|(def, _)| def.kind == DefKind::Trait) {
-                                out.traits.push(AnonImport { site, def, vis });
+                                out.traits.push(AnonImport { site, def, vis }, alloc);
                             }
                         }
                     }
@@ -317,7 +317,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 // GlobVsExpanded at the use's first segment (`Cells::validate_expanded`).
                 for ns in NAMESPACES {
                     if let Some(&(name, first, second)) = self.glob_vs_expanded.get(&(i, ns)) {
-                        out.errors.push(ScopeError::Ambiguous { site: Site::Import(site), ns, name, kind: AmbiguityKind::GlobVsExpanded, first, second });
+                        out.errors.push(ScopeError::Ambiguous { site: Site::Import(site), ns, name, kind: AmbiguityKind::GlobVsExpanded, first, second }, alloc);
                     }
                 }
                 continue;
@@ -328,12 +328,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 Slot::Rules(name, def, export) => {
                     let DefKind::Macro(shapes) = def.kind else { continue };
                     let d = TextualDef { name, def: def.key, expansion: self.depth_u16(f), shapes };
-                    out.textual.push(d);
+                    out.textual.push(d, alloc);
                     if own && export && d.expansion > 0 {
                         if self.plant == CellPlant::ExportsByExpansionTime {
                             by_frag.push((f, by_frag.len(), d));
                         } else {
-                            out.macro_exports.push(d);
+                            out.macro_exports.push(d, alloc);
                         }
                     }
                 }
@@ -343,7 +343,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         let Ok(len) = u32::try_from(out.textual.len()) else {
                             return Some((storage, u32::MAX));
                         };
-                        out.marks.push(TextualMark { child: c.key, len });
+                        out.marks.push(TextualMark { child: c.key, len }, alloc);
                     }
                     if macro_use && !c.foreign && !c.unread && c.text != FragId::MAX {
                         stack.push((c.text, 0, 0, false));
@@ -351,7 +351,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         // A `#[macro_use]` child outside a one-group solve's members: its
                         // flattened sequence as its record holds it; none held is unknown here.
                         match self.recorded_textual.get(&child) {
-                            Some(r) => out.textual.extend_from_slice(&r.defs),
+                            Some(r) => out.textual.extend_from_slice(&r.defs, alloc),
                             None => unknown = unknown.saturating_add(1),
                         }
                     }
@@ -360,17 +360,17 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     let it = &self.items[idx(c)];
                     if own && it.deep {
                         if let Some(at) = it.call {
-                            out.errors.push(ScopeError::RecursionLimit { call: at.key });
+                            out.errors.push(ScopeError::RecursionLimit { call: at.key }, alloc);
                         }
                     } else if own {
                         // R6 for a macro call's first segment.
                         if let (Some(e), Some(at)) = (self.r6.get(&c), it.call) {
-                            out.errors.push(e.error(Site::Call(at.key), path(c)));
+                            out.errors.push(e.error(Site::Call(at.key), path(c)), alloc);
                         }
                         match it.outcome {
                             Some(Outcome::Failed(why)) => {
                                 if let Some(at) = it.call {
-                                    out.errors.push(ScopeError::Macro { call: at.key, path: path(c), segment: it.seg, why });
+                                    out.errors.push(ScopeError::Macro { call: at.key, path: path(c), segment: it.seg, why }, alloc);
                                 }
                             }
                             Some(Outcome::Outside) | None => unknown = unknown.saturating_add(1),
@@ -380,7 +380,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         if let Some(at) = it.call {
                             for ns in NAMESPACES {
                                 if let Some(&(name, first, second)) = self.glob_vs_expanded.get(&(c, ns)) {
-                                    out.errors.push(ScopeError::Ambiguous { site: Site::Call(at.key), ns, name, kind: AmbiguityKind::GlobVsExpanded, first, second });
+                                    out.errors.push(ScopeError::Ambiguous { site: Site::Call(at.key), ns, name, kind: AmbiguityKind::GlobVsExpanded, first, second }, alloc);
                                 }
                             }
                         }
@@ -395,7 +395,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                             // dependency's `n`, at the call that wrote it.
                             if let (Some(at), Some(rows)) = (it.call, ix.r8.get(&e)) {
                                 for &i in rows.iter() {
-                                    out.errors.push(self.r8[i].1.error(Site::Call(at.key), path(c)));
+                                    out.errors.push(self.r8[i].1.error(Site::Call(at.key), path(c)), alloc);
                                 }
                             }
                         }
@@ -404,7 +404,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             }
         }
         if let Some(blocks) = ix.blocks.get(&m) {
-            out.marks.extend_from_slice(blocks.as_slice());
+            out.marks.extend_from_slice(blocks.as_slice(), alloc);
         }
         out.marks.sort_unstable_by_key(|k| k.child);
         // The `#[macro_export]` macros expansions wrote are listed in the walk's tree order: where
@@ -413,7 +413,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         // so the plant's order by fragment is the order the work happened to finish in.
         if self.plant == CellPlant::ExportsByExpansionTime {
             by_frag.sort_unstable_by_key(|&(f, order, _)| (f, order));
-            out.macro_exports.extend_from_iter(by_frag.iter().map(|&(_, _, d)| d));
+            out.macro_exports.extend_from_iter(by_frag.iter().map(|&(_, _, d)| d), alloc);
         }
         Some((storage, unknown))
     }

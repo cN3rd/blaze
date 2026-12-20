@@ -132,8 +132,8 @@ fn compact<'a>(
     if !body.needs_erasure() {
         return Ok(None);
     }
-    let (runtime, ids) = nodes::compact(body, original)?;
-    let checked = metadata::compact(body, checked, &ids)?;
+    let (runtime, ids) = nodes::compact(body, original, alloc)?;
+    let checked = metadata::compact(body, checked, &ids, alloc)?;
     Ok(Some(Compact { body: runtime, checked, ids }))
 }
 
@@ -146,11 +146,11 @@ pub fn project_exec<'a>(
     if body.fn_mode != FnMode::Exec {
         return Ok(None);
     }
-    let rows = compact(body, checked, None)?;
+    let rows = compact(body, checked, None, alloc)?;
     Ok(Some(CheckedExecBody {
         source: VerificationBody { body: *body, checked },
         compact: match rows {
-            Some(pair) => Some(Guarded::new(Box::try_new(pair).map_err(|r| crate::error::table_alloc(r.why))?, alloc)),
+            Some(pair) => Some(Guarded::new(Box::try_new(pair, alloc).map_err(|r| crate::error::table_alloc(r.why))?, alloc)),
             None => None,
         },
     }))
@@ -164,7 +164,7 @@ pub fn project_owned<'a>(
     checked: &mut Checked<'a>,
     alloc: Alloc<'a>,
 ) -> Result<bool, CheckError> {
-    let rows = { compact(&body.view(types), checked, Some(body)) };
+    let rows = { compact(&body.view(types), checked, Some(body), alloc) };
     let rows = rows?;
     if let Some(pair) = rows {
         *body = pair.body;
@@ -183,7 +183,7 @@ pub fn project_owned_body<'a>(body: &mut Guarded<'a, TypeckBody>, alloc: Alloc<'
         return false;
     }
     if view.needs_erasure() {
-        let projected = { nodes::compact(&view, Some(body)) };
+        let projected = { nodes::compact(&view, Some(body), alloc) };
         let Ok((runtime, _)) = projected else { return false };
         *body = runtime;
     }

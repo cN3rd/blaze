@@ -98,10 +98,10 @@ pub(super) fn append(out: &mut RecordBytes<'_>, rows: &[ValueRow<'_>], text_byte
         return Ok(());
     }
     // (item, attribute byte, the row's index), sorted: the section's order, never the solve's.
-    let mut order = guard(Vec::with_capacity(rows.len()), alloc);
+    let mut order = guard(Vec::with_capacity(rows.len(), alloc), alloc);
     for (i, row) in rows.iter().enumerate() {
         let attr = attr_byte(row.attr).ok_or(ItemsRecordError::Byte { what: "a value row's attribute (link_name or export_name)", byte: 0xff })?;
-        order.0.push((row.item, attr, i));
+        order.0.push((row.item, attr, i), alloc);
     }
     let order = order.0.as_mut_slice();
     order.sort_unstable();
@@ -109,7 +109,7 @@ pub(super) fn append(out: &mut RecordBytes<'_>, rows: &[ValueRow<'_>], text_byte
         return Err(ItemsRecordError::Short { what: "the value table (two rows of one item and attribute)", at: 0 });
     }
     let mut text = GuardedString::with_capacity_in(text_bytes, alloc);
-    let mut spans = guard(Vec::with_capacity(order.len()), alloc);
+    let mut spans = guard(Vec::with_capacity(order.len(), alloc), alloc);
     for &(item, _, i) in order.iter() {
         let start = text.len();
         let state = match rows[i].value {
@@ -122,7 +122,7 @@ pub(super) fn append(out: &mut RecordBytes<'_>, rows: &[ValueRow<'_>], text_byte
                 REFUSED
             }
         };
-        spans.0.push((state, u32_of(start, "the value table's text")?, u32_of(text.len() - start, "a value row's text")?));
+        spans.0.push((state, u32_of(start, "the value table's text")?, u32_of(text.len() - start, "a value row's text")?), alloc);
     }
     pad(out)?;
     let at = u32_of(out.len(), "the value table")?;

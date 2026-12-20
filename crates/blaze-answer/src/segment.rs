@@ -85,11 +85,11 @@ const IDS_HEAD: usize = HEAD + 4;
 const MINUS: u32 = 1 << 31;
 
 fn put_head(out: &mut Vec<u8>, kind: SegmentKind, serial: Serial, alloc: Alloc<'_>) {
-    out.extend_from_slice(&SEGMENT_MAGIC);
-    put_u32(out, FORMAT);
+    out.extend_from_slice(&SEGMENT_MAGIC, alloc);
+    put_u32(out, FORMAT, alloc);
     // Kind and seven zero bytes: the serial at 16, eight-aligned, the head 24 B (`HEAD`).
-    out.extend_from_slice(&[kind.as_u8(), 0, 0, 0, 0, 0, 0, 0]);
-    put_u64(out, serial.0);
+    out.extend_from_slice(&[kind.as_u8(), 0, 0, 0, 0, 0, 0, 0], alloc);
+    put_u64(out, serial.0, alloc);
 }
 
 /// The segment's serial, once its head is this form's and of `kind`, with room for `fixed`.
@@ -187,8 +187,8 @@ impl DictBuilder {
     }
 
     pub(crate) fn push_task(&mut self, name: Name, alloc: Alloc<'_>) {
-        self.kinds.push(name.kind.wire_byte());
-        self.subjects.push(name.subject.0);
+        self.kinds.push(name.kind.wire_byte(), alloc);
+        self.subjects.push(name.subject.0, alloc);
     }
 
     pub(crate) fn name(&self, task: TaskId) -> Option<Name> {
@@ -198,8 +198,8 @@ impl DictBuilder {
     }
 
     pub(crate) fn push_cell(&mut self, definer: TaskId, cell: Cell, alloc: Alloc<'_>) {
-        self.definers.push(definer.0);
-        self.cells.push(cell.0);
+        self.definers.push(definer.0, alloc);
+        self.cells.push(cell.0, alloc);
     }
 
     /// The definer of the builder's `local`th cell.
@@ -228,57 +228,57 @@ impl DictBuilder {
         // reservation to the first MiB even for a large in-memory dictionary.
         let mut out = Vec::new();
         if let Some([.., size]) = dict_layout(n, tw, m, cw) {
-            out.reserve(size.min(1 << 20));
+            out.reserve(size.min(1 << 20), alloc);
         }
-        put_head(&mut out, SegmentKind::Dict, serial);
+        put_head(&mut out, SegmentKind::Dict, serial, alloc);
         let (tasks, cells) = (self.tasks(), self.cells());
         let task_words = u32::try_from(tw).unwrap_or(u32::MAX);
         let cell_words = u32::try_from(cw).unwrap_or(u32::MAX);
         for v in [self.first_task, tasks, task_words, self.first_cell, cells, cell_words] {
-            put_u32(&mut out, v);
+            put_u32(&mut out, v, alloc);
         }
-        out.extend_from_slice(&self.kinds);
+        out.extend_from_slice(&self.kinds, alloc);
         for subject in self.subjects.iter() {
-            out.extend_from_slice(subject);
+            out.extend_from_slice(subject, alloc);
         }
-        let mut sorted = Vec::with_capacity(n.max(m).min(1 << 18));
-        sorted.extend_from_iter(0..tasks);
+        let mut sorted = Vec::with_capacity(n.max(m).min(1 << 18), alloc);
+        sorted.extend_from_iter(0..tasks, alloc);
         sorted.sort_unstable_by(|&a, &b| {
             let key = |i: u32| (self.kinds.get(i.to_usize()), self.subjects.get(i.to_usize()));
             key(a).cmp(&key(b))
         });
         for local in sorted.iter() {
-            put_u32(&mut out, *local);
+            put_u32(&mut out, *local, alloc);
         }
-        let mut filter = Vec::from_elem(0u64, tw);
+        let mut filter = Vec::from_elem(0u64, tw, alloc);
         for (&tag, bytes) in self.kinds.iter().zip(self.subjects.iter()) {
             filter_set(&mut filter, task_hash(tag, bytes));
         }
         for word in filter.iter() {
-            put_u64(&mut out, *word);
+            put_u64(&mut out, *word, alloc);
         }
         for definer in self.definers.iter() {
-            put_u32(&mut out, *definer);
+            put_u32(&mut out, *definer, alloc);
         }
         for cell in self.cells.iter() {
-            out.extend_from_slice(cell);
+            out.extend_from_slice(cell, alloc);
         }
         sorted.clear();
-        sorted.extend_from_iter(0..cells);
+        sorted.extend_from_iter(0..cells, alloc);
         sorted.sort_unstable_by(|&a, &b| {
             let key = |i: u32| (self.definers.get(i.to_usize()), self.cells.get(i.to_usize()));
             key(a).cmp(&key(b))
         });
         for local in sorted.iter() {
-            put_u32(&mut out, *local);
+            put_u32(&mut out, *local, alloc);
         }
         filter.clear();
-        filter.resize(cw, 0);
+        filter.resize(cw, 0, alloc);
         for (&tag, bytes) in self.definers.iter().zip(self.cells.iter()) {
             filter_set(&mut filter, cell_hash(tag, bytes));
         }
         for word in filter.iter() {
-            put_u64(&mut out, *word);
+            put_u64(&mut out, *word, alloc);
         }
         out
     }
@@ -489,7 +489,7 @@ fn a_dictionary_filter_cannot_hide_a_stored_task() {
         let mut dict = DictBuilder::new(0, 0);
         let name = Name { kind: Kind::FileItems, subject: ContentId([9; 32]) };
         dict.push_task(name, alloc);
-        let mut bytes = dict.encode(Serial(1));
+        let mut bytes = dict.encode(Serial(1), alloc);
         let at = crate::must_some(dict_layout(1, filter_words(1), 0, filter_words(0)), "dictionary layout");
         bytes[at[3]..at[4]].fill(0);
         let view = crate::must_ok(DictView::open(&bytes, 0), "the directory bounds are intact");
@@ -569,14 +569,14 @@ impl RowsBuilder {
     /// its defines sorted by cell.
     pub(crate) fn push(&mut self, head: RowHead, meta: u32, reads: &[u8], defines: impl Iterator<Item = (u32, [u8; DIGEST_BYTES])>, alloc: Alloc<'_>) {
         let r0 = self.reads.len();
-        self.reads.extend_from_slice(reads);
+        self.reads.extend_from_slice(reads, alloc);
         let d0 = self.defines.len();
-        self.defines.extend_from_iter(defines);
-        self.recs.push(RowRec { head, reads_at: r0, defines: (d0, self.defines.len()), meta });
+        self.defines.extend_from_iter(defines, alloc);
+        self.recs.push(RowRec { head, reads_at: r0, defines: (d0, self.defines.len()), meta }, alloc);
     }
 
     pub(crate) fn tomb(&mut self, task: TaskId, alloc: Alloc<'_>) {
-        self.tombs.push(task.0);
+        self.tombs.push(task.0, alloc);
     }
 
     pub(crate) fn encode(&mut self, serial: Serial, alloc: Alloc<'_>) -> Result<Vec<u8>, AnswerError> {
@@ -596,12 +596,12 @@ impl RowsBuilder {
             what: "row segment bytes",
             cap: len64(usize::MAX >> 1),
         })?;
-        let mut out = Vec::with_capacity(size);
-        put_head(&mut out, SegmentKind::Rows, serial);
+        let mut out = Vec::with_capacity(size, alloc);
+        put_head(&mut out, SegmentKind::Rows, serial, alloc);
         let row_count = u32::from_usize(n).ok_or(size_cap)?;
         let tomb_count = u32::from_usize(t).ok_or(size_cap)?;
         for v in [row_count, tomb_count, read_bytes, define_count] {
-            put_u32(&mut out, v);
+            put_u32(&mut out, v, alloc);
         }
         let recs = &self.recs;
         let defines = |rec: &RowRec| {
@@ -609,62 +609,62 @@ impl RowsBuilder {
                 .ok_or(AnswerError::Bounds { segment: crate::ROOT, section: "defines", at: rec.defines.0 })
         };
         for rec in recs.iter() {
-            put_u32(&mut out, rec.head.task);
+            put_u32(&mut out, rec.head.task, alloc);
         }
         for rec in recs.iter() {
-            out.extend_from_slice(&rec.head.key);
+            out.extend_from_slice(&rec.head.key, alloc);
         }
         for rec in recs.iter() {
-            out.extend_from_slice(&rec.head.out);
+            out.extend_from_slice(&rec.head.out, alloc);
         }
         for rec in recs.iter() {
-            put_u64(&mut out, rec.head.serial);
+            put_u64(&mut out, rec.head.serial, alloc);
         }
         for rec in recs.iter() {
-            put_u32(&mut out, rec.head.file);
+            put_u32(&mut out, rec.head.file, alloc);
         }
         for rec in recs.iter() {
-            out.extend_from_slice(&[rec.head.stage, rec.head.flags]);
-            put_u16(&mut out, rec.head.wave);
+            out.extend_from_slice(&[rec.head.stage, rec.head.flags], alloc);
+            put_u16(&mut out, rec.head.wave, alloc);
         }
         let mut offset = 0usize;
         for rec in recs.iter() {
-            put_u32(&mut out, u32::from_usize(offset).ok_or(size_cap)?);
+            put_u32(&mut out, u32::from_usize(offset).ok_or(size_cap)?, alloc);
             offset += rec.read_bytes();
         }
         for rec in recs.iter() {
-            put_u32(&mut out, rec.meta);
+            put_u32(&mut out, rec.meta, alloc);
         }
         let mut end = 0usize;
         for rec in recs.iter() {
             end += rec.defines.1 - rec.defines.0;
-            put_u32(&mut out, u32::from_usize(end).ok_or(size_cap)?);
+            put_u32(&mut out, u32::from_usize(end).ok_or(size_cap)?, alloc);
         }
         for rec in recs.iter() {
-            out.extend_from_slice(&rec.head.source);
+            out.extend_from_slice(&rec.head.source, alloc);
         }
         for rec in recs.iter() {
-            put_u32(&mut out, rec.head.findings);
+            put_u32(&mut out, rec.head.findings, alloc);
         }
         for rec in recs.iter() {
-            out.extend_from_slice(&rec.head.record);
+            out.extend_from_slice(&rec.head.record, alloc);
         }
         for tomb in self.tombs.iter() {
-            put_u32(&mut out, *tomb);
+            put_u32(&mut out, *tomb, alloc);
         }
         for rec in recs.iter() {
             let reads = self.reads.as_slice().get(rec.reads_at..rec.reads_at + rec.read_bytes())
                 .ok_or(AnswerError::Bounds { segment: crate::ROOT, section: "reads", at: rec.reads_at })?;
-            out.extend_from_slice(reads);
+            out.extend_from_slice(reads, alloc);
         }
         for rec in recs.iter() {
             for (cell, _) in defines(rec)? {
-                put_u32(&mut out, *cell);
+                put_u32(&mut out, *cell, alloc);
             }
         }
         for rec in recs.iter() {
             for (_, digest) in defines(rec)? {
-                out.extend_from_slice(digest);
+                out.extend_from_slice(digest, alloc);
             }
         }
         Ok(out)
@@ -1077,14 +1077,14 @@ pub(crate) fn encode_cells(kind: SegmentKind, moved: &[(u32, u64)], serial: Seri
         .ok_or(AnswerError::Cap { what: "moved cells", cap: u64::from(u32::MAX) })?;
     let [_, bytes] = column_layout::<2>(CELLS_HEAD, &[(moved.len(), 12)])
         .ok_or(AnswerError::SegmentSize { segment: crate::ROOT, section: "moved cells" })?;
-    let mut out = Vec::with_capacity(bytes);
-    put_head(&mut out, kind, serial);
-    put_u32(&mut out, count);
+    let mut out = Vec::with_capacity(bytes, alloc);
+    put_head(&mut out, kind, serial, alloc);
+    put_u32(&mut out, count, alloc);
     for (cell, _) in moved.iter() {
-        put_u32(&mut out, *cell);
+        put_u32(&mut out, *cell, alloc);
     }
     for (_, at) in moved.iter() {
-        put_u64(&mut out, *at);
+        put_u64(&mut out, *at, alloc);
     }
     Ok(out)
 }
@@ -1180,10 +1180,10 @@ pub(crate) fn encode_run(kind: SegmentKind, entries: &mut [(u32, u32, i32)], sum
         };
         if let Some(entry) = entry {
             if cells.last() != Some(&cell) {
-                cells.push(cell);
-                starts.push(u32::from_usize(kept.len()).ok_or(size_cap)?);
+                cells.push(cell, alloc);
+                starts.push(u32::from_usize(kept.len()).ok_or(size_cap)?, alloc);
             }
-            kept.push(entry);
+            kept.push(entry, alloc);
         }
     }
     if kept.is_empty() {
@@ -1191,16 +1191,16 @@ pub(crate) fn encode_run(kind: SegmentKind, entries: &mut [(u32, u32, i32)], sum
     }
     let entry_count = u32::from_usize(kept.len()).ok_or(size_cap)?;
     let cell_count = u32::from_usize(cells.len()).ok_or(size_cap)?;
-    starts.push(entry_count);
+    starts.push(entry_count, alloc);
     let [_, _, _, bytes] = column_layout::<4>(RUN_HEAD, &[(cells.len(), 4), (starts.len(), 4), (kept.len(), 4)])
         .ok_or(AnswerError::SegmentSize { segment: crate::ROOT, section: "run columns" })?;
-    let mut out = Vec::with_capacity(bytes);
-    put_head(&mut out, kind, serial);
-    put_u32(&mut out, cell_count);
-    put_u32(&mut out, entry_count);
+    let mut out = Vec::with_capacity(bytes, alloc);
+    put_head(&mut out, kind, serial, alloc);
+    put_u32(&mut out, cell_count, alloc);
+    put_u32(&mut out, entry_count, alloc);
     for column in [cells.as_slice(), starts.as_slice(), kept.as_slice()] {
         for v in column.iter() {
-            put_u32(&mut out, *v);
+            put_u32(&mut out, *v, alloc);
         }
     }
     Ok(Some(out))
@@ -1332,11 +1332,11 @@ pub(crate) fn encode_owed(tasks: &[u32], serial: Serial, alloc: Alloc<'_>) -> Re
         .ok_or(AnswerError::Cap { what: "owed tasks", cap: u64::from(u32::MAX) })?;
     let [_, bytes] = column_layout::<2>(IDS_HEAD, &[(tasks.len(), 4)])
         .ok_or(AnswerError::SegmentSize { segment: crate::ROOT, section: "owed tasks" })?;
-    let mut out = Vec::with_capacity(bytes);
-    put_head(&mut out, SegmentKind::Owed, serial);
-    put_u32(&mut out, count);
+    let mut out = Vec::with_capacity(bytes, alloc);
+    put_head(&mut out, SegmentKind::Owed, serial, alloc);
+    put_u32(&mut out, count, alloc);
     for task in tasks.iter() {
-        put_u32(&mut out, *task);
+        put_u32(&mut out, *task, alloc);
     }
     Ok(out)
 }

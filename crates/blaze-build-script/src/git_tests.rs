@@ -41,14 +41,14 @@ impl Mem {
 impl GitFiles for Mem {
     fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Some((bytes, _)) = self.files.get(rel) else { return false };
-        into.extend_from_slice(bytes);
+        into.extend_from_slice(bytes, alloc);
         true
     }
     fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Some((bytes, _)) = self.files.get(rel) else { return false };
         let (Ok(at), Ok(len)) = (usize::try_from(at), usize::try_from(len)) else { return false };
         let Some(range) = bytes.get(at..).and_then(|rest| rest.get(..len)) else { return false };
-        into.extend_from_slice(range);
+        into.extend_from_slice(range, alloc);
         true
     }
     fn stat(&mut self, rel: &str) -> Option<FileStat> {
@@ -66,7 +66,7 @@ impl GitFiles for Mem {
             let Some(rest) = key.strip_prefix(&prefix) else { continue };
             let name = rest.split('/').next().unwrap_or(rest);
             if last != Some(name) {
-                into.push(GuardedString::from_str(name));
+                into.push(GuardedString::from_str(name, alloc), alloc);
                 last = Some(name);
             }
         }
@@ -263,14 +263,14 @@ fn install(mem: &mut Mem, pack: &[u8], idx: &[u8], sum: [u8; 20]) {
 
 fn read(mem: &mut Mem, oid: &Oid) -> Result<(Kind, std::vec::Vec<u8>), Refused> {
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut store = Store::open(".git", mem)?;
-        store.read(oid, mem, |kind, body| (kind, body.to_vec()))
+        let mut store = Store::open(".git", mem, alloc)?;
+        store.read(oid, mem, |kind, body| (kind, body.to_vec()), alloc)
     }
 }
 
 fn ask(mem: &mut Mem, folder: &str, args: &[&str]) -> Result<std::string::String, Refused> {
     { let alloc = blaze_own::testing::heap().alloc();
-        answer(question(args), folder, Vcs::Served, mem).map(|a| a.stdout.as_str().to_string())
+        answer(question(args), folder, Vcs::Served, mem, alloc).map(|a| a.stdout.as_str().to_string())
     }
 }
 
@@ -642,7 +642,7 @@ fn corrupt_pack_index_cannot_answer_a_lookup_or_abbreviation() {
     install(&mut mem, &pack, &bytes, sum);
     assert!(matches!(refused_why(read(&mut mem, &ids[0].0)), (StoreFile::Idx(_), StoreWhy::Id { .. })));
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut store = Store::open(".git", &mut mem).required("open object store");
+        let mut store = Store::open(".git", &mut mem, alloc).required("open object store");
         assert!(matches!(store.abbrev(&ids[0].0, &mut mem, alloc), Err(Refused::Store { file: StoreFile::Idx(_), .. })));
     }
 }
@@ -882,7 +882,7 @@ fn hostile_index_paths_outside_the_worktree() {
     for path in ["../x", "/etc/passwd", "a/../../x", ".git/config", "a//b", "A/.GIT/x", "a\rb", "a\nb", "a\\b", "dir/C:x"] {
         let bytes = index(2, &[(path, b"x", 1000)]);
         let alloc = Alloc::global();
-        assert!(matches!({ parse_index(&bytes) }, Err(Refused::IndexPath { at: 12 })), "{path}");
+        assert!(matches!({ parse_index(&bytes, alloc) }, Err(Refused::IndexPath { at: 12 })), "{path}");
     }
 }
 
@@ -891,7 +891,7 @@ fn index_leaves_cannot_also_be_directories() {
     let alloc = Alloc::global();
     for version in [2, 4] {
         let bytes = index(version, &[("a", b"x", 1000), ("a-b", b"y", 1000), ("a/c", b"z", 1000)]);
-        assert!(matches!({ parse_index(&bytes) }, Err(Refused::IndexPath { .. })));
+        assert!(matches!({ parse_index(&bytes, alloc) }, Err(Refused::IndexPath { .. })));
     }
 }
 
@@ -908,7 +908,7 @@ fn gitlink_replacements_and_child_changes_cannot_answer_clean() {
     let alloc = Alloc::global();
     {
         let start = Gen { journal: [0; 24], at: 1 };
-        let old = status_after(None, None, false, false, ".git", ".git", "", |_, _| Ok(TREE), start, &mut mem, StatusPlant::None).required("status after changes");
+        let old = status_after(None, None, false, false, ".git", ".git", "", |_, _| Ok(TREE), start, &mut mem, StatusPlant::None, alloc).required("status after changes");
         assert!(old.answer.text.is_empty());
         mem.put("Dep/file", b"child");
         let now = Gen { at: 2, ..start };
@@ -916,7 +916,7 @@ fn gitlink_replacements_and_child_changes_cannot_answer_clean() {
         for event in ["Dep/file", "dep/file", "dep"] {
             let changed = [event];
             let covered = CoveredSince::replayed(start, &changed);
-            let new = status_after(Some(&old.answer), Some(&covered), false, false, ".git", ".git", "", |_, _| Ok(TREE), now, &mut mem, StatusPlant::None);
+            let new = status_after(Some(&old.answer), Some(&covered), false, false, ".git", ".git", "", |_, _| Ok(TREE), now, &mut mem, StatusPlant::None, alloc);
             assert!(matches!(new, Err(Refused::Submodule)), "{event}");
         }
     }
@@ -934,7 +934,7 @@ fn hostile_index_v4_entry_ending_at_the_checksum() {
     bytes.extend_from_slice(&[0u8; 62]);
     bytes.extend_from_slice(&[0x80u8; 20]);
     let alloc = Alloc::global();
-    assert!(matches!({ parse_index(&bytes) }, Err(Refused::IndexMalformed { .. })));
+    assert!(matches!({ parse_index(&bytes, alloc) }, Err(Refused::IndexMalformed { .. })));
 }
 
 // ---- (c) property ----
@@ -1026,7 +1026,7 @@ fn mutated_reads(tape: &Tape) -> Result<(), Oid> {
         }
         let alloc = Alloc::global();
         // Mutations may be refused. Any accepted index must still be strictly ordered.
-        let parsed = { parse_index(&files[2]) };
+        let parsed = { parse_index(&files[2], alloc) };
         if let Ok(index) = parsed {
             assert!(index.entries.windows(2).all(|pair| {
                 matches!(pair, [a, b] if a.path.as_bytes() < b.path.as_bytes())
@@ -1085,7 +1085,7 @@ mod after {
     impl GitFiles for Counting<'_> {
         fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
             self.asked.push((Fact::Read, rel.to_owned()));
-            self.mem.read(rel, into)
+            self.mem.read(rel, into, alloc)
         }
         fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
             self.asked.push((Fact::Read, rel.to_owned()));
@@ -1097,7 +1097,7 @@ mod after {
         }
         fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
             self.asked.push((Fact::List, rel.to_owned()));
-            self.mem.list(rel, into);
+            self.mem.list(rel, into, alloc);
         }
         fn within<'p>(&self, path: &'p str) -> Option<&'p str> {
             self.mem.within(path)
@@ -1428,12 +1428,12 @@ mod after {
             });
             let mut counting = Counting::new(&mut self.mem);
             let after = {
-                status_after(self.previous.as_ref(), covered.as_ref(), true, all, ".git", ".git", "", |_, _| Ok(TREE), now, &mut counting, plant)
+                status_after(self.previous.as_ref(), covered.as_ref(), true, all, ".git", ".git", "", |_, _| Ok(TREE), now, &mut counting, plant, alloc)
             };
             let after = after
                 .map_err(|why| Broken::Harness(format!("the status after refused: {why:?}")))?;
             let asked = core::mem::take(&mut counting.asked);
-            let whole = { whole(".git", ".git", "", true, all, TREE, &mut self.mem) };
+            let whole = { whole(".git", ".git", "", true, all, TREE, &mut self.mem, alloc) };
             let whole = whole.map_err(|why| Broken::Harness(format!("the whole status refused: {why:?}")))?;
             match after.made {
                 Made::Whole(why) if !expected.contains(&why) => return Err(Broken::Oracle(StatusBroken::WholeWithoutReason { why })),

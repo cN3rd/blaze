@@ -414,7 +414,8 @@ impl ComptimeTypeEvaluatorHook for MappedFields {
         {
             Ok(synthesize_mapped_fields(arena, function, *target, self.repr, |a, fty, al| {
                 { let alloc = al; a.generic_app(self.ctor_key, self.ctor_name.kept(), &[fty], alloc) }
-            })?)
+            },
+            alloc)?)
         }
     }
 }
@@ -642,7 +643,7 @@ pub enum ResolvedComptimeType {
 
 impl ResolvedComptimeType {
     fn from_struct(value: ResolvedComptimeStruct, alloc: Alloc<'_>) -> Result<Self, ComptimeTypeError> {
-        let boxed = CapBox::try_new(value).map_err(|r| {
+        let boxed = CapBox::try_new(value, alloc).map_err(|r| {
             r.value.drop_with(alloc);
             ComptimeTypeError::from(r.why)
         })?;
@@ -697,7 +698,7 @@ impl DropWith<Alloc<'_>> for ResolvedComptimeType {
             Self::Struct(s) => {
                 // The public result escapes the parser scope. Both the box and the
                 // ZIR slab require the caller's original allocation grant.
-                let value = { s.into_inner() };
+                let value = { s.into_inner(alloc) };
                 value.drop_with(alloc);
             }
             Self::KeyOfEnum(_) | Self::FieldType(_) => {}
@@ -814,7 +815,7 @@ impl<'a> ComptimeAliasView<'a> {
         match BrandedAlloc::scope(alloc, |cx| {
             resolver.eval_type_expr_inner(cx, alias_name, rhs, view.edition, view.extensions, false, Some(revision), alloc)
         })? {
-            ResolvedComptimeType::Struct(boxed) => Ok(boxed.into_inner()),
+            ResolvedComptimeType::Struct(boxed) => Ok(boxed.into_inner(alloc)),
             ResolvedComptimeType::KeyOfEnum(_) | ResolvedComptimeType::FieldType(_) => {
                 Err(ComptimeTypeError::ExpectedStructResult { expr: TextHead::of(rhs) })
             }
@@ -842,7 +843,7 @@ impl SiblingIndex {
                 // Preserve the first declaration in each parent namespace.
                 if !map.contains_key(&key) {
                     let index = blaze_own::blaze_int::len32(i).map_err(ComptimeTypeError::ZirItemIndex)?;
-                    let _ = map.try_insert(key, ItemIdx(index)).map_err(|e| e.why)?;
+                    let _ = map.try_insert(key, ItemIdx(index), alloc).map_err(|e| e.why)?;
                 }
             }
         }
@@ -951,7 +952,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<(SynthTypeId, bool), ComptimeTypeError> {
         self.require_nominal_key(key)?;
-        Ok(self.nominal.intern(key, def)?)
+        Ok(self.nominal.intern(key, def, alloc)?)
     }
 
     /// Lower the arena's resolved nominal result. The caller supplies the digest
@@ -998,10 +999,10 @@ impl ComptimeTypeResolver {
             return self.intern_layout(ty, key, alloc);
         }
         // Reserve the identity before publishing to AIR and undo it on failure.
-        self.result_keys.try_insert(key, result_key).map_err(|e| e.why)?;
+        self.result_keys.try_insert(key, result_key, alloc).map_err(|e| e.why)?;
         let result = self.intern_layout(ty, key, alloc);
         if result.is_err() {
-            let _ = self.result_keys.remove(&key);
+            let _ = self.result_keys.remove(&key, alloc);
         }
         result
     }
@@ -1021,7 +1022,7 @@ impl ComptimeTypeResolver {
             };
             let mut fields = crate::scratch_vec(alloc);
             let source = self.arena.synthesized_fields(entry);
-            fields.try_reserve(source.len())?;
+            fields.try_reserve(source.len(), alloc)?;
             for field in source {
                 let visibility = match field.vis {
                     blaze_comptime::FieldVis::Private => SynthVisibility::Private,
@@ -1033,10 +1034,11 @@ impl ComptimeTypeResolver {
                     name: self.arena.str_at(field.name),
                     ty: ContentId(field.ty_key.0),
                     visibility,
-                }).map_err(|r| r.why)?;
+                },
+                alloc).map_err(|r| r.why)?;
             }
             let def = ComptimeTypeDef::Struct(SynthStructDef { repr, fields: fields.as_slice() });
-            return Ok(self.nominal.intern(key, def)?);
+            return Ok(self.nominal.intern(key, def, alloc)?);
         }
         let entry = self.arena.get_synthesized_enum_by_ty(ty)
             .ok_or(ComptimeTypeError::NotSynthesized { ty })?;
@@ -1048,16 +1050,17 @@ impl ComptimeTypeResolver {
         };
         let mut variants = crate::scratch_vec(alloc);
         let source = self.arena.synthesized_enum_variants(entry);
-        variants.try_reserve(source.len())?;
+        variants.try_reserve(source.len(), alloc)?;
         for variant in source {
             variants.try_push(SynthVariant {
                 name: self.arena.str_at(variant.name),
                 discriminant: i128::from(variant.discriminant),
                 fields: SynthVariantFields::Unit,
-            }).map_err(|r| r.why)?;
+            },
+            alloc).map_err(|r| r.why)?;
         }
         let def = ComptimeTypeDef::Enum(SynthEnumDef { repr, variants: variants.as_slice() });
-        Ok(self.nominal.intern(key, def)?)
+        Ok(self.nominal.intern(key, def, alloc)?)
     }
 
     fn intern_outcome(
@@ -1168,7 +1171,7 @@ impl ComptimeTypeResolver {
                     return Err(TypeSynthesisError::ConflictingTypeKey { key: previous }.into());
                 }
             } else {
-                self.result_keys.try_insert(key, result_key).map_err(|e| e.why)?;
+                self.result_keys.try_insert(key, result_key, alloc).map_err(|e| e.why)?;
             }
             self.register_alias(alias_name, ty, alloc)?;
             return Ok(ComptimeTypeEvalResult::Direct(ty));
@@ -1252,7 +1255,7 @@ impl ComptimeTypeResolver {
             return Err(ComptimeTypeError::InvalidTypeExpr { expr: name });
         }
         self.fns
-            .try_push(RegisteredComptimeFn { name, transform })
+            .try_push(RegisteredComptimeFn { name, transform }, alloc)
             .map_err(|r| ComptimeTypeError::from(r.why))
     }
 
@@ -1304,10 +1307,10 @@ impl ComptimeTypeResolver {
         let start = u32::try_from(saved_names).or(Err(limit))?;
         let len = u32::try_from(name.len()).or(Err(limit))?;
         start.checked_add(len).ok_or(limit)?;
-        self.alias_names.try_extend_from_slice(name.as_bytes())?;
+        self.alias_names.try_extend_from_slice(name.as_bytes(), alloc)?;
         let mut binding = AliasBinding { name: TextSpan { start, len }, registered: None, declared: None };
         binding.bind(revision, ty);
-        if let Err(refused) = self.resolved_aliases.try_push(binding) {
+        if let Err(refused) = self.resolved_aliases.try_push(binding, alloc) {
             self.alias_names.truncate(saved_names);
             return Err(refused.why.into());
         }
@@ -1410,7 +1413,8 @@ impl ComptimeTypeResolver {
                 assoc_name,
                 fn_name,
                 requires_reflect,
-            })
+            },
+            alloc)
             .map_err(|r| ComptimeTypeError::from(r.why))
     }
 
@@ -1973,7 +1977,7 @@ impl ComptimeTypeResolver {
             return Err(ComptimeTypeError::NotAComptimeTypeAlias { item });
         };
         if self.siblings.key != Some(key) {
-            let index = SiblingIndex::new(view, key)?;
+            let index = SiblingIndex::new(view, key, alloc)?;
             blaze_own::replace_linear(&mut self.siblings, index).drop_with(alloc);
         }
         let revision = AliasRevision { key, parent };
@@ -1998,7 +2002,7 @@ impl ComptimeTypeResolver {
                 if item != root {
                     dependencies.try_push(cx, (name, rhs)).map_err(|r| r.why)?;
                 }
-                let _ = active.try_insert(item).map_err(|e| e.why)?;
+                let _ = active.try_insert(item, alloc).map_err(|e| e.why)?;
                 let mut clean = LinearGuard::new(BrandedVecIdx::<u8, usize>::new(), |v| v.free(cx));
                 let expr = strip_rust_comments(cx, rhs, &mut clean)?;
                 let target = alias_operand(cx, expr, |depth, head| {

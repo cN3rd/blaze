@@ -89,7 +89,7 @@ fn bind_explicit_args(
     if args.iter().any(|arg| arg.label.is_some()) {
         for (slot, &name) in params.iter().enumerate() {
             if let Some(name) = param_label(name) {
-                let previous = by_name.value_mut().try_insert(name, slot).map_err(|r| ArgBindingError::Alloc(r.why))?;
+                let previous = by_name.value_mut().try_insert(name, slot, alloc).map_err(|r| ArgBindingError::Alloc(r.why))?;
                 if previous.is_some() {
                     return Err(DuplicateLabel(name));
                 }
@@ -97,7 +97,7 @@ fn bind_explicit_args(
         }
     }
     let mut inverse = crate::scratch_vec(alloc);
-    inverse.try_resize(arity, usize::MAX).map_err(ArgBindingError::Alloc)?;
+    inverse.try_resize(arity, usize::MAX, alloc).map_err(ArgBindingError::Alloc)?;
     let mut slots = crate::scratch_vec(alloc);
     let mut named = false;
     for (source_index, arg) in args.iter().enumerate() {
@@ -115,7 +115,7 @@ fn bind_explicit_args(
             return Err(DuplicateLabel(arg.label.ok_or(ArityMismatch)?));
         }
         *previous = source_index;
-        slots.try_push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() })
+        slots.try_push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() }, alloc)
             .map_err(|r| ArgBindingError::Alloc(r.why))?;
     }
     let missing = match defaults {
@@ -268,7 +268,7 @@ fn positional_edits<'s>(
     });
     if let Some(first) = current {
         let mut post_fix_specs = crate::scratch_vec(alloc);
-        post_fix_specs.try_extend_from_slice(args)?;
+        post_fix_specs.try_extend_from_slice(args, alloc)?;
         for (index, spec) in post_fix_specs.iter_mut().enumerate().skip(first.start_param) {
             if spec.label.is_none() {
                 spec.label = params.get(index).copied().and_then(param_label);
@@ -370,7 +370,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             let alloc = self.alloc;
             let mut specs = crate::scratch_vec(alloc);
             for &id in ids {
-                ({ specs.try_push(self.arg_spec(id)) }).map_err(|r| table_alloc(r.why))?;
+                ({ specs.try_push(self.arg_spec(id), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             let bad = CheckError::Malformed(Malformed::Expr(call));
             let bound = { bind_explicit_args(n, params, Defaults::Declared(defaults), &specs, alloc) };
@@ -381,7 +381,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                     let mut ordered = crate::scratch_vec(alloc);
                     for mapping in plan.source_order.iter() {
                         let ty = *canonical.get(mapping.param_index).ok_or(bad)?;
-                        ({ ordered.try_push(ty) }).map_err(|r| table_alloc(r.why))?;
+                        ({ ordered.try_push(ty, alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                     expected = self.mk_list(&ordered)?;
                     site.omitted_defaults = ids.len() < n;
@@ -441,7 +441,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 let ty = self.ty.resolve(input)?;
                 let eligible = !(index == 0 && sig.self_param && !site.has_self)
                     && !self.is_err(ty) && !self.ty.ty_flags(ty).has(TyFlags::HAS_INFER);
-                ({ let alloc = self.alloc; types.try_push(eligible.then_some(ty)) })
+                ({ let alloc = self.alloc; types.try_push(eligible.then_some(ty), alloc) })
                     .map_err(|r| table_alloc(r.why))?;
             }
             let mut specs = crate::scratch_vec(self.alloc);
@@ -459,7 +459,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                     spec.span_start = None;
                 }
                 previous_end = range.end;
-                ({ let alloc = self.alloc; specs.try_push(spec) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; specs.try_push(spec, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             for run in positional_runs(&types, params, opt_outs, &specs) {
                 let bad = CheckError::Malformed(Malformed::Expr(site.call));
@@ -483,22 +483,22 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             let mut unique = true;
             for (_, fix) in edits {
                 let previous = { let alloc = self.alloc;
-                    owners.value_mut().try_insert(fix.span_start, batch)
+                    owners.value_mut().try_insert(fix.span_start, batch, alloc)
                 }.map_err(|r| table_alloc(r.why))?;
                 if let Some(other) = previous {
                     *batches.get_mut(other).ok_or(CheckError::Malformed(Malformed::HoleInAnswer))? = None;
                     unique = false;
                 }
-                ({ let alloc = self.alloc; candidates.try_push(fix) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; candidates.try_push(fix, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             if start != candidates.len() {
-                ({ let alloc = self.alloc; batches.try_push(unique.then_some(start..candidates.len())) })
+                ({ let alloc = self.alloc; batches.try_push(unique.then_some(start..candidates.len()), alloc) })
                     .map_err(|r| table_alloc(r.why))?;
             }
         }
         for range in batches.iter().flatten() {
             let edits = candidates.get(range.clone()).ok_or(CheckError::Malformed(Malformed::HoleInAnswer))?;
-            ({ let alloc = self.alloc; self.named_fixes.value_mut().try_extend_from_slice(edits) })
+            ({ let alloc = self.alloc; self.named_fixes.value_mut().try_extend_from_slice(edits, alloc) })
                 .map_err(table_alloc)?;
         }
         Ok(())
@@ -1066,7 +1066,8 @@ fn default_arg_labels(
             specs.try_push(CallArgSpec {
                 expr, label: Some(Name(zir.name(label.name)?)),
                 span_start: (range.start < range.end).then_some(range.start),
-            }).map_err(|r| Refused::Check(table_alloc(r.why)))?;
+            },
+            alloc).map_err(|r| Refused::Check(table_alloc(r.why)))?;
         }
     }
     Ok(())
@@ -1088,7 +1089,8 @@ pub fn check_zir_param_defaults<'a, W: World>(
     alloc: Alloc<'a>,
 ) -> Result<Vec<bool>, ParamDefaultError<'a>> {
     check_zir_param_defaults_with_reads(view, owner, edition, world, cfg, values, tys, types,
-        |slot, reads| world.record_param_default_reads(owner, slot, &reads))
+        |slot, reads| world.record_param_default_reads(owner, slot, &reads),
+        alloc)
 }
 
 /// Retain the dependency list of each successfully checked default by formal
@@ -1154,7 +1156,7 @@ pub fn check_zir_param_defaults_with_reads<'a, W: World>(
                 crate::Outcome::Done(checked) => record(slot, checked.reads),
             }
         }
-        flags.try_push(present).map_err(|r| Refused::Check(table_alloc(r.why)))?;
+        flags.try_push(present, alloc).map_err(|r| Refused::Check(table_alloc(r.why)))?;
     }
     if flags.iter().all(|present| !*present) {
         return Ok(Vec::new());

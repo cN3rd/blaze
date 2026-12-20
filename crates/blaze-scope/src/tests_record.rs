@@ -296,8 +296,8 @@ fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSectio
     }
     let tables = &names.tables;
     // By key: the strings' order is the items' key order, whatever the map's.
-    let mut items = guard(Vec::with_capacity(tables.texts.len()), alloc);
-    items.0.extend_from_iter(tables.texts.keys().copied());
+    let mut items = guard(Vec::with_capacity(tables.texts.len(), alloc), alloc);
+    items.0.extend_from_iter(tables.texts.keys().copied(), alloc);
     items.0.sort_unstable();
 
     let mut strings = RecordBytes::new_in(alloc);
@@ -308,7 +308,7 @@ fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSectio
         let mark = strings.len();
         match test_of(names, *key, &mut strings, alloc) {
             Ok(Some((test, twice))) => {
-                found.0.push(test);
+                found.0.push(test, alloc);
                 if twice {
                     duplicated.push(*key);
                 }
@@ -376,7 +376,7 @@ fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes<'_>, 
             if attr.kind == AttrKind::Doc {
                 continue;
             }
-            stack.push(strip_attr(entry.text(text, attr.range)));
+            stack.push(strip_attr(entry.text(text, attr.range)), alloc);
             while let Some(content) = stack.pop() {
                 // head skips comments too. Slice the same text even if a comment contains UTF-8.
                 let content = skip_attr_trivia(content);
@@ -392,12 +392,12 @@ fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes<'_>, 
                             Some(false) => {}
                             Some(true) => {
                                 let start = stack.len();
-                                stack.extend_from_iter(parts.map(|part| part.trim()).filter(|p| !p.is_empty()));
+                                stack.extend_from_iter(parts.map(|part| part.trim()).filter(|p| !p.is_empty()), alloc);
                                 stack[start..].reverse();
                             }
                         }
                     }
-                    "unsafe" => stack.push(args(content).trim()),
+                    "unsafe" => stack.push(args(content).trim(), alloc),
                     // A bare name after a marker of its kind: rustc's duplicated attribute.
                     "test" => {
                         twice |= test && marker == "test";

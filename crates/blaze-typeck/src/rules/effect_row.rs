@@ -271,7 +271,7 @@ fn connect(
 ) -> Result<(), CheckError> {
     let node = nodes.get_mut(source).ok_or(TABLE_LIMIT)?;
     let index = edges.len();
-    edges.try_push((target, node.first)).map_err(|e| table_alloc(e.why))?;
+    edges.try_push((target, node.first), alloc).map_err(|e| table_alloc(e.why))?;
     node.first = Some(index);
     Ok(())
 }
@@ -286,7 +286,7 @@ fn propagate(
     let mut pending = crate::scratch_vec(alloc);
     for (i, node) in nodes.iter().enumerate() {
         if node.first.is_some() && node.row != EffectRowSet::PURE {
-            pending.try_push(i).map_err(|e| table_alloc(e.why))?;
+            pending.try_push(i, alloc).map_err(|e| table_alloc(e.why))?;
         }
     }
     while let Some(index) = pending.pop() {
@@ -298,7 +298,7 @@ fn propagate(
             let combined = dst.row.union(row).map_err(row_limit)?;
             if combined != dst.row {
                 dst.row = combined;
-                pending.try_push(target).map_err(|e| table_alloc(e.why))?;
+                pending.try_push(target, alloc).map_err(|e| table_alloc(e.why))?;
             }
         }
     }
@@ -348,14 +348,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     ) -> Result<(), Stop> {
         let alloc = self.alloc;
         for &entry in self.body.types.callables {
-            ({ targets.try_push(entry) }).map_err(|e| table_alloc(e.why))?;
+            ({ targets.try_push(entry, alloc) }).map_err(|e| table_alloc(e.why))?;
         }
         if !self.body.params.is_empty() {
             let own = self.reads.fn_param_callables(self.body.owner)?;
             for (index, &pat) in self.body.params.iter().enumerate() {
                 let written = contract(self.body.types.param_callables, index);
                 if let Some(slot) = written.or_else(|| own.get(index).copied().flatten()) {
-                    ({ locals.try_push((pat, slot)) }).map_err(|e| table_alloc(e.why))?;
+                    ({ locals.try_push((pat, slot), alloc) }).map_err(|e| table_alloc(e.why))?;
                 }
             }
         }
@@ -364,9 +364,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             for &stmt in self.body.stmts {
                 let crate::body::Stmt::Let { pat, init: Some(init), .. } = stmt else { continue };
                 if let Some(slot) = self.body.types.callable(init) {
-                    ({ locals.try_push((pat, slot)) }).map_err(|e| table_alloc(e.why))?;
+                    ({ locals.try_push((pat, slot), alloc) }).map_err(|e| table_alloc(e.why))?;
                 } else if let Some(source) = self.callable_binding(init)? {
-                    ({ aliases.try_push((source, pat)) }).map_err(|e| table_alloc(e.why))?;
+                    ({ aliases.try_push((source, pat), alloc) }).map_err(|e| table_alloc(e.why))?;
                 }
             }
             // Each unannotated binding has one initializer. Use the growing
@@ -381,7 +381,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                     if locals.len() == limit {
                         return Err(CheckError::Malformed(crate::Malformed::Pat(pat)).into());
                     }
-                    ({ locals.try_push((pat, slot)) }).map_err(|e| table_alloc(e.why))?;
+                    ({ locals.try_push((pat, slot), alloc) }).map_err(|e| table_alloc(e.why))?;
                 }
             }
         }
@@ -394,7 +394,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 let index = self.source_to_param(site.call, source).checked_add(usize::from(site.has_self))
                     .ok_or(TABLE_LIMIT)?;
                 if let Some(&Some(slot)) = slots.get(index) {
-                    ({ targets.try_push((expr, slot)) }).map_err(|e| table_alloc(e.why))?;
+                    ({ targets.try_push((expr, slot), alloc) }).map_err(|e| table_alloc(e.why))?;
                 }
             }
         }
@@ -497,7 +497,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         if let TyView::Dynamic(bounds) = view {
             let Some((principal, _)) = self.principal_args(bounds) else { return Ok(false) };
             let mut traits = crate::scratch_vec(self.alloc);
-            ({ let alloc = self.alloc; traits.try_push(principal) }).map_err(|e| table_alloc(e.why))?;
+            ({ let alloc = self.alloc; traits.try_push(principal, alloc) }).map_err(|e| table_alloc(e.why))?;
             self.elaborate_bound_traits(&mut traits, 0)?;
             return self.callable_traits(&traits);
         }
@@ -520,7 +520,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let view = self.view(ty);
         if let TyView::Closure(expr, _) = view {
             let source = self.closure_effect_node(expr, count)?;
-            ({ let alloc = self.alloc; connect(nodes, edges, source, target) })?;
+            ({ let alloc = self.alloc; connect(nodes, edges, source, target, alloc) })?;
             return Ok(Some(EffectRow::PURE));
         }
         let ptr = if let TyView::ClosureOf { sig, .. } = view {
@@ -597,8 +597,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                         return Err(CheckError::Malformed(crate::Malformed::Expr(expr)).into());
                     };
                     if let Some(slot) = self.local_callable(lhs, &locals)? {
-                        ({ targets.try_push((rhs, slot)) }).map_err(|e| table_alloc(e.why))?;
-                        ({ assignments.try_push(rhs) }).map_err(|e| table_alloc(e.why))?;
+                        ({ targets.try_push((rhs, slot), alloc) }).map_err(|e| table_alloc(e.why))?;
+                        ({ assignments.try_push(rhs, alloc) }).map_err(|e| table_alloc(e.why))?;
                     }
                 }
                 assignments.sort_unstable();
@@ -632,7 +632,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         // coerce_many column. Calls occupy the prefix of the same scratch array.
         if !self.closures.is_empty() {
             let len = count.checked_add(self.coerce_many.len()).ok_or(TABLE_LIMIT)?;
-            ({ nodes.try_resize(len, Node { row: EffectRowSet::PURE, first: None, charge_at: None }) })
+            ({ nodes.try_resize(len, Node { row: EffectRowSet::PURE, first: None, charge_at: None }, alloc) })
                 .map_err(table_alloc)?;
         }
         if self.suspends {
@@ -777,14 +777,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 nodes.get_mut(i).ok_or(TABLE_LIMIT)?.row = row;
                 if let Some(closure) = enclosing {
                     let target = self.closure_effect_node(closure, count)?;
-                    ({ connect(&mut nodes, &mut edges, i, target) })?;
+                    ({ connect(&mut nodes, &mut edges, i, target, alloc) })?;
                 } else {
                     nodes.get_mut(i).ok_or(TABLE_LIMIT)?.charge_at = Some((call, arithmetic));
                 }
             }
         }
         if !edges.is_empty() {
-            ({ propagate(&mut nodes, &edges) })?;
+            ({ propagate(&mut nodes, &edges, alloc) })?;
         }
         // Function items and already-erased parameters need not have a closure
         // adjustment. Check their original contract, before erasing the source.

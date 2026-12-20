@@ -129,10 +129,10 @@ pub fn emit_structural_air<'m, F: Facts>(
         loops: &mut loops,
         open: false,
     };
-    lower.bindings.try_resize(body.pats.len(), None).map_err(BorrowAirError::Allocation)?;
-    lower.identities.try_push(Identity::Return).map_err(|r| BorrowAirError::Allocation(r.why))?;
+    lower.bindings.try_resize(body.pats.len(), None, alloc).map_err(BorrowAirError::Allocation)?;
+    lower.identities.try_push(Identity::Return, alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
     for arg in 1..=args {
-        lower.identities.try_push(Identity::Arg(arg)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+        lower.identities.try_push(Identity::Arg(arg), alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
     }
     let entry = lower.builder.block();
     lower.start(entry);
@@ -168,11 +168,11 @@ pub fn emit_structural_air<'m, F: Facts>(
             }
         }
         let span = lower.pat_span(pat);
-        lower.cleanup.try_push(Cleanup::Local(local, span, false)).map_err(|r| BorrowAirError::Allocation(r.why))?;
-        lower.bind(pat, Some((place, ty)), false)?;
+        lower.cleanup.try_push(Cleanup::Local(local, span, false), alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
+        lower.bind(pat, Some((place, ty)), false, alloc)?;
     }
     let ret = lower.builder.local(0);
-    lower.expr(body.root, ret)?;
+    lower.expr(body.root, ret, alloc)?;
     if lower.open {
         lower.return_(lower.expr_span(body.root), alloc)?;
     }
@@ -263,14 +263,14 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
 
     fn local(&mut self, identity: Identity, span: Span, alloc: Alloc<'m>) -> Emit<Local> {
         let local = self.builder.add_local();
-        self.identities.try_push(identity).map_err(|r| BorrowAirError::Allocation(r.why))?;
+        self.identities.try_push(identity, alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
         self.builder.stmt(StmtKind::StorageLive(local), span);
-        self.cleanup.try_push(Cleanup::Local(local, span, true)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+        self.cleanup.try_push(Cleanup::Local(local, span, true), alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
         Ok(local)
     }
 
     fn temp(&mut self, e: ExprId, role: Role, alloc: Alloc<'m>) -> Emit<Place> {
-        let local = self.local(Identity::Temp(e, role), self.expr_span(e))?;
+        let local = self.local(Identity::Temp(e, role), self.expr_span(e), alloc)?;
         Ok(self.builder.local(local.0))
     }
 
@@ -325,7 +325,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                     // A defer can register another defer whose cleanup runs
                     // after expr returns. Keep this frame charged through leave.
                     self.enter()?;
-                    let result = self.discard(e);
+                    let result = self.discard(e, alloc);
                     self.depth -= 1;
                     result?;
                     self.cleanup.truncate(mark);
@@ -338,7 +338,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
     }
 
     fn leave(&mut self, mark: usize, alloc: Alloc<'m>) -> Emit<()> {
-        self.clean(mark)?;
+        self.clean(mark, alloc)?;
         self.cleanup.truncate(mark);
         Ok(())
     }
@@ -347,10 +347,10 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
     // Nested exits spend it directly. Only the outer exit restores the body walk.
     fn clean_exit(&mut self, mark: usize, alloc: Alloc<'m>) -> Emit<()> {
         let Some(budget) = self.exit_budget.take() else {
-            return self.clean(mark);
+            return self.clean(mark, alloc);
         };
         let remaining = core::mem::replace(&mut self.steps, budget);
-        let result = self.clean(mark);
+        let result = self.clean(mark, alloc);
         self.exit_budget = Some(core::mem::replace(&mut self.steps, remaining));
         result
     }
@@ -415,9 +415,9 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         let expr = *self.body.exprs.get(e.ix()).ok_or(INVALID)?;
         let place = match expr {
             Expr::Local(p) => self.binding(p)?,
-            Expr::Paren(inner) => return self.place(inner),
+            Expr::Paren(inner) => return self.place(inner, alloc),
             Expr::Field { base, .. } | Expr::TupleField { base, .. } => {
-                let Some((place, base_ty)) = self.place(base)? else { return Ok(None) };
+                let Some((place, base_ty)) = self.place(base, alloc)? else { return Ok(None) };
                 let field = if let Expr::TupleField { index, .. } = expr {
                     index
                 } else {
@@ -428,8 +428,8 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                 self.field(place, base_ty, field)?
             }
             Expr::Index { base, index } => {
-                let Some((place, base_ty)) = self.place(base)? else { return Ok(None) };
-                self.discard(index)?;
+                let Some((place, base_ty)) = self.place(base, alloc)? else { return Ok(None) };
+                self.discard(index, alloc)?;
                 if !self.open {
                     return Ok(None);
                 }
@@ -441,7 +441,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                 self.builder.project_in(place, Proj::Index, mark)
             }
             Expr::Unary { op: UnOp::Deref, operand } => {
-                let Some((place, ptr)) = self.place(operand)? else { return Ok(None) };
+                let Some((place, ptr)) = self.place(operand, alloc)? else { return Ok(None) };
                 self.deref(place, ptr)?
             }
             Expr::Missing | Expr::Lit(_) | Expr::Path(_) | Expr::Block { .. }
@@ -456,7 +456,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. }
             | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::ConstBlock { .. }
             | Expr::Asm { .. } => {
-                let place = self.temp(e, Role::Value)?;
+                let place = self.temp(e, Role::Value, alloc)?;
                 self.raw_expr(e, place, alloc)?;
                 place
             }
@@ -489,7 +489,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             place = match *self.ck.adjusts.column::<1>().get(row).ok_or(INVALID)? {
                 AdjustKind::Deref { .. } => self.deref(place, ty)?,
                 AdjustKind::Borrow { mutbl, raw, .. } => {
-                    let dest = self.temp(e, Role::Borrow)?;
+                    let dest = self.temp(e, Role::Borrow, alloc)?;
                     if raw {
                         self.builder.mention(place, span);
                         self.builder.assign(dest, Operand::Const, span);
@@ -503,8 +503,8 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                 | AdjustKind::MutToConstPointer | AdjustKind::Unsize
                 | AdjustKind::UnionInject { .. } | AdjustKind::UnionWiden
                 | AdjustKind::RecordProject | AdjustKind::UniformityWiden => {
-                    let dest = self.temp(e, Role::Value)?;
-                    self.builder.assign(dest, self.operand(place, ty)?, span);
+                    let dest = self.temp(e, Role::Value, alloc)?;
+                    self.builder.assign(dest, self.operand(place, ty, alloc)?, span);
                     dest
                 }
             };
@@ -528,8 +528,8 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                     | Expr::Unary { op: UnOp::Deref, .. }
             )
         {
-            if let Some((place, ty)) = self.place(e)? {
-                self.builder.assign(dest, self.operand(place, ty)?, self.expr_span(e));
+            if let Some((place, ty)) = self.place(e, alloc)? {
+                self.builder.assign(dest, self.operand(place, ty, alloc)?, self.expr_span(e));
             }
             return Ok(());
         }
@@ -541,9 +541,9 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
 
     fn discard(&mut self, e: ExprId, alloc: Alloc<'m>) -> Emit<()> {
         let mark = self.cleanup.len();
-        let dest = self.temp(e, Role::Value)?;
-        self.expr(e, dest)?;
-        self.leave(mark)
+        let dest = self.temp(e, Role::Value, alloc)?;
+        self.expr(e, dest, alloc)?;
+        self.leave(mark, alloc)
     }
 
     fn inputs<'id>(
@@ -554,8 +554,8 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             if !self.open {
                 break;
             }
-            let dest = self.temp(e, Role::Value)?;
-            self.expr(e, dest)?;
+            let dest = self.temp(e, Role::Value, alloc)?;
+            self.expr(e, dest, alloc)?;
             ops.try_push(cx, Operand::Move(dest)).map_err(|r| BorrowAirError::Allocation(r.why))?;
         }
         Ok(())
@@ -569,9 +569,9 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         for arg in ck.call_using_args_of(call) {
             if let UsingPassMode::CanonicalDefault { by_ref, .. } = arg.pass {
                 if by_ref {
-                    let witness = self.temp(call, Role::Value)?;
+                    let witness = self.temp(call, Role::Value, alloc)?;
                     self.builder.assign(witness, Operand::Const, span);
-                    let dest = self.temp(call, Role::Borrow)?;
+                    let dest = self.temp(call, Role::Borrow, alloc)?;
                     self.borrow(dest, witness, BorrowKind::Shared, span);
                     ops.try_push(cx, Operand::Move(dest)).map_err(|r| BorrowAirError::Allocation(r.why))?;
                 } else {
@@ -583,7 +583,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             let ty = *ck.local_ty.get(arg.binding.ix()).ok_or(INVALID)?;
             let (reborrow, mutbl) = match arg.pass {
                 UsingPassMode::CopyLocal => {
-                    ops.try_push(cx, self.operand(place, ty)?).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                    ops.try_push(cx, self.operand(place, ty, alloc)?).map_err(|r| BorrowAirError::Allocation(r.why))?;
                     continue;
                 }
                 UsingPassMode::Borrow { mutbl } => (false, mutbl),
@@ -596,10 +596,10 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             if reborrow {
                 place = self.deref(place, ty)?;
             }
-            let mut dest = self.temp(call, Role::Borrow)?;
+            let mut dest = self.temp(call, Role::Borrow, alloc)?;
             self.borrow(dest, place, borrow_kind(mutbl), span);
             if matches!(arg.pass, UsingPassMode::Convert { .. }) {
-                let result = self.temp(call, Role::Result)?;
+                let result = self.temp(call, Role::Result, alloc)?;
                 self.builder.call(&[Operand::Copy(dest)], result, span);
                 dest = result;
             }
@@ -656,13 +656,13 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                         None => {
                             let local = if let Some(local) = *self.bindings.get(p.ix()).ok_or(INVALID)? {
                                 self.builder.stmt(StmtKind::StorageLive(local), span);
-                                self.cleanup.try_push(Cleanup::Local(local, span, true)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                                self.cleanup.try_push(Cleanup::Local(local, span, true), alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
                                 local
                             } else {
-                                self.local(Identity::Binding(p), span)?
+                                self.local(Identity::Binding(p), span, alloc)?
                             };
                             if alternatives {
-                                let _ = named.value_mut().try_insert(name, local).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                                let _ = named.value_mut().try_insert(name, local, alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
                             }
                             local
                         }
@@ -670,7 +670,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                     let slot = self.bindings.get_mut(p.ix()).ok_or(INVALID)?;
                     if slot.is_none() {
                         *slot = Some(local);
-                        self.locals_by_pat.try_push((p, local)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                        self.locals_by_pat.try_push((p, local), alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
                     }
                     let dest = self.builder.local(local.0);
                     let binding_ty = *self.ck.local_ty.get(p.ix()).ok_or(INVALID)?;
@@ -683,7 +683,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                         if let Some(mutbl) = mode {
                             self.borrow(dest, place, borrow_kind(mutbl), span);
                         } else {
-                            let operand = self.operand(place, binding_ty)?;
+                            let operand = self.operand(place, binding_ty, alloc)?;
                             // A guard can reject the arm. Until Stage A has guard
                             // aliases, never move from the scrutinee before it passes.
                             if guarded && matches!(operand, Operand::Move(_)) {
@@ -888,7 +888,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
 
     fn init_pattern(&mut self, p: PatId, init: Option<ExprId>, else_: Option<ExprId>, alloc: Alloc<'m>) -> Emit<()> {
         let source = match init {
-            Some(e) => self.place(e)?,
+            Some(e) => self.place(e, alloc)?,
             None => None,
         };
         if !self.open {
@@ -900,13 +900,13 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             let span = self.pat_span(p);
             self.switch(place, &[success, failure], span);
             self.start(failure);
-            self.discard(other)?;
+            self.discard(other, alloc)?;
             if self.open {
                 self.abort(span);
             }
             self.start(success);
         }
-        self.bind(p, source, false)
+        self.bind(p, source, false, alloc)
     }
 
     fn block(&mut self, stmts: List, tail: Option<ExprId>, dest: Place, span: Span, alloc: Alloc<'m>) -> Emit<()> {
@@ -919,9 +919,9 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                 Stmt::Let { pat, init, else_, .. } => self.init_pattern(pat, init, else_, alloc)?,
                 Stmt::Expr { expr, .. } => {
                     if let Some(Expr::Defer(body)) = self.body.exprs.get(expr.ix()) {
-                        self.cleanup.try_push(Cleanup::Defer(*body)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                        self.cleanup.try_push(Cleanup::Defer(*body), alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
                     } else {
-                        self.discard(expr)?;
+                        self.discard(expr, alloc)?;
                     }
                 }
                 Stmt::Item => {}
@@ -929,13 +929,13 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         }
         if self.open {
             match tail {
-                Some(e) => self.expr(e, dest)?,
+                Some(e) => self.expr(e, dest, alloc)?,
                 None => {
                     self.builder.assign(dest, Operand::Const, span);
                 }
             }
         }
-        self.leave(mark)
+        self.leave(mark, alloc)
     }
 
     fn if_expr(
@@ -949,10 +949,10 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
     ) -> Emit<()> {
         let mark = self.cleanup.len();
         let (on, binding) = if let Expr::Let { pat, init } = *self.body.exprs.get(cond.ix()).ok_or(INVALID)? {
-            let Some((on, ty)) = self.place(init)? else { return self.leave(mark) };
+            let Some((on, ty)) = self.place(init, alloc)? else { return self.leave(mark, alloc) };
             (on, Some((pat, ty)))
         } else {
-            let Some((on, _)) = self.place(cond)? else { return self.leave(mark) };
+            let Some((on, _)) = self.place(cond, alloc)? else { return self.leave(mark, alloc) };
             (on, None)
         };
         let yes = self.builder.block();
@@ -962,30 +962,30 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         self.switch(on, &[yes, no], span);
         self.start(yes);
         if let Some((pat, ty)) = binding {
-            self.bind(pat, Some((on, ty)), false)?;
+            self.bind(pat, Some((on, ty)), false, alloc)?;
         }
-        self.expr(then, dest)?;
-        self.leave(branch)?;
+        self.expr(then, dest, alloc)?;
+        self.leave(branch, alloc)?;
         let yes_live = self.goto(join, span);
         self.start(no);
         match other {
-            Some(other) => self.expr(other, dest)?,
+            Some(other) => self.expr(other, dest, alloc)?,
             None => {
                 self.builder.assign(dest, Operand::Const, span);
             }
         }
-        self.leave(branch)?;
+        self.leave(branch, alloc)?;
         let no_live = self.goto(join, span);
         self.start(join);
         if !yes_live && !no_live {
             self.abort(span);
         }
-        self.leave(mark)
+        self.leave(mark, alloc)
     }
 
     fn match_expr(&mut self, scrutinee: ExprId, arms: List, dest: Place, span: Span, alloc: Alloc<'m>) -> Emit<()> {
         let mark = self.cleanup.len();
-        let Some((on, ty)) = self.place(scrutinee)? else { return self.leave(mark) };
+        let Some((on, ty)) = self.place(scrutinee, alloc)? else { return self.leave(mark, alloc) };
         let arms = self.body.arm_list(arms).map_err(BorrowAirError::Column)?;
         let join = self.builder.block();
         let mut live = false;
@@ -995,20 +995,20 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             let branch = self.cleanup.len();
             self.switch(on, &[matched, next], self.pat_span(arm.pat));
             self.start(matched);
-            self.bind(arm.pat, Some((on, ty)), arm.guard.is_some())?;
+            self.bind(arm.pat, Some((on, ty)), arm.guard.is_some(), alloc)?;
             if let Some(guard) = arm.guard {
-                if let Some((guard, _)) = self.place(guard)? {
+                if let Some((guard, _)) = self.place(guard, alloc)? {
                     let accepted = self.builder.block();
                     let rejected = self.builder.block();
                     self.switch(guard, &[accepted, rejected], span);
                     self.start(rejected);
-                    self.clean(branch)?;
+                    self.clean(branch, alloc)?;
                     self.goto(next, span);
                     self.start(accepted);
                 }
             }
-            self.expr(arm.body, dest)?;
-            self.leave(branch)?;
+            self.expr(arm.body, dest, alloc)?;
+            self.leave(branch, alloc)?;
             live |= self.goto(join, span);
             self.start(next);
         }
@@ -1017,17 +1017,17 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         if !live {
             self.abort(span);
         }
-        self.leave(mark)
+        self.leave(mark, alloc)
     }
 
     fn loop_expr(&mut self, e: ExprId, body: ExprId, dest: Place, span: Span, alloc: Alloc<'m>) -> Emit<()> {
         let head = self.builder.block();
         let exit = self.builder.block();
         let scope = self.cleanup.len();
-        self.loops.try_push(LoopTarget { expr: e, head, exit, dest, scope, has_break: false }).map_err(|r| BorrowAirError::Allocation(r.why))?;
+        self.loops.try_push(LoopTarget { expr: e, head, exit, dest, scope, has_break: false }, alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
         self.goto(head, span);
         self.start(head);
-        self.discard(body)?;
+        self.discard(body, alloc)?;
         self.goto(head, span);
         let target = self.loops.pop().ok_or(INVALID)?;
         self.start(exit);
@@ -1058,10 +1058,10 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                 }
                 match capture.how {
                     CaptureKind::ByValue => {
-                        ops.try_push(cx, self.operand(place, capture.place_ty(ck).ok_or(INVALID)?)?).map_err(|r| BorrowAirError::Allocation(r.why))?
+                        ops.try_push(cx, self.operand(place, capture.place_ty(ck).ok_or(INVALID)?, alloc)?).map_err(|r| BorrowAirError::Allocation(r.why))?
                     }
                     how @ (CaptureKind::ByRef | CaptureKind::ByMutRef) => {
-                        let temp = self.temp(e, Role::Borrow)?;
+                        let temp = self.temp(e, Role::Borrow, alloc)?;
                         let kind = if how == CaptureKind::ByRef {
                             BorrowKind::Shared
                         } else {
@@ -1082,7 +1082,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         let expr = *self.body.exprs.get(e.ix()).ok_or(INVALID)?;
         match expr {
             Expr::Block { stmts, tail, .. } => self.block(stmts, tail, dest, span, alloc)?,
-            Expr::Paren(inner) => self.expr(inner, dest)?,
+            Expr::Paren(inner) => self.expr(inner, dest, alloc)?,
             Expr::If { cond, then, else_ } => self.if_expr(cond, then, else_, dest, span, alloc)?,
             Expr::Match { scrutinee, arms } => self.match_expr(scrutinee, arms, dest, span, alloc)?,
             Expr::Loop { body } => self.loop_expr(e, body, dest, span, alloc)?,
@@ -1090,7 +1090,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                 let index = self.loops.iter().rposition(|t| t.expr == target).ok_or(INVALID)?;
                 let target = *self.loops.get(index).ok_or(INVALID)?;
                 match value {
-                    Some(value) => self.expr(value, target.dest)?,
+                    Some(value) => self.expr(value, target.dest, alloc)?,
                     None => {
                         self.builder.assign(target.dest, Operand::Const, span);
                     }
@@ -1108,7 +1108,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             Expr::Return { value } => {
                 let ret = self.builder.local(0);
                 match value {
-                    Some(value) => self.expr(value, ret)?,
+                    Some(value) => self.expr(value, ret, alloc)?,
                     None => {
                         self.builder.assign(ret, Operand::Const, span);
                     }
@@ -1118,13 +1118,13 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                 }
             }
             Expr::Become { value } => {
-                self.expr(value, self.builder.local(0))?;
+                self.expr(value, self.builder.local(0), alloc)?;
                 if self.open {
                     self.return_(span, alloc)?;
                 }
             }
             Expr::Ref { operand, .. } | Expr::OutRef { operand } | Expr::RawRef { operand, .. } => {
-                let Some((place, _)) = self.place(operand)? else { return Ok(()) };
+                let Some((place, _)) = self.place(operand, alloc)? else { return Ok(()) };
                 if let Expr::Ref { mutbl, .. } = expr {
                     self.borrow(dest, place, borrow_kind(mutbl), span);
                 } else if matches!(expr, Expr::OutRef { .. }) {
@@ -1136,18 +1136,18 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             }
             Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. } => {
                 if matches!(self.body.exprs.get(lhs.ix()), Some(Expr::Underscore)) {
-                    if let Some((place, _)) = self.place(rhs)? {
+                    if let Some((place, _)) = self.place(rhs, alloc)? {
                         self.builder.mention(place, span);
                         self.builder.assign(dest, Operand::Const, span);
                     }
                     return Ok(());
                 }
-                let rhs_place = self.temp(rhs, Role::Value)?;
-                self.expr(rhs, rhs_place)?;
+                let rhs_place = self.temp(rhs, Role::Value, alloc)?;
+                self.expr(rhs, rhs_place, alloc)?;
                 if !self.open {
                     return Ok(());
                 }
-                let Some((lhs, _)) = self.place(lhs)? else { return Ok(()) };
+                let Some((lhs, _)) = self.place(lhs, alloc)? else { return Ok(()) };
                 if matches!(expr, Expr::AssignOp { .. }) {
                     self.builder.aggregate(
                         lhs,
@@ -1162,8 +1162,8 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             Expr::Call { callee, args } | Expr::MethodCall { receiver: callee, args, .. } => {
                 let args = self.body.expr_list(args).map_err(BorrowAirError::Column)?;
                 with_operands(alloc, |cx, ops| {
-                    self.inputs(cx, &[callee], ops)?;
-                    self.inputs(cx, args, ops)?;
+                    self.inputs(cx, &[callee], ops, alloc)?;
+                    self.inputs(cx, args, ops, alloc)?;
                     if self.open {
                         self.using_inputs(cx, e, ops, span, alloc)?;
                         self.builder.call(ops, dest, span);
@@ -1178,20 +1178,20 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             | Expr::Array { elems }
             | Expr::FormatArgs { args: elems, .. } => {
                 let elems = self.body.expr_list(elems).map_err(BorrowAirError::Column)?;
-                self.aggregate(elems, dest, span)?;
+                self.aggregate(elems, dest, span, alloc)?;
             }
             Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                 with_operands(alloc, |cx, ops| {
                     for field in self.body.field_init_list(fields).map_err(BorrowAirError::Column)? {
-                        self.inputs(cx, &[field.expr], ops)?;
+                        self.inputs(cx, &[field.expr], ops, alloc)?;
                     }
                     if let Some(base) = base.expr() {
                         if self.open {
-                            let Some((place, ty)) = self.place(base)? else { return Ok(()) };
+                            let Some((place, ty)) = self.place(base, alloc)? else { return Ok(()) };
                             let (fields, types) = self.ck.fru_fields_of(e);
                             for (&field, &field_ty) in fields.iter().zip(types) {
                                 let field = self.field(place, ty, field)?;
-                                ops.try_push(cx, self.operand(field, field_ty)?).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                                ops.try_push(cx, self.operand(field, field_ty, alloc)?).map_err(|r| BorrowAirError::Allocation(r.why))?;
                             }
                         }
                     }
@@ -1202,9 +1202,9 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                 })?;
             }
             Expr::Binary { op, lhs, rhs } => match crate::body::rhs_evaluation(op) {
-                RhsEvaluation::Always => self.aggregate(&[lhs, rhs], dest, span)?,
+                RhsEvaluation::Always => self.aggregate(&[lhs, rhs], dest, span, alloc)?,
                 when @ (RhsEvaluation::WhenTrue | RhsEvaluation::WhenFalse) => {
-                    let Some((on, _)) = self.place(lhs)? else { return Ok(()) };
+                    let Some((on, _)) = self.place(lhs, alloc)? else { return Ok(()) };
                     let eval = self.builder.block();
                     let skip = self.builder.block();
                     let join = self.builder.block();
@@ -1216,8 +1216,8 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                     };
                     self.switch(on, &targets, span);
                     self.start(eval);
-                    self.expr(rhs, dest)?;
-                    self.leave(mark)?;
+                    self.expr(rhs, dest, alloc)?;
+                    self.leave(mark, alloc)?;
                     self.goto(join, span);
                     self.start(skip);
                     self.builder.assign(dest, Operand::Const, span);
@@ -1227,23 +1227,23 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             },
             Expr::Unary { operand, .. }
             | Expr::Cast { operand, .. }
-            | Expr::Repeat { elem: operand, .. } => self.aggregate(&[operand], dest, span)?,
+            | Expr::Repeat { elem: operand, .. } => self.aggregate(&[operand], dest, span, alloc)?,
             Expr::Await(operand) | Expr::Do(operand) => {
                 with_operands(alloc, |cx, ops| {
-                    self.inputs(cx, &[operand], ops)?;
+                    self.inputs(cx, &[operand], ops, alloc)?;
                     if self.open {
                         self.builder.call(ops, dest, span);
                     }
                     Ok(())
                 })?;
             }
-            Expr::Closure { .. } | Expr::AsyncBlock { .. } => self.captures(e, dest, span)?,
+            Expr::Closure { .. } | Expr::AsyncBlock { .. } => self.captures(e, dest, span, alloc)?,
             Expr::Defer(body) => {
-                self.cleanup.try_push(Cleanup::Defer(body)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                self.cleanup.try_push(Cleanup::Defer(body), alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
                 self.builder.assign(dest, Operand::Const, span);
             }
             Expr::Let { init, .. } => {
-                if let Some((place, _)) = self.place(init)? {
+                if let Some((place, _)) = self.place(init, alloc)? {
                     self.builder.mention(place, span);
                     self.builder.assign(dest, Operand::Const, span);
                 }
@@ -1267,7 +1267,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
 
     fn aggregate(&mut self, exprs: &[ExprId], dest: Place, span: Span, alloc: Alloc<'m>) -> Emit<()> {
         with_operands(alloc, |cx, ops| {
-            self.inputs(cx, exprs, ops)?;
+            self.inputs(cx, exprs, ops, alloc)?;
             if self.open {
                 self.builder.aggregate(dest, ops, span);
             }

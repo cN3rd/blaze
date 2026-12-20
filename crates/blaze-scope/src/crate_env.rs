@@ -300,7 +300,7 @@ impl<'a> CrateEnv<'a> {
         }
         {
             #[cfg(feature = "build-script")]
-            let result = Self::build(facts, facts.seen, facts.script);
+            let result = Self::build(facts, facts.seen, facts.script, alloc);
             #[cfg(not(feature = "build-script"))]
             let result = Self::build(facts, facts.seen);
             Ok(result)
@@ -318,7 +318,7 @@ impl<'a> CrateEnv<'a> {
         let mut given = guard(Vec::new(), alloc);
         let put_owned = |given: &mut Vec<Given<'a>>, name: GuardedString<'a>, value: GuardedString<'a>| {
             let order = given.len();
-            given.push((name, value, order));
+            given.push((name, value, order), alloc);
         };
         let text = |s: &str| GuardedString::from_str_in(s, alloc);
         let put = |given: &mut Vec<Given<'a>>, name: &str, value: &str| put_owned(given, text(name), text(value));
@@ -503,7 +503,7 @@ impl<'a> CrateEnv<'a> {
             SeenRoot::Member { dir } => SeenRoot::Member { dir: bump.alloc_str(dir) },
         };
         { let alloc = bump.alloc();
-            CrateEnv::build(self.facts(), seen, Some(script))
+            CrateEnv::build(self.facts(), seen, Some(script), alloc)
         }
     }
 

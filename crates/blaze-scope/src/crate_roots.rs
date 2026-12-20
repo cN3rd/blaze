@@ -151,7 +151,7 @@ pub fn remapped<'a>(column: OriginsRef<'_>, copies: &[Copied], alloc: Bump<'a>) 
     let a = alloc.alloc();
     let moved = remap(column, copies, a).map_err(|error| RootsLost::Column { error })?;
     let mut bytes = guard(Vec::new(), a);
-    ({ let alloc = a; moved.write(&mut bytes.0) }).map_err(|error| RootsLost::Column { error })?;
+    ({ let alloc = a; moved.write(&mut bytes.0, alloc) }).map_err(|error| RootsLost::Column { error })?;
     let bytes: &'a [u8] = alloc.alloc_slice_copy(&bytes.0);
     OriginsRef::open(bytes).map(|(column, _)| column).map_err(|error| RootsLost::Column { error })
 }

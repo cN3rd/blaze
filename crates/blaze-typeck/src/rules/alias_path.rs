@@ -63,7 +63,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     return self.explicit_args(at, Some(seg), k, 0, n);
                 };
                 let before = self.mk_list(&v)?;
-                v.value_mut().try_push(self.lower(def.types, d, Lower::Args(before), cause)?)
+                v.value_mut().try_push(self.lower(def.types, d, Lower::Args(before), cause)?, alloc)
                     .map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }

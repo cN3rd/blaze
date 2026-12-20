@@ -688,7 +688,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
         {
             return Ok(());
         }
-        ({ let alloc = self.machine.alloc; self.raw_ptr_params.try_resize(body.pats.len(), false) })
+        ({ let alloc = self.machine.alloc; self.raw_ptr_params.try_resize(body.pats.len(), false, alloc) })
             .map_err(crate::error::table_alloc)?;
         for &param in body.params {
             let slot = self.raw_ptr_params.get_mut(param.ix())

@@ -135,16 +135,16 @@ pub fn write_bytes<'a>(
             .and_then(|len| len.checked_add(8))
             .filter(|&len| len <= (usize::MAX >> 1))
             .ok_or(OriginsError::Column { call: Some(call), error: ColumnError::TooLarge { at: column.rows().len() } })?;
-        let mut out = guard(Vec::with_capacity(capacity), alloc);
-        out.0.extend_from_slice(&tag.to_le_bytes());
-        out.0.extend_from_slice(&file.to_le_bytes());
-        out.0.extend_from_slice(&parent);
+        let mut out = guard(Vec::with_capacity(capacity, alloc), alloc);
+        out.0.extend_from_slice(&tag.to_le_bytes(), alloc);
+        out.0.extend_from_slice(&file.to_le_bytes(), alloc);
+        out.0.extend_from_slice(&parent, alloc);
         for word in [place.item.0, place.input_start, place.input_len, shape.word(), u32::from(implicit), name_len] {
-            out.0.extend_from_slice(&word.to_le_bytes());
+            out.0.extend_from_slice(&word.to_le_bytes(), alloc);
         }
-        out.0.extend_from_slice(macro_name.as_bytes());
-        out.0.resize(column_at, 0);
-        column.write(&mut out.0).map_err(|error| OriginsError::Column { call: Some(call), error })?;
+        out.0.extend_from_slice(macro_name.as_bytes(), alloc);
+        out.0.resize(column_at, 0, alloc);
+        column.write(&mut out.0, alloc).map_err(|error| OriginsError::Column { call: Some(call), error })?;
         Ok(GuardedVec::from_guard(out))
     }
 }

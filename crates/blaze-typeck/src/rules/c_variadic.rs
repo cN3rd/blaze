@@ -92,13 +92,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         crate::table_index(n)?;
         let mut all = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; all.try_reserve(n.min(super::MAX_INITIAL_CAPACITY)) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; all.try_reserve(n.min(super::MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
         for i in 0..self.ty.list_len(inputs) {
-            ({ let alloc = self.alloc; all.try_push(self.ty.list_get(inputs, i)) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; all.try_push(self.ty.list_get(inputs, i), alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         for _ in declared..n {
             let t = self.fresh()?;
-            ({ let alloc = self.alloc; all.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; all.try_push(t, alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         self.mk_list(&all)
     }

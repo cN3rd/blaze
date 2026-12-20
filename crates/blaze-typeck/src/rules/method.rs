@@ -448,7 +448,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let TyView::Array(elem, _) = self.view(last.ty) {
                 let slice = self.mk(TyView::Slice(elem))?;
                 unsize_at = Some(steps.len());
-                ({ let alloc = self.alloc; steps.try_push(Step { ty: slice, overloaded: false }) })
+                ({ let alloc = self.alloc; steps.try_push(Step { ty: slice, overloaded: false }, alloc) })
                     .map_err(|r| table_alloc(r.why))?;
             }
         }
@@ -458,7 +458,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some(it) = self.reads.assoc_item(tr, name)? {
                 if let AssocKind::Fn { self_param } = it.kind {
                     let c = Cand { container: tr, item: it.item, is_trait: true, is_method: self_param, on: None, denied: false };
-                    ({ let alloc = self.alloc; ext.try_push(c) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; ext.try_push(c, alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
         }
@@ -470,7 +470,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some(it) = self.reads.assoc_item(tr, name)? {
                 if let AssocKind::Fn { self_param } = it.kind {
                     let c = Cand { container: tr, item: it.item, is_trait: true, is_method: self_param, on: None, denied: false };
-                    ({ let alloc = self.alloc; ext.try_push(c) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; ext.try_push(c, alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
         }
@@ -503,9 +503,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                         if self.reads.member_visible(it.container, name)? {
                             let denied = self.reads.member_unstable(it.container, name)?;
-                            ({ let alloc = self.alloc; inh.try_push(Cand { denied, ..c }) }).map_err(|r| table_alloc(r.why))?;
+                            ({ let alloc = self.alloc; inh.try_push(Cand { denied, ..c }, alloc) }).map_err(|r| table_alloc(r.why))?;
                         } else {
-                            ({ let alloc = self.alloc; private.try_push(c) }).map_err(|r| table_alloc(r.why))?;
+                            ({ let alloc = self.alloc; private.try_push(c, alloc) }).map_err(|r| table_alloc(r.why))?;
                         }
                     }
                 }
@@ -521,7 +521,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 self.param_bound_traits(p, &mut bounds)?;
             } else if let TyView::Dynamic(l) = view {
                 if let Some((k, _)) = self.principal_args(l) {
-                    ({ let alloc = self.alloc; bounds.try_push(k) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; bounds.try_push(k, alloc) }).map_err(|r| table_alloc(r.why))?;
                     self.elaborate_bound_traits(&mut bounds, 0)?;
                 }
             } else {
@@ -532,7 +532,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if let AssocKind::Fn { self_param } = it.kind {
                         let c = Cand { container: tr, item: it.item, is_trait: true, is_method: self_param, on: Some(step.ty), denied: false };
                         if first_candidate(&mut seen, &inh, &private, c) {
-                            ({ let alloc = self.alloc; inh.try_push(c) }).map_err(|r| table_alloc(r.why))?;
+                            ({ let alloc = self.alloc; inh.try_push(c, alloc) }).map_err(|r| table_alloc(r.why))?;
                         }
                     }
                 }

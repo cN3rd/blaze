@@ -194,7 +194,8 @@ pub fn check_scoped_unsafe_block<'a>(
                 op: site.op,
                 needed,
                 granted: block.granted,
-            }).map_err(|r| crate::AllocationCause::from(r.why))?;
+            },
+            alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
         } else {
             used = used.union(needed);
         }
@@ -507,7 +508,7 @@ pub fn discharge_safety_contract<'a, A: Allocator>(
 ) -> Result<ContractDischargeReport, UnsafeContractError> {
     let obligations = contract.obligations();
     let mut discharges = crate::scratch_vec::<ObligationDischarge>(alloc);
-    discharges.try_reserve(obligations.len().min(64))
+    discharges.try_reserve(obligations.len().min(64), alloc)
         .map_err(|cause| UnsafeContractError::Allocation(cause.into()))?;
     let mut tier1_caps = UnsafeCapSet::NONE;
     let mut non_tier1_caps = UnsafeCapSet::NONE;
@@ -516,7 +517,7 @@ pub fn discharge_safety_contract<'a, A: Allocator>(
 
     for &predicate in obligations {
         let tier = discharge_predicate(predicate, proofs);
-        discharges.try_push(ObligationDischarge { predicate, tier })
+        discharges.try_push(ObligationDischarge { predicate, tier }, alloc)
             .map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
         overall_tier = DischargeTier::combine_weakest(overall_tier, tier);
 
@@ -568,7 +569,8 @@ pub fn discharge_safety_contract<'a, A: Allocator>(
                             predicate: entry.predicate,
                             kind: RuntimeAssertKind::DebugAndDst,
                             deterministic_tag: runtime_assert_tag(expr, entry.predicate),
-                        }).map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
+                        },
+                        alloc).map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
                     }
                 }
                 return Ok(ContractDischargeReport {

@@ -465,7 +465,7 @@ pub trait TypeCtx {
         alloc: blaze_own::Alloc<'_>,
     ) -> Result<(), Stop> {
         {
-            out.try_extend_from_slice(reads.inherent(shape, name)?).map_err(crate::error::table_alloc)?;
+            out.try_extend_from_slice(reads.inherent(shape, name)?, alloc).map_err(crate::error::table_alloc)?;
         }
         Ok(())
     }

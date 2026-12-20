@@ -245,7 +245,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         if !self.expr_buckets.has(ExprArchetype::If) { return Ok(()) }
         let body = self.body;
         let alloc = self.alloc;
-        ({ parents.try_resize(body.exprs.len(), Parent::Root) }).map_err(table_alloc)?;
+        ({ parents.try_resize(body.exprs.len(), Parent::Root, alloc) }).map_err(table_alloc)?;
         let mut children = crate::scratch_vec(alloc);
         for (i, &expr) in body.exprs.iter().enumerate() {
             if !self.reached.get(i).copied().ok_or(CheckError::Limit(crate::error::Limit::Table))? {
@@ -373,7 +373,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 op == CheckedArithOp::Div && k >= 2
                 || op == CheckedArithOp::Shr && k < u128::from(kind.bit_width())
             ) {
-                ({ let alloc = self.alloc; descent.try_push(StrictDecrease { expr: e, local: p }) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; descent.try_push(StrictDecrease { expr: e, local: p }, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         let result = match prove(ranges.first().copied().unwrap_or(input)) {
@@ -402,7 +402,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             Ok((token, out, fits)) => (Some(CheckedArithEntry::proven(token)), Some(out), fits),
             Err(witness) => {
                 ({ let alloc = self.alloc;
-                    self.arith_report.value_mut().witnesses.try_push((e, ArithmeticWitness::Overflow(witness)))
+                    self.arith_report.value_mut().witnesses.try_push((e, ArithmeticWitness::Overflow(witness)), alloc)
                 }).map_err(|r| table_alloc(r.why))?;
                 if self.arith_policy == CheckedArithPolicy::DenyUnproved {
                     self.diag(DiagCode::UnprovedIntArithOverflow, At::Expr(e), About::Types {
@@ -413,7 +413,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             }
         };
         if let Some(entry) = entry {
-            ({ let alloc = self.alloc; self.arith_report.value_mut().table.try_push(entry) })
+            ({ let alloc = self.alloc; self.arith_report.value_mut().table.try_push(entry, alloc) })
                 .map_err(|error| match error {
                     CheckedArithInsertError::Alloc(cause) => table_alloc(cause),
                     CheckedArithInsertError::TargetMismatch => CheckError::Malformed(Malformed::Expr(e)),
@@ -474,7 +474,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         };
         let Some(kind) = kind else { return Ok(false) };
         ({ let alloc = self.alloc;
-            self.arith_report.value_mut().witnesses.try_push((e, ArithmeticWitness::Explicit { name, kind }))
+            self.arith_report.value_mut().witnesses.try_push((e, ArithmeticWitness::Explicit { name, kind }), alloc)
         }).map_err(|r| table_alloc(r.why))?;
         Ok(true)
     }
@@ -484,7 +484,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let mut parents = crate::scratch_vec(self.alloc);
         self.index_guard_parents(&mut parents)?;
         let mut initializers = crate::scratch_vec::<Option<ExprId>>(self.alloc);
-        ({ let alloc = self.alloc; initializers.try_resize(body.pats.len(), None) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; initializers.try_resize(body.pats.len(), None, alloc) }).map_err(table_alloc)?;
         for &stmt in body.stmts {
             if let Stmt::Let { pat, init: Some(init), .. } = stmt
                 && let Pat::Bind { ann, sub: None, .. } = body.pat(pat)?
@@ -494,11 +494,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             }
         }
         let mut facts = crate::scratch_vec::<Option<IntInterval>>(self.alloc);
-        ({ let alloc = self.alloc; facts.try_reserve(body.exprs.len()) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; facts.try_reserve(body.exprs.len(), alloc) }).map_err(table_alloc)?;
         for (i, &expr) in body.exprs.iter().enumerate() {
             let e = ExprId(crate::table_index(i)?);
             if !self.reached.get(i).copied().ok_or(CheckError::Malformed(Malformed::Expr(e)))? {
-                ({ let alloc = self.alloc; facts.try_push(None) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; facts.try_push(None, alloc) }).map_err(|r| table_alloc(r.why))?;
                 continue;
             }
             let known = |id: ExprId| facts.get(id.ix()).copied().flatten();
@@ -532,7 +532,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                     }
                 }
             }
-            ({ let alloc = self.alloc; facts.try_push(range) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; facts.try_push(range, alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         Ok(())
     }

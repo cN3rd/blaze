@@ -244,7 +244,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let producers = [Producer { links: "zstd", seen: SeenRoot::Package, out_dir: ZSTD_OUT }];
         let include = {
-            let mut include = GuardedString::from_str(ZSTD_OUT);
+            let mut include = GuardedString::from_str(ZSTD_OUT, alloc);
             include.push_str("/include");
             include
         };

@@ -62,7 +62,7 @@ fn textual_table<'n, 'o, N: crate::Name>(scope: &'n ScopeBuilder<'_, N>, alloc: 
         b.textual(cell, t.name.as_ref(), def_of(t), t.expansion, last, first, alloc);
     }
     for m in scope.marks.iter() {
-        b.mark(m.child, m.len);
+        b.mark(m.child, m.len, alloc);
     }
     // Only a redefinition can require a cut row. Between consecutive definitions at j and
     // k, exactly the marks with j < len <= k see j. Visit only those marks for each pair;
@@ -194,7 +194,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             if md.foreign || md.unread || md.text == FragId::MAX {
                 continue;
             }
-            let scope = { self.scope(&ix, key) };
+            let scope = { self.scope(&ix, key, alloc) };
             let mut tables = { self.module_tables(m, &anon[idx(m)], alloc) }
                 .map_err(|error| TablesError { module: key, error })?;
             if let Some((s, _)) = scope.as_ref() {

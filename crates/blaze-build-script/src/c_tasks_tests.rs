@@ -35,7 +35,7 @@ fn roots() -> GuestRoots<'static> {
 
 pub(crate) fn request<'a>(argv: &[&str], state: u32, alloc: Alloc<'a>) -> CRequest<'a> {
     let len = argv.iter().map(|arg| arg.len()).sum::<usize>() + argv.len().saturating_sub(1);
-    let mut out = GuardedString::with_capacity(len);
+    let mut out = GuardedString::with_capacity(len, alloc);
     for (at, arg) in argv.iter().enumerate() {
         if at > 0 {
             out.push('\0');
@@ -53,9 +53,9 @@ const FLAG_CHECK_C: &str = "int main(void) { return 0; }\n";
 fn script_record(alloc: Alloc<'_>) -> GuardedVec<'_, u8> {
     let mut outputs = Outputs::new_in(OUT, alloc);
     let o = |name: &str| {
-        let mut path = guard(blaze_own::cap::String::from_str(OUT), alloc);
-        path.0.push('/');
-        path.0.push_str(name);
+        let mut path = guard(blaze_own::cap::String::from_str(OUT, alloc), alloc);
+        path.0.push('/', alloc);
+        path.0.push_str(name, alloc);
         path
     };
     let (detect, check, check_c) = (o("detect_compiler_family.c"), o("flag_check"), o("flag_check.c"));
@@ -72,7 +72,7 @@ fn script_record(alloc: Alloc<'_>) -> GuardedVec<'_, u8> {
         &["ar", "sD", lib],
     ];
     for argv in requests {
-        outputs.c_requests.push({ request(argv, 0) });
+        outputs.c_requests.push({ request(argv, 0, alloc) });
     }
     // The one `OUT_DIR` state the requests saw: the flag check's source, which the script then
     // removed (it is in no file of the record).
@@ -221,7 +221,7 @@ impl Area for AreaOf<'_> {
 
     fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed> {
         into.clear();
-        into.extend_from_slice(self.0.borrow().bytes(file).ok_or(StoreFailed)?);
+        into.extend_from_slice(self.0.borrow().bytes(file).ok_or(StoreFailed)?, alloc);
         Ok(())
     }
 
@@ -243,7 +243,7 @@ impl CStore for Store {
         into.clear();
         match self.held.iter().find(|(k, _)| *k == key) {
             Some((_, bytes)) => {
-                into.extend_from_slice(bytes);
+                into.extend_from_slice(bytes, alloc);
                 Ok(true)
             }
             None => Ok(false),
@@ -425,10 +425,10 @@ fn a_cl_style_record_is_refused_by_name() {
     obj.push_str("/x-curve25519.o");
     let mut fo = GuardedString::from_str_in("-Fo", alloc);
     fo.push_str(obj.as_str());
-    outputs.c_requests.push({ request(&["cc", "-nologo", "-MD", "-Z7", "-Brepro", "-I", "/package/include", fo.as_str(), "-c", "/package/crypto/curve25519/curve25519.c"], 0) });
+    outputs.c_requests.push({ request(&["cc", "-nologo", "-MD", "-Z7", "-Brepro", "-I", "/package/include", fo.as_str(), "-c", "/package/crypto/curve25519/curve25519.c"], 0, alloc) });
     let mut lib = GuardedString::from_str_in(OUT, alloc);
     lib.push_str("/libring_core.a");
-    outputs.c_requests.push({ request(&["ar", "cqD", lib.as_str(), obj.as_str()], 0) });
+    outputs.c_requests.push({ request(&["ar", "cqD", lib.as_str(), obj.as_str()], 0, alloc) });
     outputs.c_states.push(CState { entries: GuardedVec::new_in(alloc) });
     let mut bytes = GuardedVec::new_in(alloc);
     outputs.encode_into(&mut bytes);
@@ -444,8 +444,8 @@ fn the_archive_is_deterministic_and_reads_as_bsd() {
     let alloc = blaze_own::testing::heap().alloc();
     let members: [(&str, &[u8]); 2] = [("a.o", b"abc".as_slice()), ("a-long-member-name-x.o", b"0123".as_slice())];
     let (one, two) = {
-        let mut one = Scratch::new();
-        let mut two = Scratch::new();
+        let mut one = Scratch::new(alloc);
+        let mut two = Scratch::new(alloc);
         for name in ["../x.o", "/x.o", "a\0b.o", "C:/x.o"] {
             assert!(write_archive(&[(name, b"abc".as_slice())], &mut one, alloc).is_err());
         }
@@ -531,7 +531,7 @@ impl CCompiler for PerState<'_> {
 fn state_record<'a>(requests: &[(&[&str], u32)], states: &[&[(&str, Option<&str>)]], finals: &[(&str, &str)], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
     let mut outputs = Outputs::new_in(OUT, alloc);
     for (argv, state) in requests {
-        outputs.c_requests.push({ request(argv, *state) });
+        outputs.c_requests.push({ request(argv, *state, alloc) });
     }
     for entries in states {
         let mut held = GuardedVec::new_in(alloc);
@@ -717,13 +717,13 @@ fn the_built_key_moves_with_each_input() {
     let alloc = blaze_own::testing::heap().alloc();
     let record = script_record(alloc);
     let payload = {
-        let mut payload = Scratch::with_capacity(record.len() + 1);
-        payload.push(1);
-        payload.extend_from_slice(&record);
+        let mut payload = Scratch::with_capacity(record.len() + 1, alloc);
+        payload.push(1, alloc);
+        payload.extend_from_slice(&record, alloc);
         payload
     };
     let built = {
-        let mut built = Scratch::new();
+        let mut built = Scratch::new(alloc);
         encode_built(&payload, &mut built, alloc);
         built
     };
@@ -743,7 +743,7 @@ fn the_dependency_trees_a_request_names_are_found() {
         &["cc", "-iquote=/deps/zstd/x", "-DP=a/deps/no", "-I/package/i", "-o", "/target/debug/build/foo-1/out/b.o", "-c", "/deps/lz4/b.c"],
     ];
     for argv in requests {
-        outputs.c_requests.push({ request(argv, 0) });
+        outputs.c_requests.push({ request(argv, 0, alloc) });
     }
     outputs.c_states.push(CState { entries: GuardedVec::new_in(alloc) });
     let mut bytes = GuardedVec::new_in(alloc);

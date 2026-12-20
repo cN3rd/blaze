@@ -299,7 +299,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, '_, W, C> {
                     if let TyView::Array(elem, _) = self.view(last.ty) {
                         let slice = self.mk(TyView::Slice(elem))?;
                         ({ let alloc = self.alloc;
-                            steps.value_mut().try_push(crate::machine::Step { ty: slice, overloaded: false })
+                            steps.value_mut().try_push(crate::machine::Step { ty: slice, overloaded: false }, alloc)
                         }).map_err(|r| crate::error::table_alloc(r.why))?;
                     }
                 }

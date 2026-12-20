@@ -61,10 +61,10 @@ impl<'a> Served<'a> {
     /// length), the path NUL-padded to a multiple of 8; then a `TREE` extension whose root line
     /// is `\0<entries> 0\n` and the root id; then the SHA-1 of all before it.
     fn new(nodes: [(&'static str, Node); 3], ino_shift: u64, alloc: Alloc<'a>) -> Self {
-        let mut index = Scratch::new();
-        index.extend_from_slice(b"DIRC");
-        index.extend_from_slice(&2u32.to_be_bytes());
-        index.extend_from_slice(&u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes());
+        let mut index = Scratch::new(alloc);
+        index.extend_from_slice(b"DIRC", alloc);
+        index.extend_from_slice(&2u32.to_be_bytes(), alloc);
+        index.extend_from_slice(&u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes(), alloc);
         for (at, (path, node)) in nodes.iter().enumerate() {
             let start = index.len();
             let mode = match node {
@@ -75,23 +75,23 @@ impl<'a> Served<'a> {
             let time = u32::try_from(NODE_TIME).required("index timestamp");
             let ino = u32::try_from(at + 1).required("index inode");
             for field in [time, 0, time, 0, 0, ino, mode, 0, 0, size] {
-                index.extend_from_slice(&field.to_be_bytes());
+                index.extend_from_slice(&field.to_be_bytes(), alloc);
             }
-            index.extend_from_slice(&oid_of(Kind::Blob, node.blob()).0);
-            index.extend_from_slice(&u16::try_from(path.len()).required("Git fixture u16").to_be_bytes());
-            index.extend_from_slice(path.as_bytes());
+            index.extend_from_slice(&oid_of(Kind::Blob, node.blob()).0, alloc);
+            index.extend_from_slice(&u16::try_from(path.len()).required("Git fixture u16").to_be_bytes(), alloc);
+            index.extend_from_slice(path.as_bytes(), alloc);
             let length = index.len() - start;
             for _ in 0..(length + 8) / 8 * 8 - length {
-                index.push(0);
+                index.push(0, alloc);
             }
         }
         let root_line: &[u8] = b"\x003 0\n";
-        index.extend_from_slice(b"TREE");
-        index.extend_from_slice(&u32::try_from(root_line.len() + TREE.0.len()).required("Git fixture u32").to_be_bytes());
-        index.extend_from_slice(root_line);
-        index.extend_from_slice(&TREE.0);
+        index.extend_from_slice(b"TREE", alloc);
+        index.extend_from_slice(&u32::try_from(root_line.len() + TREE.0.len()).required("Git fixture u32").to_be_bytes(), alloc);
+        index.extend_from_slice(root_line, alloc);
+        index.extend_from_slice(&TREE.0, alloc);
         let sum = blaze_sha1::digest(&index);
-        index.extend_from_slice(&sum);
+        index.extend_from_slice(&sum, alloc);
         Served { index, nodes, ino_shift }
     }
 
@@ -103,12 +103,12 @@ impl<'a> Served<'a> {
 impl GitFiles for Served<'_> {
     fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         if rel == ".git/index" {
-            into.extend_from_slice(&self.index);
+            into.extend_from_slice(&self.index, alloc);
             return true;
         }
         // A link is not a file to `read`: its text comes only through `read_link`.
         let Some((_, Node::File(bytes))) = self.node(rel) else { return false };
-        into.extend_from_slice(bytes);
+        into.extend_from_slice(bytes, alloc);
         true
     }
 
@@ -137,7 +137,7 @@ impl GitFiles for Served<'_> {
 
     fn read_link(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), LinkUnread> {
         let Some((_, Node::Link(target))) = self.node(rel) else { return Err(LinkUnread::NotALink) };
-        into.extend_from_slice(target);
+        into.extend_from_slice(target, alloc);
         Ok(())
     }
 }
@@ -147,7 +147,7 @@ struct NoLinks<'s, 'a>(&'s mut Served<'a>);
 
 impl GitFiles for NoLinks<'_, '_> {
     fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
-        self.0.read(rel, into)
+        self.0.read(rel, into, alloc)
     }
     fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         self.0.read_range(rel, at, len, into, alloc)
@@ -156,7 +156,7 @@ impl GitFiles for NoLinks<'_, '_> {
         self.0.stat(rel)
     }
     fn list<'b>(&mut self, rel: &str, into: &mut Vec<GuardedString<'b>>, alloc: Alloc<'b>) {
-        self.0.list(rel, into)
+        self.0.list(rel, into, alloc)
     }
     fn within<'p>(&self, path: &'p str) -> Option<&'p str> {
         self.0.within(path)
@@ -174,14 +174,14 @@ fn porcelain(files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<std::string:
 #[test]
 fn a_copied_link_is_compared_by_its_target_text() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut copy = { Served::new(TEMPO_LIKE, 100) };
+    let mut copy = { Served::new(TEMPO_LIKE, 100, alloc) };
     assert_eq!(porcelain(&mut copy, alloc).required("Git status"), "");
     copy.nodes[1].1 = Node::Link(b"README.md");
     assert_eq!(porcelain(&mut copy, alloc).required("Git status"), " M CLAUDE.md\n");
     // Same length, other bytes: the comparison is of the text, not the size.
     copy.nodes[1].1 = Node::Link(b"AGENTS.mD");
     assert_eq!(porcelain(&mut copy, alloc).required("Git status"), " M CLAUDE.md\n");
-    let mut original = { Served::new(TEMPO_LIKE, 0) };
+    let mut original = { Served::new(TEMPO_LIKE, 0, alloc) };
     assert_eq!(porcelain(&mut NoLinks(&mut original), alloc).required("Git status"), "");
 }
 
@@ -189,7 +189,7 @@ fn a_copied_link_is_compared_by_its_target_text() {
 #[test]
 fn a_link_become_a_file_is_a_type_change() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut copy = { Served::new(TEMPO_LIKE, 100) };
+    let mut copy = { Served::new(TEMPO_LIKE, 100, alloc) };
     copy.nodes[1].1 = Node::File(b"AGENTS.md");
     assert!(matches!(porcelain(&mut copy, alloc), Err(Refused::TypeChanged)));
 }
@@ -198,7 +198,7 @@ fn a_link_become_a_file_is_a_type_change() {
 #[test]
 fn a_reader_without_read_link_is_refused_by_name() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut copy = { Served::new(TEMPO_LIKE, 100) };
+    let mut copy = { Served::new(TEMPO_LIKE, 100, alloc) };
     assert!(matches!(porcelain(&mut NoLinks(&mut copy), alloc), Err(Refused::LinkUnread(LinkUnread::ReaderCannot))));
 }
 
@@ -208,13 +208,13 @@ fn a_sibling_before_the_slash_cannot_hide_a_changed_subtree() {
     let alloc = blaze_own::testing::heap().alloc();
     let nodes = [("a-b", Node::File(b"x")), ("a/c", Node::File(b"y")), ("z", Node::File(b"z"))];
     {
-        let mut files = Served::new(nodes, 100);
+        let mut files = Served::new(nodes, 100, alloc);
         let start = Gen { journal: [0; 24], at: 1 };
-        let old = status_after(None, None, false, false, ".git", ".git", "", |_, _| Ok(TREE), start, &mut files, StatusPlant::None).required("status after changes");
+        let old = status_after(None, None, false, false, ".git", ".git", "", |_, _| Ok(TREE), start, &mut files, StatusPlant::None, alloc).required("status after changes");
         files.nodes[1].1 = Node::File(b"changed");
         let covered = CoveredSince::replayed(start, &["a"]);
         let now = Gen { at: 2, ..start };
-        let new = status_after(Some(&old.answer), Some(&covered), false, false, ".git", ".git", "", |_, _| Ok(TREE), now, &mut files, StatusPlant::None).required("status after changes");
+        let new = status_after(Some(&old.answer), Some(&covered), false, false, ".git", ".git", "", |_, _| Ok(TREE), now, &mut files, StatusPlant::None, alloc).required("status after changes");
         assert_eq!(new.made, Made::Incremental { regions: 1 });
         assert_eq!(new.answer.text.as_str(), " M a/c\n");
     }
@@ -225,6 +225,6 @@ fn binary_search_requires_a_strictly_sorted_index() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut nodes = TEMPO_LIKE;
     nodes.swap(1, 2);
-    let mut files = { Served::new(nodes, 100) };
+    let mut files = { Served::new(nodes, 100, alloc) };
     assert!(matches!(porcelain(&mut files, alloc), Err(Refused::IndexMalformed { .. })));
 }

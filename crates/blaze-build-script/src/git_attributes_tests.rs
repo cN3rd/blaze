@@ -97,33 +97,33 @@ impl<'a> Served<'a> {
     /// worktree file's, as `git add` records it; the inode is `at + 1`, and the worktree serves
     /// `at + 101`, so every stat differs (a copy).
     fn new(nodes: [Node; 3], alloc: Alloc<'a>) -> Self {
-        let mut index = Scratch::new();
-        index.extend_from_slice(b"DIRC");
-        index.extend_from_slice(&2u32.to_be_bytes());
-        index.extend_from_slice(&u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes());
+        let mut index = Scratch::new(alloc);
+        index.extend_from_slice(b"DIRC", alloc);
+        index.extend_from_slice(&2u32.to_be_bytes(), alloc);
+        index.extend_from_slice(&u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes(), alloc);
         for (at, node) in nodes.iter().enumerate() {
             let start = index.len();
             let time = u32::try_from(NODE_TIME).required("index timestamp");
             let ino = u32::try_from(at + 1).required("index inode");
             let size = u32::try_from(node.work.len()).required("index file size");
             for field in [time, 0, time, 0, 0, ino, 0o100644, 0, 0, size] {
-                index.extend_from_slice(&field.to_be_bytes());
+                index.extend_from_slice(&field.to_be_bytes(), alloc);
             }
-            index.extend_from_slice(&oid_of(Kind::Blob, node.blob).0);
-            index.extend_from_slice(&u16::try_from(node.path.len()).required("Git fixture u16").to_be_bytes());
-            index.extend_from_slice(node.path.as_bytes());
+            index.extend_from_slice(&oid_of(Kind::Blob, node.blob).0, alloc);
+            index.extend_from_slice(&u16::try_from(node.path.len()).required("Git fixture u16").to_be_bytes(), alloc);
+            index.extend_from_slice(node.path.as_bytes(), alloc);
             let length = index.len() - start;
             for _ in 0..(length + 8) / 8 * 8 - length {
-                index.push(0);
+                index.push(0, alloc);
             }
         }
         let root_line: &[u8] = b"\x003 0\n";
-        index.extend_from_slice(b"TREE");
-        index.extend_from_slice(&u32::try_from(root_line.len() + TREE.0.len()).required("Git fixture u32").to_be_bytes());
-        index.extend_from_slice(root_line);
-        index.extend_from_slice(&TREE.0);
+        index.extend_from_slice(b"TREE", alloc);
+        index.extend_from_slice(&u32::try_from(root_line.len() + TREE.0.len()).required("Git fixture u32").to_be_bytes(), alloc);
+        index.extend_from_slice(root_line, alloc);
+        index.extend_from_slice(&TREE.0, alloc);
         let sum = blaze_sha1::digest(&index);
-        index.extend_from_slice(&sum);
+        index.extend_from_slice(&sum, alloc);
         Served { index, nodes }
     }
 }
@@ -141,23 +141,23 @@ fn is_loose_of(rel: &str, blob: &[u8]) -> bool {
 fn put_loose(body: &[u8], into: &mut Vec<u8>, alloc: Alloc<'_>) {
     let mut whole = std::format!("blob {}\0", body.len()).into_bytes();
     whole.extend_from_slice(body);
-    into.extend_from_slice(&[0x78, 0x01, 0x01]);
+    into.extend_from_slice(&[0x78, 0x01, 0x01], alloc);
     let len = u16::try_from(whole.len()).required("Git fixture u16");
-    into.extend_from_slice(&len.to_le_bytes());
-    into.extend_from_slice(&(!len).to_le_bytes());
-    into.extend_from_slice(&whole);
+    into.extend_from_slice(&len.to_le_bytes(), alloc);
+    into.extend_from_slice(&(!len).to_le_bytes(), alloc);
+    into.extend_from_slice(&whole, alloc);
     let (mut a, mut b) = (1u32, 0u32);
     for byte in &whole {
         a = (a + u32::from(*byte)) % 65521;
         b = (b + a) % 65521;
     }
-    into.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    into.extend_from_slice(&((b << 16) | a).to_be_bytes(), alloc);
 }
 
 impl GitFiles for Served<'_> {
     fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         if rel == ".git/index" {
-            into.extend_from_slice(&self.index);
+            into.extend_from_slice(&self.index, alloc);
             return true;
         }
         if let Some(node) = self.nodes.iter().find(|node| is_loose_of(rel, node.blob)) {
@@ -165,7 +165,7 @@ impl GitFiles for Served<'_> {
             return true;
         }
         let Some(node) = self.nodes.iter().find(|node| node.path == rel) else { return false };
-        into.extend_from_slice(node.work);
+        into.extend_from_slice(node.work, alloc);
         true
     }
 
@@ -190,7 +190,7 @@ impl GitFiles for Served<'_> {
 }
 
 fn porcelain(nodes: [Node; 3], alloc: Alloc<'_>) -> Result<std::string::String, Refused> {
-    let mut served = { Served::new(nodes) };
+    let mut served = { Served::new(nodes, alloc) };
     let text = { status(".git", ".git", "", false, false, TREE, &mut served, alloc) }?;
     Ok(text.0.as_str().to_owned())
 }
@@ -200,7 +200,7 @@ fn untracked_and_deleted_attributes_change_the_status_inputs() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut nodes = tree(TEMPO_ATTRIBUTES, b"a\n", b"a\n");
     nodes[2].path = "sub/header.png";
-    let mut served = { Served::new(nodes) };
+    let mut served = { Served::new(nodes, alloc) };
     served.nodes[2] = Node { path: "sub/.gitattributes", work: b"* -text\n", blob: PNG };
     let nested = { status(".git", ".git", "", false, false, TREE, &mut served, alloc) };
     assert_eq!(nested.err(), Some(Refused::AttributeNotBuilt(Attribute::Text)));

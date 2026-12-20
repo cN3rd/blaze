@@ -633,7 +633,7 @@ pub fn check_blaze_record_layout<'a>(
     }
 
     let mut verified_fields = crate::scratch_vec::<VerifiedFieldLayout>(alloc);
-    verified_fields.try_reserve(input.fields.len().min(super::MAX_INITIAL_CAPACITY))
+    verified_fields.try_reserve(input.fields.len().min(super::MAX_INITIAL_CAPACITY), alloc)
         .map_err(|cause| RecordLayoutError::Allocation(cause.into()))?;
     let mut pending_slices = crate::scratch_vec::<(u32, u64, u32, u32, SliceVerificationKind)>(alloc);
 
@@ -701,11 +701,12 @@ pub fn check_blaze_record_layout<'a>(
                 size: metrics.slot_size,
                 align: metrics.slot_align,
                 kind: field.kind,
-            })
+            },
+            alloc)
             .map_err(|r| RecordLayoutError::Allocation(r.why.into()))?;
 
         if let Some((elem_stride, elem_align, verification)) = metrics.slice_info {
-            pending_slices.try_push((field_index, field_offset, elem_stride, elem_align, verification))
+            pending_slices.try_push((field_index, field_offset, elem_stride, elem_align, verification), alloc)
                 .map_err(|r| RecordLayoutError::Allocation(r.why.into()))?;
         }
 
@@ -726,7 +727,7 @@ pub fn check_blaze_record_layout<'a>(
 
     let header_stride = cursor;
     let mut slice_bounds = crate::scratch_vec::<VerifiedSliceBounds>(alloc);
-    slice_bounds.try_reserve(pending_slices.len().min(super::MAX_INITIAL_CAPACITY))
+    slice_bounds.try_reserve(pending_slices.len().min(super::MAX_INITIAL_CAPACITY), alloc)
         .map_err(|cause| RecordLayoutError::Allocation(cause.into()))?;
 
     for &(field_index, descriptor_offset, elem_stride, elem_align, verification) in
@@ -740,7 +741,8 @@ pub fn check_blaze_record_layout<'a>(
                 elem_stride,
                 elem_align,
                 verification,
-            })
+            },
+            alloc)
             .map_err(|r| RecordLayoutError::Allocation(r.why.into()))?;
     }
 
@@ -900,7 +902,7 @@ fn check_adt_layout_core<'a, 'w, W: World>(
     };
 
     let mut verified_fields = crate::scratch_vec::<VerifiedFieldLayout>(alloc);
-    let reserve = verified_fields.try_reserve(fields.len().min(super::MAX_INITIAL_CAPACITY));
+    let reserve = verified_fields.try_reserve(fields.len().min(super::MAX_INITIAL_CAPACITY), alloc);
     if let Err(cause) = reserve {
         return Ok(Err(RecordLayoutError::Allocation(cause.into())));
     }
@@ -960,7 +962,8 @@ fn check_adt_layout_core<'a, 'w, W: World>(
             size: metrics.slot_size,
             align: metrics.slot_align,
             kind,
-        }) {
+        },
+        alloc) {
             return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
         }
 
@@ -1148,7 +1151,7 @@ fn classify_pty_field<'a, 'w, W: World>(
         Ok(frame) => frame,
         Err(err) => return Ok(Err(err)),
     };
-    if let Err(r) = ({ stack.try_push(seed) }) {
+    if let Err(r) = ({ stack.try_push(seed, alloc) }) {
         return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
     }
 
@@ -1277,7 +1280,7 @@ fn classify_pty_field<'a, 'w, W: World>(
                     Ok(f) => f,
                     Err(err) => return Ok(Err(err)),
                 };
-                if let Err(r) = ({ stack.try_push(child_frame) }) {
+                if let Err(r) = ({ stack.try_push(child_frame, alloc) }) {
                     return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
                 }
             }

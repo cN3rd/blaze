@@ -380,7 +380,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         const MAX_NODES: usize = 256;
         let mut stack = crate::scratch_vec::<PTy>(self.alloc);
         let mut visited: blaze_hash::HashSet<PTy, Alloc<'a>> = blaze_hash::HashSet::new_in(self.alloc);
-        ({ let alloc = self.alloc; stack.try_push(root) }).map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; stack.try_push(root, alloc) }).map_err(|r| table_alloc(r.why))?;
         let mut steps = 0usize;
         while let Some(pt) = stack.pop() {
             if !visited.insert(pt) {
@@ -398,7 +398,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let mut lowered = crate::scratch_vec::<Ty>(self.alloc);
                 for &a in types.list(args)? {
                     let value = self.lower(types, a, Lower::NormalizedArgs(cur_args), Cause::Body)?;
-                    ({ let alloc = self.alloc; lowered.try_push(value) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; lowered.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
                 let list = self.mk_list(&lowered)?;
                 self.projected.try_push((expr, trait_, Some(name), list)).map_err(|r| table_alloc(r.why))?;
@@ -477,7 +477,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         Cause::Expr(_) | Cause::Pat(_) | Cause::Body | Cause::Clause { .. }
                         | Cause::Written(_) => SupertraitOrigin::Other,
                     };
-                    ({ let alloc = self.alloc; seeds.try_push((trait_, args, origin)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; seeds.try_push((trait_, args, origin), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
                 Goal::Projection { trait_, args, name, term }
                     if trait_ == once_trait
@@ -487,7 +487,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 {
                     let tuple = self.ty.shallow_resolve(self.ty.list_get(args, 1));
                     if let TyView::Tuple(inputs) = self.view(tuple) {
-                        ({ let alloc = self.alloc; projs.try_push((inputs, term)) }).map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; projs.try_push((inputs, term), alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
                 Goal::Trait { .. } | Goal::Projection { .. } | Goal::WellFormed(_)
@@ -527,7 +527,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if work.len() >= MAX_SUPERTRAITS {
                 return Err(CheckError::Limit(Limit::Supertraits).into());
             }
-            ({ let alloc = self.alloc; work.try_push((tr, args, origin)) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; work.try_push((tr, args, origin), alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         let mut found_fn: Option<SupertraitFn> = None;
         let mut projs = crate::scratch_vec::<(TyList, SupertraitOut)>(self.alloc);
@@ -588,14 +588,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         let mut lowered = crate::scratch_vec::<Ty>(self.alloc);
                         for &pt in raw {
                             let value = self.lower(def.types, pt, Lower::NormalizedArgs(cur_args), Cause::Body)?;
-                            ({ let alloc = self.alloc; lowered.try_push(value) }).map_err(|r| table_alloc(r.why))?;
+                            ({ let alloc = self.alloc; lowered.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
                         }
                         let next_args = self.mk_list(&lowered)?;
                         if seen.insert((st, next_args)) {
                             if work.len() >= MAX_SUPERTRAITS {
                                 return Err(CheckError::Limit(Limit::Supertraits).into());
                             }
-                            ({ let alloc = self.alloc; work.try_push((st, next_args, cur_origin)) }).map_err(|r| table_alloc(r.why))?;
+                            ({ let alloc = self.alloc; work.try_push((st, next_args, cur_origin), alloc) }).map_err(|r| table_alloc(r.why))?;
                         }
                     }
                     PClause::Projection { trait_: pt, args: pa, name, term }
@@ -616,7 +616,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             ({ let alloc = self.alloc; projs.try_push((
                                 proj_inputs,
                                 SupertraitOut { ty: out_ty, owner: cur_trait, owner_args: cur_args, occ, term_pt: term },
-                            )) }).map_err(|r| table_alloc(r.why))?;
+                            ),
+                            alloc) }).map_err(|r| table_alloc(r.why))?;
                         }
                     }
                     PClause::Projection { .. } | PClause::Const { .. } | PClause::TypeOutlives { .. }
@@ -817,7 +818,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 (None, Some(o), None) => o,
                 (None, _, Some(_)) | (None, None, None) => self.fresh_from(crate::diag::VarOrigin::ClosureReturn { closure: e })?,
             };
-            ({ let alloc = self.alloc; inputs.try_push(output) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; inputs.try_push(output, alloc) }).map_err(|r| table_alloc(r.why))?;
             let sig_list = self.mk_list(&inputs)?;
             let sig = self.mk(TyView::FnPtr(sig_list, FnPtrHeader::RUST))?;
             f.t = self.mk(TyView::Closure(e, sig))?;
@@ -884,7 +885,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 (None, Some(x)) => x,
                 (None, None) => self.fresh_from(crate::diag::VarOrigin::ClosureParam { closure, index })?,
             };
-            ({ let alloc = self.alloc; inputs.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; inputs.try_push(t, alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         Ok(())
     }
@@ -926,7 +927,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if let Some((_, Some(o))) = call_expected {
             self.demand_eq(At::Expr(e), o, fut)?;
         }
-        ({ let alloc = self.alloc; inputs.try_push(fut) }).map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; inputs.try_push(fut, alloc) }).map_err(|r| table_alloc(r.why))?;
         let sig_list = self.mk_list(&inputs)?;
         let sig = self.mk(TyView::FnPtr(sig_list, FnPtrHeader::RUST))?;
         f.t = self.mk(TyView::Closure(e, sig))?;
@@ -951,13 +952,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         pending.extend(self.futures.iter().map(|f| f.expr));
         let mut places = crate::scratch_vec::<ExprId>(self.alloc);
         let mut pats = crate::scratch_vec::<PatId>(self.alloc);
-        ({ let alloc = self.alloc; places.try_push(self.body.root) }).map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; places.try_push(self.body.root, alloc) }).map_err(|r| table_alloc(r.why))?;
         // Verification closures have their own captures. Visit every owner here,
         // then cut logical edges when computing its parent's environment.
-        ({ let alloc = self.alloc; places.try_extend_from_iter(self.body.requires.iter().copied()) }).map_err(table_alloc)?;
-        ({ let alloc = self.alloc; places.try_extend_from_iter(self.body.ensures.iter().copied()) }).map_err(table_alloc)?;
-        ({ let alloc = self.alloc; places.try_extend_from_iter(self.body.decreases.iter().copied()) }).map_err(table_alloc)?;
-        ({ let alloc = self.alloc; places.try_extend_from_iter(self.body.recommends.iter().copied()) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; places.try_extend_from_iter(self.body.requires.iter().copied(), alloc) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; places.try_extend_from_iter(self.body.ensures.iter().copied(), alloc) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; places.try_extend_from_iter(self.body.decreases.iter().copied(), alloc) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; places.try_extend_from_iter(self.body.recommends.iter().copied(), alloc) }).map_err(table_alloc)?;
         let mut steps = 0;
         while let Some(e) = places.pop() {
             steps += 1;
@@ -965,7 +966,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
             if pending.remove(&e) {
-                ({ let alloc = self.alloc; order.try_push(e) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; order.try_push(e, alloc) }).map_err(|r| table_alloc(r.why))?;
                 if pending.is_empty() {
                     break;
                 }
@@ -1022,7 +1023,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             bound.clear();
             if let Some(params) = params {
                 pats.clear();
-                ({ let alloc = self.alloc; pats.try_extend_from_slice(self.body.pat_list(params)?) }).map_err(table_alloc)?;
+                ({ let alloc = self.alloc; pats.try_extend_from_slice(self.body.pat_list(params)?, alloc) }).map_err(table_alloc)?;
                 self.mark_bound(&mut pats, &mut bound)?;
             }
             let first = self.captures.len();
@@ -1041,10 +1042,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }.into());
                     }
                     self.captures.try_push((owner, p, CaptureKind::ByValue)).map_err(|r| table_alloc(r.why))?;
-                    ({ let alloc = self.alloc; inherited.try_push((p, CaptureKind::ByValue)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; inherited.try_push((p, CaptureKind::ByValue), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             } else {
-                ({ let alloc = self.alloc; exprs.try_push((body, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((body, USE_MOVE), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             let mut steps = 0;
             while let Some((e, usage)) = exprs.pop() {
@@ -1075,7 +1076,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         };
                         self.captures.try_push((owner, p, mode)).map_err(|r| table_alloc(r.why))?;
                         self.capture_uses.try_push((owner, kind)).map_err(|r| table_alloc(r.why))?;
-                        ({ let alloc = self.alloc; inherited.try_push((p, mode)) }).map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; inherited.try_push((p, mode), alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                 } else {
                     if let Some(child) = children.get(&e) {
@@ -1132,7 +1133,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let upvars = if suspends.is_some() {
                         fields.clear();
                         for i in rows.clone() {
-                            ({ let alloc = self.alloc; fields.try_push(self.stored_capture(i)?) }).map_err(|r| table_alloc(r.why))?;
+                            ({ let alloc = self.alloc; fields.try_push(self.stored_capture(i)?, alloc) }).map_err(|r| table_alloc(r.why))?;
                         }
                         let list = self.mk_list(&fields)?;
                         Some(self.mk(TyView::Tuple(list))?)
@@ -1224,12 +1225,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let Expr::Closure { params, body, .. } = self.body.expr(closure)? else { return Ok(()) };
         bound.clear();
         pats.clear();
-        ({ let alloc = self.alloc; pats.try_extend_from_slice(self.body.pat_list(params)?) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; pats.try_extend_from_slice(self.body.pat_list(params)?, alloc) }).map_err(table_alloc)?;
         self.mark_bound(pats, bound)?;
         exprs.clear();
         // The u8 is how the expression is used: 0 read, 1 assigned or mutably borrowed,
         // `USE_MOVE` taken by value (the closure's result is returned: by value).
-        ({ let alloc = self.alloc; exprs.try_push((body, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; exprs.try_push((body, USE_MOVE), alloc) }).map_err(|r| table_alloc(r.why))?;
         let mut steps = 0usize;
         let bound_steps = self.body.exprs.len().saturating_add(self.body.stmts.len()).saturating_add(1);
         while let Some((x, usage)) = exprs.pop() {
@@ -1301,7 +1302,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // Like an inherited child field, an implicit operand has no Expr::Local
             // for whole_capture_witness to visit. It uses the provider itself, even
             // when the argument passed to the callee is a conversion or reborrow.
-            ({ let alloc = self.alloc; inherited.try_push((binding, kind)) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; inherited.try_push((binding, kind), alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         Ok(())
     }
@@ -1375,10 +1376,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             }
             Expr::Missing | Expr::Lit(_) | Expr::Path(_) | Expr::Continue { .. } => {}
-            Expr::Paren(i) => { let alloc = self.alloc; exprs.try_push((i, usage)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Paren(i) => { let alloc = self.alloc; exprs.try_push((i, usage), alloc) }.map_err(|r| table_alloc(r.why))?,
             Expr::Block { stmts, tail, .. } => {
                 if let Some(t) = tail {
-                    ({ let alloc = self.alloc; exprs.try_push((t, if usage == USE_MOVE { USE_MOVE } else { 0 })) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((t, if usage == USE_MOVE { USE_MOVE } else { 0 }), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
                 for &s in self.body.stmt_list(stmts)? {
                     if self.body.ghost_let(s) {
@@ -1387,20 +1388,20 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     match self.body.stmt(s)? {
                         Stmt::Let { pat, init, else_, .. } => {
                             pats.clear();
-                            ({ let alloc = self.alloc; pats.try_push(pat) }).map_err(|r| table_alloc(r.why))?;
+                            ({ let alloc = self.alloc; pats.try_push(pat, alloc) }).map_err(|r| table_alloc(r.why))?;
                             self.mark_bound(pats, bound)?;
                             if let Some(i) = init {
                                 if !(matches!(self.body.pat(pat)?, Pat::Wild) && self.discarded_local(i)?) {
-                                    ({ let alloc = self.alloc; exprs.try_push((i, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                                    ({ let alloc = self.alloc; exprs.try_push((i, USE_MOVE), alloc) }).map_err(|r| table_alloc(r.why))?;
                                 }
                             }
                             if let Some(e) = else_ {
-                                ({ let alloc = self.alloc; exprs.try_push((e, 0)) }).map_err(|r| table_alloc(r.why))?;
+                                ({ let alloc = self.alloc; exprs.try_push((e, 0), alloc) }).map_err(|r| table_alloc(r.why))?;
                             }
                         }
                         // A value statement evaluates and discards its result.
                         // A captured non-Copy place in `x;` is moved out.
-                        Stmt::Expr { expr, .. } => { let alloc = self.alloc; exprs.try_push((expr, USE_MOVE)) }.map_err(|r| table_alloc(r.why))?,
+                        Stmt::Expr { expr, .. } => { let alloc = self.alloc; exprs.try_push((expr, USE_MOVE), alloc) }.map_err(|r| table_alloc(r.why))?,
                         Stmt::Item => {}
                     }
                 }
@@ -1412,49 +1413,49 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             Expr::If { cond, then, else_ } => {
                 let branch = if usage == USE_MOVE { USE_MOVE } else { 0 };
                 if let Some(e) = else_ {
-                    ({ let alloc = self.alloc; exprs.try_push((e, branch)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((e, branch), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
-                ({ let alloc = self.alloc; exprs.try_push((then, branch)) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_push((cond, 0)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((then, branch), alloc) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((cond, 0), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             Expr::Let { pat, init } => {
                 pats.clear();
-                ({ let alloc = self.alloc; pats.try_push(pat) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; pats.try_push(pat, alloc) }).map_err(|r| table_alloc(r.why))?;
                 self.mark_bound(pats, bound)?;
-                ({ let alloc = self.alloc; exprs.try_push((init, 0)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((init, 0), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             Expr::Match { scrutinee, arms } => {
-                ({ let alloc = self.alloc; exprs.try_push((scrutinee, 0)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((scrutinee, 0), alloc) }).map_err(|r| table_alloc(r.why))?;
                 for arm in self.body.arm_list(arms)? {
                     pats.clear();
-                    ({ let alloc = self.alloc; pats.try_push(arm.pat) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; pats.try_push(arm.pat, alloc) }).map_err(|r| table_alloc(r.why))?;
                     self.mark_bound(pats, bound)?;
                     if let Some(g) = arm.guard {
-                        ({ let alloc = self.alloc; exprs.try_push((g, 0)) }).map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; exprs.try_push((g, 0), alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
-                    ({ let alloc = self.alloc; exprs.try_push((arm.body, if usage == USE_MOVE { USE_MOVE } else { 0 })) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((arm.body, if usage == USE_MOVE { USE_MOVE } else { 0 }), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
-            Expr::Loop { body } => { let alloc = self.alloc; exprs.try_push((body, 0)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Loop { body } => { let alloc = self.alloc; exprs.try_push((body, 0), alloc) }.map_err(|r| table_alloc(r.why))?,
             Expr::Break { value, .. } | Expr::Return { value } => {
                 if let Some(v) = value {
-                    ({ let alloc = self.alloc; exprs.try_push((v, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((v, USE_MOVE), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
-            Expr::Become { value } => { let alloc = self.alloc; exprs.try_push((value, USE_MOVE)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Become { value } => { let alloc = self.alloc; exprs.try_push((value, USE_MOVE), alloc) }.map_err(|r| table_alloc(r.why))?,
             Expr::Call { callee, args } => {
                 // An overloaded call has a checked receiver just like a method call.
                 // FnOnce consumes it. Fn and FnMut leave a borrow adjustment.
                 let usage = self.callee_capture_use(x, callee).unwrap_or(0);
-                ({ let alloc = self.alloc; exprs.try_push((callee, usage)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((callee, usage), alloc) }).map_err(|r| table_alloc(r.why))?;
                 for &a in el(args)? {
-                    ({ let alloc = self.alloc; exprs.try_push((a, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((a, USE_MOVE), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
             Expr::MethodCall { receiver, args, .. } => {
-                ({ let alloc = self.alloc; exprs.try_push((receiver, self.receiver_usage(receiver))) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((receiver, self.receiver_usage(receiver)), alloc) }).map_err(|r| table_alloc(r.why))?;
                 for &a in el(args)? {
-                    ({ let alloc = self.alloc; exprs.try_push((a, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((a, USE_MOVE), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
             // A field use is a place use of its base. A non-`Copy` field moved out of a base
@@ -1470,15 +1471,15 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let by_value = !matches!(self.view(held), TyView::Ref(..) | TyView::Ptr(..));
                 let of_block = matches!(self.body.expr(closure)?, Expr::AsyncBlock { .. });
                 let moves = usage == USE_MOVE && by_value && if of_block { self.block_moved_out(x)? } else { self.moved_out(x)? };
-                ({ let alloc = self.alloc; exprs.try_push((base, if moves { USE_MOVE } else if usage == USE_MOVE { 0 } else { usage })) }).map_err(|r| table_alloc(r.why))?
+                ({ let alloc = self.alloc; exprs.try_push((base, if moves { USE_MOVE } else if usage == USE_MOVE { 0 } else { usage }), alloc) }).map_err(|r| table_alloc(r.why))?
             }
             Expr::Unary { op: UnOp::Deref, operand } => {
                 // Copying the target of an owned pointer leaves the pointer
                 // in the environment for the next call.
                 let usage = if usage == USE_MOVE && !self.block_moved_out(x)? { 0 } else { usage };
-                ({ let alloc = self.alloc; exprs.try_push((operand, usage)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((operand, usage), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
-            Expr::Unary { operand, .. } => { let alloc = self.alloc; exprs.try_push((operand, USE_MOVE)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Unary { operand, .. } => { let alloc = self.alloc; exprs.try_push((operand, USE_MOVE), alloc) }.map_err(|r| table_alloc(r.why))?,
             // `lhs` pushed last, visited first: a let chain's `let` binds before `rhs` uses it.
             Expr::Binary { op, lhs, rhs } => {
                 let usage = match op {
@@ -1486,23 +1487,23 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::BitAnd
                     | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr => USE_MOVE,
                 };
-                ({ let alloc = self.alloc; exprs.try_push((rhs, usage)) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_push((lhs, usage)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((rhs, usage), alloc) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((lhs, usage), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             Expr::Assign { lhs, rhs } if matches!(bv.expr(lhs)?, Expr::Underscore) && self.discarded_local(rhs)? => {}
             Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. } => {
-                ({ let alloc = self.alloc; exprs.try_push((lhs, 1)) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_push((rhs, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((lhs, 1), alloc) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((rhs, USE_MOVE), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             Expr::Ref { mutbl, operand } | Expr::RawRef { mutbl, operand } => {
-                ({ let alloc = self.alloc; exprs.try_push((operand, u8::from(mutbl == Mutbl::Mut))) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((operand, u8::from(mutbl == Mutbl::Mut)), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             Expr::OutRef { operand } => {
-                ({ let alloc = self.alloc; exprs.try_push((operand, 1)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((operand, 1), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             // An inline constant sees no local of the body: it captures nothing.
             Expr::ConstBlock { .. } => {}
-            Expr::Cast { operand, .. } => { let alloc = self.alloc; exprs.try_push((operand, 0)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Cast { operand, .. } => { let alloc = self.alloc; exprs.try_push((operand, 0), alloc) }.map_err(|r| table_alloc(r.why))?,
             // The Reference, "Place expressions and value expressions": the operands of a tuple
             // or array expression and a struct expression's field initializers are value
             // expressions, so a place there is moved (copied when `Copy`) into the aggregate,
@@ -1511,47 +1512,47 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // (tempo vsock-proxy main.rs:210, a false E0507).
             Expr::Tuple { elems } | Expr::Array { elems } => {
                 for &a in el(elems)? {
-                    ({ let alloc = self.alloc; exprs.try_push((a, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((a, USE_MOVE), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
-            Expr::Repeat { elem, .. } => { let alloc = self.alloc; exprs.try_push((elem, 0)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Repeat { elem, .. } => { let alloc = self.alloc; exprs.try_push((elem, 0), alloc) }.map_err(|r| table_alloc(r.why))?,
             Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                 for fi in self.body.field_init_list(fields)? {
-                    ({ let alloc = self.alloc; exprs.try_push((fi.expr, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((fi.expr, USE_MOVE), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
                 if let Some(b) = base.expr() {
-                    ({ let alloc = self.alloc; exprs.try_push((b, 0)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((b, 0), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
             Expr::Index { base, index } => {
-                ({ let alloc = self.alloc; exprs.try_push((base, if usage == USE_MOVE { 0 } else { usage })) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_push((index, 0)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((base, if usage == USE_MOVE { 0 } else { usage }), alloc) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((index, 0), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             Expr::Closure { params, body, .. } => {
                 // A nested closure's own bindings are bound; what it captures from outside is
                 // captured by this one too.
                 pats.clear();
-                ({ let alloc = self.alloc; pats.try_extend_from_slice(self.body.pat_list(params)?) }).map_err(table_alloc)?;
+                ({ let alloc = self.alloc; pats.try_extend_from_slice(self.body.pat_list(params)?, alloc) }).map_err(table_alloc)?;
                 self.mark_bound(pats, bound)?;
-                ({ let alloc = self.alloc; exprs.try_push((body, 0)) }).map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; exprs.try_push((body, 0), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             // Each argument is borrowed shared: a read.
             Expr::FormatArgs { args, .. } => {
                 for &a in self.body.expr_list(args)? {
-                    ({ let alloc = self.alloc; exprs.try_push((a, 0)) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((a, 0), alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
             // `.await` and `.do` take their operand by value.
-            Expr::Await(operand) | Expr::Do(operand) => { let alloc = self.alloc; exprs.try_push((operand, USE_MOVE)) }.map_err(|r| table_alloc(r.why))?,
-            Expr::Defer(body) => { let alloc = self.alloc; exprs.try_push((body, 0)) }.map_err(|r| table_alloc(r.why))?,
-            Expr::AsyncBlock { body, .. } => { let alloc = self.alloc; exprs.try_push((body, 0)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Await(operand) | Expr::Do(operand) => { let alloc = self.alloc; exprs.try_push((operand, USE_MOVE), alloc) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Defer(body) => { let alloc = self.alloc; exprs.try_push((body, 0), alloc) }.map_err(|r| table_alloc(r.why))?,
+            Expr::AsyncBlock { body, .. } => { let alloc = self.alloc; exprs.try_push((body, 0), alloc) }.map_err(|r| table_alloc(r.why))?,
             Expr::Underscore | Expr::OffsetOf { .. } => {}
             // An output writes its place (as an assignment's left side does); the rest read.
             Expr::Asm { operands, .. } => {
                 for o in self.body.asm_operand_list(operands)? {
-                    ({ let alloc = self.alloc; exprs.try_push((o.expr, u8::from(o.kind.is_output() && o.out_expr.is_none()))) }).map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; exprs.try_push((o.expr, u8::from(o.kind.is_output() && o.out_expr.is_none())), alloc) }).map_err(|r| table_alloc(r.why))?;
                     if let Some(x) = o.out_expr {
-                        ({ let alloc = self.alloc; exprs.try_push((x, 1)) }).map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; exprs.try_push((x, 1), alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
             }
@@ -1635,13 +1636,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Err(CheckError::Malformed(Malformed::Pat(p)).into());
             }
             match self.body.pat(p)? {
-                Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => { let alloc = self.alloc; stack.try_push(s) }.map_err(|r| table_alloc(r.why))?,
+                Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => { let alloc = self.alloc; stack.try_push(s, alloc) }.map_err(|r| table_alloc(r.why))?,
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Or { alts: elems } | Pat::Slice { elems, .. } => {
-                    ({ let alloc = self.alloc; stack.try_extend_from_slice(self.body.pat_list(elems)?) }).map_err(table_alloc)?;
+                    ({ let alloc = self.alloc; stack.try_extend_from_slice(self.body.pat_list(elems)?, alloc) }).map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     for fp in self.body.field_pat_list(fields)? {
-                        ({ let alloc = self.alloc; stack.try_push(fp.pat) }).map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; stack.try_push(fp.pat, alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
                 Pat::Missing

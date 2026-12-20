@@ -1339,7 +1339,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             for &(length, count) in self.symbolic_lengths.values() {
                 let resolved = self.ty.shallow_resolve(length);
                 let fresh = matches!(self.ty.view(resolved), TyView::ConstInfer(_))
-                    && { let alloc = self.alloc; seen.value_mut().try_insert(resolved) }
+                    && { let alloc = self.alloc; seen.value_mut().try_insert(resolved, alloc) }
                         .map_err(|r| crate::error::table_alloc(r.why))?;
                 if !fresh {
                     conflict = Some((count, resolved));
@@ -1454,7 +1454,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         // Visit in type-ID order, independent of the hash table's bucket layout.
         let mut ordered = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            ordered.try_extend_from_iter(vars.iter().map(|(&runtime, &(logical, at))| (runtime, logical, at)))
+            ordered.try_extend_from_iter(vars.iter().map(|(&runtime, &(logical, at))| (runtime, logical, at)), alloc)
                 .map_err(crate::error::table_alloc)?;
         }
         ordered.sort_unstable_by_key(|&(runtime, _, _)| runtime.0);
@@ -2055,7 +2055,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             return Ok(var);
         }
         let var = self.ty.fresh(VarKind::Const)?;
-        let _previous = { let alloc = self.alloc; self.symbolic_lengths.value_mut().try_insert(sum, (var, count)) }
+        let _previous = { let alloc = self.alloc; self.symbolic_lengths.value_mut().try_insert(sum, (var, count), alloc) }
             .map_err(|r| crate::error::table_alloc(r.why))?;
         Ok(var)
     }
@@ -2074,9 +2074,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     ) -> Result<TyList, Stop> {
         let mut types = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            types.try_reserve_exact(items.len()).map_err(crate::error::table_alloc)?;
+            types.try_reserve_exact(items.len(), alloc).map_err(crate::error::table_alloc)?;
             for item in items {
-                types.push(lower(self, item)?);
+                types.push(lower(self, item)?, alloc);
             }
         }
         self.mk_list(&types)
@@ -2112,9 +2112,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let n = self.ty.list_len(l);
         let mut v = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            v.try_reserve_exact(crate::u32_to_usize(n)).map_err(crate::error::table_alloc)?;
+            v.try_reserve_exact(crate::u32_to_usize(n), alloc).map_err(crate::error::table_alloc)?;
             for i in 0..n {
-                v.try_push(self.ty.list_get(l, i)).map_err(|r| crate::error::table_alloc(r.why))?;
+                v.try_push(self.ty.list_get(l, i), alloc).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         Ok(crate::zir::Guarded::new(blaze_own::LinearGuard::dismiss(v), self.alloc))
@@ -2287,9 +2287,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             if let (DiagCode::Unsatisfied, Some((PendingGoal::Trait { trait_, args }, _))) = (o.code, o.unmet) {
                 let idx = trait_entries.len();
                 { let alloc = self.alloc;
-                    let prev = trait_head.value_mut().try_insert((o.at, trait_), idx)
+                    let prev = trait_head.value_mut().try_insert((o.at, trait_), idx, alloc)
                         .map_err(|r| crate::error::table_alloc(r.why))?.unwrap_or(usize::MAX);
-                    trait_entries.try_push((args, prev)).map_err(|r| crate::error::table_alloc(r.why))?;
+                    trait_entries.try_push((args, prev), alloc).map_err(|r| crate::error::table_alloc(r.why))?;
                 }
             }
         }
@@ -3204,7 +3204,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             plan.drop_with(alloc);
             return Err(CheckError::Malformed(Malformed::Expr(call)).into());
         }
-        let old = { self.bindings.value_mut().0.try_insert(call, plan) }
+        let old = { self.bindings.value_mut().0.try_insert(call, plan, alloc) }
             .map_err(|r| {
                 r.value.1.drop_with(alloc);
                 crate::error::table_alloc(r.why)
@@ -3789,7 +3789,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 let mut v = crate::scratch_vec(self.alloc);
                 { let alloc = self.alloc;
                     for a in types.list(args)?.iter().copied().chain(core::iter::once(term)) {
-                        v.try_push(Self::lowered(memo, a)?).map_err(|r| crate::error::table_alloc(r.why))?;
+                        v.try_push(Self::lowered(memo, a)?, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
                     }
                 }
                 TyView::ExProj { trait_, name, args_term: self.mk_list(&v)? }
@@ -4004,7 +4004,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 self.pending_union_try = None;
             }
             let obligation = (item, args, cause, site.map(|(_, pending)| pending));
-            ({ let alloc = self.alloc; self.deferred.value_mut().try_obs.try_push(obligation) })
+            ({ let alloc = self.alloc; self.deferred.value_mut().try_obs.try_push(obligation, alloc) })
                 .map_err(|r| crate::error::table_alloc(r.why))?;
             return Ok(());
         }
@@ -4213,7 +4213,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     fn autoderef_all(&mut self, base: Ty, raw_ptrs: bool) -> Result<(crate::zir::Guarded<'a, blaze_own::cap::Vec<Step>>, bool), Stop> {
         let mut steps = crate::zir::Guarded::new(blaze_own::cap::Vec::new(), self.alloc);
         let mut cur = self.try_structurally_resolve(base)?;
-        ({ let alloc = self.alloc; steps.value_mut().try_push(Step { ty: cur, overloaded: false }) })
+        ({ let alloc = self.alloc; steps.value_mut().try_push(Step { ty: cur, overloaded: false }, alloc) })
             .map_err(|r| crate::error::table_alloc(r.why))?;
         for _ in 0..RECURSION_LIMIT {
             let (next, overloaded) = match self.view(cur) {
@@ -4237,7 +4237,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 | TyView::ExAuto(_) => return Ok((steps, false)),
             };
             cur = self.try_structurally_resolve(next)?;
-            ({ let alloc = self.alloc; steps.value_mut().try_push(Step { ty: cur, overloaded }) })
+            ({ let alloc = self.alloc; steps.value_mut().try_push(Step { ty: cur, overloaded }, alloc) })
                 .map_err(|r| crate::error::table_alloc(r.why))?;
         }
         Ok((steps, true))
