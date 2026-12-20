@@ -1946,6 +1946,7 @@ fn outlines_lower_bodies_without_changing_parent_columns() -> Result<(), std::st
 #[test]
 fn deferred_expansion_body_preserves_token_provenance_and_holes() -> Result<(), std::string::String> {
     use blaze_expand::{HoleOf, TokenOrigin};
+    use crate::Hole;
 
     let alloc = blaze_own::testing::heap().alloc();
     {

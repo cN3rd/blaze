@@ -10,6 +10,8 @@
 #![forbid(unsafe_code)]
 #![feature(allocator_api, register_tool, custom_inner_attributes)]
 #![feature(fn_traits, unboxed_closures)]
+// Tests build `TestArenaOpts { .. }` from its field defaults.
+#![cfg_attr(test, feature(default_field_values))]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
