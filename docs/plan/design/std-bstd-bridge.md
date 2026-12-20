@@ -139,7 +139,7 @@ gates noted where heavy optional stacks apply):
 | | `hickory-proto` (DNS wire) | `bstd::dns` | `crates/blaze-std/src/dns.rs` |
 | | `ipnet`, `ipnetwork` | `bstd::cidr` | `crates/blaze-std/src/cidr.rs` |
 | | `governor`, `backoff` | `bstd::rate` | `crates/blaze-std/src/rate.rs` |
-| **Core data & parallelism** | `bitflags` | `bstd::bitflags`, `bstd::view` | `blaze-bitflags` |
+| **Core data & parallelism** | `bitflags` | `bstd::bitflags`, `bstd::view` | the `bitflags` crate |
 | | `bytemuck` | `bstd::pod` | `blaze-own` |
 | | `hashbrown`, `indexmap`, `ahash` | `bstd::map`, `bstd::set`, `bstd::hash` | `blaze-hash`, `blaze-own` |
 | | `smallvec`, `bumpalo`, `bytes` | `bstd::vec`, `bstd::arena`, `bstd::mem`, `bstd::bytes` | `blaze-own`, `blaze-kit`, `blaze-mem`, `blaze-bytes` |

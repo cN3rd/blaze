@@ -171,13 +171,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-bitflags"
-version = "0.0.0"
-dependencies = [
- "blaze-sim",
-]
-
-[[package]]
 name = "blaze-blake3"
 version = "0.0.0"
 dependencies = [
@@ -2522,11 +2515,11 @@ dependencies = [
 name = "blaze-std"
 version = "0.0.0"
 dependencies = [
+ "bitflags",
  "blaze-algebra",
  "blaze-alloc-count",
  "blaze-arrow-ipc",
  "blaze-base64",
- "blaze-bitflags",
  "blaze-bytes",
  "blaze-bzip2",
  "blaze-cad",

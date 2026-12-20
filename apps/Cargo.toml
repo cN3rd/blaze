@@ -192,7 +192,6 @@ blaze-cbor.opt-level = 2
 blaze-unicode.opt-level = 2
 blaze-radix.opt-level = 2
 blaze-hashcons.opt-level = 2
-blaze-bitflags.opt-level = 2
 blaze-sys.opt-level = 2
 
 [profile.release]

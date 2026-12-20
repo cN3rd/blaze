@@ -1010,7 +1010,7 @@ pub fn classify_domain(hint: &str) -> &'static str {
         | "blaze-new" | "blaze-build-script" => return "storage-and-cache",
         "blaze-std" | "blaze-own" | "blaze-mem" | "blaze-columns" | "blaze-kit" | "blaze-swiss"
         | "blaze-hash" | "blaze-hashcons" | "blaze-radix" | "blaze-sort" | "blaze-memchr" | "blaze-int"
-        | "blaze-bitflags" | "blaze-bytes" | "blaze-blake3" | "blaze-sha256" | "blaze-ed25519" | "blaze-rng"
+        | "blaze-bytes" | "blaze-blake3" | "blaze-sha256" | "blaze-ed25519" | "blaze-rng"
         | "blaze-unicode" | "blaze-spin" | "blaze-queue" | "blaze-sys" | "blaze-apple-sdk" | "blaze-bstd-convert"
         | "blaze-cast" | "blaze-cond" | "blaze-algebra" | "blaze-math" | "blaze-glob" | "blaze-phf"
         | "paths" | "stdx" => return "std-and-memory",

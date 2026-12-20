@@ -463,16 +463,6 @@ pub const CRATE_CATALOG: &[CrateMapping] = &[
         path_rewrites: &[],
     },
     CrateMapping {
-        package: "bitflags",
-        rust_ident: "bitflags",
-        disposition: DepDisposition::DirectBstd,
-        target: "blaze_bitflags",
-        extra_blaze_crate: Some("blaze-bitflags"),
-        bstd_feature: BstdFeature::Core,
-        summary: "Zero-dep bitflags macro lives in `blaze-bitflags`.",
-        path_rewrites: &[("bitflags::bitflags", "blaze_bitflags::bitflags")],
-    },
-    CrateMapping {
         package: "semver",
         rust_ident: "semver",
         disposition: DepDisposition::DirectBstd,

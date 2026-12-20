@@ -925,9 +925,9 @@ pub mod search {
     }
 }
 
-/// Typed flags, iteration and parsing.
+/// Typed flags, iteration and parsing (the `bitflags` crate).
 pub mod bitflags {
-    pub use blaze_bitflags::{Bits, Flags, iter, parser};
+    pub use bitflags::{Bits, Flags, bitflags, iter, parser};
 }
 
 /// Official UCD Unicode tables: `char_width`, `str_width`, `graphemes`, `nfd_chars`, `is_xid_start`,
