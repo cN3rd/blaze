@@ -154,7 +154,7 @@ fn reflect_struct_to_from_value_schema_and_partial_patch() -> Result<(), TestErr
 
     let a = alloc();
     { let alloc = a;
-        let schema = Transform2D::schema()?;
+        let schema = Transform2D::schema(alloc)?;
         assert_eq!(schema.get("kind").and_then(|v| v.as_str()), Some("struct"));
         assert_eq!(schema.get("name").and_then(|v| v.as_str()), Some("Transform2D"));
         let fields = schema.get("fields").and_then(|v| v.as_list()).ok_or("fields")?;
@@ -164,11 +164,11 @@ fn reflect_struct_to_from_value_schema_and_partial_patch() -> Result<(), TestErr
         assert_eq!(fields.get(2).and_then(|f| f.get("name")).and_then(|v| v.as_str()), Some("active"));
         assert_eq!(fields.get(2).and_then(|f| f.get("type")).and_then(|v| v.as_str()), Some("bool"));
 
-        let prim_schema = i32::schema()?;
+        let prim_schema = i32::schema(alloc)?;
         assert_eq!(prim_schema.get("kind").and_then(|v| v.as_str()), Some("primitive"));
         assert_eq!(prim_schema.get("type").and_then(|v| v.as_str()), Some("i32"));
 
-        let score_schema = Score::schema()?;
+        let score_schema = Score::schema(alloc)?;
         assert_eq!(score_schema.get("kind").and_then(|v| v.as_str()), Some("newtype"));
         assert_eq!(score_schema.get("type").and_then(|v| v.as_str()), Some("u32"));
 
@@ -208,14 +208,14 @@ fn reflect_struct_to_from_value_schema_and_partial_patch() -> Result<(), TestErr
 fn world_reflection_patch_fires_on_set_and_snapshots_full_graph() -> Result<(), TestError> {
     let a = alloc();
     { let alloc = a;
-        let mut w = World::new()?;
+        let mut w = World::new(alloc)?;
 
-        let tf_id = w.register_reflected_copy::<Transform2D>()?;
-        let _vel_id = w.register_reflected_copy::<Velocity2D>()?;
-        let opaque_id = w.register_copy::<OpaqueSecret>()?;
+        let tf_id = w.register_reflected_copy::<Transform2D>(alloc)?;
+        let _vel_id = w.register_reflected_copy::<Velocity2D>(alloc)?;
+        let opaque_id = w.register_copy::<OpaqueSecret>(alloc)?;
 
-        let obs_set = w.observe(EventKind::OnSet, Id::Component(tf_id))?;
-        let obs_add = w.observe(EventKind::OnAdd, Id::Component(tf_id))?;
+        let obs_set = w.observe(EventKind::OnSet, Id::Component(tf_id), alloc)?;
+        let obs_add = w.observe(EventKind::OnAdd, Id::Component(tf_id), alloc)?;
 
         let ship_prefab = w.spawn_prefab("ShipPrefab", alloc)?;
         w.set_reflected_copy(ship_prefab, Transform2D { x: 0.0, y: 0.0, active: true }, alloc)?;
@@ -293,7 +293,7 @@ fn world_reflection_patch_fires_on_set_and_snapshots_full_graph() -> Result<(), 
         let w_prefabs = world_val.get("prefabs").and_then(|v| v.as_list()).ok_or("prefabs")?;
         assert_eq!(w_prefabs.len(), 1);
         w.verify_invariants()?;
-        w.free();
+        w.free(alloc);
     }
     Ok(())
 }
@@ -304,26 +304,26 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
 
     let a = alloc();
     { let alloc = a;
-        let mut w = World::new()?;
-        let tf_id = w.register_reflected_copy::<Transform2D>()?;
-        let _vel_id = w.register_reflected_copy::<Velocity2D>()?;
-        let _score_id = w.register_reflected_copy::<Score>()?;
-        let obs_set = w.observe(EventKind::OnSet, Id::Component(tf_id))?;
+        let mut w = World::new(alloc)?;
+        let tf_id = w.register_reflected_copy::<Transform2D>(alloc)?;
+        let _vel_id = w.register_reflected_copy::<Velocity2D>(alloc)?;
+        let _score_id = w.register_reflected_copy::<Score>(alloc)?;
+        let obs_set = w.observe(EventKind::OnSet, Id::Component(tf_id), alloc)?;
 
         let res_ui = handle_request(&mut w, "GET", "/", b"", alloc)?;
         assert_eq!(res_ui.status, 200);
         assert_eq!(res_ui.content_type, "text/html; charset=utf-8");
         assert_eq!(res_ui.body.as_slice(), EXPLORER_HTML.as_bytes());
-        res_ui.free();
+        res_ui.free(alloc);
 
         let res_opt = handle_request(&mut w, "OPTIONS", "/api/world", b"", alloc)?;
         assert_eq!(res_opt.status, 204);
         assert!(res_opt.body.is_empty());
-        res_opt.free();
+        res_opt.free(alloc);
 
         let res_404 = handle_request(&mut w, "GET", "/api/does-not-exist", b"", alloc)?;
         assert_eq!(res_404.status, 404);
-        res_404.free();
+        res_404.free(alloc);
 
         let root = w.spawn_named("SceneRoot", alloc)?;
         let unit_prefab = w.spawn_prefab("UnitPrefab", alloc)?;
@@ -338,7 +338,7 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
         let res_post = handle_request(&mut w, "POST", "/api/entity", post_body.as_str().as_bytes(), alloc)?;
         assert_eq!(res_post.status, 201);
         let created = parse_json_body(res_post.body.as_slice())?;
-        res_post.free();
+        res_post.free(alloc);
         let drone_slot = u32::try_from(created.get("slot").and_then(|v| v.as_u64()).ok_or("slot")?)
             .map_err(TestError::Integer)?;
         assert_eq!(created.get("name").and_then(|v| v.as_str()), Some("Drone1"));
@@ -364,7 +364,7 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
             alloc,
         )?;
         assert_eq!(res_bad_post.status, 400);
-        res_bad_post.free();
+        res_bad_post.free(alloc);
         assert_eq!(w.live_count(), live_before_bad_post);
 
         let ent_path = format_in!(a, "/api/entity/{drone_slot}");
@@ -374,10 +374,10 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
             parse_json_body(res_get.body.as_slice())?.get("name").and_then(|v| v.as_str()),
             Some("Drone1")
         );
-        res_get.free();
+        res_get.free(alloc);
         let r404 = handle_request(&mut w, "GET", "/api/entity/99999", b"", alloc)?;
         assert_eq!(r404.status, 404);
-        r404.free();
+        r404.free(alloc);
 
         let sets_before = w.observer_events(obs_set).ok_or("obs")?.len();
         let patch_path = format_in!(a, "/api/entity/{drone_slot}/component/Transform2D");
@@ -385,7 +385,7 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
             handle_request(&mut w, "PATCH", patch_path.as_str(), br#"{"y": 99.5}"#, alloc)?;
         assert_eq!(res_patch.status, 200);
         let patched = parse_json_body(res_patch.body.as_slice())?;
-        res_patch.free();
+        res_patch.free(alloc);
         assert_eq!(
             patched
                 .get("components")
@@ -407,19 +407,19 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
         let rp1 =
             handle_request(&mut w, "PATCH", patch_path.as_str(), br#"{"x": "oops"}"#, alloc)?;
         assert_eq!(rp1.status, 400);
-        rp1.free();
+        rp1.free(alloc);
         let rp2 = handle_request(&mut w, "PATCH", patch_path.as_str(), b"{broken", alloc)?;
         assert_eq!(rp2.status, 400);
-        rp2.free();
+        rp2.free(alloc);
 
         let missing_comp = format_in!(a, "/api/entity/{drone_slot}/component/NoSuchComp");
         let rp3 = handle_request(&mut w, "PATCH", missing_comp.as_str(), b"{}", alloc)?;
         assert_eq!(rp3.status, 404);
-        rp3.free();
+        rp3.free(alloc);
         let rp4 =
             handle_request(&mut w, "PATCH", "/api/entity/99999/component/Transform2D", b"{}", alloc)?;
         assert_eq!(rp4.status, 404);
-        rp4.free();
+        rp4.free(alloc);
 
         let tag_path = format_in!(a, "/api/entity/{drone_slot}/tag/Selected");
         let res_tag = handle_request(&mut w, "POST", tag_path.as_str(), b"", alloc)?;
@@ -432,7 +432,7 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
                 .iter()
                 .any(|t| t.as_str() == Some("Selected"))
         );
-        res_tag.free();
+        res_tag.free(alloc);
         let res_untag =
             handle_request(&mut w, "DELETE", tag_path.as_str(), b"", alloc)?;
         assert_eq!(res_untag.status, 200);
@@ -444,7 +444,7 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
                 .iter()
                 .any(|t| t.as_str() == Some("Selected"))
         );
-        res_untag.free();
+        res_untag.free(alloc);
 
         let child_post = format_in!(a, r#"{{"name":"SubDrone","parent":{drone_slot}}}"#);
         let res_child =
@@ -457,12 +457,12 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
                 .ok_or("slot")?,
         )
         .map_err(TestError::Integer)?;
-        res_child.free();
+        res_child.free(alloc);
 
         let cycle_path = format_in!(a, "/api/entity/{}/parent/{child_slot}", root.slot());
         let res_cycle = handle_request(&mut w, "POST", cycle_path.as_str(), b"", alloc)?;
         assert_eq!(res_cycle.status, 400);
-        res_cycle.free();
+        res_cycle.free(alloc);
 
         let clear_parent = format_in!(a, "/api/entity/{drone_slot}/parent");
         let res_clear =
@@ -476,12 +476,12 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
                 .len(),
             0
         );
-        res_clear.free();
+        res_clear.free(alloc);
 
         let reparent = format_in!(a, "/api/entity/{drone_slot}/parent/{}", root.slot());
         let rrep = handle_request(&mut w, "POST", reparent.as_str(), b"", alloc)?;
         assert_eq!(rrep.status, 200);
-        rrep.free();
+        rrep.free(alloc);
 
         let res_q1 = handle_request(
             &mut w,
@@ -492,7 +492,7 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
         )?;
         assert_eq!(res_q1.status, 200);
         let q1 = parse_json_body(res_q1.body.as_slice())?;
-        res_q1.free();
+        res_q1.free(alloc);
         assert_eq!(q1.get("count").and_then(|v| v.as_u64()), Some(1));
 
         let res_q2 =
@@ -502,19 +502,19 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
             parse_json_body(res_q2.body.as_slice())?.get("count").and_then(|v| v.as_u64()),
             Some(0)
         );
-        res_q2.free();
+        res_q2.free(alloc);
 
         let res_world = handle_request(&mut w, "GET", "/api/world", b"", alloc)?;
         assert_eq!(res_world.status, 200);
         let world_json = parse_json_body(res_world.body.as_slice())?;
-        res_world.free();
+        res_world.free(alloc);
 
         let res_tab = handle_request(&mut w, "GET", "/api/world.tab", b"", alloc)?;
         assert_eq!(res_tab.status, 200);
         assert_eq!(res_tab.content_type, "text/plain; charset=utf-8");
         let tab_parsed = blaze_tab::read(res_tab.body.as_slice(), blaze_tab::Limits::SHIPPED, a)
             .map_err(TestError::Tab)?;
-        res_tab.free();
+        res_tab.free(alloc);
         assert_eq!(tab_parsed, world_json);
 
         let del_root = format_in!(a, "/api/entity/{}", root.slot());
@@ -524,20 +524,20 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
             parse_json_body(res_del.body.as_slice())?.get("deleted").and_then(|v| v.as_u64()),
             Some(u64::from(root.slot()))
         );
-        res_del.free();
+        res_del.free(alloc);
         let rg1 = handle_request(&mut w, "GET", ent_path.as_str(), b"", alloc)?;
         assert_eq!(rg1.status, 404);
-        rg1.free();
+        rg1.free(alloc);
         let child_path = format_in!(a, "/api/entity/{child_slot}");
         let rg2 = handle_request(&mut w, "GET", child_path.as_str(), b"", alloc)?;
         assert_eq!(rg2.status, 404);
-        rg2.free();
+        rg2.free(alloc);
         let rg3 = handle_request(&mut w, "DELETE", del_root.as_str(), b"", alloc)?;
         assert_eq!(rg3.status, 404);
-        rg3.free();
+        rg3.free(alloc);
 
         w.verify_invariants()?;
-        w.free();
+        w.free(alloc);
     }
     Ok(())
 }
@@ -548,8 +548,8 @@ fn explorer_http_1_1_wire_framing_round_trip() -> Result<(), TestError> {
 
     let a = alloc();
     { let alloc = a;
-        let mut w = World::new()?;
-        let _ = w.register_reflected_copy::<Transform2D>()?;
+        let mut w = World::new(alloc)?;
+        let _ = w.register_reflected_copy::<Transform2D>(alloc)?;
         let e = w.spawn_named("Beacon", alloc)?;
         w.set_reflected_copy(e, Transform2D { x: 1.0, y: 2.0, active: true }, alloc)?;
 
@@ -576,7 +576,7 @@ fn explorer_http_1_1_wire_framing_round_trip() -> Result<(), TestError> {
                 .and_then(|v| v.as_f64()),
             Some(7.5)
         );
-        raw_resp.free();
+        raw_resp.free(alloc);
         assert_eq!(
             w.get::<Transform2D>(e)?,
             Some(&Transform2D { x: 7.5, y: 2.0, active: false })
@@ -588,13 +588,13 @@ fn explorer_http_1_1_wire_framing_round_trip() -> Result<(), TestError> {
         assert!(html_str.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(html_str.contains("Content-Type: text/html; charset=utf-8\r\n"));
         assert!(html_str.contains("Blaze ECS Explorer"));
-        html_resp.free();
+        html_resp.free(alloc);
 
         let bad_resp = handle_http_request(&mut w, b"NOT_HTTP", alloc)?;
         let bad_str = core::str::from_utf8(bad_resp.as_slice()).map_err(TestError::Utf8)?;
         assert!(bad_str.starts_with("HTTP/1.1 400 Bad Request\r\n"));
-        bad_resp.free();
-        w.free();
+        bad_resp.free(alloc);
+        w.free(alloc);
     }
     Ok(())
 }
@@ -603,7 +603,7 @@ fn explorer_http_1_1_wire_framing_round_trip() -> Result<(), TestError> {
 fn explorer_preserves_generation_and_full_width_slots_across_refresh() -> Result<(), TestError> {
     let a = alloc();
     { let alloc = a;
-        let mut app = super::ui::ExplorerApp::new()?;
+        let mut app = super::ui::ExplorerApp::new(alloc)?;
         assert!(app.load_world_json(br#"{"entities":[{"slot":4294967295,"gen":1,"id":8589934591,"components":{}}]}"#, alloc));
         app.drag_graph(u32::MAX, 15.0, 20.0, true);
         assert_eq!(app.pick_graph_slot(15.0, 20.0, 0.0), Some(u32::MAX));
@@ -622,7 +622,7 @@ fn explorer_preserves_generation_and_full_width_slots_across_refresh() -> Result
         assert_eq!(app.selected_slot(), None);
         assert!(!app.apply_action_json(br#"{"op":"select","slot":4294967295,"gen":1}"#, alloc));
         assert!(app.apply_action_json(br#"{"op":"select","slot":4294967295,"gen":4294967295}"#, alloc));
-        app.free();
+        app.free(alloc);
     }
     Ok(())
 }
@@ -631,7 +631,7 @@ fn explorer_preserves_generation_and_full_width_slots_across_refresh() -> Result
 fn explorer_mirrors_all_bases_and_only_acknowledged_component_versions() -> Result<(), TestError> {
     let a = alloc();
     { let alloc = a;
-        let mut app = super::ui::ExplorerApp::new()?;
+        let mut app = super::ui::ExplorerApp::new(alloc)?;
         assert!(app.load_world_json(br#"{"entities":[
             {"slot":40,"gen":2,"prefabs":[41,42],"components":{"Transform":{"x":1}}},
             {"slot":41,"gen":1},{"slot":42,"gen":1}
@@ -649,7 +649,7 @@ fn explorer_mirrors_all_bases_and_only_acknowledged_component_versions() -> Resu
         assert!(!app.apply_action_json(br#"{"op":"patch_local","slot":40,"gen":2,"comp":"Transform","field":"x","num":1e100}"#, alloc));
         assert_eq!(app.pick_graph_slot(24.0, 0.0, 0.0), Some(40));
         assert!(!app.apply_action_json(br#"{"op":"query_result","raw":"{\"count\":1,\"entities\":[]}"}"#, alloc));
-        app.free();
+        app.free(alloc);
     }
     Ok(())
 }
@@ -659,12 +659,12 @@ fn explorer_inspects_sparse_query_rows_and_preserves_parent_storage() -> Result<
     use super::handle_request;
     let a = alloc();
     { let alloc = a;
-        let mut w = World::new()?;
-        let cid = w.register_sparse::<Score>()?;
+        let mut w = World::new(alloc)?;
+        let cid = w.register_sparse::<Score>(alloc)?;
         let child = w.spawn_named("child", alloc)?;
         let parent = w.spawn_named("parent", alloc)?;
         let next = w.spawn_named("next", alloc)?;
-        w.set_parent(child, parent)?;
+        w.set_parent(child, parent, alloc)?;
         w.set_reflected_copy(child, Score(17), alloc)?;
         let tag = w.spawn_named("Tracked", alloc)?;
         w.add_tag(tag, w.dont_fragment(), alloc)?;
@@ -674,7 +674,7 @@ fn explorer_inspects_sparse_query_rows_and_preserves_parent_storage() -> Result<
         assert_eq!(score.as_u64(), Some(17));
         let mut batch = blaze_ecs::guarded::guard(blaze_own::cap::Vec::new(), a);
         w.for_each_entity_value(&[parent, child, next], |row| {
-            batch.0.try_push(row).map_err(|r| ReflectError::Alloc(r.why))
+            batch.0.try_push(row, alloc).map_err(|r| ReflectError::Alloc(r.why))
         },
         alloc)?;
         assert_eq!(batch.0.as_slice().get(1), Some(&w.entity_to_value(child, alloc)?));
@@ -689,26 +689,26 @@ fn explorer_inspects_sparse_query_rows_and_preserves_parent_storage() -> Result<
         assert_eq!(row.get("tags").and_then(|v| v.at(0)).and_then(|v| v.as_str()), Some("Tracked"));
         assert_eq!(row.get("relations").and_then(|v| v.at(0)).and_then(|v| v.get("target_slot"))
             .and_then(|v| v.as_u64()), Some(u64::from(next.slot())));
-        query.free();
+        query.free(alloc);
         let stale = format_in!(a, "/api/entity/{}:{}/parent/{}:{}",
             child.slot(), child.generation(), next.slot(), next.generation().wrapping_add(1));
         let rejected = handle_request(&mut w, "POST", stale.as_str(), b"", alloc)?;
         assert_eq!(rejected.status, 404);
-        rejected.free();
+        rejected.free(alloc);
         assert_eq!(w.parent_component_of(child)?, Some(parent));
         let path = format_in!(a, "/api/entity/{}:{}/parent/{}:{}",
             child.slot(), child.generation(), next.slot(), next.generation());
         let response = handle_request(&mut w, "POST", path.as_str(), b"", alloc)?;
         assert_eq!(response.status, 200);
-        response.free();
+        response.free(alloc);
         assert_eq!(w.parent_component_of(child)?, Some(next));
         assert!(!w.has_pair(child, w.child_of(), next)?);
         let path = format_in!(a, "/api/entity/{}/parent", child.slot());
         let response = handle_request(&mut w, "DELETE", path.as_str(), b"", alloc)?;
         assert_eq!(response.status, 200);
-        response.free();
+        response.free(alloc);
         assert_eq!(w.parent_of(child)?, None);
-        w.free();
+        w.free(alloc);
     }
     Ok(())
 }
@@ -717,11 +717,11 @@ fn explorer_inspects_sparse_query_rows_and_preserves_parent_storage() -> Result<
 fn explorer_rejects_ambiguous_component_writes_and_escapes_schema_types() -> Result<(), TestError> {
     let a = alloc();
     { let alloc = a;
-        let mut w = World::new()?;
-        let first = w.register_reflected_named::<Score>("Score")?;
-        let second = w.register_reflected_named::<u32>("Score")?;
+        let mut w = World::new(alloc)?;
+        let first = w.register_reflected_named::<Score>("Score", alloc)?;
+        let second = w.register_reflected_named::<u32>("Score", alloc)?;
         assert_eq!(w.component_ids_by_name("Score"), &[first, second]);
-        let e = w.spawn()?;
+        let e = w.spawn(alloc)?;
         w.set_reflected(e, Score(9), alloc)?;
         w.set_reflected(e, 11u32, alloc)?;
         let row = w.entity_to_value(e, alloc)?;
@@ -733,7 +733,7 @@ fn explorer_rejects_ambiguous_component_writes_and_escapes_schema_types() -> Res
         let path = format_in!(a, "/api/entity/{}/component/Score", e.slot());
         let response = super::handle_request(&mut w, "PATCH", path.as_str(), b"12", alloc)?;
         assert_eq!(response.status, 400);
-        response.free();
+        response.free(alloc);
         assert_eq!(w.get::<Score>(e)?, Some(&Score(9)));
         for path in [
             "/api/query?with=Missing,Score",
@@ -742,11 +742,11 @@ fn explorer_rejects_ambiguous_component_writes_and_escapes_schema_types() -> Res
         ] {
             let response = super::handle_request(&mut w, "GET", path, b"", alloc)?;
             assert_eq!(response.status, 400);
-            response.free();
+            response.free(alloc);
         }
-        w.free();
+        w.free(alloc);
 
-        let mut app = super::ui::ExplorerApp::new()?;
+        let mut app = super::ui::ExplorerApp::new(alloc)?;
         assert!(app.load_world_json(br#"{"entities":[{"slot":9,"gen":1,"components":{"Flag":true,"Score":1}}],
             "components":[{"name":"Score","schema":{"type":"a\" b=\"c"}}]}"#,
         alloc));
@@ -755,7 +755,7 @@ fn explorer_rejects_ambiguous_component_writes_and_escapes_schema_types() -> Res
         assert!(html.contains(r#"data-type="a&quot; b=&quot;c""#));
         assert!(!html.contains(r#"a" b="c"#));
         assert!(html.contains(r#"data-direct="1" data-type="bool" checked"#));
-        app.free();
+        app.free(alloc);
     }
     Ok(())
 }
@@ -767,7 +767,7 @@ fn ui_relational_ecs_app_renders_compact_icons_and_packs_webgpu_buffers() -> Res
 
     let a = alloc();
     { let alloc = a;
-        let mut srv = World::new()?;
+        let mut srv = World::new(alloc)?;
         let prefab = srv.spawn_named("Spaceship", alloc)?;
         srv.add_tag(prefab, srv.builtins().prefab, alloc)?;
         srv.set_reflected_copy(prefab, Transform2D { x: 10.0, y: 20.0, active: true }, alloc)?;
@@ -785,14 +785,14 @@ fn ui_relational_ecs_app_renders_compact_icons_and_packs_webgpu_buffers() -> Res
         assert_eq!(wasm_res.status, 200);
         assert_eq!(wasm_res.content_type, "application/wasm");
         assert_eq!(wasm_res.body.as_slice(), b"\0asm");
-        wasm_res.free();
+        wasm_res.free(alloc);
 
         let world_res = handle_request(&mut srv, "GET", "/api/world", b"", alloc)?;
         assert_eq!(world_res.status, 200);
 
-        let mut app = ExplorerApp::new()?;
+        let mut app = ExplorerApp::new(alloc)?;
         assert!(app.load_world_json(world_res.body.as_slice(), alloc));
-        world_res.free();
+        world_res.free(alloc);
         assert!(app.mirrored_entity_count() >= 3);
 
         let side = app.render_sidebar(alloc);
@@ -811,8 +811,8 @@ fn ui_relational_ecs_app_renders_compact_icons_and_packs_webgpu_buffers() -> Res
         assert!(app.gpu.edges.len() >= 16, "expected ChildOf and IsA edges packed for WebGPU");
         assert!(app.gpu.labels.as_str().contains("Flagship_Apollo"));
 
-        app.free();
-        srv.free();
+        app.free(alloc);
+        srv.free(alloc);
     }
     Ok(())
 }
@@ -900,8 +900,8 @@ fn reflect_attr_type_reflect_and_soa_columns_in_ecs_world() -> Result<(), TestEr
 
     let a = alloc();
     { let alloc = a;
-        let mut w = World::new()?;
-        let cid = w.register_reflected_copy::<AutoParticle>()?;
+        let mut w = World::new(alloc)?;
+        let cid = w.register_reflected_copy::<AutoParticle>(alloc)?;
 
         let tr = w.component_type_reflect_of::<AutoParticle>().ok_or("type_reflect")?;
         assert!(w.component_type_reflect(cid) == Some(tr));
@@ -929,7 +929,7 @@ fn reflect_attr_type_reflect_and_soa_columns_in_ecs_world() -> Result<(), TestEr
         let resp = super::handle_request(&mut w, "GET", "/api/world", &[], alloc)?;
         assert_eq!(resp.status, 200);
         let body_val = parse_json_body(resp.body.as_slice())?;
-        resp.free();
+        resp.free(alloc);
         let comps = body_val.get("components").and_then(|v| v.as_list()).ok_or("components list")?;
         let found = comps
             .iter()
@@ -966,7 +966,7 @@ fn reflect_attr_type_reflect_and_soa_columns_in_ecs_world() -> Result<(), TestEr
         })?;
         assert_eq!(x_sum, 24.0);
         assert_eq!(id_sum, 30);
-        w.free();
+        w.free(alloc);
     }
     Ok(())
 }

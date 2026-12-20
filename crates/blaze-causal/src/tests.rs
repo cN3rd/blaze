@@ -94,11 +94,11 @@ fn query_buffers_release_every_partial_allocation() {
         let arena = blaze_own::Erased::new(provider);
         { let alloc = arena.handle();
             let roots = graph.top_roots(1, alloc)?;
-            roots.free();
+            roots.free(alloc);
             let cells = graph.overbroad_cells(1, alloc)?;
-            cells.free();
+            cells.free(alloc);
             let cone = graph.impact_cone(0, alloc)?;
-            cone.free();
+            cone.free(alloc);
         }
         Ok::<_, blaze_own::AllocFailure>(())
     }), "exercise every query allocation failure");
@@ -303,7 +303,7 @@ fn imported_root_labels_must_agree_along_the_entire_path() {
     let child = task(2, "child", "x", StageKind::Names, CauseKind::ReadMoved, 0);
     let graph = attribute_causal_forest(&[root, child], alloc);
     for forge_root in [false, true] {
-        let mut rows = { Vec::from_slice(graph.rows()) };
+        let mut rows = { Vec::from_slice(graph.rows(), alloc) };
         rows[1].root_label = blaze_own::String::from_str_in("other", alloc);
         if forge_root {
             rows[0].root_label = blaze_own::String::from_str_in("other", alloc);
@@ -321,7 +321,7 @@ fn imported_cycles_and_invalid_indices_cannot_fabricate_paths() {
     let alloc = heap();
     let base = task(9, "task", "x", StageKind::Bodies, CauseKind::Owed, -1);
     let graph = attribute_causal_forest(&[base; 8], alloc);
-    let mut rows = { Vec::from_slice(graph.rows()) };
+    let mut rows = { Vec::from_slice(graph.rows(), alloc) };
     for (a, b) in [(0usize, 1usize), (2, 3)] {
         rows[a].parent_idx = b.narrow_or_stop::<i32>();
         rows[b].parent_idx = a.narrow_or_stop::<i32>();
@@ -388,26 +388,26 @@ fn overbroad_cells_ranks_script_rg_hashing_235_files_first() {
 }
 
 fn check_overbroad_cells(alloc: Alloc<'_>) {
-    let mut labels = LinearGuard::new(Vec::with_capacity(255), |v| v.drop_with(alloc));
-    labels.push(label(format_args!("Script(rg)")));
+    let mut labels = LinearGuard::new(Vec::with_capacity(255, alloc), |v| v.drop_with(alloc));
+    labels.push(label(format_args!("Script(rg)")), alloc);
     for i in 0..235u32 {
-        labels.push(label(format_args!("Bodies(rg::file_{i})")));
+        labels.push(label(format_args!("Bodies(rg::file_{i})")), alloc);
     }
-    labels.push(label(format_args!("Units(core)")));
+    labels.push(label(format_args!("Units(core)")), alloc);
     for i in 0..5u32 {
-        labels.push(label(format_args!("Outlines(core::m_{i})")));
+        labels.push(label(format_args!("Outlines(core::m_{i})")), alloc);
     }
-    labels.push(label(format_args!("Heads(api)")));
+    labels.push(label(format_args!("Heads(api)")), alloc);
     for i in 0..10u32 {
-        labels.push(label(format_args!("Bodies(api::fn_{i})")));
+        labels.push(label(format_args!("Bodies(api::fn_{i})")), alloc);
     }
 
-    let mut inputs = LinearGuard::new(Vec::with_capacity(labels.len()), |v| v.drop_with(alloc));
+    let mut inputs = LinearGuard::new(Vec::with_capacity(labels.len(), alloc), |v| v.drop_with(alloc));
 
     // Task 0: Script(rg) root
     let mut script_rg = task(1, labels[0].as_str(), "rg", StageKind::Scripts, CauseKind::ReadMoved, -1);
     script_rg.dur_ns = 5_000_000;
-    inputs.push(script_rg);
+    inputs.push(script_rg, alloc);
 
     // Tasks 1..=235: 235 files rebuilt due to Script(rg) but all early-cutoff (`identical = true`).
     for i in 0..235u32 {
@@ -424,14 +424,14 @@ fn check_overbroad_cells(alloc: Alloc<'_>) {
         child.identical = true;
         child.cells_moved = 0;
         child.dur_ns = 1_000_000;
-        inputs.push(child);
+        inputs.push(child, alloc);
     }
 
     // Secondary overbroad cell: Units(core) triggering 5 identical outlines.
     let core_root_idx = inputs.len().narrow_or_stop::<i32>();
     let mut core_root = task(1000, labels[236].as_str(), "core", StageKind::Units, CauseKind::KeyMoved, -1);
     core_root.dur_ns = 200_000;
-    inputs.push(core_root);
+    inputs.push(core_root, alloc);
     for i in 0..5u32 {
         let mut child = task(
             u64::from(1001 + i),
@@ -445,14 +445,14 @@ fn check_overbroad_cells(alloc: Alloc<'_>) {
         child.cell_kind = "cfg_env";
         child.identical = true;
         child.dur_ns = 500_000;
-        inputs.push(child);
+        inputs.push(child, alloc);
     }
 
     // Productive cell: Heads(api) triggering 10 non-identical bodies (0 wasted).
     let api_root_idx = inputs.len().narrow_or_stop::<i32>();
     let mut api_root = task(2000, labels[242].as_str(), "api", StageKind::Heads, CauseKind::KeyMoved, -1);
     api_root.dur_ns = 300_000;
-    inputs.push(api_root);
+    inputs.push(api_root, alloc);
     for i in 0..10u32 {
         let mut child = task(
             u64::from(2001 + i),
@@ -466,7 +466,7 @@ fn check_overbroad_cells(alloc: Alloc<'_>) {
         child.cell_kind = "item_sig";
         child.identical = false;
         child.dur_ns = 2_000_000;
-        inputs.push(child);
+        inputs.push(child, alloc);
     }
 
     let graph = attribute_causal_forest(inputs.as_slice(), alloc);
@@ -566,7 +566,7 @@ fn parquet_round_trip_preserves_all_25_columns_and_metadata() {
 fn check_parquet_round_trip(alloc: Alloc<'_>) {
     use crate::parquet::encode_causal_parquet;
     let defaults = blaze_parquet::Options::DEFAULT;
-    let mut inputs = LinearGuard::new(Vec::with_capacity(9), |v| v.drop_with(alloc));
+    let mut inputs = LinearGuard::new(Vec::with_capacity(9, alloc), |v| v.drop_with(alloc));
     let stages = StageKind::ALL;
     let causes = CauseKind::ALL;
 
@@ -592,7 +592,7 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
         t.dur_ns = (i.widen_to::<u64>() + 1) * 777;
         t.worker_id = (i % 4).narrow_or_stop::<u32>();
         t.failed = i == 8;
-        inputs.push(t);
+        inputs.push(t, alloc);
     }
 
     let graph = attribute_causal_forest(inputs.as_slice(), alloc);
@@ -640,7 +640,7 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
 
     // Reject each independently forged forest field before encoding.
     for column in ["task_idx", "parent_idx", "root_idx", "fanout_total", "subtree_dur_ns"] {
-        let mut rows = Vec::from_slice(graph.rows());
+        let mut rows = Vec::from_slice(graph.rows(), alloc);
         match column {
             "task_idx" => rows[1].task_idx = 0,
             "parent_idx" => rows[1].parent_idx = 1,
@@ -762,12 +762,12 @@ fn check_causal_forest(
 ) -> Result<(), Broken<CausalBroken>> {
     let n = tape.range(0..65, "task_count").narrow_or_stop::<usize>();
 
-    let mut labels = LinearGuard::new(Vec::with_capacity(n), |v| v.drop_with(alloc));
+    let mut labels = LinearGuard::new(Vec::with_capacity(n, alloc), |v| v.drop_with(alloc));
     for i in 0..n {
-        labels.push(label(format_args!("t{i}")));
+        labels.push(label(format_args!("t{i}")), alloc);
     }
 
-    let mut inputs = LinearGuard::new(Vec::with_capacity(n), |v| v.drop_with(alloc));
+    let mut inputs = LinearGuard::new(Vec::with_capacity(n, alloc), |v| v.drop_with(alloc));
     for i in 0..n {
         let is_root = i == 0 || tape.one_in(4, "is_root");
         let parent_idx = if is_root {
@@ -797,7 +797,7 @@ fn check_causal_forest(
         t.failed = failed;
         t.definer_label = if parent_idx < 0 { "" } else { "sim::definer" };
         t.cell_kind = if parent_idx < 0 { "" } else { "sim_cell" };
-        inputs.push(t);
+        inputs.push(t, alloc);
     }
 
     let graph: CausalGraph<Alloc<'_>> = attribute_causal_forest_planted(inputs.as_slice(), alloc, plant);

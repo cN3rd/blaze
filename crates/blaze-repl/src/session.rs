@@ -43,7 +43,7 @@ pub(super) fn push_u64(out: &mut CompactString, mut n: u64, alloc: Alloc<'_>) {
     }
     if let Some(bytes) = buf.get(buf.len().saturating_sub(digits)..) {
         if let Ok(s) = core::str::from_utf8(bytes) {
-            out.push_str(s);
+            out.push_str(s, alloc);
         }
     }
 }
@@ -51,8 +51,8 @@ pub(super) fn push_u64(out: &mut CompactString, mut n: u64, alloc: Alloc<'_>) {
 fn push_hex_byte(out: &mut CompactString, byte: u8, alloc: Alloc<'_>) {
     let buf = blaze_hex::encode_array::<1, 2>(&[byte]);
     if let Ok(s) = core::str::from_utf8(&buf) {
-        out.push_str("0x");
-        out.push_str(s);
+        out.push_str("0x", alloc);
+        out.push_str(s, alloc);
     }
 }
 
@@ -70,7 +70,7 @@ impl ItemEntry {
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
             key: self.key.clone_in(alloc),
-            src: CompactString::from_str(self.src.as_str()),
+            src: CompactString::from_str(self.src.as_str(), alloc),
             self_hash: self.self_hash,
             defined_turn: self.defined_turn,
         }
@@ -78,8 +78,8 @@ impl ItemEntry {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.key.free();
-        self.src.free();
+        self.key.free(alloc);
+        self.src.free(alloc);
     }
 }
 
@@ -88,7 +88,7 @@ impl<'a> DropWith<Alloc<'a>> for ItemEntry {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         { let alloc = cx;
-            self.free();
+            self.free(alloc);
         }
     }
 }
@@ -127,8 +127,8 @@ pub struct CellVarUse {
 impl CellVarUse {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free();
-        self.ty_text.free();
+        self.name.free(alloc);
+        self.ty_text.free(alloc);
     }
 }
 
@@ -137,7 +137,7 @@ impl<'a> DropWith<Alloc<'a>> for CellVarUse {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         { let alloc = cx;
-            self.free();
+            self.free(alloc);
         }
     }
 }
@@ -180,11 +180,11 @@ pub struct RenderedCell {
 impl RenderedCell {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.cargo_toml.free();
-        self.defs_rs.free();
-        self.state_rt_rs.free();
-        self.cell_rs.free();
-        self.main_rs.free();
+        self.cargo_toml.free(alloc);
+        self.defs_rs.free(alloc);
+        self.state_rt_rs.free(alloc);
+        self.cell_rs.free(alloc);
+        self.main_rs.free(alloc);
     }
 }
 
@@ -193,7 +193,7 @@ impl<'a> DropWith<Alloc<'a>> for RenderedCell {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         { let alloc = cx;
-            self.free();
+            self.free(alloc);
         }
     }
 }
@@ -221,8 +221,8 @@ pub struct StagedBinding {
 impl StagedBinding {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free();
-        self.ty_text.free();
+        self.name.free(alloc);
+        self.ty_text.free(alloc);
     }
 }
 
@@ -231,7 +231,7 @@ impl<'a> DropWith<Alloc<'a>> for StagedBinding {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         { let alloc = cx;
-            self.free();
+            self.free(alloc);
         }
     }
 }
@@ -257,7 +257,7 @@ pub struct StagedCell {
 impl StagedCell {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.snippet.free();
+        self.snippet.free(alloc);
         self.var_uses.drop_with_alloc_elems(alloc);
         self.stale_var_names.drop_with_alloc_elems(alloc);
         self.new_binding.drop_with(alloc);
@@ -270,7 +270,7 @@ impl<'a> DropWith<Alloc<'a>> for StagedCell {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         { let alloc = cx;
-            self.free();
+            self.free(alloc);
         }
     }
 }
@@ -322,7 +322,7 @@ impl<'a> DropWith<Alloc<'a>> for CommitOutcome {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         { let alloc = cx;
-            self.free();
+            self.free(alloc);
         }
     }
 }
@@ -446,7 +446,7 @@ impl ReplSession {
             }
         };
         if limited {
-            snippet.free();
+            snippet.free(alloc);
             return Err(ReplError::SessionLimit);
         }
         let next_turn = self.turn.saturating_add(1);
@@ -472,6 +472,7 @@ impl ReplSession {
             Snippet::Item { key, src } => {
                 let mut cand_items = CompactVec::with_capacity(
                     self.items.len().saturating_add(1).min(crate::MAX_PREALLOC),
+                    alloc,
                 );
                 let mut replaced = false;
                 let mut affects_layout = defines_type(key.kind, src.as_str());
@@ -482,24 +483,26 @@ impl ReplSession {
                         cand_items.push(
                             ItemEntry {
                                 key: key.clone_in(alloc),
-                                src: CompactString::from_str(src.as_str()),
+                                src: CompactString::from_str(src.as_str(), alloc),
                                 self_hash: new_hash,
                                 defined_turn: next_turn,
                             },
+                            alloc,
                         );
                         replaced = true;
                     } else {
-                        cand_items.push(item.clone_in(alloc));
+                        cand_items.push(item.clone_in(alloc), alloc);
                     }
                 }
                 if !replaced {
                     cand_items.push(
                         ItemEntry {
                             key: key.clone_in(alloc),
-                            src: CompactString::from_str(src.as_str()),
+                            src: CompactString::from_str(src.as_str(), alloc),
                             self_hash: new_hash,
                             defined_turn: next_turn,
                         },
+                        alloc,
                     );
                 }
 
@@ -509,7 +512,7 @@ impl ReplSession {
                     for var in self.vars.iter() {
                         let expected = indexed_layout_hash(var.ty_text.as_str(), &definitions, alloc);
                         if var.layout_hash != expected {
-                            stale_var_names.push(CompactString::from_str(var.name.as_str()));
+                            stale_var_names.push(CompactString::from_str(var.name.as_str(), alloc), alloc);
                         }
                     }
                     definitions.free();
@@ -542,23 +545,23 @@ impl ReplSession {
                 let var_uses = self.cell_var_uses(rhs.as_str(), alloc);
 
                 let resolved_ty = match &ty_text {
-                    Some(explicit) => CompactString::from_str(explicit.as_str()),
+                    Some(explicit) => CompactString::from_str(explicit.as_str(), alloc),
                     None => {
                         let mut known = CompactVec::new();
                         for item in self.items.iter() {
                             if item.key.kind.affects_type_layout() {
-                                known.push(item.key.name.as_str());
+                                known.push(item.key.name.as_str(), alloc);
                             }
                         }
                         let hint = infer_rhs_type_hint(rhs.as_str(), known.as_slice(), alloc);
-                        known.free();
+                        known.free(alloc);
                         hint
                     }
                 };
                 let layout_hash =
                     compute_type_layout_hash(resolved_ty.as_str(), self.items.as_slice(), alloc);
                 let binding = StagedBinding {
-                    name: CompactString::from_str(name.as_str()),
+                    name: CompactString::from_str(name.as_str(), alloc),
                     ty_text: resolved_ty,
                     layout_hash,
                     mutable,
@@ -588,9 +591,9 @@ impl ReplSession {
                 let (var_uses, rendered) =
                     self.stage_eval_body(next_turn, src.as_str(), true, opts, alloc);
                 if self.turn >= MAX_TURNS && var_uses.iter().any(|u| u.access != VarAccess::Borrow) {
-                    src.free();
+                    src.free(alloc);
                     var_uses.drop_with_alloc_elems(alloc);
-                    rendered.free();
+                    rendered.free(alloc);
                     return Err(ReplError::SessionLimit);
                 }
                 Ok(StagedCell {
@@ -619,19 +622,20 @@ impl ReplSession {
 
     fn cell_var_uses(&self, src: &str, alloc: Alloc<'_>) -> CompactVec<CellVarUse> {
         let uses_idx = infer_var_accesses(src, self.vars.as_slice(), alloc);
-        let mut var_uses = CompactVec::with_capacity(uses_idx.len().min(crate::MAX_PREALLOC));
+        let mut var_uses = CompactVec::with_capacity(uses_idx.len().min(crate::MAX_PREALLOC), alloc);
         // Inference enumerates this same immutable slice.
         for (u, v) in uses_idx.iter().filter_map(|u| self.vars.get(u.var_index).map(|v| (u, v))) {
             var_uses.push(
                 CellVarUse {
-                    name: CompactString::from_str(v.name.as_str()),
-                    ty_text: CompactString::from_str(v.ty_text.as_str()),
+                    name: CompactString::from_str(v.name.as_str(), alloc),
+                    ty_text: CompactString::from_str(v.ty_text.as_str(), alloc),
                     layout_hash: v.layout_hash,
                     access: u.access,
                 },
+                alloc,
             );
         }
-        uses_idx.free();
+        uses_idx.free(alloc);
         var_uses
     }
 
@@ -644,7 +648,7 @@ impl ReplSession {
         alloc: Alloc<'_>,
     ) -> (CompactVec<CellVarUse>, RenderedCell) {
         let var_uses = self.cell_var_uses(src, alloc);
-        let dummy_src = CompactString::from_str(src);
+        let dummy_src = CompactString::from_str(src, alloc);
         let temp_snippet = if is_expr {
             Snippet::Expr { src: dummy_src }
         } else {
@@ -660,7 +664,7 @@ impl ReplSession {
             opts,
             alloc,
         );
-        temp_snippet.free();
+        temp_snippet.free(alloc);
         (var_uses, rendered)
     }
 
@@ -692,16 +696,16 @@ impl ReplSession {
         let mut moved_vars = CompactVec::new();
         let bound_var = match snippet {
             empty @ Snippet::Empty => {
-                empty.free();
+                empty.free(alloc);
                 var_uses.drop_with_alloc_elems(alloc);
                 new_binding.drop_with(alloc);
                 None
             }
             Snippet::Meta(cmd @ MetaCommand::Reset) => {
-                cmd.free();
+                cmd.free(alloc);
                 var_uses.drop_with_alloc_elems(alloc);
                 new_binding.drop_with(alloc);
-                let cleared = self.reset();
+                let cleared = self.reset(alloc);
                 evicted_slots.drop_with_alloc_elems(alloc);
                 return CommitOutcome {
                     turn: self.turn,
@@ -711,14 +715,14 @@ impl ReplSession {
                 };
             }
             Snippet::Meta(cmd @ MetaCommand::Edition(ed)) => {
-                cmd.free();
+                cmd.free(alloc);
                 var_uses.drop_with_alloc_elems(alloc);
                 new_binding.drop_with(alloc);
                 self.edition = ed;
                 None
             }
             Snippet::Meta(other) => {
-                other.free();
+                other.free(alloc);
                 var_uses.drop_with_alloc_elems(alloc);
                 new_binding.drop_with(alloc);
                 None
@@ -733,9 +737,9 @@ impl ReplSession {
                 if let Some(item) = self.items.as_mut_slice().iter_mut().find(|it| it.key == entry.key) {
                     let old = replace_linear(item, entry);
                     affects_layout |= defines_type(old.key.kind, old.src.as_str());
-                    old.free();
+                    old.free(alloc);
                 } else {
-                    self.items.push(entry);
+                    self.items.push(entry, alloc);
                 }
                 self.turn = next_turn;
 
@@ -753,10 +757,10 @@ impl ReplSession {
                 None
             }
             Snippet::Binding { name, ty_text, rhs, src, .. } => {
-                name.free();
+                name.free(alloc);
                 ty_text.drop_with(alloc);
-                rhs.free();
-                src.free();
+                rhs.free(alloc);
+                src.free(alloc);
 
                 self.apply_moves(var_uses.as_slice(), &mut moved_vars, &mut evicted_slots, alloc);
                 var_uses.drop_with_alloc_elems(alloc);
@@ -764,8 +768,8 @@ impl ReplSession {
                 let bound = if let Some(sb) = new_binding {
                     let final_ty = match resolved_ty {
                         Some(ty) => {
-                            sb.ty_text.free();
-                            CompactString::from_str(ty)
+                            sb.ty_text.free(alloc);
+                            CompactString::from_str(ty, alloc)
                         }
                         None => sb.ty_text,
                     };
@@ -775,8 +779,8 @@ impl ReplSession {
                         alloc,
                     );
                     let binding = VarBinding::new(
-                        CompactString::from_str(sb.name.as_str()),
-                        CompactString::from_str(final_ty.as_str()),
+                        CompactString::from_str(sb.name.as_str(), alloc),
+                        CompactString::from_str(final_ty.as_str(), alloc),
                         final_hash,
                         sb.mutable,
                         next_turn,
@@ -784,20 +788,20 @@ impl ReplSession {
                     if let Some(pos) =
                         self.vars.iter().position(|v| v.name.as_str() == binding.name.as_str())
                     {
-                        self.vars.remove_shift(pos).free();
+                        self.vars.remove_shift(pos).free(alloc);
                     }
-                    self.vars.push(binding);
+                    self.vars.push(binding, alloc);
 
                     let slot = StateSlot {
-                        name: CompactString::from_str(sb.name.as_str()),
+                        name: CompactString::from_str(sb.name.as_str(), alloc),
                         ty_text: final_ty,
                         layout_hash: final_hash,
                         ptr,
                         drop_fn,
                         defined_turn: next_turn,
                     };
-                    if let Some(rebound) = self.state_table.store(slot) {
-                        evicted_slots.push(rebound);
+                    if let Some(rebound) = self.state_table.store(slot, alloc) {
+                        evicted_slots.push(rebound, alloc);
                     }
                     Some(sb.name)
                 } else {
@@ -807,7 +811,7 @@ impl ReplSession {
                 bound
             }
             Snippet::Expr { src } | Snippet::Stmts { src } => {
-                src.free();
+                src.free(alloc);
                 new_binding.drop_with(alloc);
                 self.apply_moves(var_uses.as_slice(), &mut moved_vars, &mut evicted_slots, alloc);
                 var_uses.drop_with_alloc_elems(alloc);
@@ -832,15 +836,15 @@ impl ReplSession {
         let mut moves = BTreeMap::new();
         for u in var_uses {
             if u.access == VarAccess::Move {
-                let _ = moves.insert(u.name.as_str(), u.layout_hash);
-                moved_vars.push(CompactString::from_str(u.name.as_str()));
+                let _ = moves.insert(u.name.as_str(), u.layout_hash, alloc);
+                moved_vars.push(CompactString::from_str(u.name.as_str(), alloc), alloc);
             }
         }
         self.state_table.evict_matching(EvictReason::Moved, evicted_slots, |slot| {
             moves.get(slot.name.as_str()) == Some(&slot.layout_hash)
         },
         alloc);
-        moves.free();
+        moves.free(alloc);
         self.remove_evicted_vars(evicted_slots.as_slice(), alloc);
     }
 
@@ -862,7 +866,7 @@ impl ReplSession {
         }
         for _ in 0..removed {
             if let Some(var) = self.vars.pop() {
-                var.free();
+                var.free(alloc);
             }
         }
     }
@@ -870,32 +874,32 @@ impl ReplSession {
     /// Explicitly roll back and free a staged cell (e.g., on compile error or `catch_unwind`
     /// panic), leaving `turn`, `items`, `vars`, and `state_table` 100% untouched.
     pub fn rollback(&self, staged: StagedCell, alloc: Alloc<'_>) {
-        staged.free();
+        staged.free(alloc);
     }
 
     /// Reset the entire session, clearing items, variables, and turn count, and returning all
     /// previously live slots in LIFO drop order for cleanup by the host runtime.
     pub fn reset(&mut self, alloc: Alloc<'_>) -> CompactVec<EvictedSlot> {
         while let Some(it) = self.items.pop() {
-            it.free();
+            it.free(alloc);
         }
         while let Some(v) = self.vars.pop() {
-            v.free();
+            v.free(alloc);
         }
         self.turn = 0;
-        self.state_table.clear()
+        self.state_table.clear(alloc)
     }
 
     /// Deep-clone this session (items, vars, state table, edition, turn) into `alloc` for
     /// transactional multi-unit staging and rollback.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        let mut items = CompactVec::with_capacity(self.items.len().min(crate::MAX_PREALLOC));
+        let mut items = CompactVec::with_capacity(self.items.len().min(crate::MAX_PREALLOC), alloc);
         for it in self.items.iter() {
-            items.push(it.clone_in(alloc));
+            items.push(it.clone_in(alloc), alloc);
         }
-        let mut vars = CompactVec::with_capacity(self.vars.len().min(crate::MAX_PREALLOC));
+        let mut vars = CompactVec::with_capacity(self.vars.len().min(crate::MAX_PREALLOC), alloc);
         for v in self.vars.iter() {
-            vars.push(v.clone_in(alloc));
+            vars.push(v.clone_in(alloc), alloc);
         }
         Self {
             edition: self.edition,
@@ -911,7 +915,7 @@ impl ReplSession {
     pub fn free(self, alloc: Alloc<'_>) {
         self.items.drop_with_alloc_elems(alloc);
         self.vars.drop_with_alloc_elems(alloc);
-        self.state_table.free();
+        self.state_table.free(alloc);
     }
 }
 
@@ -920,7 +924,7 @@ impl<'a> DropWith<Alloc<'a>> for ReplSession {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         { let alloc = cx;
-            self.free();
+            self.free(alloc);
         }
     }
 }
@@ -938,7 +942,7 @@ const _: () = {
 fn hash_item_tokens(src: &str, alloc: Alloc<'_>) -> [u8; 32] {
     let canonical = canonical_token_text(src, alloc);
     let digest = blaze_blake3::hash(canonical.as_str().as_bytes());
-    canonical.free();
+    canonical.free(alloc);
     digest
 }
 
@@ -984,7 +988,7 @@ fn type_definitions(items: &[ItemEntry], alloc: Alloc<'_>) -> BTreeMap<&str, &It
     let mut definitions = BTreeMap::new();
     for item in items.iter().rev() {
         if defines_type(item.key.kind, item.src.as_str()) {
-            let _ = definitions.insert(item.key.name.as_str(), item);
+            let _ = definitions.insert(item.key.name.as_str(), item, alloc);
         }
     }
     definitions
@@ -995,9 +999,9 @@ fn indexed_layout_hash(
     definitions: &BTreeMap<&str, &ItemEntry>,
     alloc: Alloc<'_>,
 ) -> [u8; 32] {
-    let mut material = CompactString::from_str("ty:");
+    let mut material = CompactString::from_str("ty:", alloc);
     let canon_ty = canonical_token_text(ty_text, alloc);
-    material.push_str(canon_ty.as_str());
+    material.push_str(canon_ty.as_str(), alloc);
 
     let mut visited = BTreeSet::new();
     let mut queue = CompactVec::new();
@@ -1007,8 +1011,8 @@ fn indexed_layout_hash(
         for tok in TokenIter::new(source) {
             if tok.kind == TokKind::Ident {
                 if let Some(&item) = definitions.get(tok.text) {
-                    if visited.insert(item.key.name.as_str()) {
-                        queue.push(item);
+                    if visited.insert(item.key.name.as_str(), alloc) {
+                        queue.push(item, alloc);
                     }
                 }
             }
@@ -1017,23 +1021,23 @@ fn indexed_layout_hash(
             break;
         };
         head += 1;
-        material.push('\n');
-        material.push_str(item.key.kind.as_str());
-        material.push(':');
-        material.push_str(item.key.name.as_str());
-        material.push('=');
+        material.push('\n', alloc);
+        material.push_str(item.key.kind.as_str(), alloc);
+        material.push(':', alloc);
+        material.push_str(item.key.name.as_str(), alloc);
+        material.push('=', alloc);
         let hex_arr = blaze_hex::encode_array::<32, 64>(&item.self_hash);
         if let Ok(hex_str) = core::str::from_utf8(&hex_arr) {
-            material.push_str(hex_str);
+            material.push_str(hex_str, alloc);
         }
         source = item.src.as_str();
     }
-    visited.free();
-    queue.free();
-    canon_ty.free();
+    visited.free(alloc);
+    queue.free(alloc);
+    canon_ty.free(alloc);
 
     let digest = blaze_blake3::hash(material.as_str().as_bytes());
-    material.free();
+    material.free(alloc);
     digest
 }
 
@@ -1070,35 +1074,35 @@ fn render_cargo_toml(
     alloc: Alloc<'_>,
 ) -> CompactString {
     let mut out = CompactString::new();
-    out.push_str("[package]\n");
-    out.push_str("name = \"blaze_repl_session\"\n");
-    out.push_str("version = \"0.0.0\"\n");
-    out.push_str("edition = \"");
-    out.push_str(edition.as_str());
-    out.push_str("\"\n");
-    out.push_str("publish = false\n\n");
+    out.push_str("[package]\n", alloc);
+    out.push_str("name = \"blaze_repl_session\"\n", alloc);
+    out.push_str("version = \"0.0.0\"\n", alloc);
+    out.push_str("edition = \"", alloc);
+    out.push_str(edition.as_str(), alloc);
+    out.push_str("\"\n", alloc);
+    out.push_str("publish = false\n\n", alloc);
     // The session driver assembles main.rs independently of the staged cells.
     // Select its IO grants from the same edition that selects the cell prelude.
-    out.push_str("[features]\nblaze_entry = []\n");
+    out.push_str("[features]\nblaze_entry = []\n", alloc);
     if edition == ReplEdition::Blaze2026_11 {
-        out.push_str("default = [\"blaze_entry\"]\n");
+        out.push_str("default = [\"blaze_entry\"]\n", alloc);
     }
-    out.push_str("[dependencies]\n");
+    out.push_str("[dependencies]\n", alloc);
     if let Some(api_path) = opts.blaze_api_path {
-        out.push_str("blaze-api = { path = \"");
-        out.push_str(api_path);
-        out.push_str("\" }\n");
+        out.push_str("blaze-api = { path = \"", alloc);
+        out.push_str(api_path, alloc);
+        out.push_str("\" }\n", alloc);
     }
     out
 }
 
 fn render_defs_rs(items: &[ItemEntry], alloc: Alloc<'_>) -> CompactString {
     let mut out = CompactString::new();
-    out.push_str("// Generated by blaze-repl: persistent top-level definitions.\n");
+    out.push_str("// Generated by blaze-repl: persistent top-level definitions.\n", alloc);
     for item in items {
-        out.push('\n');
-        out.push_str(item.src.as_str());
-        out.push('\n');
+        out.push('\n', alloc);
+        out.push_str(item.src.as_str(), alloc);
+        out.push('\n', alloc);
     }
     out
 }
@@ -1189,6 +1193,7 @@ fn render_state_rt_rs(alloc: Alloc<'_>) -> CompactString {
                  }\n\
              }\n\
          }\n",
+        alloc,
     )
 }
 
@@ -1197,14 +1202,14 @@ fn format_hash_literal(
     hash: &[u8; 32],
     alloc: Alloc<'_>,
 ) {
-    out.push_str("[");
+    out.push_str("[", alloc);
     for (i, byte) in hash.iter().enumerate() {
         if i > 0 {
-            out.push_str(", ");
+            out.push_str(", ", alloc);
         }
-        push_hex_byte(out, *byte);
+        push_hex_byte(out, *byte, alloc);
     }
-    out.push_str("]");
+    out.push_str("]", alloc);
 }
 
 fn render_cell_rs(
@@ -1215,131 +1220,131 @@ fn render_cell_rs(
     alloc: Alloc<'_>,
 ) -> CompactString {
     let mut out = CompactString::new();
-    out.push_str("// Generated by blaze-repl: turn ");
-    push_u64(&mut out, turn);
-    out.push_str(" incremental cell.\n");
-    out.push_str("use crate::defs::*;\n");
-    out.push_str("use crate::state_rt::ReplState;\n\n");
-    out.push_str("pub fn cell_");
-    push_u64(&mut out, turn);
+    out.push_str("// Generated by blaze-repl: turn ", alloc);
+    push_u64(&mut out, turn, alloc);
+    out.push_str(" incremental cell.\n", alloc);
+    out.push_str("use crate::defs::*;\n", alloc);
+    out.push_str("use crate::state_rt::ReplState;\n\n", alloc);
+    out.push_str("pub fn cell_", alloc);
+    push_u64(&mut out, turn, alloc);
     // A user binding named state must not shadow the receiver of later calls.
-    let mut receiver = CompactString::from_str("state");
+    let mut receiver = CompactString::from_str("state", alloc);
     while var_uses.iter().any(|u| {
         let name = u.name.as_str();
         name.strip_prefix("r#").unwrap_or(name) == receiver.as_str()
     }) {
-        receiver.push('_');
+        receiver.push('_', alloc);
     }
-    out.push('(');
-    out.push_str(receiver.as_str());
-    out.push_str(": &mut ReplState) -> ::core::option::Option<::alloc::string::String> {\n");
+    out.push('(', alloc);
+    out.push_str(receiver.as_str(), alloc);
+    out.push_str(": &mut ReplState) -> ::core::option::Option<::alloc::string::String> {\n", alloc);
 
     // Taking a value removes a slot, so finish all moves before borrowing.
     for u in var_uses.iter().filter(|u| u.access == VarAccess::Move) {
-        out.push_str("    let ");
-        out.push_str(u.name.as_str());
-        out.push_str(": ");
-        out.push_str(u.ty_text.as_str());
-        out.push_str(" = ");
-        out.push_str(receiver.as_str());
-        out.push_str(".take::<");
-        out.push_str(u.ty_text.as_str());
-        out.push_str(">(\"");
-        out.push_str(u.name.as_str());
-        out.push_str("\", ");
+        out.push_str("    let ", alloc);
+        out.push_str(u.name.as_str(), alloc);
+        out.push_str(": ", alloc);
+        out.push_str(u.ty_text.as_str(), alloc);
+        out.push_str(" = ", alloc);
+        out.push_str(receiver.as_str(), alloc);
+        out.push_str(".take::<", alloc);
+        out.push_str(u.ty_text.as_str(), alloc);
+        out.push_str(">(\"", alloc);
+        out.push_str(u.name.as_str(), alloc);
+        out.push_str("\", ", alloc);
         format_hash_literal(&mut out, &u.layout_hash, alloc);
-        out.push_str(");\n");
+        out.push_str(");\n", alloc);
     }
     let borrows = var_uses.iter().filter(|u| u.access != VarAccess::Move);
     let split = borrows.clone().any(|u| u.access == VarAccess::BorrowMut)
         && borrows.clone().count() > 1;
     if split {
-        out.push_str("    let [");
+        out.push_str("    let [", alloc);
         for u in borrows.clone() {
-            out.push_str(u.name.as_str());
-            out.push_str(", ");
+            out.push_str(u.name.as_str(), alloc);
+            out.push_str(", ", alloc);
         }
-        out.push_str("] = ");
-        out.push_str(receiver.as_str());
-        out.push_str(".split_mut([");
+        out.push_str("] = ", alloc);
+        out.push_str(receiver.as_str(), alloc);
+        out.push_str(".split_mut([", alloc);
         for u in borrows.clone() {
-            out.push_str("\"");
-            out.push_str(u.name.as_str());
-            out.push_str("\", ");
+            out.push_str("\"", alloc);
+            out.push_str(u.name.as_str(), alloc);
+            out.push_str("\", ", alloc);
         }
-        out.push_str("]);\n");
+        out.push_str("]);\n", alloc);
     }
     for u in borrows {
         let name = u.name.as_str();
         let ty = u.ty_text.as_str();
         let mutable = u.access == VarAccess::BorrowMut;
-        out.push_str("    let ");
-        out.push_str(name);
-        out.push_str(if mutable { ": &mut " } else { ": &" });
-        out.push_str(ty);
+        out.push_str("    let ", alloc);
+        out.push_str(name, alloc);
+        out.push_str(if mutable { ": &mut " } else { ": &" }, alloc);
+        out.push_str(ty, alloc);
         if split {
-            out.push_str(" = ");
-            out.push_str(name);
-            out.push_str(if mutable { ".into_mut::<" } else { ".into_ref::<" });
+            out.push_str(" = ", alloc);
+            out.push_str(name, alloc);
+            out.push_str(if mutable { ".into_mut::<" } else { ".into_ref::<" }, alloc);
         } else {
-            out.push_str(" = ");
-            out.push_str(receiver.as_str());
-            out.push_str(if mutable { ".borrow_mut::<" } else { ".borrow::<" });
+            out.push_str(" = ", alloc);
+            out.push_str(receiver.as_str(), alloc);
+            out.push_str(if mutable { ".borrow_mut::<" } else { ".borrow::<" }, alloc);
         }
-        out.push_str(ty);
-        out.push_str(">(\"");
-        out.push_str(name);
-        out.push_str("\", ");
+        out.push_str(ty, alloc);
+        out.push_str(">(\"", alloc);
+        out.push_str(name, alloc);
+        out.push_str("\", ", alloc);
         format_hash_literal(&mut out, &u.layout_hash, alloc);
-        out.push_str(");\n");
+        out.push_str(");\n", alloc);
     }
 
     match snippet {
         Snippet::Item { .. } | Snippet::Empty | Snippet::Meta(_) => {
-            out.push_str("    let _ = ");
-            out.push_str(receiver.as_str());
-            out.push_str(";\n");
-            out.push_str("    ::core::option::Option::None\n");
+            out.push_str("    let _ = ", alloc);
+            out.push_str(receiver.as_str(), alloc);
+            out.push_str(";\n", alloc);
+            out.push_str("    ::core::option::Option::None\n", alloc);
         }
         Snippet::Binding { name, ty_text, rhs, .. } => {
             let inferred_ty = new_binding
                 .map(|b| b.ty_text.as_str())
                 .filter(|t| *t != "_" && !t.is_empty());
             let ann = ty_text.as_ref().map(|t| t.as_str()).or(inferred_ty);
-            out.push_str("    let __bound_val");
+            out.push_str("    let __bound_val", alloc);
             if let Some(ty) = ann {
-                out.push_str(": ");
-                out.push_str(ty);
+                out.push_str(": ", alloc);
+                out.push_str(ty, alloc);
             }
-            out.push_str(" = { ");
-            out.push_str(rhs.as_str());
-            out.push_str("\n    };\n");
+            out.push_str(" = { ", alloc);
+            out.push_str(rhs.as_str(), alloc);
+            out.push_str("\n    };\n", alloc);
             let hash = new_binding.map_or([0u8; 32], |b| b.layout_hash);
-            out.push_str("    ");
-            out.push_str(receiver.as_str());
-            out.push_str(".store(\"");
-            out.push_str(name.as_str());
-            out.push_str("\", __bound_val, ");
+            out.push_str("    ", alloc);
+            out.push_str(receiver.as_str(), alloc);
+            out.push_str(".store(\"", alloc);
+            out.push_str(name.as_str(), alloc);
+            out.push_str("\", __bound_val, ", alloc);
             format_hash_literal(&mut out, &hash, alloc);
-            out.push_str(");\n");
-            out.push_str("    ::core::option::Option::None\n");
+            out.push_str(");\n", alloc);
+            out.push_str("    ::core::option::Option::None\n", alloc);
         }
         Snippet::Expr { src } => {
-            out.push_str("    let __val = { ");
-            out.push_str(src.as_str());
-            out.push_str("\n    };\n");
-            out.push_str("    ::core::option::Option::Some(::alloc::fmt::format(::core::format_args!(\"{:?}\", &__val)))\n");
+            out.push_str("    let __val = { ", alloc);
+            out.push_str(src.as_str(), alloc);
+            out.push_str("\n    };\n", alloc);
+            out.push_str("    ::core::option::Option::Some(::alloc::fmt::format(::core::format_args!(\"{:?}\", &__val)))\n", alloc);
         }
         Snippet::Stmts { src } => {
-            out.push_str("    {\n        ");
-            out.push_str(src.as_str());
-            out.push_str("\n    }\n");
-            out.push_str("    ::core::option::Option::None\n");
+            out.push_str("    {\n        ", alloc);
+            out.push_str(src.as_str(), alloc);
+            out.push_str("\n    }\n", alloc);
+            out.push_str("    ::core::option::Option::None\n", alloc);
         }
     }
 
-    receiver.free();
-    out.push_str("}\n");
+    receiver.free(alloc);
+    out.push_str("}\n", alloc);
     out
 }
 
@@ -1392,18 +1397,18 @@ const RUN_END: &str = "    ::core::result::Result::Ok(())\n            }\n      
 
 fn render_main_rs(turn: u64, alloc: Alloc<'_>) -> CompactString {
     let mut out = CompactString::new();
-    out.push_str("// Generated by blaze-repl: turn ");
-    push_u64(&mut out, turn);
-    out.push_str(" isolated entry harness.\n");
-    out.push_str(CELL_MODULES_START);
-    out.push_str("        #[path = \"cell.rs\"] mod cell;\n");
-    out.push_str(CELL_MODULES_END);
-    out.push_str("    if let ::core::option::Option::Some(val) = cell::cell_");
-    push_u64(&mut out, turn);
-    out.push_str("(&mut state) {\n");
-    out.push_str("        emit(&val)?;\n        emit(\"\\n\")?;\n");
-    out.push_str("    }\n");
-    out.push_str(RUN_END);
+    out.push_str("// Generated by blaze-repl: turn ", alloc);
+    push_u64(&mut out, turn, alloc);
+    out.push_str(" isolated entry harness.\n", alloc);
+    out.push_str(CELL_MODULES_START, alloc);
+    out.push_str("        #[path = \"cell.rs\"] mod cell;\n", alloc);
+    out.push_str(CELL_MODULES_END, alloc);
+    out.push_str("    if let ::core::option::Option::Some(val) = cell::cell_", alloc);
+    push_u64(&mut out, turn, alloc);
+    out.push_str("(&mut state) {\n", alloc);
+    out.push_str("        emit(&val)?;\n        emit(\"\\n\")?;\n", alloc);
+    out.push_str("    }\n", alloc);
+    out.push_str(RUN_END, alloc);
     out
 }
 
@@ -1419,60 +1424,61 @@ pub fn render_session_main_rs(
     alloc: Alloc<'_>,
 ) -> CompactString {
     let mut out = CompactString::new();
-    out.push_str("// Generated by blaze-repl: incremental multi-turn session entry.\n");
-    out.push_str(CELL_MODULES_START);
+    out.push_str("// Generated by blaze-repl: incremental multi-turn session entry.\n", alloc);
+    out.push_str(CELL_MODULES_START, alloc);
     let mut declared = BTreeSet::new();
     for &t in replay_turns.iter().chain(active_turns.iter()) {
-        if declared.insert(t) {
-            out.push_str("        #[path = \"cell_");
-            push_u64(&mut out, t);
-            out.push_str(".rs\"] mod cell_");
-            push_u64(&mut out, t);
-            out.push_str(";\n");
+        if declared.insert(t, alloc) {
+            out.push_str("        #[path = \"cell_", alloc);
+            push_u64(&mut out, t, alloc);
+            out.push_str(".rs\"] mod cell_", alloc);
+            push_u64(&mut out, t, alloc);
+            out.push_str(";\n", alloc);
         }
     }
-    declared.free();
-    out.push_str(CELL_MODULES_END);
+    declared.free(alloc);
+    out.push_str(CELL_MODULES_END, alloc);
     for &t in replay_turns {
-        out.push_str("    let _ = cell_");
-        push_u64(&mut out, t);
-        out.push_str("::cell_");
-        push_u64(&mut out, t);
-        out.push_str("(&mut state);\n");
+        out.push_str("    let _ = cell_", alloc);
+        push_u64(&mut out, t, alloc);
+        out.push_str("::cell_", alloc);
+        push_u64(&mut out, t, alloc);
+        out.push_str("(&mut state);\n", alloc);
     }
-    out.push_str("    emit(\"\")?;\n    emit(\"");
+    out.push_str("    emit(\"\")?;\n    emit(\"", alloc);
     for c in turn_marker.escape_debug() {
-        out.push(c);
+        out.push(c, alloc);
     }
-    out.push_str("\")?;\n");
-    out.push_str("    use ::core;\n    let res = {\n");
-    out.push_str("        let mut last: core::option::Option<::alloc::string::String> = ::core::option::Option::None;\n");
+    out.push_str("\")?;\n", alloc);
+    out.push_str("    use ::core;\n    let res = {\n", alloc);
+    out.push_str("        let mut last: core::option::Option<::alloc::string::String> = ::core::option::Option::None;\n", alloc);
     for &t in active_turns {
-        out.push_str("        if let ::core::option::Option::Some(v) = cell_");
-        push_u64(&mut out, t);
-        out.push_str("::cell_");
-        push_u64(&mut out, t);
-        out.push_str("(&mut state) { last = ::core::option::Option::Some(v); }\n");
+        out.push_str("        if let ::core::option::Option::Some(v) = cell_", alloc);
+        push_u64(&mut out, t, alloc);
+        out.push_str("::cell_", alloc);
+        push_u64(&mut out, t, alloc);
+        out.push_str("(&mut state) { last = ::core::option::Option::Some(v); }\n", alloc);
     }
-    out.push_str("        last\n");
-    out.push_str("    };\n");
-    out.push_str("    match res {\n");
-    out.push_str("        ::core::option::Option::Some(val) => {\n");
-    out.push_str("            emit(\"");
+    out.push_str("        last\n", alloc);
+    out.push_str("    };\n", alloc);
+    out.push_str("    match res {\n", alloc);
+    out.push_str("        ::core::option::Option::Some(val) => {\n", alloc);
+    out.push_str("            emit(\"", alloc);
     for c in value_marker.escape_debug() {
-        out.push(c);
+        out.push(c, alloc);
     }
-    out.push_str("\")?;\n            emit(&val)?;\n");
-    out.push_str("        }\n");
-    out.push_str("        ::core::option::Option::None => emit(\"\")?,\n");
-    out.push_str("    }\n");
+    out.push_str("\")?;\n            emit(&val)?;\n", alloc);
+    out.push_str("        }\n", alloc);
+    out.push_str("        ::core::option::Option::None => emit(\"\")?,\n", alloc);
+    out.push_str("    }\n", alloc);
     out.push_str(r#"    use ::core::ops::{Bound, RangeBounds};
     match crate::completion().end_bound() {
         Bound::Included(text) | Bound::Excluded(text) => emit(text)?,
         Bound::Unbounded => {}
     }
-"#);
-    out.push_str(RUN_END);
+"#,
+    alloc);
+    out.push_str(RUN_END, alloc);
     // blaze-tool-repl appends print!("..."); before the last brace. Capture
     // its literal with a builtin so both editions use the same checked writer.
     // Without a driver the open range has no completion marker.
@@ -1480,7 +1486,8 @@ pub fn render_session_main_rs(
     use ::core::concat as print;
     return ..
 }
-"#);
+"#,
+    alloc);
     out
 }
 

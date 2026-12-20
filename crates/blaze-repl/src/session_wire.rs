@@ -137,14 +137,14 @@ fn session_path(
         return Err("workspace hash must be 12 lowercase ASCII hex characters");
     }
     validate_session_name(name)?;
-    let mut out = CompactString::from_str(REPL_SESSION_FOLDER);
-    out.push('/');
+    let mut out = CompactString::from_str(REPL_SESSION_FOLDER, alloc);
+    out.push('/', alloc);
     for &digit in ws_hex {
-        out.push(char::from(digit));
+        out.push(char::from(digit), alloc);
     }
-    out.push('-');
-    out.push_str(name);
-    out.push_str(suffix);
+    out.push('-', alloc);
+    out.push_str(name, alloc);
+    out.push_str(suffix, alloc);
     Ok(out)
 }
 
@@ -184,10 +184,10 @@ fn session_line<'a>(frame: &'a [u8], alloc: Alloc<'_>) -> Result<&'a [u8], Compa
     let payload = line.strip_suffix(b"\r").unwrap_or(line);
     let charged = if frame.ends_with(b"\n") { payload.len() } else { frame.len() };
     if charged > MAX_SESSION_FRAME_BYTES {
-        return Err(CompactString::from_str("session frame exceeds MAX_SESSION_FRAME_BYTES"));
+        return Err(CompactString::from_str("session frame exceeds MAX_SESSION_FRAME_BYTES", alloc));
     }
     if payload.contains(&b'\n') || payload.contains(&b'\r') {
-        return Err(CompactString::from_str("unexpected line break in session frame"));
+        return Err(CompactString::from_str("unexpected line break in session frame", alloc));
     }
     Ok(payload)
 }
@@ -210,7 +210,7 @@ impl SessionRequest {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         if let Self::Eval { code, .. } = self {
-            code.free();
+            code.free(alloc);
         }
     }
 }
@@ -219,7 +219,7 @@ impl<'a> DropWith<Alloc<'a>> for SessionRequest {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -260,7 +260,7 @@ impl SessionReply {
         match self {
             Self::Eval(resp) => resp.drop_with(alloc),
             Self::Pong { .. } | Self::Closed => {}
-            Self::Error(msg) => msg.free(),
+            Self::Error(msg) => msg.free(alloc),
         }
     }
 }
@@ -269,7 +269,7 @@ impl<'a> DropWith<Alloc<'a>> for SessionReply {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -284,9 +284,9 @@ pub fn encode_session_request(
         SessionRequest::Eval { code, reset, edition, format } => {
             let mut left = MAX_SESSION_FRAME_BYTES;
             if !charge_text(code.as_str(), &mut left) {
-                return Err(CompactString::from_str("session code exceeds MAX_SESSION_FRAME_BYTES"));
+                return Err(CompactString::from_str("session code exceeds MAX_SESSION_FRAME_BYTES", alloc));
             }
-            validate_session_code(code.as_str()).map_err(|msg| CompactString::from_str(msg))?;
+            validate_session_code(code.as_str()).map_err(|msg| CompactString::from_str(msg, alloc))?;
             put_str(&mut map, "op", "eval", &alloc);
             put_str(&mut map, "code", code.as_str(), &alloc);
             map.insert(WireString::from_str_in("reset", alloc), Value::Bool(*reset));
@@ -304,12 +304,14 @@ pub fn encode_session_request(
             if s.as_str().len() > MAX_SESSION_FRAME_BYTES {
                 return Err(CompactString::from_str(
                     "encoded session request exceeds MAX_SESSION_FRAME_BYTES",
+                    alloc,
                 ));
             }
-            Ok(CompactString::from_str(s.as_str()))
+            Ok(CompactString::from_str(s.as_str(), alloc))
         }
         Err(err) => Err(CompactString::from_str(
             blaze_own::text::format(alloc, core::format_args!("cannot encode session request: {err}")).as_str(),
+            alloc,
         )),
     }
 }
@@ -320,8 +322,8 @@ pub fn decode_session_request(
     alloc: Alloc<'_>,
 ) -> Result<SessionRequest, CompactString> {
     let frame = session_line(frame, alloc)?;
-    let val = read_frame(frame, 1).map_err(|err| {
-        CompactString::from_str(blaze_own::text::format(alloc, core::format_args!("{err}")).as_str())
+    let val = read_frame(frame, 1, alloc).map_err(|err| {
+        CompactString::from_str(blaze_own::text::format(alloc, core::format_args!("{err}")).as_str(), alloc)
     })?;
     let cursor = Cursor::root(&val, alloc);
     let mut built: Option<SessionRequest> = None;
@@ -348,7 +350,7 @@ pub fn decode_session_request(
                     None => OutputFormat::Tab,
                 };
                 SessionRequest::Eval {
-                    code: CompactString::from_str(code),
+                    code: CompactString::from_str(code, alloc),
                     reset,
                     edition,
                     format,
@@ -360,18 +362,18 @@ pub fn decode_session_request(
             _ => return Err(cursor.invalid("op", &"unknown session operation")),
         };
         if let Some(old) = replace_linear(&mut built, Some(req)) {
-            old.free();
+            old.free(alloc);
         }
         Ok(())
     });
     match parsed {
-        Ok(()) => built.ok_or_else(|| CompactString::from_str("session request was not decoded")),
+        Ok(()) => built.ok_or_else(|| CompactString::from_str("session request was not decoded", alloc)),
         Err(err) => {
             if let Some(req) = built {
-                req.free();
+                req.free(alloc);
             }
             let rendered = blaze_own::text::format(alloc, core::format_args!("{err}"));
-            Err(CompactString::from_str(rendered.as_str()))
+            Err(CompactString::from_str(rendered.as_str(), alloc))
         }
     }
 }
@@ -386,13 +388,13 @@ pub fn encode_session_reply(
     match reply {
         SessionReply::Eval(resp) => {
             if resp.diagnostics.len() > MAX_SESSION_DIAGNOSTICS {
-                return Err(CompactString::from_str("too many session diagnostics"));
+                return Err(CompactString::from_str("too many session diagnostics", alloc));
             }
             // Budget escaped payloads before serialization. The final check also counts keys.
             let mut left = MAX_SESSION_FRAME_BYTES;
             let mut charge = |s: &CompactString| {
                 if !charge_text(s.as_str(), &mut left) {
-                    return Err(CompactString::from_str("session response exceeds MAX_SESSION_FRAME_BYTES"));
+                    return Err(CompactString::from_str("session response exceeds MAX_SESSION_FRAME_BYTES", alloc));
                 }
                 Ok::<(), CompactString>(())
             };
@@ -430,7 +432,7 @@ pub fn encode_session_reply(
         SessionReply::Error(msg) => {
             let mut left = MAX_SESSION_FRAME_BYTES;
             if !charge_text(msg.as_str(), &mut left) {
-                return Err(CompactString::from_str("session error exceeds MAX_SESSION_FRAME_BYTES"));
+                return Err(CompactString::from_str("session error exceeds MAX_SESSION_FRAME_BYTES", alloc));
             }
             put_str(&mut map, "kind", "error", &alloc);
             put_str(&mut map, "message", msg.as_str(), &alloc);
@@ -441,12 +443,14 @@ pub fn encode_session_reply(
             if s.as_str().len() > MAX_SESSION_FRAME_BYTES {
                 return Err(CompactString::from_str(
                     "encoded session reply exceeds MAX_SESSION_FRAME_BYTES",
+                    alloc,
                 ));
             }
-            Ok(CompactString::from_str(s.as_str()))
+            Ok(CompactString::from_str(s.as_str(), alloc))
         }
         Err(err) => Err(CompactString::from_str(
             blaze_own::text::format(alloc, core::format_args!("cannot encode session reply: {err}")).as_str(),
+            alloc,
         )),
     }
 }
@@ -457,8 +461,8 @@ pub fn decode_session_reply(
     alloc: Alloc<'_>,
 ) -> Result<SessionReply, CompactString> {
     let frame = session_line(frame, alloc)?;
-    let val = read_frame(frame, 4).map_err(|err| {
-        CompactString::from_str(blaze_own::text::format(alloc, core::format_args!("{err}")).as_str())
+    let val = read_frame(frame, 4, alloc).map_err(|err| {
+        CompactString::from_str(blaze_own::text::format(alloc, core::format_args!("{err}")).as_str(), alloc)
     })?;
     let cursor = Cursor::root(&val, alloc);
     let mut built: Option<SessionReply> = None;
@@ -477,23 +481,23 @@ pub fn decode_session_reply(
             2 => SessionReply::Closed,
             3 => {
                 let msg = f.cursor("message")?.text()?;
-                SessionReply::Error(CompactString::from_str(msg))
+                SessionReply::Error(CompactString::from_str(msg, alloc))
             }
             _ => return Err(cursor.invalid("kind", &"unknown session reply kind")),
         };
         if let Some(old) = replace_linear(&mut built, Some(reply)) {
-            old.free();
+            old.free(alloc);
         }
         Ok(())
     });
     match parsed {
-        Ok(()) => built.ok_or_else(|| CompactString::from_str("session reply was not decoded")),
+        Ok(()) => built.ok_or_else(|| CompactString::from_str("session reply was not decoded", alloc)),
         Err(err) => {
             if let Some(reply) = built {
-                reply.free();
+                reply.free(alloc);
             }
             let rendered = blaze_own::text::format(alloc, core::format_args!("{err}"));
-            Err(CompactString::from_str(rendered.as_str()))
+            Err(CompactString::from_str(rendered.as_str(), alloc))
         }
     }
 }

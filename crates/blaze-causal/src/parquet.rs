@@ -158,7 +158,7 @@ pub fn write_causal_parquet_with_options<'a, A: Allocator>(
     // The codec returns an allocator-owning buffer without a safe ownership transfer.
     // Keep the default CLI path zero-copy and convert only for custom options.
     let bytes = encode_checked(graph, meta, options, alloc)?;
-    cap::Vec::try_from_slice(bytes.as_slice())
+    cap::Vec::try_from_slice(bytes.as_slice(), alloc)
         .map_err(|failure| CausalParquetError::Parquet(allocation_error("parquet output", failure)))
 }
 
@@ -180,7 +180,7 @@ fn encode_checked<'a, A: Allocator>(
             what: "cannot serialize an invalid causal forest",
         }.into());
     }
-    encode_rows(graph, meta, options)
+    encode_rows(graph, meta, options, alloc)
 }
 
 #[cfg(test)]
@@ -190,7 +190,7 @@ pub(super) fn encode_causal_parquet<'a, A: Allocator>(
     options: Options,
     alloc: Alloc<'a>,
 ) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
-    encode_rows(graph, meta, options)
+    encode_rows(graph, meta, options, alloc)
 }
 
 fn encode_rows<'a, A: Allocator>(
@@ -319,7 +319,7 @@ pub(super) fn validate_forest<A: Allocator, B: Allocator + Copy>(
     let arena = Erased::new(alloc);
     let scratch = arena.handle();
     let mut sums = { let alloc = scratch;
-        let buffer = cap::Vec::try_with_capacity(rows.len().min(crate::graph::INITIAL_ROWS))
+        let buffer = cap::Vec::try_with_capacity(rows.len().min(crate::graph::INITIAL_ROWS), alloc)
             .map_err(|failure| allocation_error("fanout_total", failure))?;
         LinearGuard::new(buffer, move |v| v.drop_with(scratch))
     };
@@ -327,7 +327,7 @@ pub(super) fn validate_forest<A: Allocator, B: Allocator + Copy>(
     for row in rows {
         total_ns = total_ns.checked_add(row.dur_ns).ok_or_else(|| corrupt("dur_ns"))?;
         row.start_ns.checked_add(row.dur_ns).ok_or_else(|| corrupt("start_ns"))?;
-        ({ let alloc = scratch; sums.try_push((0u32, 0u32, 0u32, row.dur_ns)) })
+        ({ let alloc = scratch; sums.try_push((0u32, 0u32, 0u32, row.dur_ns), alloc) })
             .map_err(|refused| allocation_error("fanout_total", refused.why))?;
     }
     for (i, row) in rows.iter().enumerate() {
@@ -475,7 +475,7 @@ pub fn read_causal_parquet<'a>(
 
     // Reserve only a bounded prefix from metadata and grow fallibly as rows decode.
     let initial = total_rows.widen_to::<usize>().min(crate::graph::INITIAL_ROWS);
-    let buffer = { cap::Vec::try_with_capacity(initial) }
+    let buffer = { cap::Vec::try_with_capacity(initial, alloc) }
         .map_err(|failure| allocation_error("task_idx", failure))?;
     let mut rows = LinearGuard::new(buffer, |v| v.drop_with(alloc));
 
@@ -566,7 +566,7 @@ pub fn read_causal_parquet<'a>(
                 worker_id: worker_col.get(r).ok_or(CausalParquetError::NullValue { column: worker_id_name, row: abs_row })?,
                 failed: failed_col.get(r).ok_or(CausalParquetError::NullValue { column: failed_name, row: abs_row })?,
             };
-            ({ rows.try_push(row) })
+            ({ rows.try_push(row, alloc) })
                 .map_err(|refused| allocation_error("task_idx", refused.why))?;
         }
     }

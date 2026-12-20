@@ -376,7 +376,7 @@ impl Handle {
         drop(client);
         drop(output);
         { let alloc = erased.handle();
-            inputs.free();
+            inputs.free(alloc);
         }
         drop(erased);
     }
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn site_wasm_alloc(handle: u32, len: u32) -> u32 {
     let input = HostBuffer { data: block.cast::<u8>(), layout, alloc: h.wasm_alloc };
     let Ok(addr) = u32::try_from(input.data.as_ptr().expose_provenance()) else { return 0 };
     { let alloc = h.erased.handle();
-        if h.inputs.try_push(input).is_err() {
+        if h.inputs.try_push(input, alloc).is_err() {
             return 0;
         }
     }

@@ -52,8 +52,8 @@ impl RunTelemetry {
 
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
-            profile_txt: self.profile_txt.as_ref().map(|s| CompactString::from_str(s.as_str())),
-            start_txt: self.start_txt.as_ref().map(|s| CompactString::from_str(s.as_str())),
+            profile_txt: self.profile_txt.as_ref().map(|s| CompactString::from_str(s.as_str(), alloc)),
+            start_txt: self.start_txt.as_ref().map(|s| CompactString::from_str(s.as_str(), alloc)),
             logical_cores: self.logical_cores,
         }
     }
@@ -69,7 +69,7 @@ impl<'a> DropWith<Alloc<'a>> for RunTelemetry {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(); }
+        { let alloc = cx; self.free(alloc); }
     }
 }
 
@@ -88,8 +88,8 @@ impl KpiLedger {
 
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
-            repo_tab: self.repo_tab.as_ref().map(|s| CompactString::from_str(s.as_str())),
-            local_tab: self.local_tab.as_ref().map(|s| CompactString::from_str(s.as_str())),
+            repo_tab: self.repo_tab.as_ref().map(|s| CompactString::from_str(s.as_str(), alloc)),
+            local_tab: self.local_tab.as_ref().map(|s| CompactString::from_str(s.as_str(), alloc)),
         }
     }
 
@@ -104,7 +104,7 @@ impl<'a> DropWith<Alloc<'a>> for KpiLedger {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(); }
+        { let alloc = cx; self.free(alloc); }
     }
 }
 
@@ -121,9 +121,9 @@ pub struct AbRequest {
 impl AbRequest {
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
-            rev_a: CompactString::from_str(self.rev_a.as_str()),
-            rev_b: CompactString::from_str(self.rev_b.as_str()),
-            cmd: CompactString::from_str(self.cmd.as_str()),
+            rev_a: CompactString::from_str(self.rev_a.as_str(), alloc),
+            rev_b: CompactString::from_str(self.rev_b.as_str(), alloc),
+            cmd: CompactString::from_str(self.cmd.as_str(), alloc),
             pairs: self.pairs,
             seed: self.seed,
         }
@@ -131,9 +131,9 @@ impl AbRequest {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.rev_a.free();
-        self.rev_b.free();
-        self.cmd.free();
+        self.rev_a.free(alloc);
+        self.rev_b.free(alloc);
+        self.cmd.free(alloc);
     }
 }
 
@@ -141,7 +141,7 @@ impl<'a> DropWith<Alloc<'a>> for AbRequest {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(); }
+        { let alloc = cx; self.free(alloc); }
     }
 }
 
@@ -163,13 +163,13 @@ pub fn interleaved_schedule_in(
     alloc: Alloc<'_>,
 ) -> CompactVec<bool> {
     let mut state = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let mut schedule = CompactVec::with_capacity(pairs.min(MAX_AB_PAIRS));
+    let mut schedule = CompactVec::with_capacity(pairs.min(MAX_AB_PAIRS), alloc);
     for i in (0..pairs).step_by(2) {
         state = state.wrapping_mul(0xbf58_476d_1ce4_e5b9).wrapping_add(1);
         let first = (state >> 63) == 0;
-        schedule.push(first);
+        schedule.push(first, alloc);
         if i + 1 < pairs {
-            schedule.push(!first);
+            schedule.push(!first, alloc);
         }
     }
     schedule
@@ -220,7 +220,7 @@ const _: () = assert!(core::mem::size_of::<ParsedSpan>() == 40);
 impl ParsedSpan {
     #[blaze::consumes]
     fn free(self, alloc: Alloc<'_>) {
-        self.phase.free();
+        self.phase.free(alloc);
     }
 }
 
@@ -228,7 +228,7 @@ impl<'a> DropWith<Alloc<'a>> for ParsedSpan {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(); }
+        { let alloc = cx; self.free(alloc); }
     }
 }
 
@@ -272,11 +272,13 @@ pub fn rank_bottlenecks_table(
     let Some(phase_idx) = tb.col_index("phase") else {
         return Err(CompactString::from_str(
             "`.bottlenecks()` requires a table with a `phase` column (e.g. `runs.last()` or `runs.spans()`)",
+            alloc,
         ));
     };
     let Some(wall_idx) = tb.col_index("wall_ms") else {
         return Err(CompactString::from_str(
             "`.bottlenecks()` requires a table with a `wall_ms` column",
+            alloc,
         ));
     };
 
@@ -298,7 +300,7 @@ pub fn rank_bottlenecks_table(
             })
             || leak_idx.is_some_and(|i| !matches!(cells.get(i), Some(CellValue::Bool(_))))
         {
-            return Err(CompactString::from_str("invalid phase, numeric metric or leak flag in bottleneck row"));
+            return Err(CompactString::from_str("invalid phase, numeric metric or leak flag in bottleneck row", alloc));
         }
     }
 
@@ -314,12 +316,12 @@ pub fn rank_bottlenecks_table(
         "cold_fast_leak",
         "max_recoverable_ms",
     ];
-    let mut columns = CompactVec::with_capacity(cols.len());
+    let mut columns = CompactVec::with_capacity(cols.len(), alloc);
     for c in cols {
-        columns.push(CompactString::from_str(c));
+        columns.push(CompactString::from_str(c, alloc), alloc);
     }
 
-    let mut rows = CompactVec::with_capacity(tb.rows.len().min(crate::MAX_PREALLOC));
+    let mut rows = CompactVec::with_capacity(tb.rows.len().min(crate::MAX_PREALLOC), alloc);
     let default_cores = 16.0_f64;
 
     for r in tb.rows.iter() {
@@ -353,22 +355,22 @@ pub fn rank_bottlenecks_table(
             .and_then(|i| cell_as_f64(r.as_slice().get(i)))
             .unwrap_or(metrics.max_recoverable_ms);
         if !wasted_core_ms.is_finite() || !floor_ratio.is_finite() {
-            TableValue::new(columns, rows).free();
-            return Err(CompactString::from_str("bottleneck metric overflow"));
+            TableValue::new(columns, rows).free(alloc);
+            return Err(CompactString::from_str("bottleneck metric overflow", alloc));
         }
 
-        let mut row = CompactVec::with_capacity(cols.len());
-        row.push(CellValue::Text(CompactString::from_str(phase_name)));
-        row.push(CellValue::Float(round2(wall_ms)));
-        row.push(CellValue::Float(round2(cpu_ms)));
-        row.push(CellValue::Float(round2(avg_cores)));
-        row.push(CellValue::Float(round3(effective_p_par)));
-        row.push(CellValue::Float(round2(wasted_core_ms)));
-        row.push(CellValue::Float(round2(floor_ms)));
-        row.push(CellValue::Float(round2(floor_ratio)));
-        row.push(CellValue::Bool(leak));
-        row.push(CellValue::Float(round2(max_recoverable_ms)));
-        rows.push(row);
+        let mut row = CompactVec::with_capacity(cols.len(), alloc);
+        row.push(CellValue::Text(CompactString::from_str(phase_name, alloc)), alloc);
+        row.push(CellValue::Float(round2(wall_ms)), alloc);
+        row.push(CellValue::Float(round2(cpu_ms)), alloc);
+        row.push(CellValue::Float(round2(avg_cores)), alloc);
+        row.push(CellValue::Float(round3(effective_p_par)), alloc);
+        row.push(CellValue::Float(round2(wasted_core_ms)), alloc);
+        row.push(CellValue::Float(round2(floor_ms)), alloc);
+        row.push(CellValue::Float(round2(floor_ratio)), alloc);
+        row.push(CellValue::Bool(leak), alloc);
+        row.push(CellValue::Float(round2(max_recoverable_ms)), alloc);
+        rows.push(row, alloc);
     }
 
     // Rank by recoverable time and wall time descending, then phase and remaining
@@ -469,10 +471,10 @@ fn build_bottleneck_table_from_spans(
     include_group: bool,
     alloc: Alloc<'_>,
 ) -> TableValue {
-    let mut columns = CompactVec::with_capacity(if include_group { 11 } else { 10 });
-    columns.push(CompactString::from_str("phase"));
+    let mut columns = CompactVec::with_capacity(if include_group { 11 } else { 10 }, alloc);
+    columns.push(CompactString::from_str("phase", alloc), alloc);
     if include_group {
-        columns.push(CompactString::from_str("group"));
+        columns.push(CompactString::from_str("group", alloc), alloc);
     }
     for c in [
         "wall_ms",
@@ -485,27 +487,27 @@ fn build_bottleneck_table_from_spans(
         "cold_fast_leak",
         "max_recoverable_ms",
     ] {
-        columns.push(CompactString::from_str(c));
+        columns.push(CompactString::from_str(c, alloc), alloc);
     }
 
-    let mut rows = CompactVec::with_capacity(spans.len().min(crate::MAX_PREALLOC));
+    let mut rows = CompactVec::with_capacity(spans.len().min(crate::MAX_PREALLOC), alloc);
     for sp in spans.iter() {
         let m = compute_hill_climbing_metrics(sp.phase.as_str(), sp.wall_ms, sp.cpu_ms, cores);
-        let mut row = CompactVec::with_capacity(columns.len().min(11));
-        row.push(CellValue::Text(CompactString::from_str(sp.phase.as_str())));
+        let mut row = CompactVec::with_capacity(columns.len().min(11), alloc);
+        row.push(CellValue::Text(CompactString::from_str(sp.phase.as_str(), alloc)), alloc);
         if include_group {
-            row.push(CellValue::Text(CompactString::from_str(sp.group.as_str())));
+            row.push(CellValue::Text(CompactString::from_str(sp.group.as_str(), alloc)), alloc);
         }
-        row.push(CellValue::Float(round2(sp.wall_ms)));
-        row.push(CellValue::Float(round2(sp.cpu_ms)));
-        row.push(CellValue::Float(round2(m.avg_cores)));
-        row.push(CellValue::Float(round3(m.effective_p_par)));
-        row.push(CellValue::Float(round2(m.wasted_core_ms)));
-        row.push(CellValue::Float(round2(m.floor_ms)));
-        row.push(CellValue::Float(round2(m.floor_ratio)));
-        row.push(CellValue::Bool(sp.cold_fast_leak));
-        row.push(CellValue::Float(round2(m.max_recoverable_ms)));
-        rows.push(row);
+        row.push(CellValue::Float(round2(sp.wall_ms)), alloc);
+        row.push(CellValue::Float(round2(sp.cpu_ms)), alloc);
+        row.push(CellValue::Float(round2(m.avg_cores)), alloc);
+        row.push(CellValue::Float(round3(m.effective_p_par)), alloc);
+        row.push(CellValue::Float(round2(m.wasted_core_ms)), alloc);
+        row.push(CellValue::Float(round2(m.floor_ms)), alloc);
+        row.push(CellValue::Float(round2(m.floor_ratio)), alloc);
+        row.push(CellValue::Bool(sp.cold_fast_leak), alloc);
+        row.push(CellValue::Float(round2(m.max_recoverable_ms)), alloc);
+        rows.push(row, alloc);
     }
 
     TableValue::new(columns, rows)
@@ -550,7 +552,7 @@ fn parse_all_spans(
                     let cpu_ms = parse_meter_cpu_ms(metrics);
                     let phase = pname.trim();
                     if cpu_ms > 0.0 && !phase_cpu.contains_key(phase) {
-                        let _ = phase_cpu.insert(phase, cpu_ms);
+                        let _ = phase_cpu.insert(phase, cpu_ms, alloc);
                     }
                 }
             } else if let Some(rest) = line.strip_prefix("beside") {
@@ -578,12 +580,12 @@ fn parse_all_spans(
                 for key in ["bfs", "pgo", "inline", "prep", "emit"] {
                     if let Some(ms) = parse_kv_ms(rest, key).filter(|ms| *ms > 0.0) {
                         if include_subphases || !has_build_phases {
-                            let mut name = CompactString::from_str("lto.");
-                            name.push_str(key);
+                            let mut name = CompactString::from_str("lto.", alloc);
+                            name.push_str(key, alloc);
                             let leak = lto_cold_fast_leak && key == "emit";
                             let cpu = lookup_cpu_or_default(&phase_cpu, key, ms, 0.0);
                             push_span(&mut spans, name.as_str(), SpanGroup::Lto, ms, cpu, leak, alloc);
-                            name.free();
+                            name.free(alloc);
                         }
                     }
                 }
@@ -594,10 +596,10 @@ fn parse_all_spans(
                         "uuid", "sign", "io",
                     ] {
                         if let Some(ms) = parse_kv_ms(rest, key).filter(|ms| *ms > 0.0) {
-                            let mut name = CompactString::from_str("link.");
-                            name.push_str(key);
+                            let mut name = CompactString::from_str("link.", alloc);
+                            name.push_str(key, alloc);
                             push_span(&mut spans, name.as_str(), SpanGroup::Link, ms, ms, false, alloc);
-                            name.free();
+                            name.free(alloc);
                         }
                     }
                 }
@@ -637,7 +639,7 @@ fn parse_all_spans(
             }
         }
 
-        phase_cpu.free();
+        phase_cpu.free(alloc);
     }
 
     if let Some(start) = telemetry.start_txt.as_ref() {
@@ -652,10 +654,10 @@ fn parse_all_spans(
                 continue;
             }
             if let Some(ms) = parse_duration_ms(v.trim()).filter(|ms| *ms > 0.0) {
-                let mut name = CompactString::from_str("start.");
-                name.push_str(k.trim());
+                let mut name = CompactString::from_str("start.", alloc);
+                name.push_str(k.trim(), alloc);
                 push_span(&mut spans, name.as_str(), SpanGroup::Start, ms, ms, false, alloc);
-                name.free();
+                name.free(alloc);
             }
         }
     }
@@ -676,12 +678,12 @@ fn parse_all_spans(
                 prev.cpu_ms = span.cpu_ms;
                 prev.cold_fast_leak = span.cold_fast_leak;
             }
-            span.free();
+            span.free(alloc);
         } else {
-            unique.push(span);
+            unique.push(span, alloc);
         }
     }
-    spans.free();
+    spans.free(alloc);
     sort_linear_by(unique.as_mut_slice(), |a, b| a.order.cmp(&b.order));
     unique
 }
@@ -728,13 +730,14 @@ fn push_span(
     // the last stored index is at most u32::MAX - 1 and its successor fits.
     let order = spans.as_slice().last().map_or(0, |prev| prev.order + 1);
     spans.push(ParsedSpan {
-        phase: CompactString::from_str(phase),
+        phase: CompactString::from_str(phase, alloc),
         wall_ms,
         cpu_ms,
         order,
         group,
         cold_fast_leak,
-    });
+    },
+    alloc);
 }
 
 fn lookup_cpu_or_default(
@@ -856,9 +859,9 @@ pub fn parse_kpis_table(
         "stratum",
         "ts_epoch_s",
     ];
-    let mut columns = CompactVec::with_capacity(cols.len());
+    let mut columns = CompactVec::with_capacity(cols.len(), alloc);
     for c in cols {
-        columns.push(CompactString::from_str(c));
+        columns.push(CompactString::from_str(c, alloc), alloc);
     }
     let mut rows: CompactVec<CompactVec<CellValue>> = CompactVec::new();
 
@@ -880,31 +883,32 @@ pub fn parse_kpis_table(
         let parsed = match blaze_tab::read(source.as_bytes(), limits, alloc) {
             Ok(v) => v,
             Err(err) => {
-                TableValue::new(columns, rows).free();
+                TableValue::new(columns, rows).free(alloc);
                 let detail = blaze_own::text::format(
                     alloc,
                     core::format_args!("failed to parse KPI ledger `{path}`: {err}"),
                 );
-                return Err(CompactString::from_str(detail.as_str()));
+                return Err(CompactString::from_str(detail.as_str(), alloc));
             }
         };
         let Value::List(entries) = &parsed else {
-            TableValue::new(columns, rows).free();
+            TableValue::new(columns, rows).free(alloc);
             return Err(CompactString::from_str(
                 "KPI ledger `kpis.tab` must decode to a list of row maps",
+                alloc,
             ));
         };
         for item in entries.iter() {
             let Value::Map(map) = item else {
-                TableValue::new(columns, rows).free();
-                return Err(CompactString::from_str("KPI ledger row must be a map"));
+                TableValue::new(columns, rows).free(alloc);
+                return Err(CompactString::from_str("KPI ledger row must be a map", alloc));
             };
             let crate_name = match map_str(map, "crate") {
                 Some(name) => name,
                 None if map.get("crate").is_none() => "",
                 None => {
-                    TableValue::new(columns, rows).free();
-                    return Err(CompactString::from_str("invalid text KPI field crate"));
+                    TableValue::new(columns, rows).free(alloc);
+                    return Err(CompactString::from_str("invalid text KPI field crate", alloc));
                 }
             };
             if crate_filter.is_some_and(|want| !ident_eq_norm(crate_name, want)) {
@@ -913,25 +917,25 @@ pub fn parse_kpis_table(
             // Missing fields retain the defaults for older ledgers. Invalid fields never do.
             for key in ["revision_id", "warm_vs_cold", "thermal"] {
                 if map.get(key).is_some() && map_str(map, key).is_none() {
-                    TableValue::new(columns, rows).free();
-                    let mut msg = CompactString::from_str("invalid text KPI field ");
-                    msg.push_str(key);
+                    TableValue::new(columns, rows).free(alloc);
+                    let mut msg = CompactString::from_str("invalid text KPI field ", alloc);
+                    msg.push_str(key, alloc);
                     return Err(msg);
                 }
             }
             for key in ["binary_bytes", "fsyncs", "inlines", "cores", "cpu_load_milli", "ts_epoch_s"] {
                 if map.get(key).is_some() && map_i64(map, key).is_none() {
-                    TableValue::new(columns, rows).free();
-                    let mut msg = CompactString::from_str("invalid integer KPI field ");
-                    msg.push_str(key);
+                    TableValue::new(columns, rows).free(alloc);
+                    let mut msg = CompactString::from_str("invalid integer KPI field ", alloc);
+                    msg.push_str(key, alloc);
                     return Err(msg);
                 }
             }
             for key in ["cold_ms", "warm_ms", "inc_ms", "rss_mb", "parallelism", "brier_score"] {
                 if map.get(key).is_some() && map_f64(map, key).is_none() {
-                    TableValue::new(columns, rows).free();
-                    let mut msg = CompactString::from_str("invalid numeric KPI field ");
-                    msg.push_str(key);
+                    TableValue::new(columns, rows).free(alloc);
+                    let mut msg = CompactString::from_str("invalid numeric KPI field ", alloc);
+                    msg.push_str(key, alloc);
                     return Err(msg);
                 }
             }
@@ -953,26 +957,26 @@ pub fn parse_kpis_table(
 
             let stratum = format_stratum_in(warm_vs_cold, cores, cpu_load_milli, alloc);
 
-            let mut row = CompactVec::with_capacity(cols.len());
-            row.push(CellValue::Text(CompactString::from_str(rev)));
-            row.push(CellValue::Text(CompactString::from_str(crate_name)));
+            let mut row = CompactVec::with_capacity(cols.len(), alloc);
+            row.push(CellValue::Text(CompactString::from_str(rev, alloc)), alloc);
+            row.push(CellValue::Text(CompactString::from_str(crate_name, alloc)), alloc);
             // These samples feed changepoint detection, including sub-millisecond changes.
-            row.push(CellValue::Float(cold_ms));
-            row.push(CellValue::Float(warm_ms));
-            row.push(CellValue::Float(inc_ms));
-            row.push(CellValue::Float(rss_mb));
-            row.push(CellValue::Int(binary_bytes));
-            row.push(CellValue::Int(fsyncs));
-            row.push(CellValue::Int(inlines));
-            row.push(CellValue::Float(parallelism));
-            row.push(CellValue::Float(brier_score));
-            row.push(CellValue::Int(cores));
-            row.push(CellValue::Int(cpu_load_milli));
-            row.push(CellValue::Text(CompactString::from_str(warm_vs_cold)));
-            row.push(CellValue::Text(CompactString::from_str(thermal)));
-            row.push(CellValue::Text(stratum));
-            row.push(CellValue::Int(ts_epoch_s));
-            rows.push(row);
+            row.push(CellValue::Float(cold_ms), alloc);
+            row.push(CellValue::Float(warm_ms), alloc);
+            row.push(CellValue::Float(inc_ms), alloc);
+            row.push(CellValue::Float(rss_mb), alloc);
+            row.push(CellValue::Int(binary_bytes), alloc);
+            row.push(CellValue::Int(fsyncs), alloc);
+            row.push(CellValue::Int(inlines), alloc);
+            row.push(CellValue::Float(parallelism), alloc);
+            row.push(CellValue::Float(brier_score), alloc);
+            row.push(CellValue::Int(cores), alloc);
+            row.push(CellValue::Int(cpu_load_milli), alloc);
+            row.push(CellValue::Text(CompactString::from_str(warm_vs_cold, alloc)), alloc);
+            row.push(CellValue::Text(CompactString::from_str(thermal, alloc)), alloc);
+            row.push(CellValue::Text(stratum), alloc);
+            row.push(CellValue::Int(ts_epoch_s), alloc);
+            rows.push(row, alloc);
         }
     }
 
@@ -996,12 +1000,14 @@ fn cli_start_profile_reports_metered_cpu_and_jit_spans() {
             profile_txt: Some(CompactString::from_str(
                 "phases       check 12000000 · in main 12000000 (ns)\n\
                  phase used   check: used: 310 us user, 90 us sys, 0 waits\n",
+                alloc,
             )),
             start_txt: Some(CompactString::from_str(
                 "phases       program_run 2000000000 · in main 2000000000 (ns)\n\
                  phase used   program_run: used: 1.2 G instr, 1.1 s user, 20 ms sys, 17 stat 4 ms, 0 waits\n\
                  run jit      need_rpcs=2 placed=1 found=0 made=1 make_ms=7 verify_ms=0 serve_ms=0 opt_hits=0 opt_promoted=0\n\
                  run phases   pre_front_ms=0 jit_loop_ms=10 post_boot_image_ms=0\n",
+                alloc,
             )),
         };
         for granular in [false, true] {
@@ -1026,9 +1032,9 @@ fn cli_start_profile_reports_metered_cpu_and_jit_spans() {
             let has_make = table.rows.iter()
                 .any(|row| cell_text(row.as_slice().first()) == Some("jit.make"));
             assert_eq!(has_make, granular);
-            table.free();
+            table.free(alloc);
         }
-        telemetry.free();
+        telemetry.free(alloc);
     }
     counting.assert_empty();
 }
@@ -1049,10 +1055,12 @@ fn duplicate_phases_keep_cpu_and_leak_from_the_longest_span() {
                 "phases lto 10000000 · emit 20000000 (ns)\n\
                  phase used lto: used: 30 ms user, 0 ms sys\n\
                  lto phases hot_opt=0 cold_fast=1\n",
+                alloc,
             )),
             start_txt: Some(CompactString::from_str(
                 "phases lto 20000000 · emit 10000000 (ns)\n\
                  phase used lto: used: 5 ms user, 0 ms sys\n",
+                alloc,
             )),
         };
         let spans = parse_all_spans(&telemetry, false, alloc);
@@ -1064,7 +1072,7 @@ fn duplicate_phases_keep_cpu_and_leak_from_the_longest_span() {
         assert_eq!(spans[1].wall_ms, 20.0);
         assert!(spans[1].cold_fast_leak);
         spans.drop_with_alloc_elems(alloc);
-        telemetry.free();
+        telemetry.free(alloc);
     }
     counting.assert_empty();
 }
@@ -1079,24 +1087,24 @@ fn kpi_ledger_preserves_tab_errors_and_bounds_expanded_keys() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut repeated = CompactString::from_str("[[");
+        let mut repeated = CompactString::from_str("[[", alloc);
         for _ in 0..1024 {
-            repeated.push('x');
+            repeated.push('x', alloc);
         }
-        repeated.push_str("];");
+        repeated.push_str("];", alloc);
         for _ in 0..70 {
-            repeated.push_str(" [1]");
+            repeated.push_str(" [1]", alloc);
         }
-        repeated.push(']');
+        repeated.push(']', alloc);
         for (text, cause) in [
             ("\n[[crate crate]; [a b]]", "duplicate column name"),
             (repeated.as_str(), "expanded keys"),
         ] {
             let ledger = KpiLedger {
-                repo_tab: Some(CompactString::from_str("[[crate]; [app]]")),
-                local_tab: Some(CompactString::from_str(text)),
+                repo_tab: Some(CompactString::from_str("[[crate]; [app]]", alloc)),
+                local_tab: Some(CompactString::from_str(text, alloc)),
             };
-            let Err(error) = parse_kpis_table(&ledger, None, alloc).map(|table| table.free()) else {
+            let Err(error) = parse_kpis_table(&ledger, None, alloc).map(|table| table.free(alloc)) else {
                 panic!("accepted invalid local KPI ledger: {text}");
             };
             assert!(error.as_str().contains("local orc/kpis.tab"));
@@ -1105,10 +1113,10 @@ fn kpi_ledger_preserves_tab_errors_and_bounds_expanded_keys() {
             if text.starts_with('\n') {
                 assert!(error.as_str().contains("(2:"));
             }
-            error.free();
-            ledger.free();
+            error.free(alloc);
+            ledger.free(alloc);
         }
-        repeated.free();
+        repeated.free(alloc);
     }
     counting.assert_empty();
 }
@@ -1155,9 +1163,9 @@ pub fn detect_changepoints_table(
 ) -> Result<TableValue, CompactString> {
     let metric = metric_opt.unwrap_or("cold_ms");
     let Some(val_idx) = tb.col_index(metric) else {
-        let mut msg = CompactString::from_str("`.changepoints`: unknown metric column `");
-        msg.push_str(metric);
-        msg.push('`');
+        let mut msg = CompactString::from_str("`.changepoints`: unknown metric column `", alloc);
+        msg.push_str(metric, alloc);
+        msg.push('`', alloc);
         return Err(msg);
     };
     let rev_idx = tb.col_index("revision_id");
@@ -1165,54 +1173,56 @@ pub fn detect_changepoints_table(
     let stratum_idx = tb.col_index("stratum");
 
     let n = tb.rows.len();
-    let mut values = CompactVec::with_capacity(n.min(crate::MAX_PREALLOC));
+    let mut values = CompactVec::with_capacity(n.min(crate::MAX_PREALLOC), alloc);
     for r in tb.rows.iter() {
         let Some(value) = cell_as_f64(r.as_slice().get(val_idx)) else {
-            values.free();
+            values.free(alloc);
             return Err(CompactString::from_str(
                 "`.changepoints` requires finite numeric values exactly representable as f64",
+                alloc,
             ));
         };
-        values.push(value);
+        values.push(value, alloc);
     }
 
     let (mu_init, sigma_init) = baseline_scale(values.as_slice());
 
-    let mut run_probs = CompactVec::with_capacity(1);
-    run_probs.push(1.0_f64);
-    let mut params = CompactVec::with_capacity(1);
-    params.push(NigParams::PRIOR);
+    let mut run_probs = CompactVec::with_capacity(1, alloc);
+    run_probs.push(1.0_f64, alloc);
+    let mut params = CompactVec::with_capacity(1, alloc);
+    params.push(NigParams::PRIOR, alloc);
 
     // Each posterior contributes only to the four most recent candidate positions.
     let mut p_cps = CompactVec::new();
-    let mut map_lengths = CompactVec::with_capacity(n.min(crate::MAX_PREALLOC));
+    let mut map_lengths = CompactVec::with_capacity(n.min(crate::MAX_PREALLOC), alloc);
 
     for (i, &raw_x) in values.iter().enumerate() {
         let z = (raw_x - mu_init) / sigma_init;
-        let mut log_preds = CompactVec::with_capacity(params.len().min(BOCPD_MAX_RUN_LEN));
+        let mut log_preds = CompactVec::with_capacity(params.len().min(BOCPD_MAX_RUN_LEN), alloc);
         let mut max_lp = f64::NEG_INFINITY;
         for p in params.iter() {
             let lp = p.predictive_log_pdf(z);
             if lp > max_lp {
                 max_lp = lp;
             }
-            log_preds.push(lp);
+            log_preds.push(lp, alloc);
         }
 
         let mut growth = CompactVec::with_capacity(
             run_probs.len().saturating_add(1).min(BOCPD_MAX_RUN_LEN),
+            alloc,
         );
-        growth.push(0.0_f64);
+        growth.push(0.0_f64, alloc);
         let mut cp_mass = 0.0_f64;
         for (r, (&prob, &lp)) in run_probs.iter().zip(log_preds.iter()).enumerate() {
             let pred = no_std_exp(lp - max_lp);
             let joint = prob * pred;
             cp_mass += joint * BOCPD_HAZARD;
             if r + 1 < BOCPD_MAX_RUN_LEN {
-                growth.push(joint * (1.0 - BOCPD_HAZARD));
+                growth.push(joint * (1.0 - BOCPD_HAZARD), alloc);
             }
         }
-        log_preds.free();
+        log_preds.free(alloc);
         if let Some(first) = growth.as_mut_slice().first_mut() {
             *first = cp_mass;
         }
@@ -1242,26 +1252,26 @@ pub fn detect_changepoints_table(
                 map_rl = idx;
             }
         }
-        map_lengths.push(map_rl);
+        map_lengths.push(map_rl, alloc);
 
-        p_cps.push(0.0_f64);
+        p_cps.push(0.0_f64, alloc);
         for (peak, &mass) in p_cps.as_mut_slice().iter_mut().rev().zip(growth.iter()).take(i.min(4)) {
             *peak = (*peak).max(mass);
         }
 
-        let mut next_params = CompactVec::with_capacity(growth.len().min(BOCPD_MAX_RUN_LEN));
-        next_params.push(NigParams::PRIOR);
+        let mut next_params = CompactVec::with_capacity(growth.len().min(BOCPD_MAX_RUN_LEN), alloc);
+        next_params.push(NigParams::PRIOR, alloc);
         let keep_p = params.len().min(BOCPD_MAX_RUN_LEN - 1);
         for p in params.iter().take(keep_p) {
-            next_params.push(p.update(z));
+            next_params.push(p.update(z), alloc);
         }
-        run_probs.free();
-        params.free();
+        run_probs.free(alloc);
+        params.free(alloc);
         run_probs = growth;
         params = next_params;
     }
-    run_probs.free();
-    params.free();
+    run_probs.free(alloc);
+    params.free(alloc);
 
     // Build output table with Pearl back-door confounder stratification per row.
     let cols = [
@@ -1278,9 +1288,9 @@ pub fn detect_changepoints_table(
         "adjusted_delta",
         "confounded",
     ];
-    let mut columns = CompactVec::with_capacity(cols.len());
+    let mut columns = CompactVec::with_capacity(cols.len(), alloc);
     for c in cols {
-        columns.push(CompactString::from_str(c));
+        columns.push(CompactString::from_str(c, alloc), alloc);
     }
 
     // Move one observation across the split at a time. Only its own stratum
@@ -1289,23 +1299,23 @@ pub fn detect_changepoints_table(
     let mut overall = Split::default();
     // Save right-hand sums before each observation enters a suffix. Subtracting a
     // large prefix from a running total can erase the remaining small samples.
-    let mut suffixes = CompactVec::with_capacity(n.min(crate::MAX_PREALLOC));
+    let mut suffixes = CompactVec::with_capacity(n.min(crate::MAX_PREALLOC), alloc);
     for (i, &value) in values.iter().enumerate().rev() {
         let key = stratum_at(tb, stratum_idx, i);
         if let Some(group) = strata.get_mut(key) {
-            suffixes.push((group.right_sum, overall.right_sum));
+            suffixes.push((group.right_sum, overall.right_sum), alloc);
             group.add_right(value);
         } else {
             let mut group = Split::default();
-            suffixes.push((group.right_sum, overall.right_sum));
+            suffixes.push((group.right_sum, overall.right_sum), alloc);
             group.add_right(value);
-            let _ = strata.insert(key, group);
+            let _ = strata.insert(key, group, alloc);
         }
         overall.add_right(value);
     }
     let mut total_shared = 0usize;
     let mut weighted_sum = 0.0_f64;
-    let mut rows = CompactVec::with_capacity(n.min(crate::MAX_PREALLOC));
+    let mut rows = CompactVec::with_capacity(n.min(crate::MAX_PREALLOC), alloc);
     let mut previous: Option<(&str, f64)> = None;
     for (i, (((source, &value), &run_length), &probability)) in tb.rows.iter()
         .zip(values.iter()).zip(map_lengths.iter()).zip(p_cps.iter()).enumerate()
@@ -1321,13 +1331,13 @@ pub fn detect_changepoints_table(
             let (Some(group), Some((group_suffix, overall_suffix))) =
                 (strata.get_mut(key), suffixes.pop())
             else {
-                TableValue::new(columns, rows).free();
-                suffixes.free();
-                strata.free();
-                p_cps.free();
-                map_lengths.free();
-                values.free();
-                return Err(CompactString::from_str("`.changepoints`: missing counted stratum"));
+                TableValue::new(columns, rows).free(alloc);
+                suffixes.free(alloc);
+                strata.free(alloc);
+                p_cps.free(alloc);
+                map_lengths.free(alloc);
+                values.free(alloc);
+                return Err(CompactString::from_str("`.changepoints`: missing counted stratum", alloc));
             };
             if group.shared() {
                 total_shared -= group.len();
@@ -1347,28 +1357,28 @@ pub fn detect_changepoints_table(
             (0.0, 0.0, false)
         };
 
-        let mut row = CompactVec::with_capacity(cols.len());
+        let mut row = CompactVec::with_capacity(cols.len(), alloc);
         previous = Some((stratum, value));
-        row.push(CellValue::Int(i64::try_from(i).unwrap_or(i64::MAX)));
-        row.push(CellValue::Text(CompactString::from_str(rev)));
-        row.push(CellValue::Text(CompactString::from_str(krate)));
-        row.push(CellValue::Text(CompactString::from_str(metric)));
-        row.push(CellValue::Float(value));
-        row.push(CellValue::Int(i64::try_from(run_length).unwrap_or(i64::MAX)));
-        row.push(CellValue::Float(round3(probability)));
-        row.push(CellValue::Bool(is_alert));
-        row.push(CellValue::Text(CompactString::from_str(stratum)));
-        row.push(CellValue::Float(round2(raw_delta)));
-        row.push(CellValue::Float(round2(adjusted_delta)));
-        row.push(CellValue::Bool(confounded));
-        rows.push(row);
+        row.push(CellValue::Int(i64::try_from(i).unwrap_or(i64::MAX)), alloc);
+        row.push(CellValue::Text(CompactString::from_str(rev, alloc)), alloc);
+        row.push(CellValue::Text(CompactString::from_str(krate, alloc)), alloc);
+        row.push(CellValue::Text(CompactString::from_str(metric, alloc)), alloc);
+        row.push(CellValue::Float(value), alloc);
+        row.push(CellValue::Int(i64::try_from(run_length).unwrap_or(i64::MAX)), alloc);
+        row.push(CellValue::Float(round3(probability)), alloc);
+        row.push(CellValue::Bool(is_alert), alloc);
+        row.push(CellValue::Text(CompactString::from_str(stratum, alloc)), alloc);
+        row.push(CellValue::Float(round2(raw_delta)), alloc);
+        row.push(CellValue::Float(round2(adjusted_delta)), alloc);
+        row.push(CellValue::Bool(confounded), alloc);
+        rows.push(row, alloc);
     }
 
-    suffixes.free();
-    strata.free();
-    p_cps.free();
-    map_lengths.free();
-    values.free();
+    suffixes.free(alloc);
+    strata.free(alloc);
+    p_cps.free(alloc);
+    map_lengths.free(alloc);
+    values.free(alloc);
 
     let mut out = TableValue::new(columns, rows);
     out.copy_plan_from(tb, alloc);
@@ -1458,20 +1468,20 @@ fn changepoints_weight_only_shared_strata() {
     let alloc = erased.handle();
     {
         let mut columns = CompactVec::new();
-        columns.push(CompactString::from_str("cold_ms"));
-        columns.push(CompactString::from_str("stratum"));
+        columns.push(CompactString::from_str("cold_ms", alloc), alloc);
+        columns.push(CompactString::from_str("stratum", alloc), alloc);
         let mut rows = CompactVec::new();
         for (value, key) in [(0, "a"), (10, "b"), (2, "a"), (14, "b")] {
             let mut row = CompactVec::new();
-            row.push(CellValue::Int(value));
-            row.push(CellValue::Text(CompactString::from_str(key)));
-            rows.push(row);
+            row.push(CellValue::Int(value), alloc);
+            row.push(CellValue::Text(CompactString::from_str(key, alloc)), alloc);
+            rows.push(row, alloc);
         }
         let input = LinearGuard::new(TableValue::new(columns, rows), |t| t.drop_with(alloc));
         let result = match detect_changepoints_table(&input, None, alloc) {
             Ok(t) => LinearGuard::new(t, |t| t.drop_with(alloc)),
             Err(msg) => {
-                msg.free();
+                msg.free(alloc);
                 panic!("expected changepoint table");
             }
         };
@@ -1530,30 +1540,31 @@ pub fn analyze_ab_table(
         "bayes_factor_10",
         "verdict",
     ];
-    let mut columns = CompactVec::with_capacity(cols.len());
+    let mut columns = CompactVec::with_capacity(cols.len(), alloc);
     for c in cols {
-        columns.push(CompactString::from_str(c));
+        columns.push(CompactString::from_str(c, alloc), alloc);
     }
 
     let n = samples.len();
     let mut schedule = CompactString::new();
-    let mut a_vals = CompactVec::with_capacity(n.min(MAX_AB_PAIRS));
-    let mut b_vals = CompactVec::with_capacity(n.min(MAX_AB_PAIRS));
-    let mut diffs = CompactVec::with_capacity(n.min(MAX_AB_PAIRS));
+    let mut a_vals = CompactVec::with_capacity(n.min(MAX_AB_PAIRS), alloc);
+    let mut b_vals = CompactVec::with_capacity(n.min(MAX_AB_PAIRS), alloc);
+    let mut diffs = CompactVec::with_capacity(n.min(MAX_AB_PAIRS), alloc);
     for (i, s) in samples.iter().enumerate() {
         if i > 0 {
-            schedule.push(',');
+            schedule.push(',', alloc);
         }
         crate::session::push_u64(
             &mut schedule,
             u64::try_from(s.pair_index).unwrap_or(u64::MAX),
+            alloc,
         );
-        schedule.push_str(if s.order_ab { ":AB" } else { ":BA" });
+        schedule.push_str(if s.order_ab { ":AB" } else { ":BA" }, alloc);
         let a = finite_or(s.a_wall_ms, 0.0);
         let b = finite_or(s.b_wall_ms, 0.0);
-        a_vals.push(a);
-        b_vals.push(b);
-        diffs.push(b - a);
+        a_vals.push(a, alloc);
+        b_vals.push(b, alloc);
+        diffs.push(b - a, alloc);
     }
 
     let mean_a = mean_slice(a_vals.as_slice());
@@ -1597,26 +1608,26 @@ pub fn analyze_ab_table(
         "Inconclusive"
     };
 
-    a_vals.free();
-    b_vals.free();
-    diffs.free();
+    a_vals.free(alloc);
+    b_vals.free(alloc);
+    diffs.free(alloc);
 
-    let mut rows = CompactVec::with_capacity(1);
-    let mut row = CompactVec::with_capacity(cols.len());
-    row.push(CellValue::Text(CompactString::from_str(req.rev_a.as_str())));
-    row.push(CellValue::Text(CompactString::from_str(req.rev_b.as_str())));
-    row.push(CellValue::Text(CompactString::from_str(req.cmd.as_str())));
-    row.push(CellValue::Int(i64::try_from(n).unwrap_or(i64::MAX)));
-    row.push(CellValue::Text(schedule));
-    row.push(CellValue::Float(round2(mean_a)));
-    row.push(CellValue::Float(round2(mean_b)));
-    row.push(CellValue::Float(round2(mean_shift)));
-    row.push(CellValue::Float(round2(hl)));
-    row.push(CellValue::Float(round2(ci_lo)));
-    row.push(CellValue::Float(round2(ci_hi)));
-    row.push(CellValue::Float(round2(bf10)));
-    row.push(CellValue::Text(CompactString::from_str(verdict)));
-    rows.push(row);
+    let mut rows = CompactVec::with_capacity(1, alloc);
+    let mut row = CompactVec::with_capacity(cols.len(), alloc);
+    row.push(CellValue::Text(CompactString::from_str(req.rev_a.as_str(), alloc)), alloc);
+    row.push(CellValue::Text(CompactString::from_str(req.rev_b.as_str(), alloc)), alloc);
+    row.push(CellValue::Text(CompactString::from_str(req.cmd.as_str(), alloc)), alloc);
+    row.push(CellValue::Int(i64::try_from(n).unwrap_or(i64::MAX)), alloc);
+    row.push(CellValue::Text(schedule), alloc);
+    row.push(CellValue::Float(round2(mean_a)), alloc);
+    row.push(CellValue::Float(round2(mean_b)), alloc);
+    row.push(CellValue::Float(round2(mean_shift)), alloc);
+    row.push(CellValue::Float(round2(hl)), alloc);
+    row.push(CellValue::Float(round2(ci_lo)), alloc);
+    row.push(CellValue::Float(round2(ci_hi)), alloc);
+    row.push(CellValue::Float(round2(bf10)), alloc);
+    row.push(CellValue::Text(CompactString::from_str(verdict, alloc)), alloc);
+    rows.push(row, alloc);
 
     let mut tbl = TableValue::new(columns, rows);
     tbl.push_plan_step("InterleavedAB(BF10+HodgesLehmann)", alloc);
@@ -1882,11 +1893,11 @@ fn format_stratum_in(
     } else {
         "heavy"
     };
-    let mut s = CompactString::from_str(warm_vs_cold);
-    s.push_str(":c");
-    push_i64(&mut s, cores);
-    s.push(':');
-    s.push_str(bucket);
+    let mut s = CompactString::from_str(warm_vs_cold, alloc);
+    s.push_str(":c", alloc);
+    push_i64(&mut s, cores, alloc);
+    s.push(':', alloc);
+    s.push_str(bucket, alloc);
     s
 }
 

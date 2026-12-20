@@ -40,12 +40,12 @@ fn best(runs: usize, mut f: impl FnMut() -> Result<(), ParquetError>) -> Result<
 fn columns_bytes(values: &Values<Global>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     match values {
         Values::Bool(it) => Ok(it.len().div_ceil(8)),
-        Values::I32(it) => integer_bytes(it.iter().map(|v| u64::from(u32::from_ne_bytes(v.to_ne_bytes())))),
-        Values::U16(it) => integer_bytes(it.iter().map(|v| u64::from(*v))),
-        Values::U32(it) => integer_bytes(it.iter().map(|v| u64::from(*v))),
-        Values::I64(it) => integer_bytes(it.iter().map(|v| u64::from_ne_bytes(v.to_ne_bytes()))),
-        Values::U64(it) => integer_bytes(it.iter().copied()),
-        Values::F64(it) => integer_bytes(it.iter().map(|v| v.to_bits())),
+        Values::I32(it) => integer_bytes(it.iter().map(|v| u64::from(u32::from_ne_bytes(v.to_ne_bytes()))), alloc),
+        Values::U16(it) => integer_bytes(it.iter().map(|v| u64::from(*v)), alloc),
+        Values::U32(it) => integer_bytes(it.iter().map(|v| u64::from(*v)), alloc),
+        Values::I64(it) => integer_bytes(it.iter().map(|v| u64::from_ne_bytes(v.to_ne_bytes())), alloc),
+        Values::U64(it) => integer_bytes(it.iter().copied(), alloc),
+        Values::F64(it) => integer_bytes(it.iter().map(|v| v.to_bits()), alloc),
         Values::Text(it) => string_bytes(it.iter().map(str::as_bytes), alloc),
         Values::Dict { keys, values } => string_bytes(
             keys.iter().map(|k| values.get(k.widen_to::<usize>()).as_bytes()),
@@ -56,26 +56,26 @@ fn columns_bytes(values: &Values<Global>, alloc: Alloc<'_>) -> Result<usize, Enc
 
 fn integer_bytes(values: impl Iterator<Item = u64>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut all = cap::Vec::new();
-    if let Err(error) = all.try_extend_from_iter(values) {
-        all.free();
+    if let Err(error) = all.try_extend_from_iter(values, alloc) {
+        all.free(alloc);
         return Err(EncError::Alloc(error));
     }
     let size = ints_size(all.as_slice(), IntPolicy::RECORD, alloc);
-    all.free();
+    all.free(alloc);
     size
 }
 
 fn string_bytes<'a>(strings: impl Iterator<Item = &'a [u8]>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut strs = cap::Vec::new();
-    if let Err(error) = strs.try_extend_from_iter(strings) {
-        strs.free();
+    if let Err(error) = strs.try_extend_from_iter(strings, alloc) {
+        strs.free(alloc);
         return Err(EncError::Alloc(error));
     }
     let mut out = cap::Vec::new();
     let encoded = encode_strs(strs.as_slice(), StrPolicy::RECORD, &mut out, alloc);
     let size = out.len();
-    out.free();
-    strs.free();
+    out.free(alloc);
+    strs.free(alloc);
     encoded?;
     Ok(size)
 }
@@ -87,7 +87,7 @@ fn batch_columns_bytes(batch: &Batch<Global>, alloc: Alloc<'_>) -> Result<usize,
     for column in batch.columns() {
         total += columns_bytes(column.buffer(), alloc)?;
         if let Some(offsets) = column.list_offsets() {
-            total += integer_bytes(offsets.iter().map(|v| u64::from(*v)))?;
+            total += integer_bytes(offsets.iter().map(|v| u64::from(*v)), alloc)?;
         }
         if let Some(valid) = column.validity() {
             total += valid.len().div_ceil(8);
