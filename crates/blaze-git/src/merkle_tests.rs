@@ -888,7 +888,7 @@ impl<'a> SimCrashDisk<'a> {
         let alloc = self.alloc;
         self.live_bgws.extend_from_slice(&self.durable_bgws, alloc);
         self.live_index = self.durable_index.as_ref().map(|di| {
-            { copy_bytes(di, alloc) }
+            copy_bytes(di, alloc)
         });
     }
 }
@@ -1264,7 +1264,7 @@ fn run_wal_crash_recovery_dst<P: Planted<GitEnginePlant>>(plant: P) {
                 disk.live_index = Some(copy_bytes(&compacted.index_bytes, alloc));
                 disk.durable_index = Some(copy_bytes(&compacted.index_bytes, alloc));
                 next_slab_id += 1;
-                disk.live_wal = { copy_bytes(&compacted.fresh_wal_bytes, alloc) };
+                disk.live_wal = copy_bytes(&compacted.fresh_wal_bytes, alloc);
                 disk.sync_wal();
                 let mut next_ws = ws_cur;
                 next_ws.wal_valid_len = crate::offset(WAL_HEADER_LEN);

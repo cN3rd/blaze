@@ -654,7 +654,7 @@ impl<T> Clone for Shared<'_, T> {
         // Reject before incrementing: even racing clones suspended on the abort path
         // cannot wrap the count. This owner already keeps the slot alive.
         let owners = &self.counted().owners;
-        if owners.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+        if owners.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
             if n < MAX_OWNERS { Some(n + 1) } else { None }
         }).is_err() {
             abort();

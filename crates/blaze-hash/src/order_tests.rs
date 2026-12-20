@@ -338,12 +338,12 @@ fn collections_cost() {
     let mut ours: IndexMap<u32, u32, Global> = IndexMap::new_in(Global); // alloc: measured
     let fill_hash = median(|| {
         hash = HashMap::new_in(Global);
-        (0..N).for_each(|it| drop(hash.insert(it, it)));
+        (0..N).for_each(|it| { let _ = hash.insert(it, it); });
         crate::word64(hash.len())
     });
     let fill_ours = median(|| {
         ours = IndexMap::new_in(Global);
-        (0..N).for_each(|it| drop(ours.insert(it, it)));
+        (0..N).for_each(|it| { let _ = ours.insert(it, it); });
         crate::word64(ours.len())
     });
     println!("insert 1M u32 ids, growing: IndexMap {fill_ours:.1} ns, HashMap {fill_hash:.1} ns");

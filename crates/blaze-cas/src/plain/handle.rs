@@ -299,7 +299,7 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
     /// through [`Store::put`] gets one on its first put; a pool that names its workers (a
     /// simulation's) asks for them here.
     pub fn lane(&self) -> Result<LaneId, StoreError> {
-        let Ok(id) = self.next_lane.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
+        let Ok(id) = self.next_lane.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
             (id < LANES_MOST).then(|| id + 1)
         }) else {
             return Err(StoreError::Other { what: "more threads put into one plain store than its lane cap, LANES_MOST" });

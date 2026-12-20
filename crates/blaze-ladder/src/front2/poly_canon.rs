@@ -4221,12 +4221,12 @@ fn analyze_witness_free_impl_and_adts<'a>(
             ParamUse::NONE
         };
         // Each duplicate marks both itself and the preceding occurrence.
-        if let Some(prev) = ({ let alloc = scratch; by_name.insert(name, p, alloc) }) {
+        if let Some(prev) = { let alloc = scratch; by_name.insert(name, p, alloc) } {
             let Some(slot) = usage.get_mut(prev) else { return Ok(None) };
             *slot |= ParamUse::UNANALYZED_CALLEE;
             flag |= ParamUse::UNANALYZED_CALLEE;
         }
-        { usage.push(flag, alloc) }
+        usage.push(flag, alloc)
     }
 
     // 3. ADT-aware signature walk over `sig.inputs` (`check_drop = true`) and `sig.output` (`false`).

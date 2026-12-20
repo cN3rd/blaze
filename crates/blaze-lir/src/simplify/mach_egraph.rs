@@ -2390,14 +2390,14 @@ fn saturate_round<A: Allocator + Copy>(eg: &mut MachEGraph<'_, A>) -> u32 {
                                 }
                                 // Absorption: `x & (x | y) -> x`.
                                 if let MachENode::Binary(Op::Or, x, y) = bn {
-                                    if (eg.uf.find(x) == ra || eg.uf.find(y) == ra) {
+                                    if eg.uf.find(x) == ra || eg.uf.find(y) == ra {
                                         unions.push((cid_e, ra));
                                     }
                                 }
                             }
                             for &an in a_nodes {
                                 if let MachENode::Binary(Op::Or, x, y) = an {
-                                    if (eg.uf.find(x) == rb || eg.uf.find(y) == rb) {
+                                    if eg.uf.find(x) == rb || eg.uf.find(y) == rb {
                                         unions.push((cid_e, rb));
                                     }
                                 }
@@ -2434,14 +2434,14 @@ fn saturate_round<A: Allocator + Copy>(eg: &mut MachEGraph<'_, A>) -> u32 {
                                 }
                                 // Absorption: `x | (x & y) -> x`.
                                 if let MachENode::Binary(Op::And, x, y) = bn {
-                                    if (eg.uf.find(x) == ra || eg.uf.find(y) == ra) {
+                                    if eg.uf.find(x) == ra || eg.uf.find(y) == ra {
                                         unions.push((cid_e, ra));
                                     }
                                 }
                             }
                             for &an in a_nodes {
                                 if let MachENode::Binary(Op::And, x, y) = an {
-                                    if (eg.uf.find(x) == rb || eg.uf.find(y) == rb) {
+                                    if eg.uf.find(x) == rb || eg.uf.find(y) == rb {
                                         unions.push((cid_e, rb));
                                     }
                                 }

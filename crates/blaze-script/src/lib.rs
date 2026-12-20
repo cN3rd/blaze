@@ -100,7 +100,7 @@ pub fn fan_out<T: Sync, R: Send>(jobs: usize, items: &[T], f: impl Fn(&T) -> R +
             let tx = tx.clone();
             let worker = move || {
                 // Only index ownership is shared here. The channel publishes each result.
-                while let Ok(i) = next.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |i| {
+                while let Ok(i) = next.try_update(Ordering::Relaxed, Ordering::Relaxed, |i| {
                     (i < items.len()).then(|| i + 1)
                 }) {
                     if tx.send((i, f(&items[i]))).is_err() {

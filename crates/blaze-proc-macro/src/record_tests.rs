@@ -356,7 +356,7 @@ fn c_probe_repair_sim_program(io: &Io, plant: RecordPlant) -> Result<(), FilesEr
         // commit MUST be rejected with `OtherBytes` once it enters the locked repair check.
         let mut conflict = std::vec::Vec::from(want);
         conflict.push(0x5A);
-        match ({ store.repair_c_probe_after_invalid(&name, &conflict, alloc) }) {
+        match { store.repair_c_probe_after_invalid(&name, &conflict, alloc) } {
             Err(FilesError::OtherBytes { .. }) => {}
             Ok(()) => assert!(
                 false,

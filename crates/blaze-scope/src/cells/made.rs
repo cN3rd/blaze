@@ -199,7 +199,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 .map_err(|error| TablesError { module: key, error })?;
             if let Some((s, _)) = scope.as_ref() {
                 u32::try_from(s.0.textual.len()).map_err(|_| TablesError { module: key, error: BuildError::TooLarge { table: "textual" } })?;
-                tables.textual = { textual_table(&s.0, alloc) };
+                tables.textual = textual_table(&s.0, alloc);
             }
             visit(tables).map_err(|error| TablesError { module: key, error })?;
         }

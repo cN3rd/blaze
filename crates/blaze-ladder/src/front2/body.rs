@@ -3131,7 +3131,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
         store.register_record_defaults(names, keys, rec_lib, owner, rec_owner, &body_env, text_marks, &view).map_err(|why| BodyError::Record { item, owner, why })?;
     }
 
-    drop(view);
+    let _ = view;
     Ok(Body { item, owner, module, lowered, typeck, call_plans: None, tys, params, self_, traits, blocks, type_misses, expanded_text: None, param_subst: None })
 }
 

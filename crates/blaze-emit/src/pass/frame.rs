@@ -987,7 +987,7 @@ pub(crate) fn pack_slots_from_events<'a>(
         { let alloc = scratch; work.0.push(b, alloc); }
     }
 
-    while let Some(b_u32) = ({ work.0.pop() }) {
+    while let Some(b_u32) = { work.0.pop() } {
         let b = idx(b_u32);
         if let Some(q) = queued.as_mut_slice().get_mut(b) {
             *q = false;

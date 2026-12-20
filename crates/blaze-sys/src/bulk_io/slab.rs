@@ -109,7 +109,7 @@ impl FixedSlabPool {
 
         // Only uniqueness is needed. Reusing an ID could select stale registered pages
         // if the OS also recycles this pool's virtual address.
-        let Ok(id) = NEXT_SLAB_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1)) else {
+        let Ok(id) = NEXT_SLAB_ID.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1)) else {
             // Only u64::MAX can cause checked_add(1) to refuse the update.
             return Err(BulkError::InvalidArg {
                 op: BulkOp::SlabAlloc,

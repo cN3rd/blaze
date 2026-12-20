@@ -247,7 +247,7 @@ pub(crate) fn incoming<'a>(
         // build_csr requests a final resize to zero on failure. Preserve
         // the original refusal when it observes the missing storage.
         if allocation.is_ok() {
-            allocation = { v.try_resize(n, 0u32, alloc) };
+            allocation = v.try_resize(n, 0u32, alloc);
         }
     }, |emit| {
         for b in 0..blocks {

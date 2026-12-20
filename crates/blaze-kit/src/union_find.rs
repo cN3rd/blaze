@@ -338,7 +338,7 @@ impl<K: Id, V, A: Allocator> UnionFind<K, V, A> {
             // Uniqueness only. The token publishes no data and survives moves and
             // reallocations of the table. Never recycle an abandoned table's token.
             static NEXT: AtomicUsize = AtomicUsize::new(1);
-            let Ok(owner) = NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1)) else {
+            let Ok(owner) = NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1)) else {
                 return Snapshot { owner: 0, log: 0, depth: 0 };
             };
             self.owner = owner;

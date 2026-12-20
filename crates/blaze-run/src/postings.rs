@@ -105,7 +105,7 @@ pub fn encode<'b>(pairs: &[(Ask, TestId)], alloc: Alloc<'b>) -> Result<GuardedVe
     let rows = if pairs.iter().zip(pairs.iter().skip(1)).all(|(a, b)| a < b) {
         pairs
     } else {
-        scratch = { GuardedVec::from_slice(pairs, alloc) };
+        scratch = GuardedVec::from_slice(pairs, alloc);
         scratch.sort_unstable();
         scratch.dedup();
         scratch.as_slice()

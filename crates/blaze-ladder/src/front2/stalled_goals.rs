@@ -499,9 +499,9 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             // With no chain, the failed field's storage as the decision named it.
             if steps.is_empty() {
                 if let Some(&(_, block, field)) = failed_fields.0.iter().find(|(finding, _, _)| finding == d) {
-                    if let Err(why) = ({
+                    if let Err(why) = {
                             interiors.describe_storage(block, field, &written, lowered_view.item(), &mut text, alloc)
-                        })
+                        }
                     {
                         return check(why);
                     }

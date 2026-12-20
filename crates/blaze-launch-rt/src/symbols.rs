@@ -248,7 +248,7 @@ pub unsafe extern "C" fn iterate(
                     // The process goes on whether or not this line could be written; the
                     // line's `write_str` never fails.
                     let mut line = Line::new();
-                    drop(writeln!(line, "blaze: symbols: off ({why}): frames in placed code print as <unknown>"));
+                    let _ = writeln!(line, "blaze: symbols: off ({why}): frames in placed code print as <unknown>");
                     line.say();
                     return 0;
                 }

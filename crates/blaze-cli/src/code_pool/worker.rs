@@ -871,7 +871,7 @@ impl HitProgramAirLog {
         }
         let reserved = self
             .count
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
                 (cur < MAX_DEP_AIR_ATTEMPTED).then_some(cur + 1)
             })
             .is_ok();

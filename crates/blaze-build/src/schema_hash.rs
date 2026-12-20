@@ -550,7 +550,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         let mut path_result = Ok(());
                         facts.item_path(adt, &mut |piece| {
                             if path_result.is_ok() {
-                                path_result = { path_buf.0.try_push_str(piece, alloc) };
+                                path_result = path_buf.0.try_push_str(piece, alloc);
                             }
                         })?;
                         path_result.map_err(SchemaHashError::Alloc)?;

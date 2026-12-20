@@ -11113,7 +11113,7 @@ struct LazyFreezer<'n> {
 /// `StretchHeads`, coordinates cross-worker rank-ordered singleflight via `BodyDepFlights`, and
 /// immediately publishes newly frozen dependency heads directly into `RequestTable` before
 /// releasing the singleflight claim.
-struct BodiesFlightKnown<'k, 'ht, 'hs: 'n, 'n> {
+struct BodiesFlightKnown<'k, 'ht, 'hs, 'n> {
     names: &'n blaze_ladder::front2::source::Records<'n>,
     heads: &'k crate::engine_seeds::StretchHeads<'ht, 'hs, 'n>,
     flights: &'k BodyDepFlights,
@@ -11152,7 +11152,7 @@ impl<'k, 'ht, 'hs: 'n, 'n> blaze_ladder::front2::tables::head::KnownHeads for Bo
 /// resettable `freeze_alloc` (0 B in `BODIES_FRAME`), publishes directly into `RequestTable` with
 /// cross-worker rank-ordered singleflight (`dep_flights`), drops `SeededHeads` before resetting
 /// `freeze_scratch`, and imports via `import_cache`.
-struct LazyBodySeed<'k, 'ht, 'hs: 'n, 'r, 'm, 'n, 't> {
+struct LazyBodySeed<'k, 'ht, 'hs, 'r, 'm, 'n, 't> {
     names: &'n blaze_ladder::front2::source::Records<'n>,
     heads: &'k crate::engine_seeds::StretchHeads<'ht, 'hs, 'n>,
     dep_flights: &'k BodyDepFlights,
@@ -15859,7 +15859,7 @@ mod worker_frame_caps_tests {
             }
             let finished = rec.finish();
             assert!(finished.is_ok(), "recorder within bound");
-            let Ok(kept) = finished else { return { Scratch::new(alloc) } };
+            let Ok(kept) = finished else { return Scratch::new(alloc) };
             let mut final_widener = ImplBucketWidener::new(Some(own_tables), alloc);
             for &key in kept.iter() {
                 if let Ok(Some(mut id)) = EvalReadError::place(key, &mut ids, records, &[], &frozen_scope, false, None) {

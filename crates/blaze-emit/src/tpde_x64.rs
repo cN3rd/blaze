@@ -302,7 +302,7 @@ pub(crate) fn emit<'a>(
     {
         return Err(Bail::Limit);
     }
-    { emit_body(view, names, machine, call_mode, alloc) }
+    emit_body(view, names, machine, call_mode, alloc)
 }
 
 fn emit_body<'a>(

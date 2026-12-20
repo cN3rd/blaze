@@ -710,7 +710,7 @@ impl<T: Send + Sync, A: Allocator + Clone + Send + Sync> Interner<T> for Sharded
                 }
             };
             if claimed.next == claimed.end {
-                let start = match self.next.fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| {
+                let start = match self.next.try_update(Ordering::AcqRel, Ordering::Relaxed, |n| {
                     n.checked_add(BLOCK)
                 }) {
                     Ok(start) => start,

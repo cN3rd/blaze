@@ -194,9 +194,9 @@ pub(crate) fn classify_outcomes(outcomes: &[ModeOutcome]) -> DiffVerdict {
     if let (true, Some(failed)) = (any_ok, first_failure) {
         let mut detail = String::from("MODE_DIVERGENCE:");
         for out in outcomes {
-            drop(write!(detail, " {}={}", out.mode.as_str(), out.status));
+            let _ = write!(detail, " {}={}", out.mode.as_str(), out.status);
         }
-        drop(write!(detail, "\n{}", failed.stderr));
+        let _ = write!(detail, "\n{}", failed.stderr);
         let kind = SmithFailKind::ModeStatusDivergence;
         let cluster_id = failure_cluster_id(kind.tag(), &detail);
         let signature = normalize_failure_signature(kind.tag(), &detail);

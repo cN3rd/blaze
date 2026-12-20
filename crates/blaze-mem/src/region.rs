@@ -851,7 +851,7 @@ impl Region {
             return Ok(());
         }
         let previous = self.claim_mode(RANGES, "reusing");
-        self.held.fetch_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+        self.held.try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
             held.checked_add(len).filter(|&sum| sum <= self.reserved)
         }).map_err(|held| MemError::Exhausted {
             tag: self.tag,

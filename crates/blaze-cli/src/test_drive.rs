@@ -3714,7 +3714,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         // item key (covered by `TestId`, rule 21) while leaving wall time on `:os` so `HashMap` /
         // `RandomState` stays deterministic and cacheable without masking wall-clock reads.
         if self.tests.harnessed() {
-            provider_val = { format_test_provider(test, alloc) };
+            provider_val = format_test_provider(test, alloc);
             vars.push(("__BLAZE_PROVIDER", provider_val.as_str()));
         }
         if let Some(wire) = effective_grants {

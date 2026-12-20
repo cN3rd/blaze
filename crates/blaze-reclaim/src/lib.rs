@@ -478,7 +478,7 @@ impl Grace {
         fence(Ordering::SeqCst);
         // Never publish OUT or reuse an old epoch. At exhaustion MAX cannot pass
         // even with no readers, so further retirements remain held.
-        let epoch = EPOCH.0.fetch_update(Ordering::SeqCst, Ordering::Relaxed, |n| n.checked_add(1));
+        let epoch = EPOCH.0.try_update(Ordering::SeqCst, Ordering::Relaxed, |n| n.checked_add(1));
         Grace(match epoch {
             Ok(previous) => previous,
             Err(exhausted) => exhausted,

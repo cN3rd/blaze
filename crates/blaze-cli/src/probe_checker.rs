@@ -262,7 +262,7 @@ impl BlazeProbeChecker {
 
     fn check_print<'a>(&self, p: &PrintProbe<'_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
         if let PrintKind::Other("target-features") = p.what {
-            return match ({ blaze_build_script::probe::target_features(p.target, alloc) }) {
+            return match { blaze_build_script::probe::target_features(p.target, alloc) } {
                 Some(text) => ProbeAnswer::Printed(text),
                 None => ProbeAnswer::Unknown(Cause::Target),
             };

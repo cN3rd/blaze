@@ -1562,28 +1562,28 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
                     }
                 }
                 (Pred::And(a, b), false) => {
-                    if ({ let alloc = scratch;
+                    if { let alloc = scratch;
                         task.goals.try_push((b, false), alloc).is_err()
                             || task.goals.try_push((a, false), alloc).is_err()
-                    }) {
+                    } {
                         return TaskOutcome::Unknown(UnknownReason::AllocFailure);
                     }
                 }
                 (Pred::Or(a, b), true) => {
                     // `!(a || b)` <=> `!a && !b`
-                    if ({ let alloc = scratch;
+                    if { let alloc = scratch;
                         task.goals.try_push((b, true), alloc).is_err()
                             || task.goals.try_push((a, true), alloc).is_err()
-                    }) {
+                    } {
                         return TaskOutcome::Unknown(UnknownReason::AllocFailure);
                     }
                 }
                 (Pred::Implies(a, b), true) => {
                     // `!(a ==> b)` <=> `a && !b`
-                    if ({ let alloc = scratch;
+                    if { let alloc = scratch;
                         task.goals.try_push((b, true), alloc).is_err()
                             || task.goals.try_push((a, false), alloc).is_err()
-                    }) {
+                    } {
                         return TaskOutcome::Unknown(UnknownReason::AllocFailure);
                     }
                 }
@@ -1597,11 +1597,11 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
                         Ok(branch) => branch,
                         Err(reason) => return TaskOutcome::Unknown(reason),
                     };
-                    if ({ let alloc = scratch;
+                    if { let alloc = scratch;
                         right.goals.try_push((b, negated), alloc).is_err()
                             || queue.try_push(right, alloc).is_err()
                             || task.goals.try_push((a, left_neg), alloc).is_err()
-                    }) {
+                    } {
                         return TaskOutcome::Unknown(UnknownReason::AllocFailure);
                     }
                 }
@@ -1859,18 +1859,18 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
         let n = self.terms.len();
         let mut dist = scratch_vec::<i128>(scratch);
         let mut scc = scratch_vec::<u32>(scratch);
-        if ({ let alloc = scratch;
+        if { let alloc = scratch;
             dist.try_reserve(n, alloc).is_err()
                 || scc.try_reserve(n, alloc).is_err()
-        }) {
+        } {
             return TaskOutcome::Unknown(UnknownReason::AllocFailure);
         }
         let mut i = 0;
         while i < n {
-            if ({ let alloc = scratch;
+            if { let alloc = scratch;
                 dist.try_push(0, alloc).is_err()
                     || scc.try_push(0, alloc).is_err()
-            }) {
+            } {
                 return TaskOutcome::Unknown(UnknownReason::AllocFailure);
             }
             i += 1;
@@ -2058,10 +2058,10 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
                         };
                         *left = GeneralLit::LinearLe { affine, rhs_bound: hi_b };
                         *right = GeneralLit::LinearLe { affine: neg_aff, rhs_bound: lo_b };
-                        if ({ let alloc = scratch;
+                        if { let alloc = scratch;
                             queue.try_push(s2, alloc).is_err()
                                 || queue.try_push(s1, alloc).is_err()
-                        }) {
+                        } {
                             return TaskOutcome::Unknown(UnknownReason::AllocFailure);
                         }
                         return TaskOutcome::Expanded;
@@ -2686,20 +2686,20 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
             Err(reason) => return TaskOutcome::Unknown(reason),
         };
         let mut b3 = state;
-        if ({ let alloc = scratch;
+        if { let alloc = scratch;
             b1.edges.try_push(DiffEdge { from: b, to: a, weight: -1 }, alloc).is_err()
                 || b2.edges.try_push(DiffEdge { from: a, to: b, weight: -1 }, alloc).is_err()
                 || b3.edges.try_push(DiffEdge { from: a, to: b, weight: 0 }, alloc).is_err()
                 || b3.edges.try_push(DiffEdge { from: b, to: a, weight: 0 }, alloc).is_err()
-        }) {
+        } {
             return TaskOutcome::Unknown(UnknownReason::AllocFailure);
         }
 
-        if ({ let alloc = scratch;
+        if { let alloc = scratch;
             queue.try_push(b3, alloc).is_err()
                 || queue.try_push(b2, alloc).is_err()
                 || queue.try_push(b1, alloc).is_err()
-        }) {
+        } {
             return TaskOutcome::Unknown(UnknownReason::AllocFailure);
         }
         TaskOutcome::Expanded

@@ -119,7 +119,7 @@ fn toks(text: &'static str) -> StdVec<Tok<'static>> {
 
 fn request(text: &'static str) -> Request<'static> {
     let toks = toks(text);
-    match ({ let alloc = heap(); parse(&toks, offset(text.len()), alloc) }) {
+    match { let alloc = heap(); parse(&toks, offset(text.len()), alloc) } {
         Ok(request) => request,
         Err(e) => panic!("{text}: {e:?}"),
     }
@@ -127,7 +127,7 @@ fn request(text: &'static str) -> Request<'static> {
 
 fn parse_error(text: &'static str) -> GrammarError {
     let toks = toks(text);
-    match ({ let alloc = heap(); parse(&toks, offset(text.len()), alloc) }) {
+    match { let alloc = heap(); parse(&toks, offset(text.len()), alloc) } {
         Ok(_) => panic!("{text} parsed"),
         Err(e) => e,
     }
@@ -872,7 +872,7 @@ fn named_causes(b: &DeclsBuilder<'_>, findings: &[crate::finding::Finding]) -> C
 fn render_error(b: &DeclsBuilder<'_>, args: &'static str, unit: Option<UnitKey>) -> RenderError {
     let record = encoded(b);
     let request = request(args);
-    match ({ let alloc = heap(); render(record.as_slice(), &request, unit, alloc) }) {
+    match { let alloc = heap(); render(record.as_slice(), &request, unit, alloc) } {
         Ok(out) => panic!("{args} rendered:\n{}", out.rust.as_str()),
         Err(e) => e,
     }

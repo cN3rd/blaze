@@ -1658,7 +1658,7 @@ pub mod testing {
     pub fn stop(stopped: bool) {
         use core::sync::atomic::Ordering::SeqCst;
         // Always propose an update so contention retries with the latest epoch.
-        let _ = STATE.fetch_update(SeqCst, SeqCst, |state| Some((state & !1).wrapping_add(2) | u64::from(stopped)));
+        let _ = STATE.try_update(SeqCst, SeqCst, |state| Some((state & !1).wrapping_add(2) | u64::from(stopped)));
     }
 
     /// Whether the readings are stopped, and the epoch: one read.

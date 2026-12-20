@@ -83,7 +83,7 @@ pub fn macro_lookup_error(error: MacroDefError<'_>) -> MacroLookupError<'_> {
 }
 
 /// The macro names of one module: see the module's doc.
-pub struct Scoped<'d, 'p: 'd> {
+pub struct Scoped<'d, 'p> {
     /// The names, and every definition built from them, live for `'p` (the build's); this
     /// body's resolver is borrowed for `'d`.
     pub names: &'d Names<'p>,
@@ -109,7 +109,7 @@ where
 }
 
 /// A module lookup tied to one body's source position, including calls without a block module.
-pub struct BodyScoped<'d, 'p: 'd> {
+pub struct BodyScoped<'d, 'p> {
     scope: Scoped<'d, 'p>,
     cut: u32,
 }

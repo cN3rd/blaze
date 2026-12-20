@@ -288,7 +288,7 @@ pub fn ask_rustc_probe<'a>(
         }
         Ok(Ask::Print { what: "target-features", target }) => {
             let eff = target.unwrap_or(host);
-            match ({ probe::target_features(eff, alloc) }) {
+            match { probe::target_features(eff, alloc) } {
                 Some(stdout) => {
                     let subject = { facts::subject(&facts::Fact::RustcPrintTargetFeatures { target }, alloc) };
                     Reply { code: 0, stdout, stderr: GuardedString::new_in(alloc), answered: true, subject }

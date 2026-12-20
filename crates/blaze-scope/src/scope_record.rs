@@ -309,7 +309,7 @@ pub(crate) fn write_with_blooms<'b>(parts: &Parts<'_>, blooms: &[u128], declarat
     if parts.modules.len() != blooms.len() {
         return Err(BuildError::Disagrees { table: "CrateScope modules", what: "export bloom count" });
     }
-    { assemble(parts, |i| blooms[i], declarations, alloc) }
+    assemble(parts, |i| blooms[i], declarations, alloc)
 }
 
 fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {

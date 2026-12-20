@@ -1024,7 +1024,7 @@ impl<'a> CellDirectory<'a> {
         use core::sync::atomic::Ordering::Relaxed;
 
         // A root can outlive its pool. Never recycle an ID, even on 32-bit targets.
-        let id = NEXT_DIRECTORY_ID.fetch_update(Relaxed, Relaxed, |next| next.checked_add(1))
+        let id = NEXT_DIRECTORY_ID.try_update(Relaxed, Relaxed, |next| next.checked_add(1))
             .map_err(|_| CellsError::DirectoryIdsExhausted)?;
         Ok(Self {
             id,

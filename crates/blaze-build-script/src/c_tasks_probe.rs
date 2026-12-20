@@ -1377,7 +1377,7 @@ pub fn resolve<'a, 'b>(
     snapshot.id(&probe.key.0);
     // Encounter order is the placeholder order. Guest paths are intentionally absent.
     for (_, bytes) in sources.iter() {
-        if let Some(why) = ({ disallowed_probe_source(bytes, alloc) }) {
+        if let Some(why) = { disallowed_probe_source(bytes, alloc) } {
             let refused = ProbeRefused { why, row: { row_json(&probe.row, alloc) } };
             return Err(message(format_args!("{refused}")));
         }
@@ -1544,7 +1544,7 @@ impl<'a> Table<'a> {
         if row.is_none() && asked.exec_args.iter().flatten().any(|s| matches!(s, Segment::Mount)) {
             for arg in asked.row.args.iter_mut() {
                 if arg.as_str().contains(MOUNT) {
-                    *arg = { replaced(arg.as_str(), &[(MOUNT, "/package")], alloc) };
+                    *arg = replaced(arg.as_str(), &[(MOUNT, "/package")], alloc);
                 }
             }
             row = self.rows.iter().find(|row| compare_keys(row, &asked.row).is_eq());

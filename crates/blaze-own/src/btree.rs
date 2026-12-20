@@ -466,8 +466,8 @@ impl<K, V> Internal<K, V> {
         s: usize,
     ) -> (&mut Leaf<K, V>, &mut Internal<K, V>, &mut Internal<K, V>, Node<K, V>, Node<K, V>) {
         debug_assert!(s < self.leaf.len());
-        let mut left_ptr = self.edge(s);
-        let mut right_ptr = self.edge(s + 1);
+        let left_ptr = self.edge(s);
+        let right_ptr = self.edge(s + 1);
         debug_assert_ne!(left_ptr, right_ptr);
         // SAFETY: `left_ptr` and `right_ptr` are distinct internal children owned by `self`,
         // disjoint from `self` and from each other, with borrows bounded by `&mut self`.

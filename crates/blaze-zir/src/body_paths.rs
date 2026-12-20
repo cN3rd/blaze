@@ -351,7 +351,7 @@ pub fn input_mark<'t>(
             if !indexed {
                 let Ok(eof) = u32::try_from(own.len()) else { return Some(InputMark::Unread) };
                 let Some(group) = t.get_mut(end + 1..) else { return Some(InputMark::Unread) };
-                indexed = { index_group_ends(group, eof, alloc) };
+                indexed = index_group_ends(group, eof, alloc);
                 if !indexed {
                     return Some(InputMark::Unread);
                 }

@@ -444,7 +444,7 @@ impl<'a> A64MemOperands<'a> {
             *uses.as_mut_slice().get_mut(raw.index())? += 1;
             // A long chain of dead pointer arithmetic must not recurse on the host stack.
             pending.0.push(old, alloc);
-            while let Some(value) = ({ pending.0.pop() }) {
+            while let Some(value) = { pending.0.pop() } {
                 let index = value.index();
                 let count = uses.as_mut_slice().get_mut(index)?;
                 *count = count.checked_sub(1)?;

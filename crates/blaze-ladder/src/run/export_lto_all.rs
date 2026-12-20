@@ -1129,7 +1129,7 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
         tabled: ItemKey,
         name_slice: &[u8],
     ) {
-        if ({ let alloc = self.seen_inst.get().1; self.seen_inst.insert(sym, alloc) }) {
+        if { let alloc = self.seen_inst.get().1; self.seen_inst.insert(sym, alloc) } {
             let mut copied = Vec::with_capacity_in(name_slice.len(), self.shared);
             copied.extend_from_slice(name_slice);
             self.instances.push((declarer_row, tabled, copied));
@@ -1148,7 +1148,7 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
     }
 
     fn record_static_with_sym(&mut self, sym: Symbol, item: ItemKey) {
-        if ({ let alloc = self.seen_static.get().1; self.seen_static.insert(sym, alloc) }) {
+        if { let alloc = self.seen_static.get().1; self.seen_static.insert(sym, alloc) } {
             self.statics.push(item);
         }
     }
@@ -1165,7 +1165,7 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
     }
 
     fn record_tls_with_sym(&mut self, sym: Symbol, item: ItemKey) {
-        if ({ let alloc = self.seen_tls.get().1; self.seen_tls.insert(sym, alloc) }) {
+        if { let alloc = self.seen_tls.get().1; self.seen_tls.insert(sym, alloc) } {
             self.tls.push(item);
         }
     }
@@ -2090,7 +2090,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
         guard(CapSet::with_capacity(seed_syms.len().saturating_mul(2), alloc), alloc)
     };
     for &sym in seed_syms {
-        if ({ seen.0.insert(sym.0, alloc) }) {
+        if { seen.0.insert(sym.0, alloc) } {
             wave.0.push(sym, alloc);
         }
     }
@@ -3953,7 +3953,7 @@ impl<'a> ForeignStaticData<'a> {
                 what: "caller foreign static name",
                 ref_id: index.saturate::<u32>(),
             })?;
-            if ({ let alloc = scratch; seen.0.insert(row.item, alloc) }) {
+            if { let alloc = scratch; seen.0.insert(row.item, alloc) } {
                 rows.push(row);
             }
         }
@@ -3966,7 +3966,7 @@ impl<'a> ForeignStaticData<'a> {
         weak: bool,
         append: impl FnOnce() -> Result<(u32, u32), ParLtoErr>,
     ) -> Result<(), ParLtoErr> {
-        if ({ let alloc = self.seen.1; self.seen.0.insert(item, alloc) }) {
+        if { let alloc = self.seen.1; self.seen.0.insert(item, alloc) } {
             let (start, len) = append()?;
             self.rows.push(BuiltForeignStatic { item, start, len, weak });
         }
@@ -3997,7 +3997,7 @@ impl<'a> VtableData<'a> {
     fn append(&mut self, source: &[VtableDatum]) {
         let shared = *self.rows.allocator();
         for (symbol, bytes) in source {
-            if ({ let alloc = self.symbols.1; self.symbols.0.insert(*symbol, alloc) }) {
+            if { let alloc = self.symbols.1; self.symbols.0.insert(*symbol, alloc) } {
                 self.rows.push((*symbol, Vec::from_slice_in(bytes.as_slice(), shared)));
             }
         }

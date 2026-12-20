@@ -786,7 +786,7 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
         };
         drop(scope);
         drop(spell);
-        drop(view);
+        let _ = view;
         if let Some(c) = checked {
             census.bodies.push((body, c));
         }

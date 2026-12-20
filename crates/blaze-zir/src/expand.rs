@@ -13,7 +13,7 @@ use crate::{
 /// Item text rendered for name resolution. The presentation can spell a marked `$crate`
 /// as `crate`, and can restore doc comments inside generated macro definitions. Its projected
 /// rows and diagnostics use these byte coordinates.
-pub struct RenderedItems<'r, 's: 'r> {
+pub struct RenderedItems<'r, 's> {
     pub text: &'r str,
     /// Omitted when the rendering requires the source lexer (for example, restored comments).
     pub columns: Option<&'r file_items::TokenColumns<'r>>,
@@ -22,7 +22,7 @@ pub struct RenderedItems<'r, 's: 'r> {
     pub scratch: &'r mut OutlineScratch<'s>,
 }
 
-pub enum ExpansionInput<'r, 's: 'r> {
+pub enum ExpansionInput<'r, 's> {
     Fragment(Fragment),
     RenderedItems(RenderedItems<'r, 's>),
 }

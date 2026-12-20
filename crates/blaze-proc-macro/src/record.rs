@@ -812,7 +812,7 @@ impl DirStore {
         if let Some((held, len)) = held {
             return if held.as_slice().get(..len) == Some(bytes) { Ok(()) } else { Err(FilesError::OtherBytes { name }) };
         }
-        { self.repair_c_probe_after_invalid(&name, bytes, alloc) }
+        self.repair_c_probe_after_invalid(&name, bytes, alloc)
     }
 
     /// Repair path taken after `publish_if_absent` saw an existing entry and the initial bounded

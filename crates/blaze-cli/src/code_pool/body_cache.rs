@@ -137,7 +137,7 @@ pub(crate) struct DepBodyIrRecord {
 #[inline]
 fn try_reserve_budget(counter: &AtomicUsize, delta: usize, limit: usize) -> bool {
     counter
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
             let next = cur.checked_add(delta)?;
             (next <= limit).then_some(next)
         })

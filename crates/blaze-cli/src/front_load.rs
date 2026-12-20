@@ -2190,7 +2190,7 @@ impl SharedExpansionCache {
             // remaining budget may already be publishing this key in the chain.
             // Acquire the maker's byte reservation before rechecking the link.
             if size > MOST_CACHED_EXPANSION_BYTES.saturating_sub(self.bytes.load(Acquire))
-                || self.entries.fetch_update(Relaxed, Relaxed, |count| {
+                || self.entries.try_update(Relaxed, Relaxed, |count| {
                     (count < MOST_CACHED_EXPANSIONS).then_some(count + 1)
                 }).is_err()
             {
@@ -2267,7 +2267,7 @@ impl SharedExpansionCache {
                 with_scratch_bump(blaze_mem::Tag::Expand, |scratch| {
                     let record = ExpansionRecord::open_in_scratch(bytes, scratch)?;
                     let payload_bytes = record.text.len().saturating_add(record.column.len());
-                    if self.bytes.fetch_update(Release, Relaxed, |used| {
+                    if self.bytes.try_update(Release, Relaxed, |used| {
                         used.checked_add(payload_bytes).filter(|&total| total <= MOST_CACHED_EXPANSION_BYTES)
                     }).is_err() {
                         return Ok(SlotBuild::Uncached(()));

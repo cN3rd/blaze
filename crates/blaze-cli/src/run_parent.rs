@@ -5200,7 +5200,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                             ) {
                                 Ok(body_ids::Begun::Stepped(one)) => {
                                     let raw_stepped = one.stepped;
-                                    drop(one);
+                                    let _ = one;
                                     let ssym = started.walk.symbol(r).0;
                                     let stepped = match raw_stepped {
                                         body_ids::Stepped::Found(key) => Stepped::Found(key),

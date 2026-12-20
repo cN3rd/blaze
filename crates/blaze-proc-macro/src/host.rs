@@ -1410,7 +1410,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
             } else {
                 let alloc = ctx.comptime_reply.1;
                 let mut zeros = { Scratch::new(alloc) };
-                if let Err(error) = ({ zeros.try_resize(crate::wide(len), 0u8, alloc) }) {
+                if let Err(error) = { zeros.try_resize(crate::wide(len), 0u8, alloc) } {
                     ctx.stop = Some(Stop(format!("allocating {len} bytes of deterministic entropy: {error:?}")));
                     return -1;
                 }

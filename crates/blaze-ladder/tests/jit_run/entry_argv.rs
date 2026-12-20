@@ -136,7 +136,7 @@ fn the_hosted_args_see_the_same_vector() {
         index += 1;
     }
     assert_eq!(index, argc, "HOSTED ARGS: the host answered {index} arguments, argc is {}", c.argc);
-    drop(table);
+    let _ = table;
     drop(hosting);
     println!("HOSTED ARGS: the table's {index} arguments equal the C argv's");
 }

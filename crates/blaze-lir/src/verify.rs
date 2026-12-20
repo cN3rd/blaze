@@ -1195,7 +1195,7 @@ fn verify_gpu_convergence<A: Allocator>(
         let Ok(id) = u32::try_from(b) else {
             return Err(func("postdominator index overflow"));
         };
-        { next.push(id) }
+        next.push(id)
     }
     let mut work = guard_vec(Vec::new(), scratch);
     for level in [VARYING, SUBGROUP] {

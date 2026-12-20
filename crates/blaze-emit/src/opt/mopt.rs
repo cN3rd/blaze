@@ -483,7 +483,7 @@ fn vreg_counters<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, 
     if !func.is_ssa || func.vreg_class().is_empty() {
         return guard_scratch(Vec::new(), alloc);
     }
-    { scratch_vec(Vec::from_elem(0u32, func.vreg_class().len(), alloc), alloc) }
+    scratch_vec(Vec::from_elem(0u32, func.vreg_class().len(), alloc), alloc)
 }
 
 fn compute_vreg_counts<'a>(func: &MFunc<'_>, alloc: Alloc<'a>, role: VRegRole) -> ScratchVecGuard<'a, u32> {
@@ -969,7 +969,7 @@ fn nzcv_live_out<'a>(func: &mut MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<
         return guard_scratch(Vec::new(), alloc);
     }
     if has_indirect_or_unwind_cfg(func) {
-        return { scratch_vec(Vec::from_elem(true, n, alloc), alloc) };
+        return scratch_vec(Vec::from_elem(true, n, alloc), alloc);
     }
     if func.block_preds_off.len() != n + 1 {
         func.rebuild_cfg(alloc);

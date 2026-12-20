@@ -1216,7 +1216,7 @@ fn insert_rec_planted<'a, P: Planted<GitEnginePlant>>(
             alloc);
             }
         }
-        return ({ write_owned_tree_planted(store, &entries, old_sha1, plant, alloc) });
+        return { write_owned_tree_planted(store, &entries, old_sha1, plant, alloc) };
     }
 
     // Intermediate directory component.
@@ -1263,7 +1263,7 @@ fn insert_rec_planted<'a, P: Planted<GitEnginePlant>>(
             }
         }
     }
-    ({ write_owned_tree_planted(store, &entries, old_sha1, plant, alloc) })
+    { write_owned_tree_planted(store, &entries, old_sha1, plant, alloc) }
 }
 
 fn remove_rec<'a>(

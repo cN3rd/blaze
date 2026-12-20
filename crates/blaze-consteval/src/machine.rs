@@ -201,7 +201,7 @@ fn reflected_arguments<'a>(
     let mut result = Ok(());
     code_hash::visit_arguments(args, ground, alloc, |item| {
         if result.is_ok() {
-            result = { owners.try_push(item, alloc) };
+            result = owners.try_push(item, alloc);
         }
     }).map_err(|error| unsupported(error.what()))?;
     result?;
@@ -5395,7 +5395,7 @@ fn collect_name(
     let mut written = Ok(());
     let found = visit(&mut |s| {
         if written.is_ok() {
-            written = { out.try_extend_from_slice(s.as_bytes(), alloc) };
+            written = out.try_extend_from_slice(s.as_bytes(), alloc);
         }
     });
     written.map(|()| found)

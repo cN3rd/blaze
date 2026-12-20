@@ -199,7 +199,7 @@ impl<'a> BodyLocations<'a> {
 /// Two representations of the same textual cut. Scope's cells/write.rs
 /// records a mark for each outer block using the same textual_cuts query
 /// that supplies HeldBody::cut in a separate body solve.
-pub(crate) enum OwnerScope<'d, 'p: 'd> {
+pub(crate) enum OwnerScope<'d, 'p> {
     Held(BodyScoped<'d, 'p>),
     Head(Scoped<'d, 'p>),
 }

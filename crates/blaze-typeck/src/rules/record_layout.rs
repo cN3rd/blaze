@@ -1151,7 +1151,7 @@ fn classify_pty_field<'a, 'w, W: World>(
         Ok(frame) => frame,
         Err(err) => return Ok(Err(err)),
     };
-    if let Err(r) = ({ stack.try_push(seed, alloc) }) {
+    if let Err(r) = { stack.try_push(seed, alloc) } {
         return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
     }
 
@@ -1280,7 +1280,7 @@ fn classify_pty_field<'a, 'w, W: World>(
                     Ok(f) => f,
                     Err(err) => return Ok(Err(err)),
                 };
-                if let Err(r) = ({ stack.try_push(child_frame, alloc) }) {
+                if let Err(r) = { stack.try_push(child_frame, alloc) } {
                     return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
                 }
             }

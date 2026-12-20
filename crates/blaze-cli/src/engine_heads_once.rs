@@ -199,7 +199,7 @@ impl<T: Copy> SliceSlab<T> {
         let shard_idx = usize::try_from(shard_hint & shard_mask).ok()?;
         let shard_u32 = u32::try_from(shard_idx).ok()?;
         let shard = self.shards.get(shard_idx)?;
-        let raw = match shard.next.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |at| {
+        let raw = match shard.next.try_update(Ordering::Relaxed, Ordering::Relaxed, |at| {
             (at < SLAB_SHARD_CAP).then(|| at + 1)
         }) {
             Ok(at) => at,

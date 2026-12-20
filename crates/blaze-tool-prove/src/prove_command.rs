@@ -1309,8 +1309,8 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
         // Keep the first run's assumptions in the same builder, reset per-run state.
         let alloc = self.alloc;
         let first = self.branch_conds;
-        self.branch_conds = { Scratch::new(alloc) };
-        self.safety_goals = { Scratch::new(alloc) };
+        self.branch_conds = Scratch::new(alloc);
+        self.safety_goals = Scratch::new(alloc);
         self.result_val = None;
         self.param_vals = second;
         self.lower_ct_run(2)?;

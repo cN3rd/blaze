@@ -5635,7 +5635,7 @@ impl<F: FnOnce()> Drop for ReaderGuard<'_, F> {
             blaze_sys::linux::Shutdown::Read,
         ) {
             Ok(()) | Err(blaze_sys::Errno::NotConn | blaze_sys::Errno::BadF | blaze_sys::Errno::Inval) => {}
-            Err(err) => drop(err),
+            Err(err) => { let _ = err; },
         }
         #[cfg(not(target_os = "linux"))]
         let _ = self.fd;

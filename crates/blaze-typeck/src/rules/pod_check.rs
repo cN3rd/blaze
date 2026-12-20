@@ -483,7 +483,7 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
                     *align = (*align).max(child_map.align());
                 }
                 Some(BuildFrame::Struct { .. } | BuildFrame::Tuple { .. }) => {
-                    if let Err(r) = ({ built.try_push(child_map, alloc) }) {
+                    if let Err(r) = { built.try_push(child_map, alloc) } {
                         return Ok(Err(PodCheckError::Allocation(r.why.into())));
                     }
                 }
@@ -785,7 +785,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
                 }
                 let frame = BuildFrame::Tuple { types, elems, next_elem: 0, subst };
-                if let Err(r) = ({ stack.try_push(frame, alloc) }) {
+                if let Err(r) = { stack.try_push(frame, alloc) } {
                     return Ok(Err(PodCheckError::Allocation(r.why.into())));
                 }
                 return Ok(Ok(None));
@@ -807,7 +807,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                 if stack.len() >= MAX_WALK_DEPTH {
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
                 }
-                if let Err(r) = ({ stack.try_push(BuildFrame::Array { count }, alloc) }) {
+                if let Err(r) = { stack.try_push(BuildFrame::Array { count }, alloc) } {
                     return Ok(Err(PodCheckError::Allocation(r.why.into())));
                 }
                 // Continue iteratively to dispatch `elem_ty` as the child of `BuildFrame::Array`.
@@ -821,7 +821,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
                 }
                 let frame = BuildFrame::Pat { types, ranges, base_node, subst };
-                if let Err(r) = ({ stack.try_push(frame, alloc) }) {
+                if let Err(r) = { stack.try_push(frame, alloc) } {
                     return Ok(Err(PodCheckError::Allocation(r.why.into())));
                 }
                 ty = base_ty;
@@ -913,7 +913,7 @@ fn pointer_width<'a, 'w, 'world: 'w, W: World>(
                 let args = types.list(list)?;
                 let idx = substs.len();
                 let frame = SubstNode { caller_types: types, args, parent: subst };
-                if let Err(r) = ({ substs.try_push(frame, alloc) }) {
+                if let Err(r) = { substs.try_push(frame, alloc) } {
                     return Ok(Err(PodCheckError::Allocation(r.why.into())));
                 }
                 subst = Some(idx);
@@ -1182,10 +1182,10 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
         }
     };
     let node = SubstNode { caller_types, args, parent: parent_subst };
-    if let Err(r) = ({ substs.try_push(node, alloc) }) {
+    if let Err(r) = { substs.try_push(node, alloc) } {
         return Ok(Err(PodCheckError::Allocation(r.why.into())));
     }
-    if let Err(r) = ({ stack.try_push(frame, alloc) }) {
+    if let Err(r) = { stack.try_push(frame, alloc) } {
         let _ = substs.pop();
         return Ok(Err(PodCheckError::Allocation(r.why.into())));
     }

@@ -571,7 +571,7 @@ where
         for &v_u32 in deps {
             let v = usize::try_from(v_u32).map_err(|_| "export LTO DAG dependent id overflow")?;
             let rem = state.remaining_deps.get(v).ok_or("export LTO DAG dependent out of range")?;
-            let before = rem.fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| cur.checked_sub(1))
+            let before = rem.try_update(Ordering::AcqRel, Ordering::Acquire, |cur| cur.checked_sub(1))
                 .map_err(|_| "export LTO DAG dependency count underflow")?;
             if before == 1 {
                 newly_ready.push(v_u32);

@@ -411,7 +411,7 @@ static NEXT_BUFFER_ID: AtomicU64 = AtomicU64::new(1);
 
 #[cfg(any(target_os = "macos", test))]
 fn next_buffer_id() -> Result<u64, SiliconError> {
-    NEXT_BUFFER_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+    NEXT_BUFFER_ID.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
         .map_err(|id| SiliconError::MetalBufferFailed(ErrorMsg::from_fmt(format_args!(
             "Metal buffer IDs exhausted at {id}"
         ))))

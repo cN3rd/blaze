@@ -790,7 +790,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
     pub(super) fn report(&mut self, rule: Rule, at: Range) {
         if self.failure.is_none() {
             let row = TypedLintFinding { lint: rule.id(), at };
-            if let Err(r) = ({ let alloc = self.machine.alloc; self.findings.try_push(row, alloc) }) {
+            if let Err(r) = { let alloc = self.machine.alloc; self.findings.try_push(row, alloc) } {
                 self.failure = Some(r.why);
             }
         }

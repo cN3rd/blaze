@@ -2084,7 +2084,7 @@ where
         let degree = ctx.state.in_degree.as_slice().get(dep_idx).ok_or(SchedError::TooManyNodes)?;
         let prev = if ctx.plant.has(SchedPlant::DuplicateClaim) {
             // A repeated producer can visit a dependent that already reached zero.
-            match degree.fetch_update(Ordering::AcqRel, Ordering::Acquire, |d| d.checked_sub(1)) {
+            match degree.try_update(Ordering::AcqRel, Ordering::Acquire, |d| d.checked_sub(1)) {
                 Ok(d) | Err(d) => d,
             }
         } else {
@@ -2110,7 +2110,7 @@ where
         ctx.state
             .remaining
             .value
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |rem| Some(rem.saturating_sub(1)))
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |rem| Some(rem.saturating_sub(1)))
             .map_err(SchedError::RemainingUpdate)?;
     } else {
         // Direct atomic decrement instead of a `fetch_update` CAS loop on the shipped path

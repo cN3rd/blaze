@@ -160,7 +160,7 @@ fn dyn_types_through_front2() {
     }
     drop(scope);
     drop(spell);
-    drop(view);
+    let _ = view;
 
     // A body with a type error is never a checked body (the planted bug: ignoring `diags`).
     let bad = lower_fn(&names, prepared, records.keys, records.store, lib("type_error")).unwrap_or_else(|e| panic!("type_error lowers: {e}"));

@@ -1703,7 +1703,7 @@ static SPAN_POOL_WARM_LIVE: Padded<AtomicU32> = Padded(AtomicU32::new(0));
 fn try_acquire_warm_span() -> bool {
     SPAN_POOL_WARM_LIVE
         .0
-        .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |cur| {
+        .try_update(Ordering::AcqRel, Ordering::Relaxed, |cur| {
             (cur < SPAN_POOL_WARM_CAP).then_some(cur + 1)
         })
         .is_ok()
@@ -2886,7 +2886,7 @@ pub fn ask_spare_trim() {
 pub fn ask_spare_cool() {
     // Wrapping increment of the low 32-bit cool counter without carrying into the high 32 bits.
     // The closure always returns Some, so fetch_update retries contention until it succeeds.
-    let updated = SPARE_TRIMS.0.fetch_update(Ordering::Release, Ordering::Relaxed, |cur| {
+    let updated = SPARE_TRIMS.0.try_update(Ordering::Release, Ordering::Relaxed, |cur| {
         let hi = cur & !0xFFFF_FFFFu64;
         let lo = (cur & 0xFFFF_FFFFu64).wrapping_add(1) & 0xFFFF_FFFFu64;
         Some(hi | lo)

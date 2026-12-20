@@ -334,7 +334,7 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
     let mut path_status = Ok(());
     facts.item_path(adt, &mut |piece| {
         if path_status.is_ok() {
-            path_status = { type_path.0.try_push_str(piece, alloc) };
+            path_status = type_path.0.try_push_str(piece, alloc);
         }
     })?;
     path_status.map_err(HotSchemaError::Alloc)?;
@@ -380,7 +380,7 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
         let mut name_status = Ok(());
         facts.field_name_str(adt, f_idx, &mut |piece| {
             if name_status.is_ok() {
-                name_status = { fname.0.try_push_str(piece, alloc) };
+                name_status = fname.0.try_push_str(piece, alloc);
             }
         })?;
         name_status.map_err(HotSchemaError::Alloc)?;

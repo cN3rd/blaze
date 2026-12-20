@@ -735,7 +735,7 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
         for &act in acts.as_slice() {
             let Act::Stub { slot } = act else { continue };
             if let Err(why) = memory.stub(slot) {
-                drop(memory.finish_code_batch());
+                let _ = memory.finish_code_batch();
                 return ready.send(Err(why));
             }
         }
@@ -792,7 +792,7 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                 Ok(())
             }
             Queued::Flush => {
-                drop(mode.flush_exit_counters(&mut memory));
+                let _ = mode.flush_exit_counters(&mut memory);
                 if !mode.outbox().is_empty() {
                     bridge.send_to_parent(mode.outbox());
                     mode.sent();
@@ -804,7 +804,7 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
         };
         if let Err(why) = told {
             let mut msg = String::new();
-            drop(write!(&mut msg, "in-process JIT runtime stopped: its code could not come: {why}"));
+            let _ = write!(&mut msg, "in-process JIT runtime stopped: its code could not come: {why}");
             fail_in_process_control(bridge, &shared, &mut waiting, &mut ready, msg);
             return;
         }
@@ -833,11 +833,11 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                 Act::Wake { thread, slot } => {
                     if !waiting.wake(slot, thread, |row| shared.waiters.answer(row, Answer::Bound)) {
                         let mut msg = String::new();
-                        drop(write!(
+                        let _ = write!(
                             &mut msg,
                             "in-process run mode woke thread {} in slot {}, which waits there no more",
                             thread.0, slot.0
-                        ));
+                        );
                         fail_in_process_control(bridge, &shared, &mut waiting, &mut ready, msg);
                         return;
                     }
@@ -847,20 +847,20 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                     let mut msg = String::new();
                     match why {
                         Why::NotBuilt { .. } => {
-                            drop(write!(
+                            let _ = write!(
                                 &mut msg,
                                 "the program called function {symbol} (slot {}), which blaze cannot build yet: {}",
                                 slot.0,
                                 mode.parent_said()
-                            ));
+                            );
                         }
                         Why::Refused(_) | Why::Panicked | Why::Overran { .. } | Why::Unresolved { .. } => {
-                            drop(write!(
+                            let _ = write!(
                                 &mut msg,
                                 "the program called function {symbol} (slot {}), which has no code: {}",
                                 slot.0,
                                 WhyText(why)
-                            ));
+                            );
                         }
                     }
                     fail_in_process_control(bridge, &shared, &mut waiting, &mut ready, msg);
@@ -868,10 +868,10 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                 }
                 Act::Stop(Stop::ParentGone { waiting: count }) => {
                     let mut msg = String::new();
-                    drop(write!(
+                    let _ = write!(
                         &mut msg,
                         "in-process JIT coordinator closed while {count} thread(s) waited for code"
-                    ));
+                    );
                     fail_in_process_control(bridge, &shared, &mut waiting, &mut ready, msg);
                     return;
                 }
@@ -895,10 +895,10 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                     }
                     NativeExpect::None | NativeExpect::Eager { .. } | NativeExpect::Lazy { .. } => {
                         let mut msg = String::new();
-                        drop(write!(
+                        let _ = write!(
                             &mut msg,
                             "in-process parent sent unexpected native library {record:?}"
-                        ));
+                        );
                         fail_in_process_control(bridge, &shared, &mut waiting, &mut ready, msg);
                         return;
                     }
@@ -906,10 +906,10 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
             };
             if let Err(why) = carried {
                 let mut msg = String::new();
-                drop(write!(
+                let _ = write!(
                     &mut msg,
                     "in-process JIT runtime stopped: its code could not come: {why}"
-                ));
+                );
                 fail_in_process_control(bridge, &shared, &mut waiting, &mut ready, msg);
                 return;
             }
@@ -934,7 +934,7 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
             Ok(_) => {}
             Err(why) => {
                 let mut msg = String::new();
-                drop(write!(&mut msg, "in-process tier-up counter poll failed: {why}"));
+                let _ = write!(&mut msg, "in-process tier-up counter poll failed: {why}");
                 fail_in_process_control(bridge, &shared, &mut waiting, &mut ready, msg);
                 return;
             }

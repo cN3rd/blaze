@@ -95,7 +95,7 @@ impl<T> Column<T> {
             claimed: Padded(AtomicUsize::new(0)),
             max,
             id: NEXT_ID
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
                 .map_err(|last| MemError::TooLarge {
                     tag,
                     what: "the number of column IDs",

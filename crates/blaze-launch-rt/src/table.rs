@@ -1204,7 +1204,7 @@ fn stop_control(why: &stub_wait::WordWaitError) -> ! {
     let mut line = stub_wait::Line::new();
     line.text("blaze: the launcher's control thread could not wait for its next event: ");
     // `Line`'s `write_str` never fails; text past its end is cut.
-    drop(write!(line, "{why}"));
+    let _ = write!(line, "{why}");
     line.text("\n");
     // The process ends whether or not its last words could be written.
     line.stop()

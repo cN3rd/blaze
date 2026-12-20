@@ -1880,7 +1880,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 let pending = Pending::WriteOut { open, len, at: data_at, moves: at.is_none() };
                 if path.is_empty() {
                     self.pending = pending;
-                    return { self.advance(Got::Done, alloc) };
+                    return self.advance(Got::Done, alloc);
                 }
                 ask_guest(
                     &mut self.guest,

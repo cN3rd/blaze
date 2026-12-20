@@ -47,7 +47,7 @@ impl Default for Counter {
 
 impl Clock for Counter {
     fn ticks(&self) -> u64 {
-        match self.0.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |tick| tick.checked_add(1)) {
+        match self.0.try_update(Ordering::Relaxed, Ordering::Relaxed, |tick| tick.checked_add(1)) {
             Ok(previous) => previous + 1,
             Err(last) => last,
         }
@@ -312,7 +312,7 @@ fn thread_id() -> Option<u64> {
 
 // Reusing an id could make a TLS cache hit point to a freed lane or another thread's stack.
 fn fresh_id(counter: &AtomicU64) -> Option<u64> {
-    match counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1)) {
+    match counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1)) {
         Ok(id) => Some(id),
         Err(_) => {
             crate::record::PROFILE.unrecorded.fetch_add(1, Ordering::Relaxed);
@@ -618,7 +618,7 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
         // Reserve only ids whose slot and handle page fit in addressable storage.
         // Zero is never allocated and cannot close a real span.
         let limit = ((usize::MAX >> 1) / size_of::<Option<Captured<A>>>()).widen_to::<u64>();
-        let Ok(id) = self.next_id.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
+        let Ok(id) = self.next_id.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
             if id <= limit { id.checked_add(1) } else { None }
         }) else {
             crate::record::PROFILE.unrecorded.fetch_add(1, Ordering::Relaxed);
@@ -758,7 +758,7 @@ impl<C: Clock, A: Allocator + Copy + Send + Sync> Sink for Capture<C, A> {
     fn clone_span(&self, span: &Id) -> Id {
         // An invalid clone must never release another handle on drop.
         let Some(count) = self.handle_count(span.into_u64(), false) else { return Id::from_u64(0) };
-        match count.fetch_update(Ordering::AcqRel, Ordering::Acquire, |refs| {
+        match count.try_update(Ordering::AcqRel, Ordering::Acquire, |refs| {
             if refs == 0 { None } else { refs.checked_add(1) }
         }) {
             Ok(_) => *span,
@@ -768,7 +768,7 @@ impl<C: Clock, A: Allocator + Copy + Send + Sync> Sink for Capture<C, A> {
 
     fn try_close(&self, span: Id) -> bool {
         let Some(count) = self.handle_count(span.into_u64(), false) else { return false };
-        if count.fetch_update(Ordering::AcqRel, Ordering::Acquire, |refs| refs.checked_sub(1)) != Ok(1) {
+        if count.try_update(Ordering::AcqRel, Ordering::Acquire, |refs| refs.checked_sub(1)) != Ok(1) {
             return false;
         }
         let tick = self.clock.ticks();

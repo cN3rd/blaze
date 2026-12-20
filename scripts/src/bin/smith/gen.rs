@@ -376,7 +376,7 @@ fn emit_closures_and_upvars(tape: &Tape, out: &mut String) {
     let k2 = tape.range(1..255, "closure_k2");
     let use_nested = tape.coin("closure_nested");
 
-    drop(writeln!(
+    let _ = writeln!(
         out,
         r#"struct Receiver {{
     bias: u64,
@@ -434,10 +434,10 @@ fn run_closures_upvars() {{
         local.id.wrapping_add(local.tag).wrapping_add(salt)
     }};
     mix(0x1106, consume({k1}));"#
-    ));
+    );
 
     if use_nested {
-        drop(writeln!(
+        let _ = writeln!(
             out,
             r#"    let fn_ptr: fn(u64, u64) -> u64 = |a, b| a.wrapping_mul(11).wrapping_add(b);
     let nested = |v: u64| {{
@@ -445,7 +445,7 @@ fn run_closures_upvars() {{
         inner({k2})
     }};
     mix(0x1107, nested({k1}));"#
-        ));
+        );
     }
 
     out.push_str("}\n\n");
@@ -462,7 +462,7 @@ fn emit_pin_super_let(tape: &Tape, out: &mut String) {
     let seed = tape.range(1..999, "pin_seed");
     let cond = tape.coin("pin_cond");
 
-    drop(writeln!(
+    let _ = writeln!(
         out,
         r#"#[inline(never)]
 fn clobber_stack(seed: u64) -> u64 {{
@@ -509,7 +509,7 @@ fn run_pin_super_let() {{
 }}
 
 "#
-    ));
+    );
 }
 
 /// Feature 3: Multi-wave generic trait impls + associated type projections + blanket impls +
@@ -520,7 +520,7 @@ fn emit_generics_traits_and_mods(tape: &Tape, out: &mut String) {
     let id1 = tape.range(4100..4500, "gen_id1");
     let id2 = tape.range(4501..4900, "gen_id2");
 
-    drop(writeln!(
+    let _ = writeln!(
         out,
         r#"mod trait_wave {{
     pub trait Base {{
@@ -593,7 +593,7 @@ fn run_generics_traits_mods() {{
 }}
 
 "#
-    ));
+    );
 }
 
 /// Feature 4: Deep `match` with guards, `@` bindings, flat `Pat::Or` (10–70 variants), slice
@@ -615,24 +615,24 @@ fn emit_deep_match_patterns(
     // Define `BigEnum` with `variant_count` variants (10..=70).
     out.push_str("enum BigEnum {\n");
     for i in 0..variant_count {
-        drop(writeln!(out, "    V{i},"));
+        let _ = writeln!(out, "    V{i},");
     }
     out.push_str("}\nimpl Copy for BigEnum {}\nimpl Clone for BigEnum {\n    fn clone(&self) -> Self { *self }\n}\n\n");
 
-    drop(writeln!(out, "#[inline(never)]\nfn big_from_u64(n: u64) -> BigEnum {{"));
-    drop(writeln!(out, "    match n % {variant_count} {{"));
+    let _ = writeln!(out, "#[inline(never)]\nfn big_from_u64(n: u64) -> BigEnum {{");
+    let _ = writeln!(out, "    match n % {variant_count} {{");
     for i in 0..variant_count.saturating_sub(1) {
-        drop(writeln!(out, "        {i} => BigEnum::V{i},"));
+        let _ = writeln!(out, "        {i} => BigEnum::V{i},");
     }
     let last_v = variant_count.saturating_sub(1);
-    drop(writeln!(out, "        _ => BigEnum::V{last_v},"));
+    let _ = writeln!(out, "        _ => BigEnum::V{last_v},");
     out.push_str("    }\n}\n\n");
 
     // Deep `match` with flat `Pat::Or` arms + guards.
-    drop(writeln!(
+    let _ = writeln!(
         out,
         "#[inline(never)]\nfn score_big(v: BigEnum, guard_salt: u64) -> u64 {{\n    match v {{"
-    ));
+    );
     let mut idx = 0usize;
     let mut arm_idx = 0usize;
     while idx < variant_count {
@@ -642,19 +642,19 @@ fn emit_deep_match_patterns(
             if k > idx {
                 pat.push_str(" | ");
             }
-            drop(write!(pat, "BigEnum::V{k}"));
+            let _ = write!(pat, "BigEnum::V{k}");
         }
         let arm_u64 = u64::try_from(arm_idx).unwrap_or(0);
         let score_even = arm_u64.wrapping_mul(17).wrapping_add(5);
         let score_odd = arm_u64.wrapping_mul(29).wrapping_add(11);
         if arm_idx % 2 == 0 {
-            drop(writeln!(
+            let _ = writeln!(
                 out,
                 "        {pat} if guard_salt % 2 == 0 => {score_even}_u64.wrapping_add(guard_salt),"
-            ));
-            drop(writeln!(out, "        {pat} => {score_odd}_u64.wrapping_add(guard_salt),"));
+            );
+            let _ = writeln!(out, "        {pat} => {score_odd}_u64.wrapping_add(guard_salt),");
         } else {
-            drop(writeln!(out, "        {pat} => {score_even}_u64.wrapping_add(guard_salt),"));
+            let _ = writeln!(out, "        {pat} => {score_even}_u64.wrapping_add(guard_salt),");
         }
         idx = end;
         arm_idx += 1;
@@ -662,7 +662,7 @@ fn emit_deep_match_patterns(
     out.push_str("    }\n}\n\n");
 
     // `@` bindings + slice patterns + niche `Option<NonZeroU32>` + ZSTs.
-    drop(writeln!(
+    let _ = writeln!(
         out,
         r#"struct Zst;
 
@@ -696,10 +696,10 @@ fn run_deep_match_patterns() {{
     mix(0x4102, match_at_and_slice({probe_seed} % 80, &arr));
     mix(0x4103, match_at_and_slice(12, &arr[..1]));
     mix(0x4104, match_at_and_slice(34, &arr[..0]));"#
-    ));
+    );
 
     if edition == EditionMode::Rust2024 {
-        drop(writeln!(
+        let _ = writeln!(
             out,
             r#"    // Niche enum `Option<NonZeroU32>` + ZST size/drop checks.
     let nz_some = core::num::NonZeroU32::new(42);
@@ -714,15 +714,15 @@ fn run_deep_match_patterns() {{
     let empty_tracked: [Tracked; 0] = [];
     drop(empty_tracked);
     mix(0x4106, u64::try_from(core::mem::size_of::<Zst>()).unwrap_or(99));"#
-        ));
+        );
     } else {
-        drop(writeln!(
+        let _ = writeln!(
             out,
             r#"    let _zst = Zst;
     let _unit: () = ();
     let empty_tracked: [Tracked; 0] = [];
     drop(empty_tracked);"#
-        ));
+        );
     }
 
     out.push_str("}\n\n");
@@ -741,7 +741,7 @@ fn emit_control_flow_and_const(tape: &Tape, out: &mut String, config: &SmithConf
     let u1 = tape.range(5701..5900, "cf_unwind_id1");
     let u2 = tape.range(5901..6100, "cf_unwind_id2");
 
-    drop(writeln!(
+    let _ = writeln!(
         out,
         r#"const fn const_mix_table(seed: u64) -> [u64; 8] {{
     let mut table = [0u64; 8];
@@ -756,7 +756,7 @@ fn emit_control_flow_and_const(tape: &Tape, out: &mut String, config: &SmithConf
 }}
 
 const CONST_TABLE: [u64; 8] = const_mix_table({const_seed});"#
-    ));
+    );
 
     if config.features.enable_become {
         out.push_str(
@@ -800,7 +800,7 @@ fn mutual_b(n: u32, acc: u64) -> u64 {
         );
     }
 
-    drop(writeln!(
+    let _ = writeln!(
         out,
         r#"#[inline(never)]
 fn run_control_flow_const() {{
@@ -810,10 +810,10 @@ fn run_control_flow_const() {{
         ci += 1;
     }}
     mix(0x5102, mutual_a({depth}, {const_seed}));"#
-    ));
+    );
 
     if config.edition == EditionMode::Rust2024 {
-        drop(writeln!(
+        let _ = writeln!(
             out,
             r#"    // `core::array::IntoIterator` + `ExactSizeIterator::len` + partial drop order.
     let mut iter = [
@@ -838,10 +838,10 @@ fn run_control_flow_const() {{
         Ok(v) => mix(0x5106, v),
         Err(_) => mix(0x5106, 0xBAD1),
     }}"#
-        ));
+        );
 
         if config.features.enable_unwind_panic {
-            drop(writeln!(
+            let _ = writeln!(
                 out,
                 r#"    std::panic::set_hook(Box::new(|_| {{}}));
     let panic_res = std::panic::catch_unwind(|| {{
@@ -853,7 +853,7 @@ fn run_control_flow_const() {{
     }});
     let _ = std::panic::take_hook();
     mix(0x5107, if panic_res.is_err() {{ 1 }} else {{ 0 }});"#
-            ));
+            );
         }
     }
 
@@ -873,7 +873,7 @@ fn emit_blaze_2040_features(tape: &Tape, out: &mut String) {
     let bit_u7 = tape.range(1..120, "b2040_u7");
     let bit_u12 = tape.range(1..4000, "b2040_u12");
 
-    drop(writeln!(
+    let _ = writeln!(
         out,
         r#"enum Action2040 {{
     Idle,
@@ -1017,14 +1017,14 @@ fn run_blaze_2040() {{
 }}
 
 "#
-    ));
+    );
 }
 
 fn emit_main(out: &mut String, edition: EditionMode, calls: &[&str], base_salt: u64) {
     out.push_str("fn main() {\n");
-    drop(writeln!(out, "    let _root = Tracked::new(1, {base_salt});"));
+    let _ = writeln!(out, "    let _root = Tracked::new(1, {base_salt});");
     for call in calls {
-        drop(writeln!(out, "    {call}();"));
+        let _ = writeln!(out, "    {call}();");
     }
     out.push_str("    drop(_root);\n");
     out.push_str("    let final_hash = CHECKSUM.load(Ordering::Relaxed);\n");

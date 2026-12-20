@@ -940,7 +940,7 @@ fn unpack_entries<'a>(
                 if back == 0 || back > entry_offset - 12 {
                     return Err(pack_error(entry_offset, ErrorKind::Malformed));
                 }
-                { by_offset.0.insert(entry_offset - back, i, alloc) }
+                by_offset.0.insert(entry_offset - back, i, alloc)
             }
             Base::Ref { base } => {
                 by_ref.0.insert(base, i, alloc)
