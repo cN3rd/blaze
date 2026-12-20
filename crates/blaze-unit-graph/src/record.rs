@@ -567,7 +567,7 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
                 }
                 let nr = r.count(4)?;
                 {
-                    req_scratch.values_mut().try_reserve(nr).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
+                    req_scratch.values_mut().try_reserve(nr, alloc).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
                     for _ in 0..nr {
                         let required = r.str_ref()?;
                         // Resolution::required_off already checked dep/feature before
@@ -601,7 +601,7 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
         } else {
             feat_scratch.clear();
             {
-                feat_scratch.values_mut().try_reserve(nf).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
+                feat_scratch.values_mut().try_reserve(nf, alloc).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
                 for _ in 0..nf {
                     feat_scratch.push(r.str_ref()?);
                 }
@@ -792,7 +792,7 @@ impl From<core::num::TryFromIntError> for NotItsCfg {
 impl Writer<'_> {
     fn bytes(&mut self, bytes: &[u8]) -> Result<(), NotItsCfg> {
         { let alloc = self.0.alloc();
-            self.0.values_mut().try_extend_from_slice(bytes)?;
+            self.0.values_mut().try_extend_from_slice(bytes, alloc)?;
             Ok(())
         }
     }

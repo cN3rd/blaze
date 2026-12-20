@@ -210,7 +210,7 @@ impl<'a> Package<'a> {
         // leaves one anchor-relative here (a unit's root holds nothing of the checkout).
         let mut extras = scratch_capacity(member.extras.len(), alloc);
         for target in member.extras.iter() {
-            { extras.push(Extra::of(target, relative(&target.root))); }
+            { extras.push(Extra::of(target, relative(&target.root), alloc)); }
         }
         let mut features = scratch_capacity(member.features.len(), alloc);
         for feature in member.features.iter() {
@@ -333,7 +333,7 @@ pub struct TargetDesc<'a> {
 
 impl<'a> TargetDesc<'a> {
     pub fn new(triple: &str, atoms: impl IntoIterator<Item = CfgAtom<'a>>, alloc: Alloc<'a>) -> TargetDesc<'a> {
-        let mut cfg = { Scratch::from_iter(atoms) };
+        let mut cfg = { Scratch::from_iter(atoms, alloc) };
         cfg.as_mut_slice().sort_unstable();
         cfg.dedup();
         TargetDesc { triple: String::from_str_in(triple, alloc), cfg }

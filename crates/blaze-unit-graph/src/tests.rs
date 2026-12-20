@@ -57,7 +57,7 @@ type Vs<T> = crate::Scratch<'static, T>;
 
 impl<T> FromIterator<T> for crate::Scratch<'static, T> {
     fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
-        { let alloc = a(); crate::Scratch::from_iter(items) }
+        { let alloc = a(); crate::Scratch::from_iter(items, alloc) }
     }
 }
 
@@ -85,9 +85,9 @@ fn join<S: AsRef<str>>(parts: &[S], sep: &str) -> Buffer {
     let mut out = buffer();
     for (at, part) in parts.iter().enumerate() {
         if at > 0 {
-            { let alloc = a(); out.push_str(sep); }
+            { let alloc = a(); out.push_str(sep, alloc); }
         }
-        { let alloc = a(); out.push_str(part.as_ref()); }
+        { let alloc = a(); out.push_str(part.as_ref(), alloc); }
     }
     out
 }
@@ -341,7 +341,7 @@ impl P {
 /// requirement fits.
 fn lock_text(world: &[P]) -> Buffer {
     let mut out = buffer();
-    { let alloc = a(); out.push_str("version = 4\n"); }
+    { let alloc = a(); out.push_str("version = 4\n", alloc); }
     // Fixtures use literal version prefixes and the first matching world element.
     let mut prefixes = blaze_own::BTreeMap::new_in(a());
     let mut counts = blaze_own::BTreeMap::new_in(a());
@@ -353,10 +353,10 @@ fn lock_text(world: &[P]) -> Buffer {
         prefixes.entry((q.name.as_str(), q.version.as_str())).or_insert(q);
     }
     for p in world {
-        { let alloc = a(); out.push_str(&crate::format_cap(a(), format_args!("\n[[package]]\nname = \"{}\"\nversion = \"{}\"\n", p.name, p.version))); }
+        { let alloc = a(); out.push_str(&crate::format_cap(a(), format_args!("\n[[package]]\nname = \"{}\"\nversion = \"{}\"\n", p.name, p.version)), alloc); }
         if !p.member {
-            { let alloc = a(); out.push_str("source = \"registry+https://github.com/rust-lang/crates.io-index\"\n"); }
-            { let alloc = a(); out.push_str("checksum = \"0000000000000000000000000000000000000000000000000000000000000000\"\n"); }
+            { let alloc = a(); out.push_str("source = \"registry+https://github.com/rust-lang/crates.io-index\"\n", alloc); }
+            { let alloc = a(); out.push_str("checksum = \"0000000000000000000000000000000000000000000000000000000000000000\"\n", alloc); }
         }
         let mut entries: Vs<Txt> = scratch(a());
         for d in p.deps.iter() {
@@ -375,11 +375,11 @@ fn lock_text(world: &[P]) -> Buffer {
         entries.as_mut_slice().sort_unstable();
         entries.dedup();
         if !entries.is_empty() {
-            { let alloc = a(); out.push_str("dependencies = [\n"); }
+            { let alloc = a(); out.push_str("dependencies = [\n", alloc); }
             for e in entries.iter() {
-                { let alloc = a(); out.push_str(&crate::format_cap(a(), format_args!(" \"{e}\",\n"))); }
+                { let alloc = a(); out.push_str(&crate::format_cap(a(), format_args!(" \"{e}\",\n")), alloc); }
             }
-            { let alloc = a(); out.push_str("]\n"); }
+            { let alloc = a(); out.push_str("]\n", alloc); }
         }
     }
     out
@@ -1203,18 +1203,18 @@ fn large_parent_row_selects_registry_versions_and_git_urls() {
     let mut tables = buffer();
     let mut app = pkg("app").member().facts();
     let mut expected = scratch(a());
-    { let alloc = a(); text.push_str("version = 4\n[[package]]\nname = 'app'\nversion = '1.0.0'\ndependencies = [\n"); }
+    { let alloc = a(); text.push_str("version = 4\n[[package]]\nname = 'app'\nversion = '1.0.0'\ndependencies = [\n", alloc); }
     for minor in (0u32..256).rev() {
         let url = crate::format_cap(a(), format_args!("https://example.com/repo-{minor}"));
         let git = crate::format_cap(a(), format_args!("git+{url}.git"));
         for source in ["registry+https://example.com/index", git.as_str()] {
             { let alloc = a();
-                text.push_str(&crate::format_cap(a(), format_args!("'foo 1.{minor}.0 ({source})',\n")));
-                tables.push_str(&crate::format_cap(a(), format_args!("[[package]]\nname = 'foo'\nversion = '1.{minor}.0'\nsource = '{source}")));
+                text.push_str(&crate::format_cap(a(), format_args!("'foo 1.{minor}.0 ({source})',\n")), alloc);
+                tables.push_str(&crate::format_cap(a(), format_args!("[[package]]\nname = 'foo'\nversion = '1.{minor}.0'\nsource = '{source}")), alloc);
                 if source == git.as_str() {
-                    tables.push_str("#0123456789abcdef0123456789abcdef01234567");
+                    tables.push_str("#0123456789abcdef0123456789abcdef01234567", alloc);
                 }
-                tables.push_str("'\n");
+                tables.push_str("'\n", alloc);
             }
         }
         // Request only one of each pair so a wrong source shows up in Pass::Need.
@@ -1239,8 +1239,8 @@ fn large_parent_row_selects_registry_versions_and_git_urls() {
         });
     }
     { let alloc = a();
-        text.push_str("]\n");
-        text.push_str(tables.as_str());
+        text.push_str("]\n", alloc);
+        text.push_str(tables.as_str(), alloc);
     }
     let lock = crate::must_ok(Lock::read(text.as_bytes(), a()), "fully qualified parent row");
     let target = mac();
@@ -1373,13 +1373,13 @@ fn registry_selection_agrees_with_semver_on_prereleases_and_builds() {
     ];
     let mut text = buffer();
     { let alloc = a();
-        text.push_str("[[package]]\nname='app'\nversion='1.0.0'\ndependencies=[\n");
+        text.push_str("[[package]]\nname='app'\nversion='1.0.0'\ndependencies=[\n", alloc);
         for version in versions {
-            text.push_str(&crate::format_cap(a(), format_args!("'foo {version}',\n")));
+            text.push_str(&crate::format_cap(a(), format_args!("'foo {version}',\n")), alloc);
         }
-        text.push_str("]\n");
+        text.push_str("]\n", alloc);
         for version in versions {
-            text.push_str(&crate::format_cap(a(), format_args!("[[package]]\nname='foo'\nversion='{version}'\nsource='registry+https://example.com'\n")));
+            text.push_str(&crate::format_cap(a(), format_args!("[[package]]\nname='foo'\nversion='{version}'\nsource='registry+https://example.com'\n")), alloc);
         }
     }
     let lock = crate::must_ok(Lock::read(text.as_bytes(), a()), "lock");

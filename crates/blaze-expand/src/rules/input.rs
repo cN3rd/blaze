@@ -77,7 +77,7 @@ impl<'c, 'f> View<'c, 'f> {
         frame: &'f Frame,
     ) -> Result<View<'c, 'f>, ExpandError> {
         { let alloc = Alloc::of(frame);
-            Self::new(call)
+            Self::new(call, alloc)
         }
     }
 
@@ -103,7 +103,7 @@ impl<'c, 'f> View<'c, 'f> {
         crate::limit::check_table::<Position>(0, wide(len), Table::Tokens)?;
         let input_start = (len - crate::tokens::index(input.len())).saturating_sub(1);
         let row = Position { close: super::NONE, suffix: 1 };
-        let mut positions = guard(CapVec::from_elem(row, wide(len)), alloc);
+        let mut positions = guard(CapVec::from_elem(row, wide(len), alloc), alloc);
         // Check the input first, even though the arguments precede it in the logical view.
         // Answers are validated in order too, but are never visible to the matcher.
         let mut invalid = None;
@@ -306,11 +306,11 @@ impl<'c, 'f> View<'c, 'f> {
             let mut storage = blaze_own::replace_linear(&mut self.window, guard(CapVec::new(), alloc));
             let window = &mut storage.0;
             window.clear();
-            window.reserve(wide(to - from) + Tokens::PAD);
+            window.reserve(wide(to - from) + Tokens::PAD, alloc);
             words_range(from, to, self.len(), |at| (self.kind(at), self.text(at), self.edition(at)),
-                |word| window.push(word), |_| {});
+                |word| window.push(word, alloc), |_| {});
             for _ in 0..Tokens::PAD {
-                window.push(Tokens::EOF_WORD);
+                window.push(Tokens::EOF_WORD, alloc);
             }
             self.window = storage;
         }
@@ -816,9 +816,9 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut text = guard(CapVec::<u8>::new(), alloc);
         {
-            text.0.extend_from_slice(b"pub(crate) ");
+            text.0.extend_from_slice(b"pub(crate) ", alloc);
             for _ in 0..40_000 {
-                text.0.extend_from_slice(b"x , ");
+                text.0.extend_from_slice(b"x , ", alloc);
             }
         }
         let text = crate::ok(core::str::from_utf8(&text.0));
@@ -891,17 +891,17 @@ mod tests {
             let mut words = guard(CapVec::<u32>::new(), alloc);
             let mut offsets = guard(CapVec::<u32>::new(), alloc);
             let (whole, word_at) = (&mut words.0, &mut offsets.0);
-            words_of(n, token, |word| whole.push(word), |at| word_at.push(at));
+            words_of(n, token, |word| whole.push(word, alloc), |at| word_at.push(at, alloc));
             assert_eq!(&word_at[..5], &[0, 0, 1, 2, 3], "only the joint quote shares its name's word");
             let mut windows = 0;
             for from in 0..n {
                 for to in from..=n {
                     let mut window = guard(CapVec::<u32>::new(), alloc);
                     let window = &mut window.0;
-                    words_range(from, to, n, token, |word| window.push(word), |_| {});
+                    words_range(from, to, n, token, |word| window.push(word, alloc), |_| {});
                     let mut expected = guard(CapVec::<u32>::new(), alloc);
                     let expected = &mut expected.0;
-                    expected.extend_from_slice(&whole[wide(word_at[wide(from)])..wide(word_at[wide(to)])]);
+                    expected.extend_from_slice(&whole[wide(word_at[wide(from)])..wide(word_at[wide(to)])], alloc);
                     if toks[wide(from)].0 != open {
                         if let Some(first) = window.first_mut() {
                             *first &= !parser::FRAGMENT;

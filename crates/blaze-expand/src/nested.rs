@@ -21,7 +21,7 @@ pub fn find_calls<'a>(
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, NestedCall>, StreamError> {
     {
-        let mut found = GuardedVec::empty();
+        let mut found = GuardedVec::empty(alloc);
         visit_calls(stream, |call| {
             found.try_reserve(1, crate::Table::Tokens)?;
             found.push(call);

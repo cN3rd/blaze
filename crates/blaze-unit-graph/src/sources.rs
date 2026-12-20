@@ -455,7 +455,7 @@ fn git_package<'a>(c: &mut Commit<'a>, view: &PackView<'_>, name: &str, version:
         }
     }
     if c.scan.is_none() {
-        let mut entries = Some({ scan(view, name, version) }?);
+        let mut entries = Some({ scan(view, name, version, alloc) }?);
         blaze_own::swap_linear(&mut c.scan, &mut entries);
     }
     let invalid_scan = || SourceError::Plan {
@@ -572,7 +572,7 @@ fn lay_out<'a>(view: &PackView<'_>, start: &str, package: &str, version: &Text<'
                     reader.manifest(path, text).map_err(refused)?;
                 }
                 Need::Listing(dir) => {
-                    let entries = { listing(view, dir) }
+                    let entries = { listing(view, dir, alloc) }
                         .map_err(|why| SourceError::Refused { package: own(package, alloc), version: own(version.as_str(), alloc), why })?;
                     reader.listing(dir, entries.as_ref().map(Scratch::as_slice));
                 }

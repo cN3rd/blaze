@@ -313,7 +313,7 @@ mod tests {
     fn git_loose(kind: GitKind, body: &[u8]) -> OwnVec<u8, Alloc<'static>> {
         let header = alloc::format!("{} {}\0", kind.name(), body.len());
         let mut raw = test_bytes(header.as_bytes());
-        { let alloc = blaze_own::testing::heap().alloc(); raw.extend_from_slice(body); }
+        { let alloc = blaze_own::testing::heap().alloc(); raw.extend_from_slice(body, alloc); }
         git_zlib(raw.as_slice())
     }
 
@@ -321,13 +321,13 @@ mod tests {
     fn git_pack_and_idx(objects: &[(GitKind, &[u8])], alloc: Alloc<'static>) -> (TestVec<u8>, TestVec<u8>)
 {
         let mut pack = test_bytes(b"PACK");
-        pack.extend_from_slice(&2u32.to_be_bytes());
-        pack.extend_from_slice(&u32::try_from(objects.len()).expect("count").to_be_bytes());
+        pack.extend_from_slice(&2u32.to_be_bytes(), alloc);
+        pack.extend_from_slice(&u32::try_from(objects.len()).expect("count").to_be_bytes(), alloc);
         let mut entries = test_vec();
         for (kind, bytes) in objects {
             let offset = u32::try_from(pack.len()).expect("offset");
             let oid = oid_of(*kind, bytes);
-            entries.push((oid, offset));
+            entries.push((oid, offset), alloc);
             let number: u8 = match kind {
                 GitKind::Commit => 1,
                 GitKind::Tree => 2,
@@ -338,36 +338,36 @@ mod tests {
             let mut byte = (number << 4) | u8::try_from(size & 15).expect("low4");
             size >>= 4;
             while size > 0 {
-                pack.push(byte | 0x80);
+                pack.push(byte | 0x80, alloc);
                 byte = u8::try_from(size & 0x7f).expect("low7");
                 size >>= 7;
             }
-            pack.push(byte);
+            pack.push(byte, alloc);
             let z = git_zlib(bytes);
-            pack.extend_from_slice(z.as_slice());
+            pack.extend_from_slice(z.as_slice(), alloc);
         }
         let pack_sha = blaze_sha1::digest(pack.as_slice());
-        pack.extend_from_slice(&pack_sha);
+        pack.extend_from_slice(&pack_sha, alloc);
 
         entries.sort_by(|a, b| a.0.0.cmp(&b.0.0));
         let mut idx = test_bytes(&[0xff, b't', b'O', b'c']);
-        idx.extend_from_slice(&2u32.to_be_bytes());
+        idx.extend_from_slice(&2u32.to_be_bytes(), alloc);
         for first in 0u8..=255 {
             let count = entries.iter().filter(|(oid, _)| oid.0[0] <= first).count();
-            idx.extend_from_slice(&u32::try_from(count).expect("fanout").to_be_bytes());
+            idx.extend_from_slice(&u32::try_from(count).expect("fanout").to_be_bytes(), alloc);
         }
         for (oid, _) in entries.iter() {
-            idx.extend_from_slice(&oid.0);
+            idx.extend_from_slice(&oid.0, alloc);
         }
         for _ in entries.iter() {
-            idx.extend_from_slice(&0u32.to_be_bytes());
+            idx.extend_from_slice(&0u32.to_be_bytes(), alloc);
         }
         for (_, offset) in entries.iter() {
-            idx.extend_from_slice(&offset.to_be_bytes());
+            idx.extend_from_slice(&offset.to_be_bytes(), alloc);
         }
-        idx.extend_from_slice(&pack_sha);
+        idx.extend_from_slice(&pack_sha, alloc);
         let idx_sha = blaze_sha1::digest(idx.as_slice());
-        idx.extend_from_slice(&idx_sha);
+        idx.extend_from_slice(&idx_sha, alloc);
         (pack, idx)
     }
 
@@ -404,16 +404,16 @@ mod tests {
         let mut out = test_vec();
         for (name, mode, oid) in entries.iter() {
             let header = alloc::format!("{mode:o} {name}\0");
-            out.extend_from_slice(header.as_bytes());
-            out.extend_from_slice(&oid.0);
+            out.extend_from_slice(header.as_bytes(), alloc);
+            out.extend_from_slice(&oid.0, alloc);
         }
         out
     }
 
     fn git_pkt(payload: &[u8], out: &mut TestVec<u8>, alloc: Alloc<'static>) {
         let len = alloc::format!("{:04x}", payload.len() + 4);
-        out.extend_from_slice(len.as_bytes());
-        out.extend_from_slice(payload);
+        out.extend_from_slice(len.as_bytes(), alloc);
+        out.extend_from_slice(payload, alloc);
     }
 
     fn git_answer_of(commit: Oid, pack: &[u8], alloc: Alloc<'static>) -> TestVec<u8> {
@@ -421,14 +421,14 @@ mod tests {
         git_pkt(b"shallow-info\n", &mut out, alloc);
         let shallow = alloc::format!("shallow {commit}\n");
         git_pkt(shallow.as_bytes(), &mut out, alloc);
-        out.extend_from_slice(b"0001");
+        out.extend_from_slice(b"0001", alloc);
         git_pkt(b"packfile\n", &mut out, alloc);
         for piece in pack.chunks(4096) {
             let mut line = test_bytes(&[1]);
-            line.extend_from_slice(piece);
+            line.extend_from_slice(piece, alloc);
             git_pkt(line.as_slice(), &mut out, alloc);
         }
-        out.extend_from_slice(b"0000");
+        out.extend_from_slice(b"0000", alloc);
         out
     }
 
@@ -535,17 +535,18 @@ mod tests {
         let lib = b"pub fn g() -> u32 { 7 }\n";
         let manifest = b"[package]\nname = \"g\"\nversion = \"0.1.0\"\n";
         let mut big_unreachable = test_vec();
-        big_unreachable.resize(256 * 1024, b'x');
+        big_unreachable.resize(256 * 1024, b'x', alloc);
         let lib_oid = oid_of(GitKind::Blob, lib);
         let manifest_oid = oid_of(GitKind::Blob, manifest);
-        let src_tree = git_tree_of(&mut [("lib.rs", 0o100644, lib_oid)]);
+        let src_tree = git_tree_of(&mut [("lib.rs", 0o100644, lib_oid)], alloc);
         let src_oid = oid_of(GitKind::Tree, src_tree.as_slice());
         let sub_oid = Oid([0x42; 20]);
         let root_tree = git_tree_of(&mut [
             ("Cargo.toml", 0o100644, manifest_oid),
             ("src", 0o40000, src_oid),
             ("sub", 0o160000, sub_oid),
-        ]);
+        ],
+        alloc);
         let root_oid = oid_of(GitKind::Tree, root_tree.as_slice());
         let commit_bytes = alloc::format!("tree {root_oid}\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\ninit\n");
         let commit = oid_of(GitKind::Commit, commit_bytes.as_bytes());

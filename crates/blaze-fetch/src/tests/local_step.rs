@@ -170,7 +170,7 @@ impl FetchIo for CargoIo<'_> {
         self.local.push(name.to_owned());
         match self.cache.get(&(name.to_owned(), version.to_owned())) {
             Some(bytes) => {
-                out.extend_from_slice(bytes);
+                out.extend_from_slice(bytes, alloc);
                 LocalArchive::Found
             }
             None => LocalArchive::Absent,

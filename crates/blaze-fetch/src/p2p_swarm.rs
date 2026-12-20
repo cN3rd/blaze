@@ -757,7 +757,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
             self.bitset_words
-                .try_reserve(words.len())
+                .try_reserve(words.len(), alloc)
                 .map_err(StreamExecError::allocation)?;
             self.register_peer_span(
                 id,
@@ -767,7 +767,7 @@ impl<'id> SwarmPeerScheduler<'id> {
                 AvailabilitySpan::Bitset { word_offset, word_len, chunk_count },
                 alloc,
             )?;
-            self.bitset_words.extend_from_slice(words);
+            self.bitset_words.extend_from_slice(words, alloc);
             Ok(())
         }
     }
@@ -793,7 +793,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
             self.bloom_blocks
-                .try_reserve(blocks.len())
+                .try_reserve(blocks.len(), alloc)
                 .map_err(StreamExecError::allocation)?;
             self.register_peer_span(
                 id,
@@ -803,7 +803,7 @@ impl<'id> SwarmPeerScheduler<'id> {
                 AvailabilitySpan::Bloom { block_offset, block_count },
                 alloc,
             )?;
-            self.bloom_blocks.extend_from_slice(blocks);
+            self.bloom_blocks.extend_from_slice(blocks, alloc);
             Ok(())
         }
     }
@@ -837,7 +837,7 @@ impl<'id> SwarmPeerScheduler<'id> {
             }
         }
         self.peers
-            .try_push(PeerEntry { id, is_lan, endpoint: ep, stats, availability })
+            .try_push(PeerEntry { id, is_lan, endpoint: ep, stats, availability }, alloc)
             .map_err(StreamExecError::push_refused)
     }
 
@@ -1989,7 +1989,7 @@ impl SpeculativeRaceCoordinator {
             return Err(RaceError::SourceLimitExceeded);
         }
         self.sources
-            .try_push(RaceSourceEntry { source_id, transport, stats })
+            .try_push(RaceSourceEntry { source_id, transport, stats }, alloc)
             .map_err(RaceError::push_refused)
     }
 
@@ -2039,7 +2039,8 @@ impl SpeculativeRaceCoordinator {
                 active_legs: 0,
                 verified: false,
                 winner_latency_us: None,
-            })
+            },
+            alloc)
             .map_err(RaceError::push_refused)?;
         self.stats.races_started = self.stats.races_started.saturating_add(1);
         let legs = match self.dispatch_race_legs(target_idx, spec.now_us, alloc) {
@@ -2268,7 +2269,7 @@ impl SpeculativeRaceCoordinator {
         {
             return Err(RaceError::AllocFailure);
         }
-        self.actions.try_reserve(additional).map_err(RaceError::allocation)
+        self.actions.try_reserve(additional, alloc).map_err(RaceError::allocation)
     }
 
     fn commit_winner(
@@ -2316,7 +2317,8 @@ impl SpeculativeRaceCoordinator {
                         .try_push(RaceAction::CancelInFlight {
                             source_id: other.source_id,
                             req_id: other.req_id,
-                        })
+                        },
+                        alloc)
                         .map_err(RaceError::push_refused)?;
                     self.stats.cancels_emitted = self.stats.cancels_emitted.saturating_add(1);
                 } else {
@@ -2332,7 +2334,8 @@ impl SpeculativeRaceCoordinator {
                 digest: target.digest,
                 kind: target.kind,
                 byte_len: target.byte_len,
-            })
+            },
+            alloc)
             .map_err(RaceError::push_refused)?;
         Ok(true)
     }
@@ -2394,7 +2397,7 @@ impl SpeculativeRaceCoordinator {
                     }
                 }
                 self.actions
-                    .try_push(RaceAction::BanTamperedSource { source_id: leg.source_id, reason })
+                    .try_push(RaceAction::BanTamperedSource { source_id: leg.source_id, reason }, alloc)
                     .map_err(RaceError::push_refused)?;
 
                 // Immediately cancel & prune ALL other outstanding legs on this banned peer.
@@ -2407,7 +2410,8 @@ impl SpeculativeRaceCoordinator {
                             .try_push(RaceAction::CancelInFlight {
                                 source_id: other.source_id,
                                 req_id: other.req_id,
-                            })
+                            },
+                            alloc)
                             .map_err(RaceError::push_refused)?;
                         self.stats.cancels_emitted = self.stats.cancels_emitted.saturating_add(1);
                     } else {
@@ -2459,7 +2463,7 @@ impl SpeculativeRaceCoordinator {
         }
         // Reserve both legs before publishing either. A failed start can then remove its target
         // without leaving a dispatched leg pointing into the removed slot.
-        self.in_flight.try_reserve(usize::from(legs)).map_err(RaceError::allocation)?;
+        self.in_flight.try_reserve(usize::from(legs), alloc).map_err(RaceError::allocation)?;
         self.reserve_actions(usize::from(legs), alloc)?;
         if let Some(lan_id) = best_lan {
             self.emit_leg(target_idx, lan_id, RaceTransport::LanIxtp01UdpFec, now_us, alloc)?;
@@ -2490,7 +2494,8 @@ impl SpeculativeRaceCoordinator {
                 req_id,
                 transport,
                 dispatched_us: now_us,
-            })
+            },
+            alloc)
             .map_err(RaceError::push_refused)?;
         // Dispatch reserves both queues and adds at most one leg per transport.
         state.active_legs = active_legs;
@@ -2504,7 +2509,8 @@ impl SpeculativeRaceCoordinator {
                 kind: target.kind,
                 byte_offset: target.byte_offset,
                 byte_len: target.byte_len,
-            })
+            },
+            alloc)
             .map_err(RaceError::push_refused)
     }
 
@@ -3401,7 +3407,7 @@ mod tests {
                                 ChunkSource::WanPeer(_) => 15_000,
                                 ChunkSource::OriginCdn => origin_rtt,
                             });
-                            ({ let alloc = grant; pending.try_push((source, chunk_id, arrival)) })
+                            ({ let alloc = grant; pending.try_push((source, chunk_id, arrival), alloc) })
                                 .map_err(|cause| Broke::Oracle(format!("push pending failed because {}", cause.why)))?;
                         }
                         StreamAction::CancelTransfer { source, chunk_id } => {
@@ -3470,7 +3476,7 @@ mod tests {
                                     ChunkSource::WanPeer(_) => 15_000,
                                     ChunkSource::OriginCdn => origin_rtt,
                                 });
-                                ({ let alloc = grant; pending.try_push((source, chunk_id, arrival)) })
+                                ({ let alloc = grant; pending.try_push((source, chunk_id, arrival), alloc) })
                                     .map_err(|cause| Broke::Oracle(format!("push stolen failed because {}", cause.why)))?;
                             }
                             StreamAction::StartSequentialStream { .. }
@@ -3567,7 +3573,7 @@ mod tests {
                                 ChunkSource::WanPeer(_) => 15_000,
                                 ChunkSource::OriginCdn => origin_rtt,
                             });
-                            ({ let alloc = grant; pending.try_push((source, chunk_id, arrival)) })
+                            ({ let alloc = grant; pending.try_push((source, chunk_id, arrival), alloc) })
                                 .map_err(|cause| Broke::Oracle(format!("push redispatch failed because {}", cause.why)))?;
                         }
                         StreamAction::StartSequentialStream { .. }
@@ -3864,7 +3870,7 @@ mod tests {
                             // Advance past DeadTransient backoff if both legs dropped simultaneously.
                             clock_us = clock_us.saturating_add(DEAD_BACKOFF_INITIAL_US);
                             let _ = coord
-                                .on_tick(clock_us)
+                                .on_tick(clock_us, alloc)
                                 .map_err(|cause| Broke::Oracle(format!("on_tick failed because {}", blaze_text::Shown(cause))))?;
                             let retry_acts = LinearGuard::new(
                                 coord.drain_actions(),

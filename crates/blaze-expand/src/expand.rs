@@ -559,14 +559,14 @@ mod edition_policy_tests {
             self.ran.set(true);
             let tokens = crate::ok(lex("Made", SITE.edition, alloc));
             {
-                let mut origins = GuardedVec::empty();
+                let mut origins = GuardedVec::empty(alloc);
                 origins.push(TokenOrigin::Made(Transparency::Transparent));
                 Ok(Produced {
                     tokens,
                     origins,
                     reads: Reads::new_in(alloc),
-                    diagnostics: GuardedVec::empty(),
-                    text: GuardedVec::empty(),
+                    diagnostics: GuardedVec::empty(alloc),
+                    text: GuardedVec::empty(alloc),
                 })
             }
         }

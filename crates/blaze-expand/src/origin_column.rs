@@ -280,7 +280,7 @@ pub fn text_origin(origin: TokenOrigin, input: InputIndex<'_>) -> TextOrigin {
 pub fn align_suffix<'a>(item: &TokenStream<'_>, written: &TokenStream<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, Option<u32>> {
     let (a, b) = (item.tokens(), written.tokens());
     let mut out = {
-        GuardedVec::new(guard(Vec::<Option<u32>>::from_elem(None, a.len()), alloc))
+        GuardedVec::new(guard(Vec::<Option<u32>>::from_elem(None, a.len(), alloc), alloc))
     };
     for ((slot, x), (j, y)) in out.iter_mut().zip(a).rev().zip(b.iter().enumerate().rev()) {
         if x.kind != y.kind || item.text_of(x) != written.text_of(y) {
@@ -359,7 +359,7 @@ impl Clone for OriginColumn<'_> {
     fn clone(&self) -> Self {
         let alloc = self.rows.1;
         {
-            Self { rows: guard(Vec::from_slice(self.rows()), alloc) }
+            Self { rows: guard(Vec::from_slice(self.rows(), alloc), alloc) }
         }
     }
 }
@@ -385,7 +385,7 @@ impl<'a> OriginColumn<'a> {
             return Err(ColumnError::Unsorted { row: place32(self.rows().len())?, start, end, previous_start, previous_end });
         }
         { let alloc = self.rows.1;
-            self.rows.0.push(OriginRow { start, end, origin, mark });
+            self.rows.0.push(OriginRow { start, end, origin, mark }, alloc);
         }
         Ok(())
     }
@@ -430,7 +430,7 @@ impl<'a> OriginColumn<'a> {
         let mut pending = LinearGuard::new(out, |bytes: &mut Vec<u8>| bytes.truncate(start));
         let output = alloc;
         { let alloc = self.rows.1;
-            self.write_in(|bytes| { let alloc = output; pending.extend_from_slice(bytes) }, alloc)?;
+            self.write_in(|bytes| { let alloc = output; pending.extend_from_slice(bytes, alloc) }, alloc)?;
         }
         let _ = LinearGuard::dismiss(pending);
         Ok(())
@@ -443,7 +443,7 @@ impl<'a> OriginColumn<'a> {
         let mut previous = None;
         for mark in self.rows().iter().filter_map(|row| row.mark.as_ref()) {
             if previous != Some(mark) {
-                marks.push(mark.to_bytes());
+                marks.push(mark.to_bytes(), alloc);
                 previous = Some(mark);
             }
         }
@@ -669,7 +669,7 @@ impl InputShape {
 pub fn input_places<'a>(input: &str, shape: InputShape, edition: Edition, alloc: Alloc<'a>) -> Result<GuardedVec<'a, (u32, u32)>, LexError> {
     {
         let mut places = guard(Vec::<(u32, u32)>::new(), alloc);
-        crate::tokens::lex_placed(input, shape, edition, alloc, Some(|n, place| places.0.resize(n, place)))?;
+        crate::tokens::lex_placed(input, shape, edition, alloc, Some(|n, place| places.0.resize(n, place, alloc)))?;
         Ok(GuardedVec::new(places))
     }
 }

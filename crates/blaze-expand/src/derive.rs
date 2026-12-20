@@ -170,7 +170,7 @@ pub fn derive_meta<'a>(
         let start = at;
         // A path: `::`? ident (`::` ident)*, its head possibly `$crate` (crate::attr_path).
         at = crate::attr_path::path_end(attr, start)?;
-        paths.0.push(index(start)..index(at));
+        paths.0.push(index(start)..index(at), alloc);
         for _ in outer..start {
             if tokens.get(at)?.kind != TokenKind::Close(Delim::Invisible) {
                 return None;

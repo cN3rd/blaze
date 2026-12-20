@@ -258,11 +258,11 @@ impl<'a> MacroDefinition<'a> {
             let count = helpers.size_hint().0;
             crate::limit::check_table::<Text>(0, count, Table::Text)?;
             let too_large = StreamError::TooLarge { table: Table::Text };
-            names.helpers.0.try_reserve(count).map_err(|_| too_large)?;
+            names.helpers.0.try_reserve(count, alloc).map_err(|_| too_large)?;
             for helper in helpers {
                 crate::limit::check_table::<Text>(names.helpers.0.len(), 1, Table::Text)?;
                 let range = push_text(&mut names.bytes.0, helper, Table::Text, alloc)?;
-                names.helpers.0.try_push(range).map_err(|_| too_large)?;
+                names.helpers.0.try_push(range, alloc).map_err(|_| too_large)?;
             }
             name
         };

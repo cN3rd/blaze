@@ -431,7 +431,7 @@ impl<'a> ItemAttrs<'a> {
             }
         }
         let alloc = self.item.allocator();
-        let mut uses = { GuardedVec::empty() };
+        let mut uses = { GuardedVec::empty(alloc) };
         let mut at = 0;
         while let Some(close) = outer_attr(&self.item, at)? {
             let attr = attr_copy(&self.item, at, close, meta_at(&self.item, at + 1, close))?;
@@ -673,17 +673,17 @@ fn derive_input<'a, E>(
         }
         // Each attribute contributes at most one edit, including owner removal.
         crate::limit::check_table::<Edit<'a>>(edits.len(), 1, Table::Tokens)?;
-        edits.try_reserve(1).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
+        edits.try_reserve(1, alloc).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
         // A derive by any path (libc writes `::core::prelude::v1::derive(..)`) goes.
         if derive_meta(item, index(meta.start)..index(meta.end), alloc).is_some() {
-            edits.push(Edit { cut: attr, with: None });
+            edits.push(Edit { cut: attr, with: None }, alloc);
             continue;
         }
         let owner_goes = match meta_name(item, &meta) {
             "cfg" => {
                 let holds = cfg_holds(item, at, meta, cfg_version, alloc, atom)?;
                 if holds {
-                    edits.push(Edit { cut: attr, with: None });
+                    edits.push(Edit { cut: attr, with: None }, alloc);
                 }
                 !holds
             }
@@ -714,7 +714,7 @@ fn derive_input<'a, E>(
                 }
                 if !removed {
                     metas.0.truncate(kept);
-                    edits.push(Edit { cut: attr, with: Some((copy, metas)) });
+                    edits.push(Edit { cut: attr, with: Some((copy, metas)) }, alloc);
                 }
                 removed
             }
@@ -732,7 +732,7 @@ fn derive_input<'a, E>(
             while matches!(edits.last(), Some(e) if e.cut.start >= cut.start) {
                 let _ = edits.pop();
             }
-            edits.push(Edit { cut, with: None });
+            edits.push(Edit { cut, with: None }, alloc);
             node = node.max(tree.past(owner));
         }
     }

@@ -299,11 +299,11 @@ struct Boundary {
 
 fn boundaries<'a>(tokens: &[Token], alloc: Alloc<'a>) -> Guarded<'a, Vec<Boundary>> {
     let count = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<Boundary>());
-    let mut storage = guard(Vec::<Boundary>::with_capacity(count + 1), alloc);
+    let mut storage = guard(Vec::<Boundary>::with_capacity(count + 1, alloc), alloc);
     let rows = &mut storage.0;
     let mut row = Boundary { depth: 0, parent: ROOT, opens: 0, closes: 0, visible: 0 };
     for (at, t) in tokens.iter().enumerate() {
-        rows.push(row);
+        rows.push(row, alloc);
         match t.kind {
             TokenKind::Open(Delim::Invisible) => {
                 row.depth += 1;
@@ -325,7 +325,7 @@ fn boundaries<'a>(tokens: &[Token], alloc: Alloc<'a>) -> Guarded<'a, Vec<Boundar
         }
     }
     row.visible = index(tokens.len());
-    rows.push(row);
+    rows.push(row, alloc);
     let mut next = row;
     for (at, (token, current)) in tokens.iter().zip(rows.iter_mut()).enumerate().rev() {
         match token.kind {
@@ -360,22 +360,22 @@ impl<'s, 'a> Words<'s, 'a> {
     /// Prepare a token stream for repeated syntax extent reads.
     pub fn new(stream: &'s TokenStream<'_>, alloc: Alloc<'a>) -> Words<'s, 'a> {
         {
-            Self::read(stream)
+            Self::read(stream, alloc)
         }
     }
 
     fn read(stream: &'s TokenStream<'_>, alloc: Alloc<'a>) -> Self {
         let tokens = stream.tokens();
         let capacity = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
-        let mut words = guard(Vec::<u32>::with_capacity(capacity + parser::Tokens::PAD), alloc);
-        let mut word_at = guard(Vec::<u32>::with_capacity(capacity + 1), alloc);
-        let count = emit_words(stream, |word| words.0.push(word), |at| word_at.0.push(at));
+        let mut words = guard(Vec::<u32>::with_capacity(capacity + parser::Tokens::PAD, alloc), alloc);
+        let mut word_at = guard(Vec::<u32>::with_capacity(capacity + 1, alloc), alloc);
+        let count = emit_words(stream, |word| words.0.push(word, alloc), |at| word_at.0.push(at, alloc));
         let mut first = guard(Vec::<u32>::new(), alloc);
         if count != tokens.len() {
-            first.0.reserve(count + 1);
+            first.0.reserve(count + 1, alloc);
             for (at, &word) in word_at.0.iter().enumerate() {
                 if first.0.len() == wide(word) {
-                    first.0.push(index(at));
+                    first.0.push(index(at), alloc);
                 }
             }
         }
@@ -465,7 +465,7 @@ impl<'s, 'a> Words<'s, 'a> {
         alloc: Alloc<'b>,
     ) -> Result<Guarded<'b, Vec<Range<usize>>>, ExtentError> {
         let mut out = guard(Vec::<Range<usize>>::new(), alloc);
-        self.visit_list(prefix, range, |piece, _| { out.0.push(piece) })?;
+        self.visit_list(prefix, range, |piece, _| { out.0.push(piece, alloc) }, alloc)?;
         Ok(out)
     }
 
@@ -496,8 +496,8 @@ impl<'s, 'a> Words<'s, 'a> {
                     break prefix.entry().parse(parser::Tokens::new(suffix, true));
                 }
                 window.0.clear();
-                window.0.extend_from_slice(suffix.get(..size).ok_or(refused)?);
-                window.0.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD]);
+                window.0.extend_from_slice(suffix.get(..size).ok_or(refused)?, alloc);
+                window.0.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD], alloc);
                 let parsed = prefix.entry().parse(parser::Tokens::new(&window.0, true));
                 if crate::rules::consumed(&parsed) + crate::rules::LOOKAHEAD <= size {
                     break parsed;
@@ -551,7 +551,7 @@ impl<'s, 'a> Words<'s, 'a> {
         // Word ranges first; tokens once the parse is whole.
         fn leaf(nodes: &mut Vec<Node>, parent: u32, kind: SyntaxKind, word: usize, n: usize, alloc: Alloc<'_>) {
             let past = index(nodes.len() + 1);
-            nodes.push(Node { kind, start: index(word), end: index(word + n), parent, past, leaf: true });
+            nodes.push(Node { kind, start: index(word), end: index(word + n), parent, past, leaf: true }, alloc);
         }
         for step in output.iter() {
             // Nodes include nonterminals, so the stream's u32 bound alone does
@@ -562,8 +562,8 @@ impl<'s, 'a> Words<'s, 'a> {
             match step {
                 Step::Enter { kind } => {
                     let parent = open.last().copied().unwrap_or(ROOT);
-                    open.push(index(nodes.len()));
-                    nodes.push(Node { kind, start: index(word), end: index(word), parent, past: 0, leaf: false });
+                    open.push(index(nodes.len()), alloc);
+                    nodes.push(Node { kind, start: index(word), end: index(word), parent, past: 0, leaf: false }, alloc);
                 }
                 Step::Exit => {
                     let Some(node) = open.pop() else {
@@ -577,12 +577,12 @@ impl<'s, 'a> Words<'s, 'a> {
                 }
                 Step::Token { kind, n_input_tokens } => {
                     let parent = open.last().copied().unwrap_or(ROOT);
-                    leaf(nodes, parent, kind, word, usize::from(n_input_tokens));
+                    leaf(nodes, parent, kind, word, usize::from(n_input_tokens), alloc);
                     word += usize::from(n_input_tokens);
                 }
                 Step::FloatSplit { ends_in_dot } => {
                     let parent = open.last().copied().unwrap_or(ROOT);
-                    leaf(nodes, parent, SyntaxKind::FLOAT_NUMBER, word, 1);
+                    leaf(nodes, parent, SyntaxKind::FLOAT_NUMBER, word, 1, alloc);
                     word += 1;
                     // `parser::Output` tombstones one `Event::Finish` after `FloatSplitHack` and
                     // expects the consumer to close the open `FIELD_EXPR` node(s) (1 when

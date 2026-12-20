@@ -21,7 +21,7 @@ pub struct SerialPar;
 
 impl BatchPar for SerialPar {
     fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>, alloc: Alloc<'_>) {
-        out.extend_from_iter((0..n).map(f));
+        out.extend_from_iter((0..n).map(f), alloc);
     }
 }
 
@@ -57,11 +57,12 @@ pub fn expand_batch_prepared_with_plant<'a, C: ExpandCx + Sync, P: BatchPar, A: 
     plant: BatchPlant,
     alloc: Alloc<'a>,
 ) -> BatchResults<'a> {
-    let mut out = guard(Vec::<Result<Expanded<'a>, ExpandError>>::with_capacity(calls.len().min(4096)), alloc);
+    let mut out = guard(Vec::<Result<Expanded<'a>, ExpandError>>::with_capacity(calls.len().min(4096), alloc), alloc);
     par.map(calls.len(), |index| {
         let call = calls.get(index).ok_or(crate::StreamError::TooLarge { table: crate::error::Table::Tokens })?;
         expand_prepared(call.prepared, call.call, cx, item_alloc(index))
-    }, &mut out.0);
+    }, &mut out.0,
+    alloc);
     if plant == BatchPlant::ReverseOutput {
         out.0.reverse();
     }
@@ -98,10 +99,10 @@ mod tests {
 
     impl BatchPar for Shuffled<'_> {
         fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>, alloc: Alloc<'_>) {
-            let mut order = guard(Vec::<usize>::with_capacity(n), alloc);
-            order.0.extend_from_iter(0..n);
-            let mut slots = guard(Vec::<Option<T>>::with_capacity(n), alloc);
-            slots.0.extend_from_iter((0..n).map(|_| None));
+            let mut order = guard(Vec::<usize>::with_capacity(n, alloc), alloc);
+            order.0.extend_from_iter(0..n, alloc);
+            let mut slots = guard(Vec::<Option<T>>::with_capacity(n, alloc), alloc);
+            slots.0.extend_from_iter((0..n).map(|_| None), alloc);
             for remaining in (1..=n).rev() {
                 let bound = crate::ok(u64::try_from(remaining));
                 let selected = crate::ok(usize::try_from(self.0.below(bound, "next worker index")));
@@ -110,7 +111,7 @@ mod tests {
                 slots.0[index] = Some(f(index));
             }
             for slot in slots.0.iter_mut() {
-                out.push(crate::some(blaze_own::take_option(slot)));
+                out.push(crate::some(blaze_own::take_option(slot)), alloc);
             }
         }
     }

@@ -541,25 +541,25 @@ struct Buffers<'a> {
 impl Drop for Buffers<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.states.clear_and_free();
-            self.outcomes.clear_and_free();
-            self.crate_origins.clear_and_free();
-            self.unauthorized.clear_and_free();
-            self.tried.clear_and_free();
-            self.wan_deferred.clear_and_free();
-            self.asked.clear_and_free();
-            self.peer_asked.clear_and_free();
-            self.probes.clear_and_free();
-            self.banned_peers.clear_and_free();
-            self.probe_units.clear_and_free();
-            blaze_own::replace_linear(&mut self.lookups, VecDeque::new()).free();
-            blaze_own::replace_linear(&mut self.locals, VecDeque::new()).free();
-            blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free();
-            blaze_own::replace_linear(&mut self.peer_ready, VecDeque::new()).free();
-            blaze_own::replace_linear(&mut self.unprobed, VecDeque::new()).free();
-            blaze_own::replace_linear(&mut self.cancels, VecDeque::new()).free();
-            blaze_own::replace_linear(&mut self.puts, VecDeque::new()).free();
-            blaze_own::replace_linear(&mut self.reserves, VecDeque::new()).free();
+            self.states.clear_and_free(alloc);
+            self.outcomes.clear_and_free(alloc);
+            self.crate_origins.clear_and_free(alloc);
+            self.unauthorized.clear_and_free(alloc);
+            self.tried.clear_and_free(alloc);
+            self.wan_deferred.clear_and_free(alloc);
+            self.asked.clear_and_free(alloc);
+            self.peer_asked.clear_and_free(alloc);
+            self.probes.clear_and_free(alloc);
+            self.banned_peers.clear_and_free(alloc);
+            self.probe_units.clear_and_free(alloc);
+            blaze_own::replace_linear(&mut self.lookups, VecDeque::new()).free(alloc);
+            blaze_own::replace_linear(&mut self.locals, VecDeque::new()).free(alloc);
+            blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free(alloc);
+            blaze_own::replace_linear(&mut self.peer_ready, VecDeque::new()).free(alloc);
+            blaze_own::replace_linear(&mut self.unprobed, VecDeque::new()).free(alloc);
+            blaze_own::replace_linear(&mut self.cancels, VecDeque::new()).free(alloc);
+            blaze_own::replace_linear(&mut self.puts, VecDeque::new()).free(alloc);
+            blaze_own::replace_linear(&mut self.reserves, VecDeque::new()).free(alloc);
         }
     }
 }
@@ -628,12 +628,12 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             in_flight_peak: 0,
         };
         {
-            machine.buffers.states.reserve(initial);
-            machine.buffers.outcomes.reserve(initial);
-            machine.buffers.crate_origins.reserve(initial);
-            machine.buffers.unauthorized.reserve(initial);
-            machine.buffers.tried.reserve(initial);
-            machine.buffers.wan_deferred.reserve(initial);
+            machine.buffers.states.reserve(initial, alloc);
+            machine.buffers.outcomes.reserve(initial, alloc);
+            machine.buffers.crate_origins.reserve(initial, alloc);
+            machine.buffers.unauthorized.reserve(initial, alloc);
+            machine.buffers.tried.reserve(initial, alloc);
+            machine.buffers.wan_deferred.reserve(initial, alloc);
             for _ in units {
                 machine.buffers.states.push(State {
                     phase: Phase::Idle,
@@ -645,12 +645,13 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     pending_peer: None,
                     token_sent: false,
                     peer: None,
-                });
-                machine.buffers.outcomes.push(Outcome::Pending);
-                machine.buffers.crate_origins.push(None);
-                machine.buffers.unauthorized.push(None);
-                machine.buffers.tried.push(None);
-                machine.buffers.wan_deferred.push(None);
+                },
+                alloc);
+                machine.buffers.outcomes.push(Outcome::Pending, alloc);
+                machine.buffers.crate_origins.push(None, alloc);
+                machine.buffers.unauthorized.push(None, alloc);
+                machine.buffers.tried.push(None, alloc);
+                machine.buffers.wan_deferred.push(None, alloc);
             }
         }
         machine
@@ -803,14 +804,14 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             }
             if let Some(&Unit::Crate { sha256, .. }) = self.units.get(idx) {
                 if hashes.try_push(sha256).is_err() { break; }
-                { let alloc = self.buffers.alloc; self.buffers.probe_units.push(unit); }
+                { let alloc = self.buffers.alloc; self.buffers.probe_units.push(unit, alloc); }
             }
         }
         if hashes.is_empty() {
             return None;
         }
         // Batches are append-only and each consumes at least one distinct u32 unit.
-        { let alloc = self.buffers.alloc; self.buffers.probes.push(first..self.buffers.probe_units.len()); }
+        { let alloc = self.buffers.alloc; self.buffers.probes.push(first..self.buffers.probe_units.len(), alloc); }
         let nonce = self.buffers.probes.len().widen_to::<u64>();
         Some(Effect::PeerProbe { nonce, hashes })
     }
@@ -857,7 +858,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             let seq = st.seq;
             st.peer = Some(PeerFlight { seq, peer: pending.peer, most, deadline });
             self.hold(most);
-            { let alloc = self.buffers.alloc; self.buffers.peer_asked.push(unit); }
+            { let alloc = self.buffers.alloc; self.buffers.peer_asked.push(unit, alloc); }
             return Some(Effect::Http {
                 ask: Ask { unit, seq },
                 method: Method::Get,
@@ -924,7 +925,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     most: 0,
                     active_transfers: has.active_transfers,
                 });
-                { let alloc = self.buffers.alloc; self.buffers.peer_ready.push_back(unit); }
+                { let alloc = self.buffers.alloc; self.buffers.peer_ready.push_back(unit, alloc); }
             }
         }
     }
@@ -946,7 +947,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     fn ban_peer(&mut self, ip: IpAddr) {
         if !self.is_peer_banned(ip) {
-            { let alloc = self.buffers.alloc; self.buffers.banned_peers.push(ip); }
+            { let alloc = self.buffers.alloc; self.buffers.banned_peers.push(ip, alloc); }
         }
         // A resized peer request can be the only remaining work for a unit.
         // Settle its deferred failure even if no further HTTP slot opens.
@@ -959,7 +960,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     state.pending_peer = None;
                     self.finish_peer_failure(unit);
                 } else {
-                    { let alloc = self.buffers.alloc; self.buffers.peer_ready.push_back(unit); }
+                    { let alloc = self.buffers.alloc; self.buffers.peer_ready.push_back(unit, alloc); }
                 }
             }
         }
@@ -973,7 +974,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             if let Some(pf) = flight {
                 self.buffers.peer_asked.remove_swap(at);
                 self.in_flight -= pf.most;
-                { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }); }
+                { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }, alloc); }
                 self.finish_peer_failure(unit);
             } else {
                 at += 1;
@@ -988,7 +989,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         if let Some(pf) = state.peer.take() {
             self.buffers.peer_asked.retain_mut(|u| *u != unit);
             self.in_flight -= pf.most;
-            { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }); }
+            { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }, alloc); }
         }
     }
 
@@ -1050,7 +1051,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     fn queue_record(&mut self, unit: u32, record: Vec<u8, Alloc<'a>>, made: Made) {
         if self.hold_for(unit, record.len().widen_to::<u64>(), Phase::PutQueued).is_some() {
-            { let alloc = self.buffers.alloc; self.buffers.puts.push_back((unit, made, record)); }
+            { let alloc = self.buffers.alloc; self.buffers.puts.push_back((unit, made, record), alloc); }
         }
     }
 
@@ -1073,7 +1074,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         match self.buffers.states.get_mut(unit.widen_to::<usize>()) {
             Some(state) if state.phase == Phase::Idle => {
                 state.phase = Phase::Wanted;
-                { let alloc = self.buffers.alloc; self.buffers.lookups.push_back(unit); }
+                { let alloc = self.buffers.alloc; self.buffers.lookups.push_back(unit, alloc); }
                 self.left += 1;
                 true
             }
@@ -1097,7 +1098,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             // The order's second place before the network: this machine's archives.
             Unit::Crate { .. } => {
                 state.phase = Phase::LocalQueued;
-                { let alloc = self.buffers.alloc; self.buffers.locals.push_back(unit); }
+                { let alloc = self.buffers.alloc; self.buffers.locals.push_back(unit, alloc); }
             }
             Unit::Git { .. } => {
                 if self.limits.in_flight_most == 0 {
@@ -1105,7 +1106,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     return;
                 }
                 state.phase = Phase::Ready(Step::Advert);
-                { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit); }
+                { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit, alloc); }
             }
         }
     }
@@ -1219,11 +1220,11 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             return;
         }
         if self.limits.peer_race {
-            { let alloc = self.buffers.alloc; self.buffers.unprobed.push_back(unit); }
+            { let alloc = self.buffers.alloc; self.buffers.unprobed.push_back(unit, alloc); }
         }
         let Some(state) = self.buffers.states.get_mut(unit.widen_to::<usize>()) else { return };
         state.phase = Phase::Ready(Step::Crate);
-        { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit); }
+        { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit, alloc); }
     }
 
     /// What the local step gave `unit` when it adopted nothing, as one try of the finding that
@@ -1288,7 +1289,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 let Some(state) = self.buffers.states.get_mut(idx) else { return };
                 state.most = most;
                 state.phase = Phase::Ready(step);
-                { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit); }
+                { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit, alloc); }
             }
             // One try (D172): every other failure, the network's or the server's, is the unit's
             // outcome now, never a backoff and a second ask.
@@ -1349,7 +1350,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                         let wan_most = st.most;
                         self.buffers.asked.retain_mut(|u| *u != unit);
                         self.in_flight -= wan_most;
-                        { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: wan_seq }); }
+                        { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: wan_seq }, alloc); }
                     }
                     Phase::Ready(Step::Crate) | Phase::WaitingPeer => {}
                     Phase::Idle | Phase::Wanted | Phase::Looking | Phase::LocalQueued | Phase::Local
@@ -1389,7 +1390,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                         most: said,
                         active_transfers: 0,
                     });
-                    { let alloc = self.buffers.alloc; self.buffers.peer_ready.push_back(unit); }
+                    { let alloc = self.buffers.alloc; self.buffers.peer_ready.push_back(unit, alloc); }
                 }
                 self.finish_peer_failure(unit);
             }
@@ -1491,7 +1492,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 }
                 self.buffers.asked.remove_swap(at);
                 self.in_flight -= state.most;
-                { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq }); }
+                { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq }, alloc); }
                 self.wan_fail_or_wait(unit, Why::Net { failure: NetFailure::Timeout });
             } else {
                 at += 1;
@@ -1507,7 +1508,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             if let Some(pf) = expired {
                 self.buffers.peer_asked.remove_swap(pat);
                 self.in_flight -= pf.most;
-                { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }); }
+                { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }, alloc); }
                 self.finish_peer_failure(unit);
             } else {
                 pat += 1;
@@ -1584,7 +1585,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             state.phase = Phase::Asked { step, seq: state.seq, deadline };
             ask = Ask { unit, seq: state.seq };
         }
-        { let alloc = self.buffers.alloc; self.buffers.asked.push(unit); }
+        { let alloc = self.buffers.alloc; self.buffers.asked.push(unit, alloc); }
         Ok(Effect::Http {
             ask,
             method,
@@ -1619,7 +1620,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     let Some(state) = self.buffers.states.get_mut(unit.widen_to::<usize>()) else { return };
                     state.most = 0;
                     state.phase = Phase::Ready(Step::GitFetch);
-                    { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit); }
+                    { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit, alloc); }
                 }
                 Err(why) => self.fail(unit, Why::Git(why)),
             },
@@ -1643,7 +1644,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         let Some(source) = self.units.get(unit.widen_to::<usize>()) else { return };
         let key = source.key();
         if self.hold_for(unit, body, Phase::ReserveQueued).is_some() {
-            { let alloc = self.buffers.alloc; self.buffers.reserves.push_back((unit, key, room)); }
+            { let alloc = self.buffers.alloc; self.buffers.reserves.push_back((unit, key, room), alloc); }
         }
     }
 

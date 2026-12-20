@@ -335,15 +335,15 @@ pub struct Index<'a> {
 impl Drop for Index<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.files.clear_and_free();
-            self.asks.clear_and_free();
-            self.ask_files.clear_and_free();
-            blaze_own::replace_linear(&mut self.reads, VecDeque::new()).free();
-            blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free();
+            self.files.clear_and_free(alloc);
+            self.asks.clear_and_free(alloc);
+            self.ask_files.clear_and_free(alloc);
+            blaze_own::replace_linear(&mut self.reads, VecDeque::new()).free(alloc);
+            blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free(alloc);
             while let Some((_, record)) = self.writes.pop_front() {
-                record.free();
+                record.free(alloc);
             }
-            blaze_own::replace_linear(&mut self.writes, VecDeque::new()).free();
+            blaze_own::replace_linear(&mut self.writes, VecDeque::new()).free(alloc);
         }
     }
 }
@@ -407,8 +407,8 @@ impl<'a> Index<'a> {
             alloc,
         };
         {
-            index.asks.try_reserve_exact(asks.len()).map_err(Refused::Alloc)?;
-            index.ask_files.try_reserve_exact(asks.len()).map_err(Refused::Alloc)?;
+            index.asks.try_reserve_exact(asks.len(), alloc).map_err(Refused::Alloc)?;
+            index.ask_files.try_reserve_exact(asks.len(), alloc).map_err(Refused::Alloc)?;
         }
         // The lower-case spelling is the final path component and determines the prefix.
         let mut by_spelling: BTreeMap<String<Alloc<'a>>, u32, Alloc<'a>> = BTreeMap::new_in(alloc);
@@ -456,9 +456,9 @@ impl<'a> Index<'a> {
                     }
                 };
                 // Different combos differ at a separator, so a single ask never repeats a file.
-                ({ index.ask_files.try_push(file) }).map_err(|error| Refused::Alloc(error.why))?;
+                ({ index.ask_files.try_push(file, alloc) }).map_err(|error| Refused::Alloc(error.why))?;
             }
-            { index.asks.push((first, spellings)); }
+            { index.asks.push((first, spellings), alloc); }
         }
         Ok(index)
     }
@@ -480,8 +480,9 @@ impl<'a> Index<'a> {
                 phase: Phase::ReadQueued,
                 seq: 0,
                 end: FileEnd::Pending,
-            }).map_err(|error| Refused::Alloc(error.why))?;
-            self.reads.try_push_back(at).map_err(|error| Refused::Alloc(error.why))?;
+            },
+            alloc).map_err(|error| Refused::Alloc(error.why))?;
+            self.reads.try_push_back(at, alloc).map_err(|error| Refused::Alloc(error.why))?;
         }
         self.reads_left += 1;
         self.left += 1;
@@ -565,7 +566,7 @@ impl<'a> Index<'a> {
             self.fail(file, IndexWhy::Net { failure: NetFailure::Refused });
             return;
         }
-        let queued = { let alloc = self.alloc; self.ready.try_push_back(file) };
+        let queued = { let alloc = self.alloc; self.ready.try_push_back(file, alloc) };
         if let Err(error) = queued {
             self.fail_alloc(file, error.why);
         }
@@ -645,7 +646,7 @@ impl<'a> Index<'a> {
                 match line::parse_in(spelling, bytes, validator, self.file_limits, self.alloc) {
                     Ok(record) => {
                         let entry = (file, LinearGuard::dismiss(record));
-                        let queued = { let alloc = self.alloc; self.writes.try_push_back(entry) };
+                        let queued = { let alloc = self.alloc; self.writes.try_push_back(entry, alloc) };
                         match queued {
                             Ok(()) => state.phase = Phase::WriteQueued,
                             Err(error) => {

@@ -162,7 +162,7 @@ fn memo_ctx(
     if memo.is_empty() {
         let ctx = out.ctx_for(origin)?;
         {
-            memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() })
+            memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() }, alloc)
                 .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
         }
         return Ok(ctx);
@@ -187,7 +187,7 @@ fn memo_ctx(
     scratch.last = memo.len();
     {
         crate::limit::check_table::<Memo>(memo.len(), 1, Table::Contexts)?;
-        memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() })
+        memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() }, alloc)
             .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
     }
     *cell = index(memo.len());
@@ -498,7 +498,7 @@ pub(crate) fn transcribe<'f, B: Copying>(
                     }
                     let alloc = scratch.stack.1;
                     let value = {
-                        count(bindings, binding, depth, &mut engine.budget)?
+                        count(bindings, binding, depth, &mut engine.budget, alloc)?
                     };
                     if let Err(error) = integer(scratch, out, value) {
                         return Ok(Err(error));

@@ -543,7 +543,7 @@ fn closes_in<'f>(
     alloc: Alloc<'f>,
 ) -> Result<Guarded<'f, CapVec<u32>>, ExpandError> {
     check_def_len(source, stream.len())?;
-    let mut close = guard(CapVec::from_elem(NONE, stream.len()), alloc);
+    let mut close = guard(CapVec::from_elem(NONE, stream.len(), alloc), alloc);
     let mut invalid = None;
     let unbalanced = stream.check_groups(|start, end| match close.0.get_mut(wide(start)) {
         Some(slot) => *slot = end,
@@ -810,7 +810,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         let at = self.scratch.0.len();
         let close = DefTok(inner.end | inner.src.base);
         { let alloc = self.scratch.1;
-            self.scratch.0.push(Op::Group { delim: Delim::Paren, open, close, end: 0 });
+            self.scratch.0.push(Op::Group { delim: Delim::Paren, open, close, end: 0 }, alloc);
         }
         self.pattern(inner, depth + 1)?;
         let end = crate::tokens::index(self.scratch.0.len());
@@ -825,19 +825,19 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         self.declarations.0.clear();
         self.binder_slots.0.clear();
         { let alloc = self.program.columns.1;
-            self.flatten()?;
+            self.flatten(alloc)?;
         }
         let binders = crate::tokens::index(self.declarations.0.len());
         self.program.binder_count += binders;
         { let alloc = self.program.columns.1;
-            self.program.columns.0.locs.push(Loc::Eof);
+            self.program.columns.0.locs.push(Loc::Eof, alloc);
         }
         let first = self.first(locs)?;
         let ops = crate::tokens::index(self.program.ops.len());
         self.template(rhs, 0)?;
         let ops_end = crate::tokens::index(self.program.ops.len());
         { let alloc = self.program.columns.1;
-            self.program.columns.0.arms.push(Arm { style, locs, ops, ops_end, binders, names, first });
+            self.program.columns.0.arms.push(Arm { style, locs, ops, ops_end, binders, names, first }, alloc);
         }
         Ok(())
     }
@@ -860,7 +860,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         if *slot != 0 {
             return Err(Stop::Def(DefError::Message("duplicate matcher binding")));
         }
-        rows.push((name, hash));
+        rows.push((name, hash), alloc);
         *slot = crate::tokens::index(rows.len());
         slot.checked_sub(1).ok_or(Stop::Def(INVALID_RULE))
     }
@@ -884,7 +884,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         let stack = &mut storage.0;
         let mut repetitions = 0usize;
         { let alloc = Alloc::of(self.frame);
-            stack.push(FlatFrame { at: 0, to: self.scratch.0.len(), close: None });
+            stack.push(FlatFrame { at: 0, to: self.scratch.0.len(), close: None }, alloc);
         }
         while let Some(top) = stack.last_mut() {
             if top.at >= top.to {
@@ -892,12 +892,12 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                 match done.close {
                     Some(Close::Group(delim)) => {
                         if delim != Delim::Invisible {
-                            self.program.columns.0.locs.push(Loc::Close(delim));
+                            self.program.columns.0.locs.push(Loc::Close(delim), alloc);
                         }
                     }
                     Some(Close::Repeat { rep, body }) => {
                         repetitions -= 1;
-                        self.program.columns.0.locs.push(Loc::RepEnd(rep));
+                        self.program.columns.0.locs.push(Loc::RepEnd(rep), alloc);
                         let after = crate::tokens::index(self.program.locs.len());
                         let vars_end = crate::tokens::index(self.program.rep_vars.len());
                         let rep = self.program.columns.0.reps.get_mut(wide(rep)).ok_or(INVALID_RULE)?;
@@ -916,49 +916,50 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                         TokenKind::Literal { .. } => Loc::Literal(tok),
                         TokenKind::Ident { .. } | TokenKind::Open(_) | TokenKind::Close(_)
                         | TokenKind::Punct { .. } => Loc::Ident(tok),
-                    });
+                    },
+                    alloc);
                     top.at = at + 1;
                 }
                 Op::Crate(tok) => {
-                    self.program.columns.0.locs.push(Loc::Crate(tok));
+                    self.program.columns.0.locs.push(Loc::Crate(tok), alloc);
                     top.at = at + 1;
                 }
                 Op::Puncts { at: tok, len } => {
-                    self.program.columns.0.locs.push(Loc::Punct { at: tok, len });
+                    self.program.columns.0.locs.push(Loc::Punct { at: tok, len }, alloc);
                     top.at = at + 1;
                 }
                 Op::Var { kind, name, spec, .. } => {
                     let binder = { let alloc = Alloc::of(self.frame);
-                        self.declare(name)?
+                        self.declare(name, alloc)?
                     };
                     // Nested repetitions share slices of one declaration-order list.
                     if repetitions != 0 {
-                        self.program.columns.0.rep_vars.push(binder);
+                        self.program.columns.0.rep_vars.push(binder, alloc);
                     }
-                    self.program.columns.0.locs.push(Loc::Var { binder, kind, name, spec });
+                    self.program.columns.0.locs.push(Loc::Var { binder, kind, name, spec }, alloc);
                     top.at = at + 1;
                 }
                 Op::Group { delim, end, .. } => {
-                    self.program.columns.0.locs.push(Loc::Subtree(delim));
+                    self.program.columns.0.locs.push(Loc::Subtree(delim), alloc);
                     let visible = delim != Delim::Invisible;
                     if visible {
-                        self.program.columns.0.locs.push(Loc::Open(delim));
+                        self.program.columns.0.locs.push(Loc::Open(delim), alloc);
                     }
                     top.at = wide(end);
                     { let alloc = Alloc::of(self.frame);
-                        stack.push(FlatFrame { at: at + 1, to: wide(end), close: Some(Close::Group(delim)) });
+                        stack.push(FlatFrame { at: at + 1, to: wide(end), close: Some(Close::Group(delim)) }, alloc);
                     }
                 }
                 Op::Repeat { end, sep, kind } => {
                     let rep = crate::tokens::index(self.program.reps.len());
                     let vars = crate::tokens::index(self.program.rep_vars.len());
                     repetitions += 1;
-                    self.program.columns.0.reps.push(Rep { body: 0, after: 0, vars, vars_len: 0, sep, kind });
-                    self.program.columns.0.locs.push(Loc::RepStart(rep));
+                    self.program.columns.0.reps.push(Rep { body: 0, after: 0, vars, vars_len: 0, sep, kind }, alloc);
+                    self.program.columns.0.locs.push(Loc::RepStart(rep), alloc);
                     let body = crate::tokens::index(self.program.locs.len());
                     top.at = wide(end);
                     { let alloc = Alloc::of(self.frame);
-                        stack.push(FlatFrame { at: at + 1, to: wide(end), close: Some(Close::Repeat { rep, body }) });
+                        stack.push(FlatFrame { at: at + 1, to: wide(end), close: Some(Close::Repeat { rep, body }) }, alloc);
                     }
                 }
                 Op::Ignore { .. }
@@ -1073,7 +1074,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                     if depth + self.open.0.len() + 1 > DEPTH_BOUND {
                         return Err(Stop::Deep);
                     }
-                    self.open.0.push((c, at));
+                    self.open.0.push((c, at), alloc);
                     c = inner;
                 }
             }
@@ -1115,13 +1116,13 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         match mode {
             Mode::Pattern => {
                 { let alloc = self.scratch.1;
-                    self.scratch.0.push(op);
+                    self.scratch.0.push(op, alloc);
                 }
                 self.scratch.0.len() - 1
             }
             Mode::Template => {
                 { let alloc = self.program.columns.1;
-                    self.program.columns.0.ops.push(op);
+                    self.program.columns.0.ops.push(op, alloc);
                 }
                 self.program.ops.len() - 1
             }
@@ -1257,7 +1258,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
             Ok(RepKind::ZeroOrOne) | Err(_) => Err(DefError::InvalidRepeat.into()),
             Ok(kind) => {
                 { let alloc = self.program.columns.1;
-                    self.program.columns.0.seps.push(sep);
+                    self.program.columns.0.seps.push(sep, alloc);
                 }
                 Ok((crate::tokens::index(self.program.seps.len() - 1), kind))
             }
@@ -1343,7 +1344,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                         }
                     };
                     { let alloc = self.program.columns.1;
-                        self.program.columns.0.concat.push(elem);
+                        self.program.columns.0.concat.push(elem, alloc);
                     }
                     // astlog-ignore: expand-hand-extent (the macro language: `${concat(a, $b)}`)
                     if !args.is_empty() && !self.expect_char(&mut args, &[',']) {
@@ -1540,7 +1541,7 @@ pub(crate) enum Bound {
 #[inline]
 fn push_match<T: Copy>(rows: &mut CapVec<T>, row: T, alloc: Alloc<'_>) -> Result<(), Bound> {
     crate::limit::check_table::<T>(rows.len(), 1, Table::Tokens).map_err(Bound::Stream)?;
-    rows.try_push(row).map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))
+    rows.try_push(row, alloc).map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))
 }
 
 /// Counts the steps of one call.
@@ -1781,7 +1782,7 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
             let wrote = out.exp.tokens.clone_in(Alloc::of(self.frame));
             let alloc = Alloc::of(self.frame);
             let origins = {
-                guard(CapVec::from_slice(&out.exp.origins), alloc)
+                guard(CapVec::from_slice(&out.exp.origins, alloc), alloc)
             };
             let origins = &origins.0;
             tx.truncate(out, start);
@@ -1815,7 +1816,7 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
         self.budget.charge(u64::try_from(text.len()).unwrap_or(u64::MAX))?;
         let start = crate::tokens::index(self.parser_texts.0.len());
         { let alloc = self.parser_texts.1;
-            self.parser_texts.0.try_extend_from_slice(text.as_bytes())
+            self.parser_texts.0.try_extend_from_slice(text.as_bytes(), alloc)
                 .map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Text }))?;
         }
         Ok(Msg::Parser { start, len: crate::tokens::index(text.len()) })

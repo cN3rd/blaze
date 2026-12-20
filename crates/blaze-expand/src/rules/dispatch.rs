@@ -108,15 +108,15 @@ impl<'a> Index<'a> {
         let more_heads = size.saturating_sub(self.heads.0.len());
         let more_links = arms.len().saturating_sub(self.links.0.len());
         { let alloc = self.heads.1;
-            if self.heads.0.try_reserve(more_heads).is_err()
-                || self.links.0.try_reserve(more_links).is_err()
+            if self.heads.0.try_reserve(more_heads, alloc).is_err()
+                || self.links.0.try_reserve(more_links, alloc).is_err()
             {
                 return false;
             }
             self.heads.0.clear();
             self.links.0.clear();
-            self.heads.0.resize(size, 0);
-            self.links.0.resize(arms.len(), Links { next: 0, invisible: 0 });
+            self.heads.0.resize(size, 0, alloc);
+            self.links.0.resize(arms.len(), Links { next: 0, invisible: 0 }, alloc);
         }
         self.invisible = [0; 3];
         self.styles = 0;

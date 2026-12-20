@@ -328,7 +328,8 @@ pub fn cfg_predicate_at_with_version<E>(
 ) -> Result<bool, CfgPredicateError<E>> {
     {
         predicate_in::<bool, E>(tokens, range, TrailingComma::Allow, cfg_version,
-            &mut |name, _, value| atom(name, value), &mut || {})
+            &mut |name, _, value| atom(name, value), &mut || {},
+            alloc)
     }
 }
 
@@ -350,7 +351,7 @@ pub(crate) fn cfg_predicate_with_version_hook<E>(
     on_cfg_version: &mut dyn FnMut(),
 ) -> Result<bool, CfgPredicateError<E>> {
     {
-        predicate_in::<bool, E>(tokens, range, trailing, cfg_version, atom, on_cfg_version)
+        predicate_in::<bool, E>(tokens, range, trailing, cfg_version, atom, on_cfg_version, alloc)
     }
 }
 
@@ -366,7 +367,8 @@ pub fn cfg_predicate_tri(
 ) -> Result<Tri, CfgPredicateError<core::convert::Infallible>> {
     {
         predicate_in::<Tri, core::convert::Infallible>(tokens, range, TrailingComma::Allow, false,
-            &mut |name, _, value| Ok(atom(name, value)), &mut || {})
+            &mut |name, _, value| Ok(atom(name, value)), &mut || {},
+            alloc)
     }
 }
 
@@ -390,7 +392,7 @@ fn predicate_in<V: Truth, E>(
     let mut real = guard(CapVec::<usize>::new(), alloc);
     for (i, token) in range.clone().zip(selected.iter()) {
         if !matches!(token.kind, TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)) {
-            real.0.push(i);
+            real.0.push(i, alloc);
         }
     }
     // Removing the markers must not turn a crossed group into a valid predicate.
@@ -425,7 +427,7 @@ fn predicate_in<V: Truth, E>(
             }
             (Some(op), Some(TokenKind::Open(Delim::Paren))) => {
                 let acc = V::of(op == Op::All);
-                stack.0.push(Open { op, acc, count: 0, at: u32::try_from(raw(pos)).unwrap_or(u32::MAX) });
+                stack.0.push(Open { op, acc, count: 0, at: u32::try_from(raw(pos)).unwrap_or(u32::MAX) }, alloc);
                 pos += 2;
                 // An empty group closes at once.
                 if matches!(tok(pos).map(|t| t.kind), Some(TokenKind::Close(Delim::Paren))) {
@@ -548,7 +550,7 @@ pub(crate) fn cfg_attr_ranges<'a, E>(
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, CapVec<Range<u32>>>, CfgAttrError<E>> {
     let mut out = guard(CapVec::<Range<u32>>::new(), alloc);
-    cfg_attr_metas_in(attr, cfg_version, atom, |range| out.0.push(range), alloc)?;
+    cfg_attr_metas_in(attr, cfg_version, atom, |range| out.0.push(range, alloc), alloc)?;
     Ok(out)
 }
 
@@ -580,7 +582,7 @@ fn cfg_attr_metas_in<E>(
     let index = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
     // Validate once. Re-scanning every nested cfg_attr group would allocate
     // a fresh delimiter stack for every suffix on the caller's arena.
-    let mut close = guard(CapVec::from_elem(u32::MAX, list.len()), alloc);
+    let mut close = guard(CapVec::from_elem(u32::MAX, list.len(), alloc), alloc);
     let mut invalid_open = false;
     if attr.check_groups(|open, end| match close.0.get_mut(wide(open)) {
         Some(slot) => *slot = end,
@@ -615,7 +617,7 @@ fn cfg_attr_metas_in<E>(
     let mut piece_storage = guard(CapVec::<Range<usize>>::new(), alloc);
     let left = &mut left_storage.0;
     let pieces = &mut piece_storage.0;
-    left.push(whole);
+    left.push(whole, alloc);
     while let Some(meta) = left.pop() {
         let Some(inside) = cfg_attr_inside(&meta) else {
             emit(index(meta.start)..index(meta.end));
@@ -631,20 +633,20 @@ fn cfg_attr_metas_in<E>(
                 TokenKind::Close(_) => return Err(CfgAttrError::NotCfgAttr),
                 // astlog-ignore: expand-hand-extent (LEFT: cfg_attr's metas by depth-0 commas; to move onto the MetaItem tree's CFG_ATTR_META with a CfgAttrError variant and blaze-ladder foreign_locals.rs in one batch)
                 TokenKind::Punct { char: ',', .. } => {
-                    pieces.push(start..at);
+                    pieces.push(start..at, alloc);
                     start = at + 1;
                 }
                 TokenKind::Ident { .. } | TokenKind::Literal { .. } | TokenKind::Punct { .. } => {}
             }
             at += 1;
         }
-        pieces.push(start..inside.end);
+        pieces.push(start..inside.end, alloc);
         let (predicate, rest) = pieces.split_first().ok_or(CfgAttrError::NotCfgAttr)?;
         if predicate.is_empty() {
             return Err(CfgAttrError::NoPredicate { token: index(meta.start) });
         }
         if cfg_predicate_at_with_version(attr, predicate.clone(), cfg_version, alloc, atom).map_err(CfgAttrError::Predicate)? {
-            left.extend_from_iter(rest.iter().rev().filter(|p| !p.is_empty()).cloned());
+            left.extend_from_iter(rest.iter().rev().filter(|p| !p.is_empty()).cloned(), alloc);
         }
     }
     Ok(())
