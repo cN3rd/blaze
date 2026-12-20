@@ -15,9 +15,9 @@ use crate::digest::{BLAKE3_LEN, Blake3};
 use crate::reflect::{CodeDigest, ReflectFn};
 
 /// The empty effect row excludes computations with observable side effects.
-pub type PureCompute<In, Out> = pure fn(&In) -> Out;
+pub type PureCompute<In, Out> = fn(&In) -> Out;
 /// Arguments follow the order of the node's declared dependencies.
-pub type PureNodeCompute<V> = pure fn(&[&V]) -> V;
+pub type PureNodeCompute<V> = fn(&[&V]) -> V;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct Fingerprint([u8; BLAKE3_LEN]);
@@ -766,7 +766,7 @@ mod tests {
     use blaze_own::DropWith;
     use core::hash::{Hash, Hasher};
 
-    pure fn parity(value: &i64) -> i64 {
+    fn parity(value: &i64) -> i64 {
         *value % 2
     }
 
@@ -794,7 +794,7 @@ mod tests {
         };
     }
 
-    pure fn revised_parity(value: &i64) -> i64 {
+    fn revised_parity(value: &i64) -> i64 {
         *value & 1
     }
 
@@ -851,7 +851,7 @@ mod tests {
         };
     }
 
-    pure fn double(input: &ParentInput) -> i64 {
+    fn double(input: &ParentInput) -> i64 {
         input.child.wrapping_mul(2)
     }
 
@@ -925,15 +925,15 @@ mod tests {
         }
     }
 
-    pure fn node_parity(args: &[&i64]) -> i64 {
+    fn node_parity(args: &[&i64]) -> i64 {
         parity(&sum(args))
     }
 
-    pure fn scale(args: &[&i64]) -> i64 {
+    fn scale(args: &[&i64]) -> i64 {
         sum(args).wrapping_mul(100)
     }
 
-    pure fn sum(args: &[&i64]) -> i64 {
+    fn sum(args: &[&i64]) -> i64 {
         args.iter().fold(0_i64, |total, value| total.wrapping_add(**value))
     }
 
@@ -965,7 +965,7 @@ mod tests {
         }
     }
 
-    pure fn key_parity(key: &Key) -> i64 {
+    fn key_parity(key: &Key) -> i64 {
         parity(&key.0)
     }
 
