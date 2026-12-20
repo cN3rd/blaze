@@ -1043,7 +1043,7 @@ impl<T: RecordScalar> FieldSpec for T {
         _plan: EncodePlan,
         _record_start: usize,
         _out: &mut ByteVec<u8>,
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
     ) -> Result<(), DeriveRecordError> {
         Ok(())
     }

@@ -569,7 +569,7 @@ impl<'id> Slots<'id> {
                 placed.life = Life::Freed;
                 out.push(Write::Free { body });
             } else {
-                { let alloc = *alloc.alloc();
+                { 
                     if let Some([dst, .., src]) = self.batches.get_mut(kept..=at) {
                         blaze_own::swap_linear(dst, src);
                     }

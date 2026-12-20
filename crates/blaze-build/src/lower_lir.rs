@@ -907,7 +907,7 @@ pub trait StageBLowerCx {
         }
     }
     fn needs_drop(&mut self, ty: AirTy, tys: &PortableTys) -> NeedsDrop;
-    fn unsize_plan(&mut self, from: AirTy, to: AirTy) -> Result<UnsizePlan<'_>, StageBError> {
+    fn unsize_plan(&mut self, _from: AirTy, to: AirTy) -> Result<UnsizePlan<'_>, StageBError> {
         Err(StageBError::Layout { ty: to })
     }
 

@@ -317,7 +317,7 @@ pub trait RecordSource {
 
     /// Reads record `id` into `scratch` when backed by files, or borrows directly when in-memory.
     /// Reuse the buffer for transient records to avoid retaining each one for the process lifetime.
-    fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<&'a [u8], RunModeError> {
+    fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>, _alloc: Alloc<'_>) -> Result<&'a [u8], RunModeError> {
         let _ = scratch;
         self.bytes(id)
     }
@@ -578,12 +578,12 @@ pub trait Memory {
         Ok(())
     }
     /// Reports hot counters without consuming them, so backpressure never loses heat.
-    fn peek_hot_counters(&self, _hot: &mut cap::Vec<SlotId>, alloc: Alloc<'_>) {}
+    fn peek_hot_counters(&self, _hot: &mut cap::Vec<SlotId>, _alloc: Alloc<'_>) {}
     /// Stops reporting this counter as hot while retaining its call count for exit.
     fn ack_hot_counter(&mut self, _slot: SlotId) {}
     /// Drains non-zero observed call counts (`threshold - counter.left > 0`) from all remaining
     /// `ObserveKind::Count` stubs on child exit so persisted `BPG1` ranks real execution heat.
-    fn drain_call_counts(&mut self, _out: &mut cap::Vec<(SlotId, u32)>, alloc: Alloc<'_>) {}
+    fn drain_call_counts(&mut self, _out: &mut cap::Vec<(SlotId, u32)>, _alloc: Alloc<'_>) {}
     /// Allocates and flushes a transactional multi-function commit gate (`flag = 0` followed by
     /// one `arch::gate_entry` per `(old_addr, new_addr)` pair), appending each entry's run-view
     /// address into `out_entries` and returning the gate flag's run-view address.
@@ -591,7 +591,7 @@ pub trait Memory {
         &mut self,
         pairs: &[(u64, u64)],
         out_entries: &mut cap::Vec<u64>,
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
     ) -> Result<u64, RunModeError> {
         let _ = (pairs, out_entries);
         Err(RunModeError::NotBuilt { what: "transactional hot-patch gate on this memory implementation" })

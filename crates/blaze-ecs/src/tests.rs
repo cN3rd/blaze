@@ -1612,14 +1612,14 @@ fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> R
     Ok(())
 }
 
-fn sys_typed_move<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), EcsError> {
+fn sys_typed_move<'w>(world: &mut World<'w>, _alloc: Alloc<'w>) -> Result<(), EcsError> {
     world.each::<(&mut Pos, &Vel)>(|(p, v)| {
         p.x += v.dx;
         p.y += v.dy;
     })
 }
 
-fn sys_typed_heal<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), EcsError> {
+fn sys_typed_heal<'w>(world: &mut World<'w>, _alloc: Alloc<'w>) -> Result<(), EcsError> {
     world.each::<&mut Health>(|hp| {
         hp.0 += 5;
     })
@@ -2159,7 +2159,7 @@ fn flecs_4_2_sparse_components_and_can_toggle_zero_archetype_moves() -> Result<(
 
         let e1 = w.spawn_with((Pos { x: 1, y: 0 }, Vel { dx: 10, dy: 0 }), a)?.id();
         let e2 = w.spawn_with((Pos { x: 2, y: 0 }, Vel { dx: 20, dy: 0 }), a)?.id();
-        let e3 = w.spawn_with((Pos { x: 3, y: 0 }, Vel { dx: 30, dy: 0 }), a)?.id();
+        let _e3 = w.spawn_with((Pos { x: 3, y: 0 }, Vel { dx: 30, dy: 0 }), a)?.id();
 
         let moves_before = w.archetype_moves();
         let tables_before = w.table_count();

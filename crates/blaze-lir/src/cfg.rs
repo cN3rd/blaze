@@ -736,7 +736,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
                 move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
             );
             let mut work = blaze_own::LinearGuard::new(
-                { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+                { blaze_own::cap::Vec::new() },
                 move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
             );
             let mut cur_stamp = 0u32;

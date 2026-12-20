@@ -358,8 +358,8 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         }
     };
 
-    let (r_true, drops_true) = run_case(true);
-    let (r_false, drops_false) = run_case(false);
+    let (r_true, _drops_true) = run_case(true);
+    let (r_false, _drops_false) = run_case(false);
     assert_eq!(r_true, 10, "true guard takes arm 1");
     assert_eq!(r_false, 20, "false guard falls through to arm 2");
     #[cfg(target_arch = "aarch64")]

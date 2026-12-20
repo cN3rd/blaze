@@ -291,7 +291,7 @@ fn heap_push(heap: &mut cap::Vec<ActiveCell>, item: ActiveCell, alloc: Alloc<'_>
 }
 
 #[inline]
-fn heap_pop(heap: &mut cap::Vec<ActiveCell>, alloc: Alloc<'_>) -> Option<ActiveCell> {
+fn heap_pop(heap: &mut cap::Vec<ActiveCell>, _alloc: Alloc<'_>) -> Option<ActiveCell> {
     if heap.is_empty() {
         return None;
     }
@@ -553,27 +553,27 @@ pub(crate) fn layout_cells<'a>(
             cur = get_u32(bucket_next.as_slice(), v);
             let c = class.as_slice().get(v).copied().unwrap_or(CellClass::None);
             let slot = match c {
-                CellClass::W8 => ({ let alloc = scratch; free_w8.0.pop() }).unwrap_or_else(|| {
+                CellClass::W8 => ({ free_w8.0.pop() }).unwrap_or_else(|| {
                     let s = count_w8;
                     count_w8 += 1;
                     s
                 }),
-                CellClass::W16 => ({ let alloc = scratch; free_w16.0.pop() }).unwrap_or_else(|| {
+                CellClass::W16 => ({ free_w16.0.pop() }).unwrap_or_else(|| {
                     let s = count_w16;
                     count_w16 += 1;
                     s
                 }),
-                CellClass::W24 => ({ let alloc = scratch; free_w24.0.pop() }).unwrap_or_else(|| {
+                CellClass::W24 => ({ free_w24.0.pop() }).unwrap_or_else(|| {
                     let s = count_w24;
                     count_w24 += 1;
                     s
                 }),
-                CellClass::W32 => ({ let alloc = scratch; free_w32.0.pop() }).unwrap_or_else(|| {
+                CellClass::W32 => ({ free_w32.0.pop() }).unwrap_or_else(|| {
                     let s = count_w32;
                     count_w32 += 1;
                     s
                 }),
-                CellClass::W64 => ({ let alloc = scratch; free_w64.0.pop() }).unwrap_or_else(|| {
+                CellClass::W64 => ({ free_w64.0.pop() }).unwrap_or_else(|| {
                     let s = count_w64;
                     count_w64 += 1;
                     s
@@ -987,7 +987,7 @@ pub(crate) fn pack_slots_from_events<'a>(
         { let alloc = scratch; work.0.push(b, alloc); }
     }
 
-    while let Some(b_u32) = ({ let alloc = scratch; work.0.pop() }) {
+    while let Some(b_u32) = ({ work.0.pop() }) {
         let b = idx(b_u32);
         if let Some(q) = queued.as_mut_slice().get_mut(b) {
             *q = false;
@@ -1113,7 +1113,7 @@ pub(crate) fn pack_slots_from_events<'a>(
         let size = u64::from(rec.size);
         let row = conflict.as_slice().get(t * words..(t + 1) * words).unwrap_or(&[]);
 
-        { let alloc = scratch; blocked.0.clear(); }
+        { blocked.0.clear(); }
         let mut sorted = true;
         let mut prev_start = 0u32;
         let full_words = t / 64;

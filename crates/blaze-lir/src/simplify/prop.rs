@@ -133,7 +133,7 @@ fn propagate_inner<A: Allocator + Copy>(
             let edges = into.edges_into(b);
             for (k, param) in (params.start..params.end).enumerate() {
                 *param_index.get_mut(param).ok_or_else(invalid)? = to_u32(meets.len());
-                { let alloc = wave_alloc; meets.push(ParamMeet {
+                { meets.push(ParamMeet {
                     block: to_u32(b),
                     matched: 0,
                     first: NONE,
@@ -147,7 +147,7 @@ fn propagate_inner<A: Allocator + Copy>(
                     if arg != p {
                         let count = use_counts.get_mut(to_idx(arg).saturating_add(1)).ok_or_else(invalid)?;
                         *count = count.checked_add(1).ok_or_else(invalid)?;
-                        { let alloc = wave_alloc; raw_edges.push((arg, p)) };
+                        { raw_edges.push((arg, p)) };
                     }
                 }
                 queue.push(p, &mut in_work);
@@ -155,7 +155,7 @@ fn propagate_inner<A: Allocator + Copy>(
         }
         for inst in params.end..view.block(block).end {
             if view.op(inst) == Op::CallIndirect {
-                { let alloc = wave_alloc; call_indirects.push(to_u32(inst)) };
+                { call_indirects.push(to_u32(inst)) };
                 continue;
             }
             let Some((n, deps, seed)) = foldable_deps(&view, inst) else {
@@ -165,7 +165,7 @@ fn propagate_inner<A: Allocator + Copy>(
             for &d in deps.iter().take(usize::from(n)) {
                 let count = use_counts.get_mut(to_idx(d).saturating_add(1)).ok_or_else(invalid)?;
                 *count = count.checked_add(1).ok_or_else(invalid)?;
-                { let alloc = wave_alloc; raw_edges.push((d, u)) };
+                { raw_edges.push((d, u)) };
             }
             if seed {
                 queue.push(u, &mut in_work);
@@ -194,7 +194,7 @@ fn propagate_inner<A: Allocator + Copy>(
     for value in 0..len {
         let id = to_u32(value);
         let uses = *fill.get(value).ok_or_else(invalid)?;
-        { let alloc = wave_alloc; aliases.push(Alias { class: id, next: id, name: id, weight: 1 + u64::from(uses) }) };
+        { aliases.push(Alias { class: id, next: id, name: id, weight: 1 + u64::from(uses) }) };
     }
     let mut facts = Facts {
         view,
@@ -257,7 +257,7 @@ fn propagate_inner<A: Allocator + Copy>(
     let mut stands = scratch_vec(len, wave_alloc);
     let mut constant = scratch_filled(len, None, wave_alloc);
     for value in 0..len {
-        { let alloc = wave_alloc; stands.push(facts.resolve(to_u32(value))) };
+        { stands.push(facts.resolve(to_u32(value))) };
         if view.op(value) != Op::Param {
             if let Known::Int(it) | Known::Float(it) = at(&facts.known, value, Known::No) {
                 set_at(&mut constant, value, Some(it));

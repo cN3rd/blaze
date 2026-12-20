@@ -1203,7 +1203,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     }
 
     /// The patterns of every arm, in order, then the first arm.
-    fn match_pats(&mut self, mut f: Frame, e: ExprId, arms: &[crate::body::Arm]) -> Result<Flow, Stop> {
+    fn match_pats(&mut self, mut f: Frame, _e: ExprId, arms: &[crate::body::Arm]) -> Result<Flow, Stop> {
         if let Some(arm) = arms.get(idx(f.a)) {
             f.a += 1;
             self.resume(f, 2)?;

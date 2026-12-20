@@ -2514,7 +2514,7 @@ impl<'a> DirectFastIselSink<'a> {
                     }
                 }
             }
-            { let alloc = self.mfunc.allocator();
+            { 
                 self.mfunc.block_order.retain_mut(|blk| {
                     reachable.get(to_idx(blk.0)).copied().unwrap_or(false)
                 });

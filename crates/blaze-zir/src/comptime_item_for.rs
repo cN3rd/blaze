@@ -844,7 +844,7 @@ fn substitution_sites<'id>(
     extensions: Extensions,
     verification: parser::VerificationEnabled,
     entry: TopEntryPoint,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Result<BrandedVec<'id, Substitution>, ItemComptimeForError> {
     if bindings.is_empty() {
         return Ok(BrandedVec::new());
@@ -1307,7 +1307,7 @@ fn split_top_level_commas<'id, 'a>(
     inner: &'a str,
     edition: Edition,
     tuple: Option<(usize, &str)>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Result<BrandedVec<'id, &'a str>, ItemComptimeForError> {
     let lexed = LexedStr::new(edition, inner);
     if lexed.errors().next().is_some() {

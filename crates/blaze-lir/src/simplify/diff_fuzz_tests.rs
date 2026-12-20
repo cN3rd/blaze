@@ -586,17 +586,17 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
     let mut pool64 = scratch_vec(0, scratch);
     let mut pool32 = scratch_vec(0, scratch);
     let mut pool1 = scratch_vec(0, scratch);
-    { let alloc = scratch; pool64.push(n) };
-    { let alloc = scratch; pool64.push(x) };
-    { let alloc = scratch; pool64.push(zero64) };
-    { let alloc = scratch; pool64.push(one64) };
-    { let alloc = scratch; pool32.push(y32) };
+    { pool64.push(n) };
+    { pool64.push(x) };
+    { pool64.push(zero64) };
+    { pool64.push(one64) };
+    { pool32.push(y32) };
     let c0_32 = b.iconst(Ty::I32, 0);
     let c1_32 = b.iconst(Ty::I32, 1);
-    { let alloc = scratch; pool32.push(c0_32) };
-    { let alloc = scratch; pool32.push(c1_32) };
+    { pool32.push(c0_32) };
+    { pool32.push(c1_32) };
     let x_low1 = b.convert(Op::Trunc, Flags::NONE, Ty::I1, x);
-    { let alloc = scratch; pool1.push(x_low1) };
+    { pool1.push(x_low1) };
 
     let emit_ops = |tape: &Tape,
                     b: &mut Builder<TestHeap, Full>,
@@ -828,8 +828,8 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
     pool64.truncate(entry_lengths.0);
     pool32.truncate(entry_lengths.1);
     pool1.truncate(entry_lengths.2);
-    { let alloc = scratch; pool64.push(i) };
-    { let alloc = scratch; pool64.push(acc) };
+    { pool64.push(i) };
+    { pool64.push(acc) };
     emit_ops(tape, &mut b, &mut pool64, &mut pool32, &mut pool1, 4);
     let loaded_a = b.load(Ty::I64, Flags::NONE, pa, 8, MemAttrs::aligned(3));
     let mut acc_next = b.binary(Op::Add, Flags::NONE, acc, pool64[pool64.len() - 1]);
@@ -877,9 +877,9 @@ fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
     let mut pf64 = scratch_vec(0, scratch);
     let mut pf32 = scratch_vec(0, scratch);
     let mut acc_bits = b.iconst(Ty::I64, 0);
-    { let alloc = scratch; pf64.push(fa) };
-    { let alloc = scratch; pf64.push(fb) };
-    { let alloc = scratch; pf32.push(fc32) };
+    { pf64.push(fa) };
+    { pf64.push(fb) };
+    { pf32.push(fc32) };
 
     let n_ops = must_ok_msg(usize::try_from(tape.int_in(6..=16, "float ops")), "small operation count");
     for _ in 0..n_ops {
@@ -888,18 +888,18 @@ fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
             0 => {
                 let bits = *tape.one_of(EDGE_F64_BITS, "f64 const");
                 let c = b.fconst(Ty::F64, u128::from(bits));
-                { let alloc = scratch; pf64.push(c) };
+                { pf64.push(c) };
             }
             1 => {
                 let bits = *tape.one_of(EDGE_F32_BITS, "f32 const");
                 let c = b.fconst(Ty::F32, u128::from(bits));
-                { let alloc = scratch; pf32.push(c) };
+                { pf32.push(c) };
             }
             2 => {
                 let a = *tape.one_of(pf64.as_slice(), "fu64");
                 let op = *tape.one_of(&[Op::Fneg, Op::Fabs, Op::Sqrt, Op::Floor, Op::Ceil, Op::Ftrunc], "funary64");
                 let r = b.unary(op, Flags::NONE, a);
-                { let alloc = scratch; pf64.push(r) };
+                { pf64.push(r) };
             }
             3 => {
                 let a = *tape.one_of(pf64.as_slice(), "fl64");
@@ -909,14 +909,14 @@ fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
                     "fbin64",
                 );
                 let r = b.binary(op, Flags::NONE, a, bv);
-                { let alloc = scratch; pf64.push(r) };
+                { pf64.push(r) };
             }
             4 => {
                 let a = *tape.one_of(pf32.as_slice(), "fl32");
                 let bv = *tape.one_of(pf32.as_slice(), "fr32");
                 let op = *tape.one_of(&[Op::Fadd, Op::Fsub, Op::Fmul, Op::Fdiv, Op::Fcopysign], "fbin32");
                 let r = b.binary(op, Flags::NONE, a, bv);
-                { let alloc = scratch; pf32.push(r) };
+                { pf32.push(r) };
             }
             _ => {
                 let cond = *tape.one_of(ALL_FLOAT_CONDS, "fcmp cond");
@@ -932,7 +932,7 @@ fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
                 let t = *tape.one_of(pf64.as_slice(), "fsel t");
                 let f = *tape.one_of(pf64.as_slice(), "fsel f");
                 let sel = b.select(Flags::NONE, cmp, t, f);
-                { let alloc = scratch; pf64.push(sel) };
+                { pf64.push(sel) };
                 let bit64 = b.convert(Op::Zext, Flags::NONE, Ty::I64, cmp);
                 let one = b.iconst(Ty::I64, 1);
                 let sh = b.binary(Op::Shl, Flags::NONE, acc_bits, one);

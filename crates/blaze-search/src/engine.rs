@@ -627,7 +627,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         let initial_terms = self.index.terms.len();
         // Tokenize all fields into per-term per-field counts and track dominant script.
         let scratch = Erased::new(self.index.alloc.clone());
-        { let alloc = scratch.handle();
+        { 
             let mut doc_terms = Map::<u32, [u16; FieldKind::COUNT]>::new();
             let mut field_lengths = [0u32; FieldKind::COUNT];
             let mut script_counts = [0u32; 9];

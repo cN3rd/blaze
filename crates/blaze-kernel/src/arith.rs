@@ -320,7 +320,7 @@ impl ProofProducer for ArithOracle {
     fn produce(
         &mut self,
         query: &Self::Query,
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
     ) -> Result<KernelProof, Self::Error> {
         let proof = match *query {
             ArithQuery::InBounds { idx_var, len_var } => self.prove_in_bounds(idx_var, len_var)?,

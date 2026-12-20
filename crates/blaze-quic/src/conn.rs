@@ -365,7 +365,7 @@ fn insert_disjoint_chunk<'a>(
     let total_end = offset.checked_add(len)
         .ok_or(TransportErrorCode::FRAME_ENCODING_ERROR)?;
     let grant = shared.local();
-    { let alloc = grant;
+    { 
         let mut to_add = cap::Vec::<(u64, &[u8])>::new();
         let relative = |pos: u64, base: u64| {
             let delta = pos.checked_sub(base).ok_or(TransportErrorCode::INTERNAL_ERROR)?;

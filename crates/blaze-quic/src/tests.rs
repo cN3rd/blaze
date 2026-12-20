@@ -444,7 +444,7 @@ fn debug_redacts_new_token_buffers_and_ticket_nonces() {
             { let alloc = alloc().local(); self.0.try_extend_from_slice(s.as_bytes(), alloc).map_err(|_| fmt::Error) }
         }
     }
-    { let alloc = alloc().local();
+    { let _alloc = alloc().local();
         let mut out = Vec::new();
         let (frame, _) = must_ok(crate::wire::decode_frame(&[7, 3, 11, 22, 33], self::alloc()), "decode frame");
         must_ok(write!(Output(&mut out), "{frame:?}"), "format frame");

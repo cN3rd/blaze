@@ -576,7 +576,7 @@ pub fn lower_lir_to_cic<'a>(
     let mut undo = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            { let alloc = scratch_alloc; Vec::new() },
+            { Vec::new() },
             move |v: Vec<(usize, Option<CicExprId>)>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
@@ -677,7 +677,7 @@ fn lower_block_inner<'a>(
     let mut assumes = {
         let scratch_alloc = ctx.alloc;
         LinearGuard::new(
-            { let alloc = scratch_alloc; Vec::new() },
+            { Vec::new() },
             move |v: Vec<CicExprId>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
@@ -800,7 +800,7 @@ fn lower_block_inner<'a>(
                 let mut case_list = {
         let scratch_alloc = ctx.alloc;
         LinearGuard::new(
-            { let alloc = scratch_alloc; Vec::new() },
+            { Vec::new() },
             move |v: Vec<(u64, Target<'_>)>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
@@ -1615,7 +1615,7 @@ fn lower_view_into_bv<'a>(
     let mut undo = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            { let alloc = scratch_alloc; Vec::new() },
+            { Vec::new() },
             move |v: Vec<(usize, Option<BvVal>)>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
@@ -1920,7 +1920,7 @@ fn lower_bv_block_inner<'a, 'b>(
             let mut case_list = {
         let scratch_alloc = ctx.alloc;
         LinearGuard::new(
-            { let alloc = scratch_alloc; Vec::new() },
+            { Vec::new() },
             move |v: Vec<(u64, Target<'_>)>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };

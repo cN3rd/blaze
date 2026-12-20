@@ -4279,7 +4279,7 @@ fn parse_lhs_metas<'a>(lhs: &'a str) -> Option<MetaTable<'a>> {
     // Recognize `#[` (outer attribute) and `$(` (repetition) before a capture.
     let mut prev2 = TokenKind::Whitespace;
     let mut prev1 = TokenKind::Whitespace;
-    while let Some((kind, s, e)) = next_non_trivia(lhs, &mut cursor) {
+    while let Some((kind, _s, _e)) = next_non_trivia(lhs, &mut cursor) {
         match classify_token(kind) {
             Group(D::OpenParen) => {
                 *stack.get_mut(sp)? = TokenKind::CloseParen;

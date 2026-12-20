@@ -2193,7 +2193,7 @@ fn conflict_xy(stage_mask: u8) -> (FileStatus, FileStatus) {
 
 /// Hash a working-tree regular file as a Git blob, applying `core.autocrlf` CRLF-to-LF
 /// conversion for non-binary files when configured.
-pub fn hash_worktree_blob(bytes: &[u8], autocrlf: AutoCrlf, alloc: Alloc<'_>) -> Oid {
+pub fn hash_worktree_blob(bytes: &[u8], autocrlf: AutoCrlf, _alloc: Alloc<'_>) -> Oid {
     if autocrlf == AutoCrlf::False || memchr(b'\r', bytes).is_none() || is_binary(bytes) {
         return oid_of(ObjectKind::Blob, bytes);
     }

@@ -1827,7 +1827,7 @@ impl<'a> MFunc<'a> {
     #[blaze::max_complexity(O(N))]
     pub fn rebuild_cfg(&mut self, scratch: Alloc<'_>) {
         let num_blocks = self.block_insts.len();
-        { let alloc = self.allocator();
+        { 
             self.block_succs_off.clear();
             self.block_succs_data.clear();
             self.block_preds_off.clear();

@@ -650,7 +650,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
         }
         let preheader = cfg.loop_entries(header, &mut back_latches, wave_alloc);
         for &latch in back_latches.iter() {
-            { let alloc = wave_alloc; all_natural_loops.push((header, latch)) };
+            { all_natural_loops.push((header, latch)) };
         }
         let Some(preheader) = preheader else {
             continue;
@@ -720,7 +720,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
             let Some((iv_pos, iv_ty, bound, is_signed)) = found else {
                 continue;
             };
-            { let alloc = wave_alloc; counted.push(CountedLoop {
+            { counted.push(CountedLoop {
                 header,
                 latch,
                 preheader,
@@ -792,7 +792,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
                 }
             };
 
-            { let alloc = wave_alloc; counted.push(CountedLoop {
+            { counted.push(CountedLoop {
                 header,
                 latch,
                 preheader,
@@ -1599,7 +1599,7 @@ impl<'a> LoopIndex<'a> {
                 }
                 edges += at(&back_edges, to_idx(b));
             }
-            { let alloc = wave_alloc; descendants.push(nested) };
+            { descendants.push(nested) };
             set_at(&mut subtree_edges, to_idx(lp.header), edges);
         }
         let mut first_use = super::scratch_filled(view.blocks(), None, wave_alloc);
@@ -1611,7 +1611,7 @@ impl<'a> LoopIndex<'a> {
                 if def != to_idx(user) {
                     let next = at(&first_use, def);
                     set_at(&mut first_use, def, Some(uses.len()));
-                    { let alloc = wave_alloc; uses.push((user, next)) };
+                    { uses.push((user, next)) };
                 }
             });
         }
@@ -2168,9 +2168,9 @@ fn detect_gemm_nest<'a, A: Allocator + Copy>(
                     return None;
                 }
                 if op == Op::Load {
-                    { let alloc = wave_alloc; loads.push(to_u32(inst)) };
+                    { loads.push(to_u32(inst)) };
                 } else {
-                    { let alloc = wave_alloc; stores.push(to_u32(inst)) };
+                    { stores.push(to_u32(inst)) };
                 }
             } else if !matches!(op, Op::Param | Op::Jump | Op::Br) && !is_pure_op(op) {
                 return None;
@@ -2584,11 +2584,11 @@ fn emit_gemm_lowered<A: Allocator + Copy>(
 
     let mut pre_args_new = super::scratch_vec::<u32>(kernel.outer_pre_args.len(), wave_alloc);
     for &a in kernel.outer_pre_args {
-        { let alloc = wave_alloc; pre_args_new.push(at(val_map, to_idx(a))) };
+        { pre_args_new.push(at(val_map, to_idx(a))) };
     }
     let mut exit_args_new = super::scratch_vec::<u32>(kernel.outer_exit_args.len(), wave_alloc);
     for &a in kernel.outer_exit_args {
-        { let alloc = wave_alloc; exit_args_new.push(at(val_map, to_idx(a))) };
+        { exit_args_new.push(at(val_map, to_idx(a))) };
     }
 
     // Reserve exact sequential block IDs starting at `plan.dispatch_blk`.
@@ -2910,11 +2910,11 @@ fn emit_gemm_lowered<A: Allocator + Copy>(
         let c_j_ptrs = [c_j0, c_j1, c_j2, c_j3];
 
         let mut k_init_args = super::scratch_vec::<u32>(5 + 16, wave_alloc);
-        { let alloc = wave_alloc; k_init_args.push(a_i0) };
-        { let alloc = wave_alloc; k_init_args.push(a_i1) };
-        { let alloc = wave_alloc; k_init_args.push(a_i2) };
-        { let alloc = wave_alloc; k_init_args.push(a_i3) };
-        { let alloc = wave_alloc; k_init_args.push(b_j) };
+        { k_init_args.push(a_i0) };
+        { k_init_args.push(a_i1) };
+        { k_init_args.push(a_i2) };
+        { k_init_args.push(a_i3) };
+        { k_init_args.push(b_j) };
         for &c_ptr_r in &c_j_ptrs {
             for u in 0..4i32 {
                 let acc0 = if kernel.is_accumulate_into_c {
@@ -2922,7 +2922,7 @@ fn emit_gemm_lowered<A: Allocator + Copy>(
                 } else {
                     v_zero
                 };
-                { let alloc = wave_alloc; k_init_args.push(acc0) };
+                { k_init_args.push(acc0) };
             }
         }
         push_jump(func, k_main_loop_blk, &k_init_args);
@@ -2970,13 +2970,13 @@ fn emit_gemm_lowered<A: Allocator + Copy>(
         let pb_next = push_bin(func, Op::PtrAdd, Flags::NONE, Ty::PTR, pb, ldb_bytes);
 
         let mut k_back_args = super::scratch_vec::<u32>(5 + 16, wave_alloc);
-        { let alloc = wave_alloc; k_back_args.push(pa0_next) };
-        { let alloc = wave_alloc; k_back_args.push(pa1_next) };
-        { let alloc = wave_alloc; k_back_args.push(pa2_next) };
-        { let alloc = wave_alloc; k_back_args.push(pa3_next) };
-        { let alloc = wave_alloc; k_back_args.push(pb_next) };
+        { k_back_args.push(pa0_next) };
+        { k_back_args.push(pa1_next) };
+        { k_back_args.push(pa2_next) };
+        { k_back_args.push(pa3_next) };
+        { k_back_args.push(pb_next) };
         for &cn in &c_next {
-            { let alloc = wave_alloc; k_back_args.push(cn) };
+            { k_back_args.push(cn) };
         }
         let keep_k = push_icmp(func, IntCond::Ult, pa0_next, pa0_end);
         push_br(func, keep_k, k_main_loop_blk, &k_back_args, j_main_store_blk, &c_next);
@@ -3382,9 +3382,9 @@ fn detect_epilogue_loop<'a, A: Allocator + Copy>(
                     return None;
                 }
                 if op == Op::Load {
-                    { let alloc = wave_alloc; loads.push(to_u32(inst)) };
+                    { loads.push(to_u32(inst)) };
                 } else {
-                    { let alloc = wave_alloc; stores.push(to_u32(inst)) };
+                    { stores.push(to_u32(inst)) };
                 }
             } else if !matches!(op, Op::Param | Op::Jump | Op::Br) && !is_pure_op(op) {
                 return None;
@@ -3537,11 +3537,11 @@ fn emit_epilogue_lowered<A: Allocator + Copy>(
 
     let mut pre_args_new = super::scratch_vec::<u32>(ep.pre_args.len(), wave_alloc);
     for &a in ep.pre_args {
-        { let alloc = wave_alloc; pre_args_new.push(at(val_map, to_idx(a))) };
+        { pre_args_new.push(at(val_map, to_idx(a))) };
     }
     let mut exit_args_new = super::scratch_vec::<u32>(ep.exit_args.len(), wave_alloc);
     for &a in ep.exit_args {
-        { let alloc = wave_alloc; exit_args_new.push(at(val_map, to_idx(a))) };
+        { exit_args_new.push(at(val_map, to_idx(a))) };
     }
 
     let mut next_blk = plan.dispatch_blk;
@@ -3694,7 +3694,7 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
             for &b in members.iter() {
                 set_at(&mut claimed_blocks, to_idx(b), true);
             }
-            { let alloc = wave_alloc; kernels.push(k) };
+            { kernels.push(k) };
         }
     }
 
@@ -3719,7 +3719,7 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
             for &b in members.iter() {
                 set_at(&mut claimed_blocks, to_idx(b), true);
             }
-            { let alloc = wave_alloc; epilogues.push(ep) };
+            { epilogues.push(ep) };
         }
     }
 
@@ -3751,7 +3751,7 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
             opts.enable_sme2 && k.elem.sme2_intrinsic().is_some() && compact_strides && sme2_rounding_ok;
         let emit_neon = opts.enable_neon_4x16 && k.elem.supports_neon_4x16();
         if !emit_sme2 && !emit_neon {
-            { let alloc = wave_alloc; plans.push(LowerPlan {
+            { plans.push(LowerPlan {
                 emit_sme2: false,
                 emit_neon: false,
                 check_ca: false,
@@ -3774,7 +3774,7 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
 
         set_at(&mut preheader_redirect, to_idx(k.outer_preheader), dispatch_blk);
         set_at(&mut preheader_old_header, to_idx(k.outer_preheader), k.outer_header);
-        { let alloc = wave_alloc; plans.push(LowerPlan {
+        { plans.push(LowerPlan {
             emit_sme2,
             emit_neon,
             check_ca,
@@ -3795,7 +3795,7 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
 
         set_at(&mut preheader_redirect, to_idx(ep.preheader), dispatch_blk);
         set_at(&mut preheader_old_header, to_idx(ep.preheader), ep.header);
-        { let alloc = wave_alloc; ep_plans.push(EpiloguePlan {
+        { ep_plans.push(EpiloguePlan {
             check_out_src,
             check_out_bias,
             dispatch_blk,

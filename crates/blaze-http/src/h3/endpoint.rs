@@ -275,7 +275,7 @@ pub struct Endpoint<'a> {
 
 impl Drop for Endpoint<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local();
+        { 
             let _conns = replace_linear(&mut self.conns, BTreeMap::new());
             let _handles = replace_linear(&mut self.handles, BTreeMap::new());
             let _transmits = replace_linear(&mut self.transmits, VecDeque::new());
@@ -301,7 +301,7 @@ impl<'a> Cx<'_, 'a> {
 
 impl Drop for Conn<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local();
+        { 
             let _name = replace_linear(&mut self.server_name, cap::String::new());
             let _streams = replace_linear(&mut self.streams, BTreeMap::new());
             let _sessions = replace_linear(&mut self.sessions, BTreeMap::new());

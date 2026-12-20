@@ -79,7 +79,7 @@ impl Default for L1TileArena {
                 layout: Layout::new::<()>(),
                 used: Cell::new(0),
             }),
-            overflow: { let alloc = heap.handle(); RefCell::new(Vec::new()) },
+            overflow: { RefCell::new(Vec::new()) },
         }
     }
 }
@@ -112,7 +112,7 @@ impl L1TileArena {
     pub fn reset(&mut self) {
         self.primary.used.set(0);
         let heap = Erased::new(Global);
-        { let alloc = heap.handle();
+        { 
             self.overflow.get_mut().clear();
         }
     }

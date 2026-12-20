@@ -1122,7 +1122,7 @@ fn apply_if_pattern<'a, A: Allocator + Copy>(
     let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
     let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
     let mut param_aliases = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        { blaze_own::cap::Vec::new() },
         move |v: blaze_own::cap::Vec<(usize, u32)>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut canonicalized = 0u32;
@@ -1723,7 +1723,7 @@ fn balance_select_chains_once<A: Allocator + Copy>(
     let mut skip = super::scratch_filled(len, false, wave_alloc);
     let mut rewrite_idx = super::scratch_filled(len, NONE, wave_alloc);
     let mut rewrites = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        { blaze_own::cap::Vec::new() },
         move |v: blaze_own::cap::Vec<BalancedSelect>| { let alloc = wave_alloc; v.free(alloc) },
     );
 

@@ -82,7 +82,7 @@ fn decompose_iv_int<A: Allocator + Copy>(
     let wave_alloc = wave_allocator.handle();
     let mut frames = super::scratch_vec::<IvFrame>(16, wave_alloc);
     let mut vals = super::scratch_vec::<(u64, i64)>(16, wave_alloc);
-    { let alloc = wave_alloc; frames.push(IvFrame::Eval { val, depth: start_depth }) };
+    { frames.push(IvFrame::Eval { val, depth: start_depth }) };
 
     while let Some(frame) = frames.pop() {
         match frame {
@@ -91,13 +91,13 @@ fn decompose_iv_int<A: Allocator + Copy>(
                     return None;
                 }
                 if cur == iv_inst {
-                    { let alloc = wave_alloc; vals.push((1, 0)) };
+                    { vals.push((1, 0)) };
                     continue;
                 }
                 let vi = to_idx(cur);
                 if let Some(c) = ZeroIndex.const_u64(view, vi) {
                     let ci = i64::try_from(c).ok()?;
-                    { let alloc = wave_alloc; vals.push((0, ci)) };
+                    { vals.push((0, ci)) };
                     continue;
                 }
                 // Column addresses are rebuilt from a zero-extended IV in i64.
@@ -107,7 +107,7 @@ fn decompose_iv_int<A: Allocator + Copy>(
                 }
                 let op = view.op(vi);
                 if op == Op::Zext && at(view.data, vi) == iv_inst {
-                    { let alloc = wave_alloc; vals.push((1, 0)) };
+                    { vals.push((1, 0)) };
                     continue;
                 }
                 let combine = if op == Op::Mul {
@@ -130,33 +130,33 @@ fn decompose_iv_int<A: Allocator + Copy>(
                 };
                 let idx = to_idx(at(view.data, vi));
                 let (l, r) = (at(view.extra, idx), at(view.extra, idx + 1));
-                { let alloc = wave_alloc; frames.push(combine) };
+                { frames.push(combine) };
                 if op != Op::Shl {
-                    { let alloc = wave_alloc; frames.push(IvFrame::Eval { val: r, depth: depth + 1 }) };
+                    { frames.push(IvFrame::Eval { val: r, depth: depth + 1 }) };
                 }
-                { let alloc = wave_alloc; frames.push(IvFrame::Eval { val: l, depth: depth + 1 }) };
+                { frames.push(IvFrame::Eval { val: l, depth: depth + 1 }) };
             }
             IvFrame::CombineMul => {
                 let (sr, cr) = vals.pop()?;
                 let (sl, cl) = vals.pop()?;
                 if sr == 0 && cr >= 0 {
                     let factor = u64::try_from(cr).ok()?;
-                    { let alloc = wave_alloc; vals.push((sl.checked_mul(factor)?, cl.checked_mul(cr)?)) };
+                    { vals.push((sl.checked_mul(factor)?, cl.checked_mul(cr)?)) };
                 } else if sl == 0 && cl >= 0 {
                     let factor = u64::try_from(cl).ok()?;
-                    { let alloc = wave_alloc; vals.push((sr.checked_mul(factor)?, cr.checked_mul(cl)?)) };
+                    { vals.push((sr.checked_mul(factor)?, cr.checked_mul(cl)?)) };
                 } else {
                     return None;
                 }
             }
             IvFrame::CombineShl(factor) => {
                 let (sl, cl) = vals.pop()?;
-                { let alloc = wave_alloc; vals.push((sl.checked_mul(factor)?, cl.checked_mul(i64::try_from(factor).ok()?)?)) };
+                { vals.push((sl.checked_mul(factor)?, cl.checked_mul(i64::try_from(factor).ok()?)?)) };
             }
             IvFrame::CombineAdd => {
                 let (sr, cr) = vals.pop()?;
                 let (sl, cl) = vals.pop()?;
-                { let alloc = wave_alloc; vals.push((sl.checked_add(sr)?, cl.checked_add(cr)?)) };
+                { vals.push((sl.checked_add(sr)?, cl.checked_add(cr)?)) };
             }
             IvFrame::CombineSub => {
                 let (sr, cr) = vals.pop()?;
@@ -164,7 +164,7 @@ fn decompose_iv_int<A: Allocator + Copy>(
                 if sr != 0 {
                     return None;
                 }
-                { let alloc = wave_alloc; vals.push((sl, cl.checked_sub(cr)?)) };
+                { vals.push((sl, cl.checked_sub(cr)?)) };
             }
             IvFrame::CombineOr => {
                 let (sr, cr) = vals.pop()?;
@@ -180,7 +180,7 @@ fn decompose_iv_int<A: Allocator + Copy>(
                 if !disjoint_field(stride, offset_bits, u64::try_from(field).ok()?) {
                     return None;
                 }
-                { let alloc = wave_alloc; vals.push((stride, offset.checked_add(field)?)) };
+                { vals.push((stride, offset.checked_add(field)?)) };
             }
         }
     }
@@ -296,7 +296,7 @@ fn find_counted_loops<'a, A: Allocator + Copy>(
             if (a == iv_inst && ZeroIndex.const_u64(view, to_idx(b)) == Some(1))
                 || (b == iv_inst && ZeroIndex.const_u64(view, to_idx(a)) == Some(1))
             {
-                { let alloc = wave_alloc; loops.push(CountedLoop { iv_inst, header, latch }) };
+                { loops.push(CountedLoop { iv_inst, header, latch }) };
                 break;
             }
         }
@@ -654,7 +654,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
                 fi
             } else {
                 let fi = fields.len();
-                { let alloc = wave_alloc; fields.push(LocalFieldSpec {
+                { fields.push(LocalFieldSpec {
                     offset: off_u32,
                     size: f_size,
                     ty: access_ty,
@@ -662,7 +662,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
                 }) };
                 fi
             };
-            { let alloc = wave_alloc; accesses.push(LocalAosAccess { inst, iv_inst, field_idx, is_store }) };
+            { accesses.push(LocalAosAccess { inst, iv_inst, field_idx, is_store }) };
         }
 
         if !slot_ok {
@@ -682,7 +682,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
         for (fi, &f) in fields.iter().enumerate() {
             if f.loaded {
                 set_at(&mut field_to_col, fi, to_u32(hot_fields.len()));
-                { let alloc = wave_alloc; hot_fields.push(f) };
+                { hot_fields.push(f) };
                 hot_bytes = hot_bytes.saturating_add(u64::from(f.size));
             }
         }
@@ -722,7 +722,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
                 break;
             };
             let align_log2 = align.min(slot_rec.align);
-            { let alloc = wave_alloc; col_sizes.push((col_bytes, align_log2)) };
+            { col_sizes.push((col_bytes, align_log2)) };
         }
         if !sizes_ok {
             continue;
@@ -779,7 +779,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
                 for k in 0..hot_fields.len() {
                     let cs = first_col_slot.saturating_add(to_u32(k));
                     let addr = push_inst_at(&mut func, Op::SlotAddr, Flags::NONE, Ty::PTR, cs, 0, 0);
-                    { let alloc = wave_alloc; col_bases.push(addr) };
+                    { col_bases.push(addr) };
                 }
             }
 

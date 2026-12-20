@@ -330,7 +330,7 @@ impl<E> EmitImage for ContiguousImage<'_, E> {
 
     fn backend(&self) -> BulkIoBackend { BulkIoBackend::InMemory }
 
-    fn copy<R: ExportRunner>(&mut self, offset: u64, src: &[u8], runner: &R, alloc: Alloc<'_>)
+    fn copy<R: ExportRunner>(&mut self, offset: u64, src: &[u8], runner: &R, _alloc: Alloc<'_>)
         -> Result<(), EmitError<E>> {
         let range = image_range(offset, src.len())?;
         let dst = self.0.get_mut(range).ok_or_else(|| bad_image_range(offset))?;
@@ -360,7 +360,7 @@ impl<E> EmitImage for ContiguousImage<'_, E> {
         Ok(parallel_blake3_seeded(domain, seed, payload, runner, alloc)?)
     }
 
-    fn sign<R: ExportRunner>(&mut self, limit: usize, id: &str, text_len: u64, main: bool, runner: &R, alloc: Alloc<'_>)
+    fn sign<R: ExportRunner>(&mut self, limit: usize, id: &str, text_len: u64, main: bool, runner: &R, _alloc: Alloc<'_>)
         -> Result<(), EmitError<E>> {
         crate::sign::write_signature_into(self.0, limit, id, text_len, main, runner)?;
         Ok(())

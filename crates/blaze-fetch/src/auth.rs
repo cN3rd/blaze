@@ -485,7 +485,7 @@ impl CredentialProcess for NoCredentialProcess {
         _extra_env: &[(&str, &str)],
         _timeout_ms: u64,
         _max_output_bytes: usize,
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
     ) -> Result<ProcessOutput, ProcessFailure> {
         Err(ProcessFailure::Unsupported)
     }

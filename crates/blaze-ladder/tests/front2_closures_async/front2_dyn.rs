@@ -894,7 +894,7 @@ pub extern \"C\" fn main() -> i32 {
     /// matched on the discriminant.
     #[test]
     fn autoref_promoted_enum_survives_stack_clobber_through_dyn_ref() {
-        let files = [SourceFile { path: "src/main.rs", text: AUTOREF_PROMOTED_DYN_PROGRAM }];
+        let _files = [SourceFile { path: "src/main.rs", text: AUTOREF_PROMOTED_DYN_PROGRAM }];
         #[cfg(target_arch = "aarch64")]
         assert_eq!(
             blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()).map_err(|e| format!("{e}")),

@@ -596,7 +596,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
     }
 
-    fn emit_io_ref(&mut self, range: Span, alloc: Alloc<'_>) {
+    fn emit_io_ref(&mut self, range: Span, _alloc: Alloc<'_>) {
         self.cost.add(Rule::IoRef);
         self.push_cand(Cand { template: Template::IoRef, range, arg: None, plan: Plan::None });
     }
@@ -984,7 +984,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Fused single-pass check for [`Rule::UnusedMut`] Case 1 (`let mut <ident> ...;`) at `i`,
     /// called directly from `Pass::on_word` when `!self.frames.is_empty()`.
-    pub(crate) fn check_unused_mut_let_at(&mut self, i: usize, mutations: &Mutations<'u>, alloc: Alloc<'_>) {
+    pub(crate) fn check_unused_mut_let_at(&mut self, i: usize, mutations: &Mutations<'u>, _alloc: Alloc<'_>) {
         if conditional_let(self.toks, i) {
             return;
         }
@@ -1018,7 +1018,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Fused single-pass check for [`Rule::UnusedMut`] Case 2 (`fn f(mut x: T) { ... }`) at `i`,
     /// called directly from `Pass::on_word` on `W_FN` when `SAW_MUT` is set.
-    pub(crate) fn check_unused_mut_fn_at(&mut self, i: usize, mutations: &Mutations<'u>, alloc: Alloc<'_>) {
+    pub(crate) fn check_unused_mut_fn_at(&mut self, i: usize, mutations: &Mutations<'u>, _alloc: Alloc<'_>) {
         if has_leading_attr(self.text, self.toks, self.match_pos, i, &["allow", "expect"]) {
             return;
         }
@@ -1080,7 +1080,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Fused single-pass check for [`Rule::HeapLeak`] at `i` (called on `W_LEAK` inside `Pass::on_word`).
     #[inline]
-    pub(crate) fn check_heap_leak_at(&mut self, i: usize, tok: Tok, alloc: Alloc<'_>) {
+    pub(crate) fn check_heap_leak_at(&mut self, i: usize, tok: Tok, _alloc: Alloc<'_>) {
         if tok.in_comptime() || tok.in_attr() || i == 0 {
             return;
         }
@@ -1236,7 +1236,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    fn finish_vec_run(&mut self, run: &mut VecRun, alloc: Alloc<'_>) {
+    fn finish_vec_run(&mut self, run: &mut VecRun, _alloc: Alloc<'_>) {
         if run.count >= 3 {
             self.cost.add(Rule::ParallelVecs);
             self.push_cand(Cand {

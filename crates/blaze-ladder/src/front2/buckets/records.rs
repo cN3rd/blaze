@@ -2552,7 +2552,7 @@ impl<'a> TableSet<'a> {
                 // which need not be the allocator of the table set.
                 if let (Some(slot), Some(index)) = (held.get_mut_at(at), held_ids.get_mut_at(at)) {
                     let owner = slot.defines.get().1;
-                    { let alloc = owner; *slot = tables; }
+                    { *slot = tables; }
                     *index = (ids, OnceCell::new());
                 } else {
                     self.refuse_put(tables);

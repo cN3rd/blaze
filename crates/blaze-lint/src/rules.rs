@@ -1473,7 +1473,7 @@ impl<'u> Stream<'u> {
         rules.runs_any(STREAM_MASK.union(QUOTE_READERS))
     }
 
-    pub(crate) fn new(saw: u64, alloc: Alloc<'_>) -> Self {
+    pub(crate) fn new(saw: u64, _alloc: Alloc<'_>) -> Self {
         Self {
             saw,
             findings: StreamFindings::new(),

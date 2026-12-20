@@ -990,7 +990,7 @@ impl<'a> Reader<'a> {
     }
 
     fn sort_pages(&mut self) {
-        { let alloc = self.alloc;
+        { 
             self.pages.sort_unstable_by_key(|page| (page.row, page.page));
         }
     }

@@ -494,15 +494,15 @@ impl<A: Allocator> FrameOutput for Vec<u8, A> {
         Vec::clear(self);
     }
 
-    fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    fn try_reserve(&mut self, additional: usize, _alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         Vec::try_reserve(self, additional)
     }
 
-    fn try_extend_from_slice(&mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    fn try_extend_from_slice(&mut self, bytes: &[u8], _alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         Vec::try_extend_from_slice(self, bytes)
     }
 
-    fn try_resize_zeroed(&mut self, len: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    fn try_resize_zeroed(&mut self, len: usize, _alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         self.try_reserve(len.saturating_sub(self.len()))?;
         self.resize(len, 0);
         Ok(())

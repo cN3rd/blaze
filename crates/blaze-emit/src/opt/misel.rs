@@ -12746,7 +12746,7 @@ fn select_mfunc_ssa<'a>(
             let lp_range = sel.mfunc.block_inst_range(entry_mblk);
             for mi in lp_range {
                 if sel.mfunc.ops.get(mi).is_some_and(|op| !matches!(op, MOp::ParallelCopy { .. })) {
-                    { let alloc = sel.mfunc.allocator();
+                    { 
                         if let Some(fl) = sel.mfunc.flags.get_mut_at(mi) {
                             *fl = fl.union(MInstFlags::PINNED);
                         }
@@ -13082,7 +13082,7 @@ fn add_unwind_cfg_edges<'a>(
     }
 
     // The guards now own and release the previous CFG buffers.
-    { let alloc = owner;
+    { 
         blaze_own::swap_linear(&mut func.block_succs_off, &mut succ_off.0);
         blaze_own::swap_linear(&mut func.block_succs_data, &mut succ_data.0);
         blaze_own::swap_linear(&mut func.block_preds_off, &mut pred_off.0);
@@ -14400,7 +14400,7 @@ fn lower_sfi_mfunc<'a>(
             };
             let mi = framed.push_inst(replacement, fl);
             if note != NO_NOTE {
-                { let alloc = framed.allocator();
+                { 
                     set(framed.note_idx.as_mut_slice(), to_idx(mi.0), note);
                 }
             }

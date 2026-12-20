@@ -454,7 +454,7 @@ impl<const N: usize> CacheCodec for [u8; N] {
         copy_bytes(self, alloc)
     }
 
-    fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
+    fn decode_cache_bytes(raw: &[u8], _alloc: Alloc<'_>) -> Result<Self, CodecError> {
         raw.try_into().map_err(|_| CodecError::Length { expected: N, actual: raw.len() })
     }
 }
@@ -590,7 +590,7 @@ impl<T: CacheCodec> CacheCodec for Option<T> {
 }
 
 impl CacheCodec for () {
-    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
+    fn encode_cache_bytes(&self, _alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         Ok(Vec::new())
     }
 

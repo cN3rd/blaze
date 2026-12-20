@@ -2081,7 +2081,7 @@ fn allocate_fast<'a>(
 
     writes.check_sp_base(func, opts, &spills, alloc)?;
     // The guards take ownership of the displaced buffers and free them on exit.
-    { let alloc = output_alloc;
+    { 
         blaze_own::swap_linear(&mut func.ops, &mut out_ops.0);
         blaze_own::swap_linear(&mut func.flags, &mut out_flags.0);
         blaze_own::swap_linear(&mut func.vflag_def, &mut out_vflag_def.0);

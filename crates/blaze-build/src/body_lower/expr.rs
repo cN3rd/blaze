@@ -1146,7 +1146,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
         dest: Option<PlaceId>,
         expr: ExprId,
         closure_dispatch: bool,
-        alloc: Alloc<'a>,
+        _alloc: Alloc<'a>,
     ) -> Result<(), BuildError> {
         let span = self.span(expr);
         let next = if let Some(dest) = dest {
@@ -3485,7 +3485,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
         Ok(())
     }
 
-    fn capture_source(&mut self, field: blaze_typeck::EnvField, alloc: Alloc<'a>) -> Result<(PlaceId, u32), BuildError>
+    fn capture_source(&mut self, field: blaze_typeck::EnvField, _alloc: Alloc<'a>) -> Result<(PlaceId, u32), BuildError>
 {
         if let Some(place) = self.work.0.bindings.get(field.base.ix()).copied().flatten() {
             return Ok((place, 0));

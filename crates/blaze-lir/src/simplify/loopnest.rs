@@ -618,7 +618,7 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(view: &View<'_>, alloc: &A, wa
                 }
                 let mut args2: GuardedVec<'_, u32> = scratch_vec(loop1.exit_args.len(), wave_alloc);
                 for &a in loop1.exit_args.iter() {
-                    { let alloc = wave_alloc; args2.push(a) };
+                    { args2.push(a) };
                 }
                 (None, ex, loop1.header, args2)
             } else {
@@ -687,7 +687,7 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(view: &View<'_>, alloc: &A, wa
                         legal = false;
                         break;
                     };
-                    { let alloc = wave_alloc; accesses.push(acc) };
+                    { accesses.push(acc) };
                 } else if !LoopPass::Nest.is_pure(op) {
                     legal = false;
                     break;
@@ -885,11 +885,11 @@ pub fn fuse_adjacent_loops<A: Allocator + Copy>(
                 }
                 let mut fused_pre_args: GuardedVec<'_, EmitVal> = scratch_vec(plan.loop1.pre_args.len().saturating_add(plan.loop2.pre_args.len()).min(len), wave_alloc);
                 for &a in plan.loop1.pre_args.iter() {
-                    { let alloc = wave_alloc; fused_pre_args.push(EmitVal::resolve(&val_map, a)) };
+                    { fused_pre_args.push(EmitVal::resolve(&val_map, a)) };
                 }
                 for (pos, &a) in plan.loop2.pre_args.iter().enumerate() {
                     if pos != plan.loop2.iv_pos {
-                        { let alloc = wave_alloc; fused_pre_args.push(EmitVal::resolve(&val_map, a)) };
+                        { fused_pre_args.push(EmitVal::resolve(&val_map, a)) };
                     }
                 }
                 push_jump_emit(&mut func, h1_new, &fused_pre_args, &mut fixups);
@@ -923,7 +923,7 @@ pub fn fuse_adjacent_loops<A: Allocator + Copy>(
                 let cond_emit = EmitVal::resolve(&val_map, at_u32(v.extra, br_at));
                 let mut exit2_args_new: GuardedVec<'_, EmitVal> = scratch_vec(plan.loop2.exit_args.len(), wave_alloc);
                 for &ea in plan.loop2.exit_args.iter() {
-                    { let alloc = wave_alloc; exit2_args_new.push(EmitVal::resolve(&val_map, ea)) };
+                    { exit2_args_new.push(EmitVal::resolve(&val_map, ea)) };
                 }
                 if plan.loop1.body_is_then {
                     push_br_emit(&mut func, cond_emit, b1_new, &[], exit2_new, &exit2_args_new, &mut fixups);
@@ -954,11 +954,11 @@ pub fn fuse_adjacent_loops<A: Allocator + Copy>(
                 }
                 let mut fused_back_args: GuardedVec<'_, EmitVal> = scratch_vec(plan.loop1.back_args.len().saturating_add(plan.loop2.back_args.len()).min(len), wave_alloc);
                 for &a in plan.loop1.back_args.iter() {
-                    { let alloc = wave_alloc; fused_back_args.push(EmitVal::resolve(&val_map, a)) };
+                    { fused_back_args.push(EmitVal::resolve(&val_map, a)) };
                 }
                 for (pos, &a) in plan.loop2.back_args.iter().enumerate() {
                     if pos != plan.loop2.iv_pos {
-                        { let alloc = wave_alloc; fused_back_args.push(EmitVal::resolve(&val_map, a)) };
+                        { fused_back_args.push(EmitVal::resolve(&val_map, a)) };
                     }
                 }
                 push_jump_emit(&mut func, h1_new, &fused_back_args, &mut fixups);
@@ -1432,7 +1432,7 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
                 break;
             }
             set_at(&mut is_red_update, ui, true);
-            { let alloc = wave_alloc; reductions.push(NestReduction {
+            { reductions.push(NestReduction {
                 outer_param_inst: outer_p,
                 inner_param_inst: inner_p,
                 init_val,
@@ -1447,7 +1447,7 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
         // Verify `inner_body` has only pure ops + non-volatile loads (no stores, calls, atomics, traps).
         let ib_range = view.block(Block(inner_body));
         let mut loads = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+            { blaze_own::cap::Vec::new() },
             move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
         );
         let mut body_ok = true;
@@ -1565,9 +1565,9 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
                 };
             if can_hoist {
                 set_at(&mut is_hoisted, inst, true);
-                { let alloc = wave_alloc; hoisted_j_insts.push(to_u32(inst)) };
+                { hoisted_j_insts.push(to_u32(inst)) };
             } else {
-                { let alloc = wave_alloc; payload_insts.push(to_u32(inst)) };
+                { payload_insts.push(to_u32(inst)) };
             }
         }
 
@@ -1794,9 +1794,9 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 let j_latch_blk = nest_base + 4;
 
                 let mut pre_args: GuardedVec<'_, EmitVal> = scratch_vec(header_capacity, wave_alloc);
-                { let alloc = wave_alloc; pre_args.push(inner_init_emit) };
+                { pre_args.push(inner_init_emit) };
                 for red in plan.reductions.iter() {
-                    { let alloc = wave_alloc; pre_args.push(EmitVal::resolve(&val_map, red.init_val)) };
+                    { pre_args.push(EmitVal::resolve(&val_map, red.init_val)) };
                 }
                 push_jump_emit(&mut func, j_hdr_blk, &pre_args, &mut fixups);
 
@@ -1807,12 +1807,12 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 let mut j_accs: GuardedVec<'_, u32> = scratch_vec(num_red, wave_alloc);
                 for red in plan.reductions.iter() {
                     let ap = push_inst(&mut func, Op::Param, Flags::NONE, red.ty, 0, 0);
-                    { let alloc = wave_alloc; j_accs.push(ap) };
+                    { j_accs.push(ap) };
                     set_at(&mut val_map, to_idx(red.outer_param_inst), ap);
                 }
                 let mut exit_args_new: GuardedVec<'_, EmitVal> = scratch_vec(plan.exit_args.len(), wave_alloc);
                 for &ea in plan.exit_args.iter() {
-                    { let alloc = wave_alloc; exit_args_new.push(EmitVal::resolve(&val_map, ea)) };
+                    { exit_args_new.push(EmitVal::resolve(&val_map, ea)) };
                 }
                 let c_j = push_icmp_emit(&mut func, cmp_cond, EmitVal::New(j_param), inner_bound_emit, &mut fixups);
                 push_br_emit(&mut func, EmitVal::New(c_j), j_body_blk, &[], exit_new, &exit_args_new, &mut fixups);
@@ -1850,9 +1850,9 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 };
 
                 let mut pre_args: GuardedVec<'_, EmitVal> = scratch_vec(header_capacity, wave_alloc);
-                { let alloc = wave_alloc; pre_args.push(outer_init_emit) };
+                { pre_args.push(outer_init_emit) };
                 for red in plan.reductions.iter() {
-                    { let alloc = wave_alloc; pre_args.push(EmitVal::resolve(&val_map, red.init_val)) };
+                    { pre_args.push(EmitVal::resolve(&val_map, red.init_val)) };
                 }
                 push_jump_emit(&mut func, tile_hdr_blk, &pre_args, &mut fixups);
 
@@ -1871,7 +1871,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 }
                 let mut exit_args_new: GuardedVec<'_, EmitVal> = scratch_vec(plan.exit_args.len(), wave_alloc);
                 for &ea in plan.exit_args.iter() {
-                    { let alloc = wave_alloc; exit_args_new.push(EmitVal::resolve(&val_map, ea)) };
+                    { exit_args_new.push(EmitVal::resolve(&val_map, ea)) };
                 }
                 let c_tile = push_icmp_emit(&mut func, cmp_cond, EmitVal::New(ii_param), outer_bound_emit, &mut fixups);
                 push_br_emit(&mut func, EmitVal::New(c_tile), tile_body_blk, &[], exit_new, &exit_args_new, &mut fixups);
@@ -1901,7 +1901,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 let mut j_accs: GuardedVec<'_, u32> = scratch_vec(num_red, wave_alloc);
                 for red in plan.reductions.iter() {
                     let ap = push_inst(&mut func, Op::Param, Flags::NONE, red.ty, 0, 0);
-                    { let alloc = wave_alloc; j_accs.push(ap) };
+                    { j_accs.push(ap) };
                 }
                 let c_j = push_icmp_emit(&mut func, cmp_cond, EmitVal::New(j_param), inner_bound_emit, &mut fixups);
                 push_br_emit(&mut func, EmitVal::New(c_j), j_body_blk, &[], tile_latch_blk, &[], &mut fixups);

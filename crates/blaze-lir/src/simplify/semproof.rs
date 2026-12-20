@@ -1089,7 +1089,7 @@ fn apply_proofs<A: Allocator + Copy>(
 
     let mut hoist_into = super::scratch_vec::<crate::GuardedVec<'_, u32>>(blocks, wave_alloc);
     for _ in 0..blocks {
-        { let alloc = wave_alloc; hoist_into.push(super::scratch_vec(0, wave_alloc)) };
+        { hoist_into.push(super::scratch_vec(0, wave_alloc)) };
     }
     let mut effective_block = blaze_own::LinearGuard::new(
         { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len, alloc) },
@@ -1130,7 +1130,7 @@ fn apply_proofs<A: Allocator + Copy>(
         }
 
         members.clear();
-        { let alloc = wave_alloc; members.push(header) };
+        { members.push(header) };
         let mut cursor = 0;
         let mut loop_writes = at_bool(&writes, h);
         while cursor < members.len() {
@@ -1144,7 +1144,7 @@ fn apply_proofs<A: Allocator + Copy>(
                 if member != header {
                     set_at(&mut parent, to_idx(member), header);
                     loop_writes |= at_bool(&writes, to_idx(member));
-                    { let alloc = wave_alloc; members.push(member) };
+                    { members.push(member) };
                 }
             }
         }
@@ -1195,7 +1195,7 @@ fn apply_proofs<A: Allocator + Copy>(
                 let dest = hoist_into.get_mut(to_idx(outside)).ok_or(SimplifyError::Refused {
                     inst, what: "invalid hoist destination",
                 })?;
-                { let alloc = wave_alloc; dest.push(to_u32(inst)) };
+                { dest.push(to_u32(inst)) };
             }
         }
     }
@@ -1209,11 +1209,11 @@ fn apply_proofs<A: Allocator + Copy>(
     let mut active = super::scratch_vec::<AvailableCall>(0, wave_alloc);
     let mut dstack = super::scratch_vec::<u32>(0, wave_alloc);
     if call_count != 0 {
-        { let alloc = wave_alloc; dstack.push(0) };
+        { dstack.push(0) };
     }
     while let Some(b) = dstack.pop() {
         for &child in dom.dom_children(b).iter().rev() {
-            { let alloc = wave_alloc; dstack.push(child) };
+            { dstack.push(child) };
         }
         while let Some(entry) = active.last() {
             if dom.dominates(entry.block, b) {
@@ -1273,7 +1273,7 @@ fn apply_proofs<A: Allocator + Copy>(
                     bucket,
                     previous: head,
                 };
-                { let alloc = wave_alloc; active.push(call) };
+                { active.push(call) };
                 if at_bool(&hoisted, inst) {
                     stats.pure_calls_hoisted += 1;
                 }
@@ -1321,7 +1321,7 @@ fn apply_proofs<A: Allocator + Copy>(
             |v| EmitVal::resolve(val_map, resolve_alias(&alias, v)),
             None,
             func,
-            |fix| { let alloc = wave_alloc; val_fixups.push(fix) },
+            |fix| { val_fixups.push(fix) },
             edges,
         )
     };

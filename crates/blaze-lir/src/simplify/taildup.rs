@@ -496,7 +496,7 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     let mut sw_target_stamp = super::scratch_filled(blocks, 0u32, wave_alloc);
     let mut sw_stamp: u32 = 0;
     let mut prom_pairs = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        { blaze_own::cap::Vec::new() },
         move |v: blaze_own::cap::Vec<(u32, u32)>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut plan: Option<DispatchPlan<'_>> = None;
@@ -832,15 +832,15 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     // Single `val_map` with O(1) rollback undo log (eliminates O(B * N) full-array clones!).
     let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
     let mut undo = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        { blaze_own::cap::Vec::new() },
         move |v: blaze_own::cap::Vec<(usize, u32)>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut arg_buf = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        { blaze_own::cap::Vec::new() },
         move |v: blaze_own::cap::Vec<EmitVal>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut pending_aliases = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        { blaze_own::cap::Vec::new() },
         move |v: blaze_own::cap::Vec<(u32, u32)>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);

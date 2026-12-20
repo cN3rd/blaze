@@ -656,7 +656,7 @@ impl<'a> MInstSink<'a> for MFuncRefSink<'_, 'a> {
     #[inline]
     fn begin_block(&mut self, block: MBlock, align16: bool) -> Result<(), Self::Error> {
         self.end_block()?;
-        { let alloc = self.func.allocator();
+        { 
             if let Some(slot) = self.func.block_align16.as_mut_slice().get_mut(to_idx(block.0)) {
                 *slot = align16;
             }

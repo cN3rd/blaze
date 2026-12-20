@@ -1075,7 +1075,7 @@ impl<'a, A: Allocator + Copy> MachEGraph<'a, A> {
             if moved.len() > kc.nodes.len() {
                 core::mem::swap(&mut moved, &mut kc.nodes);
             }
-            { let alloc = kc.nodes.1; kc.nodes.extend_from_slice(moved.as_slice()) };
+            { kc.nodes.extend_from_slice(moved.as_slice()) };
         }
         true
     }
@@ -1684,7 +1684,7 @@ fn saturate_round<A: Allocator + Copy>(eg: &mut MachEGraph<'_, A>) -> u32 {
     let mut offsets = scratch_vec(offset_cap, eg.classes.1);
     offsets.push(0usize);
     for class in eg.classes.as_slice() {
-        { let alloc = eg.classes.1; nodes.extend_from_slice(class.nodes.as_slice()) };
+        { nodes.extend_from_slice(class.nodes.as_slice()) };
         offsets.push(nodes.len());
     }
     let class_nodes = |id: EId| {
@@ -4345,7 +4345,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
     }
 
     let mut hot_blocks = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        { blaze_own::cap::Vec::new() },
         move |v: blaze_own::cap::Vec<bool>| { let alloc = wave_alloc; v.free(alloc) },
     );
     if opts.hot_only {

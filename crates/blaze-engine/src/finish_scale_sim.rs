@@ -306,11 +306,11 @@ impl<'s> LastAnswer for &'s ScaleLast {
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn file_tasks(&self, _file: u32, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {
+    fn file_tasks(&self, _file: u32, _alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {
         Ok(cap::Vec::new())
     }
 
-    fn owed(&self, alloc: Alloc<'_>) -> Result<cap::Vec<Planned>, LastError> {
+    fn owed(&self, _alloc: Alloc<'_>) -> Result<cap::Vec<Planned>, LastError> {
         Ok(cap::Vec::new())
     }
 
@@ -322,7 +322,7 @@ impl<'s> LastAnswer for &'s ScaleLast {
         Ok(out)
     }
 
-    fn with_findings(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(u32, u32)>, LastError> {
+    fn with_findings(&self, _alloc: Alloc<'_>) -> Result<cap::Vec<(u32, u32)>, LastError> {
         Ok(cap::Vec::new())
     }
 

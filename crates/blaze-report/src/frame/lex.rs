@@ -88,7 +88,7 @@ pub(crate) fn highlighter(path: &str) -> &'static dyn Highlighter {
 }
 
 impl Highlighter for Plain {
-    fn index(&self, _: &[u8], _: &mut Classes, alloc: Alloc<'_>) {}
+    fn index(&self, _: &[u8], _: &mut Classes, _alloc: Alloc<'_>) {}
 }
 
 impl Highlighter for Toml {

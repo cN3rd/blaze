@@ -177,7 +177,7 @@ pub fn plan_ssa_regalloc<A: Allocator + Copy>(
                 latch = latch.max(end);
                 let _ = stack.pop();
             }
-            { let alloc = wave_alloc; stack.push((pos, latch)) };
+            { stack.push((pos, latch)) };
         }
     }
 

@@ -673,7 +673,7 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
                 if !ptr_ok || stage0_loads.len() == MAX_STAGE0_LOADS {
                     break;
                 }
-                { let alloc = wave_alloc; stage0_loads.push(to_u32(inst)) };
+                { stage0_loads.push(to_u32(inst)) };
             } else if op == Op::Store {
                 break;
             } else if is_pure_addr_op(op) && inst != to_idx(iv_next_inst) && inst != ci {
@@ -739,7 +739,7 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
                         bad_escape = true;
                         break;
                     }
-                    { let alloc = wave_alloc; promoted_header_params.push(vi - h_params.start) };
+                    { promoted_header_params.push(vi - h_params.start) };
                 }
                 LoopShape::SingleBlock { .. } => {
                     if body.contains(&vi) && !at(&is_stage0_load, vi - body_start) && vi != to_idx(iv_next_inst) {
@@ -808,10 +808,10 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
         let mut stage1_insts = super::scratch_vec::<u32>(0, wave_alloc);
         for inst in body_start..body_end {
             if at(&in_stage0, inst - body_start) {
-                { let alloc = wave_alloc; stage0_insts.push(to_u32(inst)) };
+                { stage0_insts.push(to_u32(inst)) };
             }
             if at(&in_stage1, inst - body_start) {
-                { let alloc = wave_alloc; stage1_insts.push(to_u32(inst)) };
+                { stage1_insts.push(to_u32(inst)) };
             }
         }
         if stage1_insts.is_empty() {
@@ -1117,13 +1117,13 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                     let ei = to_idx(ea);
                     if ei >= h_params.start && ei < h_params.end {
                         let pos = ei - h_params.start;
-                        { let alloc = wave_alloc; g_exit_args.push(EmitVal::resolve(&val_map, at(plan.pre_args, pos))) };
+                        { g_exit_args.push(EmitVal::resolve(&val_map, at(plan.pre_args, pos))) };
                     } else {
-                        { let alloc = wave_alloc; g_exit_args.push(EmitVal::resolve(&val_map, ea)) };
+                        { g_exit_args.push(EmitVal::resolve(&val_map, ea)) };
                     }
                 }
                 for &pos in plan.promoted_header_params.iter() {
-                    { let alloc = wave_alloc; g_exit_args.push(EmitVal::resolve(&val_map, at(plan.pre_args, pos))) };
+                    { g_exit_args.push(EmitVal::resolve(&val_map, at(plan.pre_args, pos))) };
                 }
                 push_br_emit(&mut func, EmitVal::New(has_any), prologue_blk, &[], exit_blk_new, &g_exit_args, &mut fixups);
             }
@@ -1134,7 +1134,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             func.block_kinds.push(BlockKind::Normal.to_byte());
             let mut pro_map = crate::guard_vec({ let alloc = wave_alloc; val_map.clone_in(alloc) }, wave_alloc);
             let mut pro_aliases = blaze_own::LinearGuard::new(
-                { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+                { blaze_own::cap::Vec::new() },
                 move |v: blaze_own::cap::Vec<(u32, u32)>| { let alloc = wave_alloc; v.free(alloc) },
             );
             let mut pro_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
@@ -1288,9 +1288,9 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                             } else {
                                 EmitVal::resolve(&e_map, at(plan.back_args, pos))
                             };
-                            { let alloc = wave_alloc; epi_exit_args.push(fin) };
+                            { epi_exit_args.push(fin) };
                         } else {
-                            { let alloc = wave_alloc; epi_exit_args.push(EmitVal::resolve(&val_map, ea)) };
+                            { epi_exit_args.push(EmitVal::resolve(&val_map, ea)) };
                         }
                     }
                     for &pos in plan.promoted_header_params.iter() {
@@ -1299,12 +1299,12 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                         } else {
                             EmitVal::resolve(&e_map, at(plan.back_args, pos))
                         };
-                        { let alloc = wave_alloc; epi_exit_args.push(fin) };
+                        { epi_exit_args.push(fin) };
                     }
                 }
                 LoopShape::SingleBlock { .. } => {
                     for &ea in plan.exit_args {
-                        { let alloc = wave_alloc; epi_exit_args.push(EmitVal::resolve(&e_map, ea)) };
+                        { epi_exit_args.push(EmitVal::resolve(&e_map, ea)) };
                     }
                     // For SingleBlock where `exit` had `header` as sole predecessor, `epilogue`
                     // now dominates `exit`, so expose epilogue's values in `val_map`.

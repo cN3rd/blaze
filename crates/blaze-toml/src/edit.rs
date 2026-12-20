@@ -144,7 +144,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
     }
 
     fn text_of<V: Allocator>(&self, value: &Value<V>, at: usize, scratch: Alloc<'_>) -> Result<cap::String, EditError<B>> {
-        { let alloc = scratch;
+        { 
             let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
             inline(value, &mut TextSink(&mut text, scratch), &[], self.alloc.clone())
                 .map_err(|error| EditError { at, what: EditWhat::Value(error) })?;
@@ -187,7 +187,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         }
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        { let alloc = scratch;
+        { 
             let text = self.text_of(value, span.start, scratch)?;
             Self::splice(&mut self.splices, scratch, span.start, span.end, text, None)
         }

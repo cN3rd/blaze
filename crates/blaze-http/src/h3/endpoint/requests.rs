@@ -293,7 +293,7 @@ pub(super) struct Requests<'a> {
 
 impl Drop for Requests<'_> {
     fn drop(&mut self) {
-        { let alloc = self.grant.local();
+        { 
             let _gets = replace_linear(&mut self.gets, BTreeMap::new());
             let _served = replace_linear(&mut self.served, BTreeMap::new());
         }

@@ -1240,7 +1240,7 @@ impl RootFiles for ProbeFiles {
         Ok(Seen::Absent)
     }
 
-    fn read_output(&self, root_path: RelPath<'_>, _: u32, _: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), Fault> {
+    fn read_output(&self, root_path: RelPath<'_>, _: u32, _: &mut Vec<u8>, _alloc: Alloc<'_>) -> Result<(), Fault> {
         let _ = root_path;
         Ok(())
     }

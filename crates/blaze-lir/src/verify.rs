@@ -994,11 +994,11 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                 return Err(inst(view, at, "`gpu_deriv` is only valid in `gpu_fragment` or `gpu_device` functions"));
             }
             Op::GpuDiscard => {}
-            Op::GpuDeriv => { let alloc = scratch; required.push((at, SUBGROUP)) },
+            Op::GpuDeriv => { required.push((at, SUBGROUP)) },
             Op::GpuBarrier => {
                 let scope = *view.data.get(at).ok_or_else(|| func("missing barrier scope"))?;
                 let subgroup = (scope & gpu_barrier::SCOPE_MASK) == gpu_barrier::SCOPE_SUBGROUP;
-                { let alloc = scratch; required.push((at, if subgroup { SUBGROUP } else { UNIFORM })) };
+                { required.push((at, if subgroup { SUBGROUP } else { UNIFORM })) };
             }
             Op::TexSample => {
                 let mut o = view.operands(at);
@@ -1011,7 +1011,7 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                     ));
                 }
                 if implicit {
-                    { let alloc = scratch; required.push((at, SUBGROUP)) };
+                    { required.push((at, SUBGROUP)) };
                 }
             }
             Op::GpuBuiltin => {
@@ -1027,7 +1027,7 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                 };
             }
             Op::SubgroupOp => {
-                { let alloc = scratch; required.push((at, SUBGROUP)) };
+                { required.push((at, SUBGROUP)) };
                 let Some(kind) = SubgroupKind::from_word(view.operands(at).imm()) else {
                     return Err(inst(view, at, "a `subgroup_op` with an unknown kind"));
                 };
@@ -1059,7 +1059,7 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                 // nor a signature carries its attributes. Without a verified, freely movable
                 // PURE call, assume the helper could contain a workgroup barrier.
                 if !view.flags(at).contains(Flags::PURE) {
-                    { let alloc = scratch; required.push((at, UNIFORM)) };
+                    { required.push((at, UNIFORM)) };
                 }
                 if matches!(op, Op::Call | Op::CallIndirect) {
                     *level = VARYING;
@@ -1146,7 +1146,7 @@ fn verify_gpu_convergence<A: Allocator>(
     let mut invalid_link = false;
     let mut link = |def: usize, user: usize| {
         if let Some(head) = first.get_mut(def) {
-            { let alloc = scratch; uses.push((user, *head)) };
+            { uses.push((user, *head)) };
             *head = uses.len() - 1;
         } else {
             invalid_link = true;
@@ -1195,13 +1195,13 @@ fn verify_gpu_convergence<A: Allocator>(
         let Ok(id) = u32::try_from(b) else {
             return Err(func("postdominator index overflow"));
         };
-        { let alloc = scratch; next.push(id) }
+        { next.push(id) }
     }
     let mut work = guard_vec(Vec::new(), scratch);
     for level in [VARYING, SUBGROUP] {
         for (at, &seed) in val_level.iter().enumerate() {
             if seed == level && cfg.is_reachable(*of.get(at).ok_or_else(|| func("missing instruction block"))?) {
-                { let alloc = scratch; work.push(at) };
+                { work.push(at) };
             }
         }
         while let Some(at) = work.pop() {
@@ -1211,7 +1211,7 @@ fn verify_gpu_convergence<A: Allocator>(
                 let current = val_level.get_mut(user).ok_or_else(|| func("missing GPU value level"))?;
                 if *current < level {
                     *current = level;
-                    { let alloc = scratch; work.push(user) };
+                    { work.push(user) };
                 }
                 edge = following;
             }
@@ -1239,7 +1239,7 @@ fn verify_gpu_convergence<A: Allocator>(
                     let current = val_level.get_mut(term).ok_or_else(|| func("missing GPU value level"))?;
                     if *current < level {
                         *current = level;
-                        { let alloc = scratch; work.push(term) };
+                        { work.push(term) };
                     }
                     let parent = postdom.idom(c);
                     let link = next.get_mut(crate::index(c)).ok_or_else(|| func("invalid postdominator link"))?;
@@ -1733,7 +1733,7 @@ fn types<A: Allocator>(
             let arena = Erased::new(alloc);
             let scratch = arena.handle();
             let mut seen = guard_vec(Vec::new(), scratch);
-            check_literal(view, o, op, ty, |value| { let alloc = scratch; seen.push(value) })?;
+            check_literal(view, o, op, ty, |value| { seen.push(value) })?;
             seen.sort_unstable();
             need(seen.windows(2).all(|it| it.first() != it.last()), "two cases of one value")
         }

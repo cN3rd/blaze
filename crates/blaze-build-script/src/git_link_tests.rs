@@ -112,7 +112,7 @@ impl GitFiles for Served<'_> {
         true
     }
 
-    fn read_range(&mut self, _rel: &str, _at: u64, _len: u64, _into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read_range(&mut self, _rel: &str, _at: u64, _len: u64, _into: &mut Vec<u8>, _alloc: Alloc<'_>) -> bool {
         false
     }
 
@@ -129,7 +129,7 @@ impl GitFiles for Served<'_> {
         Some(stat(kind, crate::wire_len(node.blob().len()), NODE_TIME, crate::wire_len(at) + 1 + self.ino_shift))
     }
 
-    fn list<'b>(&mut self, _rel: &str, _into: &mut Vec<GuardedString<'b>>, alloc: Alloc<'b>) {}
+    fn list<'b>(&mut self, _rel: &str, _into: &mut Vec<GuardedString<'b>>, _alloc: Alloc<'b>) {}
 
     fn within<'p>(&self, _path: &'p str) -> Option<&'p str> {
         None

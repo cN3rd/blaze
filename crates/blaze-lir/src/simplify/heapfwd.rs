@@ -174,28 +174,28 @@ impl<'s> Clobbers<'s> {
         let mut offsets = scratch_vec(len, scratch);
         let mut writes = scratch_vec(0, scratch);
         for i in 0..view.len() {
-            { let alloc = scratch; offsets.push(to_u32(writes.len())) };
+            { offsets.push(to_u32(writes.len())) };
             let op = view.op(i);
             if op == Op::Call {
                 if !matches!(call(view, i, classify).0,
                     HeapFwdCallRole::ReadOnlyMemCmp { .. } | HeapFwdCallRole::ReadOnlyCall
                     | HeapFwdCallRole::NoAllocShim)
                 {
-                    { let alloc = scratch; writes.push(NONE) };
+                    { writes.push(NONE) };
                 }
             } else if matches!(op, Op::Store | Op::Memcpy | Op::Memmove | Op::Memset) {
                 let mut o = view.operands(i);
                 if op == Op::Store {
                     o.value();
                 }
-                { let alloc = scratch; writes.push(if view.flags(i).contains(Flags::VOLATILE) { NONE } else { o.value().0 }) };
+                { writes.push(if view.flags(i).contains(Flags::VOLATILE) { NONE } else { o.value().0 }) };
             } else if (op == Op::Load && view.flags(i).contains(Flags::VOLATILE))
                 || (op != Op::Load && op.may_clobber_memory())
             {
-                { let alloc = scratch; writes.push(NONE) };
+                { writes.push(NONE) };
             }
         }
-        { let alloc = scratch; offsets.push(to_u32(writes.len())) };
+        { offsets.push(to_u32(writes.len())) };
         Some(Self { offsets, writes })
     }
 }
@@ -220,12 +220,12 @@ fn components<'s, A: Allocator + Copy>(cfg: &CfgAnalysis<A>, scratch: Alloc<'s>)
         }
         let r = cfg.rpo_num(b);
         *rank.get_mut(to_idx(b))? = r;
-        { let alloc = scratch; work.push(b) };
+        { work.push(b) };
         while let Some(v) = work.pop() {
             for &pred in cfg.preds(v) {
                 if *rank.get(to_idx(pred))? == NONE {
                     *rank.get_mut(to_idx(pred))? = r;
-                    { let alloc = scratch; work.push(pred) };
+                    { work.push(pred) };
                 }
             }
         }
@@ -260,7 +260,7 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         let mut work = scratch_vec(0, scratch);
         for bi in 0..view.blocks() {
             if bi == 0 || !self.cfg.is_reachable(to_u32(bi)) {
-                { let alloc = scratch; work.push((to_u32(bi), None)) };
+                { work.push((to_u32(bi), None)) };
             }
         }
         while let Some((b, leaving)) = work.pop() {
@@ -276,13 +276,13 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
                         let ordinal = u32::from(*succs.first()? != b);
                         if let Some(size) = zero_arm(view, view.terminator(Block(pred)), ordinal) {
                             *zeros.get_mut(to_idx(size))? += 1;
-                            { let alloc = scratch; work.push((b, Some(size))) };
+                            { work.push((b, Some(size))) };
                         }
                     }
                 }
             }
             for &child in self.cfg.dom_children(b) {
-                { let alloc = scratch; work.push((child, None)) };
+                { work.push((child, None)) };
             }
             let term = view.terminator(Block(b));
             let mut complete = true;
@@ -332,7 +332,7 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         Some(alt)
     }
 
-    fn stable(&self, copy: usize, src: u32, scratch: &mut Scratch<'_>, alloc: Alloc<'_>) -> Option<()> {
+    fn stable(&self, copy: usize, src: u32, scratch: &mut Scratch<'_>, _alloc: Alloc<'_>) -> Option<()> {
         let cb = *self.owner.get(copy)?;
         let sb = *self.owner.get(to_idx(src))?;
         scratch.pending.clear();
@@ -666,7 +666,7 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         }
         unique.clear();
         let uses = users_of(p)?;
-        { let alloc = grant; unique.extend_from_slice(uses) };
+        { unique.extend_from_slice(uses) };
         unique.dedup();
         let alternate = *alternates.get(p).ok_or_else(invalid)?;
         let candidate = { let alloc = grant;
@@ -685,7 +685,7 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
     // parameter drops the corresponding argument on every incoming edge.
     let mut stands = scratch_vec(n, grant);
     for value in 0..to_u32(n) {
-        { let alloc = grant; stands.push(value) };
+        { stands.push(value) };
     }
     let mut edit = Edit {
         block_kept,

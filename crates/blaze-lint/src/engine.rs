@@ -3621,7 +3621,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     /// untyped.rs's alias kind: `type X = <a Result with an untyped error>;`.
-    fn type_word(&mut self, i: usize, t: Tok, alloc: Alloc<'_>) {
+    fn type_word(&mut self, i: usize, t: Tok, _alloc: Alloc<'_>) {
         if !self.rules.runs(Rule::Untyped) || (self.scope.bin_root && !self.in_module()) || self.scope.build_script {
             return;
         }
@@ -4969,7 +4969,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// no reason over it, here or on an ancestor item ([`crate::Scope::lock_reason`]), it is
     /// one finding over the path. `Self::new` inside the type's own impl is not seen (the rule
     /// says less, never more).
-    fn lock_ctor(&mut self, i: usize, t: Tok, w: &str, alloc: Alloc<'_>) {
+    fn lock_ctor(&mut self, i: usize, t: Tok, w: &str, _alloc: Alloc<'_>) {
         if self.in_use || self.method(i) || (self.colons_before(i) && !self.lock_path_head(i)) || !self.colons_at(i + 1) {
             return;
         }

@@ -730,7 +730,7 @@ impl<'a, A: Allocator + Copy> Replacements<'a, A> {
             return false;
         }
         let entry = self.edges.len();
-        { let alloc = wave_alloc; self.edges.push(RepEdge { param, next: at_head(head, node) }) };
+        { self.edges.push(RepEdge { param, next: at_head(head, node) }) };
         set_at(head, node, entry);
         true
     }
@@ -837,7 +837,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     let (_, _, _, _, _, _, head, _, _, _, _, func_flags) = func_inst.columns_mut();
     let mut reps = Replacements::new(alloc, wave_alloc);
     let mut pending = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        { blaze_own::cap::Vec::new() },
         move |v: blaze_own::cap::Vec<(usize, usize, u32)>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut seen_pairs = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
@@ -894,7 +894,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     // merge/latch `Op::Param`s (e.g., `arm -> latch(l_r2 = next_r2) -> hdr(r2 = l_r2)`).
     if !pending.is_empty() {
         let mut next_pending = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+            { blaze_own::cap::Vec::new() },
             move |v: blaze_own::cap::Vec<(usize, usize, u32)>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for _ in 0..MAX_PARAM_HOPS {
@@ -1062,7 +1062,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
     }
 
     let mut blk_used = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        { blaze_own::cap::Vec::new() },
         move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut cur_blk_stamp = 0u32;
@@ -1167,7 +1167,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                     let orig = seg_start + i;
                     let op = view.op(orig);
                     let row = super::scratch_vec::<usize>(0, wave_alloc);
-                    { let alloc = wave_alloc; succs.push(row) };
+                    { succs.push(row) };
                     set_at(lats, i, op.estimated_latency());
                     let mut fl = 0u16;
                     if op == Op::Load {
@@ -1183,7 +1183,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                 for i in 0..seg_len {
                     let inst = seg_start + i;
                     let ops_begin = inst_ops.len();
-                    { let alloc = wave_alloc; op_starts.push(ops_begin) };
+                    { op_starts.push(ops_begin) };
                     // Operand-only: `inst` is a schedulable pure op (never a terminator), so it has
                     // no targets; the terminator's edge args are counted in `use_block`/
                     // `last_use_inst` above and the terminator never moves.
@@ -1197,7 +1197,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                             if let Some(sp) = succs.get_mut(p) {
                                 // Successors arrive in instruction order, including repeated operands.
                                 if sp.last() != Some(&i) {
-                                    { let alloc = wave_alloc; sp.push(i) };
+                                    { sp.push(i) };
                                     if let Some(pr) = pred_rem.get_mut(i) {
                                         *pr += 1;
                                     }
@@ -1213,7 +1213,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                                 }
                             }
                             if !dup {
-                                { let alloc = wave_alloc; inst_ops.push(vi) };
+                                { inst_ops.push(vi) };
                                 if at_u32(seg_stamp, vi) != cur_stamp {
                                     set_at(seg_stamp, vi, cur_stamp);
                                     set_at(seg_rem_uses, vi, 1);
@@ -1237,7 +1237,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                     });
                 }
             }
-            { let alloc = wave_alloc; op_starts.push(inst_ops.len()) };
+            { op_starts.push(inst_ops.len()) };
 
             // Identify intra-block addressing ops that AArch64 folds directly into same-block
             // `Load`/`Store` instructions (`PtrAdd(base, iconst)` or

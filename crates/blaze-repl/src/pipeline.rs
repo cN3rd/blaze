@@ -904,7 +904,7 @@ impl fmt::Debug for PipelineOutcome {
 pub fn is_pipeline_snippet(
     raw: &str,
     env: &PipelineEnv,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> bool {
     // Detection runs before staging limits. Check the prefix first and keep
     // malformed nested `let` chains off both the stack and the heap.

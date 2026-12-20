@@ -1688,7 +1688,7 @@ impl RootFiles for OutDir<'_> {
         Err(Fault::Files(FilesError { op: FilesOp::Seen, root, code: 0 }))
     }
 
-    fn read_output(&self, _: RelPath<'_>, _: u32, _: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), Fault> {
+    fn read_output(&self, _: RelPath<'_>, _: u32, _: &mut CapVec<u8>, _alloc: Alloc<'_>) -> Result<(), Fault> {
         Err(self.refused(FilesOp::ReadOutput, None))
     }
 

@@ -992,11 +992,11 @@ impl<T: Copy> WorkBuffer<T> for cap::Vec<T> {
 }
 
 impl<T: Copy> WorkBuffer<T> for Vec<T, Alloc<'_>> {
-    fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    fn try_reserve(&mut self, additional: usize, _alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         Vec::try_reserve(self, additional)
     }
 
-    fn push(&mut self, item: T, alloc: Alloc<'_>) {
+    fn push(&mut self, item: T, _alloc: Alloc<'_>) {
         Vec::push(self, item);
     }
 

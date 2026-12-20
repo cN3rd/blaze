@@ -77,7 +77,7 @@ pub trait FetchIo {
     /// [`crate::local::archive_name`]) whole into `out`, and says what it found. Nothing found
     /// is trusted here: the machine adopts the bytes only by the lock's SHA-256. The default
     /// holds nothing, so an IO without the step goes straight to HTTPS.
-    fn local_archive(&mut self, _name: &str, _version: &str, _out: &mut Vec<u8>, alloc: Alloc<'_>) -> LocalArchive
+    fn local_archive(&mut self, _name: &str, _version: &str, _out: &mut Vec<u8>, _alloc: Alloc<'_>) -> LocalArchive
 {
         LocalArchive::Absent
     }

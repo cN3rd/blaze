@@ -3902,7 +3902,7 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // -------------------------------------------------------------------------
     out.writes.check_sp_base(func, opts, &spills, alloc)?;
     // Both owners use the function allocator. The rewrite buffers now free the old columns.
-    { let alloc = func.allocator();
+    { 
         blaze_own::swap_linear(&mut func.ops, &mut out.ops);
         blaze_own::swap_linear(&mut func.flags, &mut out.flags);
         blaze_own::swap_linear(&mut func.vflag_def, &mut out.vflag_def);

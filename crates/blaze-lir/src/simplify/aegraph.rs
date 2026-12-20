@@ -424,7 +424,7 @@ impl<'a> ScopedGvn<'a> {
     #[inline]
     fn bind(&mut self, slot: usize, key: GvnKey, val: EClassId) {
         if let (Some(k), Some(v)) = (self.keys.get_mut(slot), self.vals.get_mut(slot)) {
-            { let alloc = self.undo.1; self.undo.push(slot) };
+            { self.undo.push(slot) };
             *k = key;
             *v = val.0;
         }
@@ -582,7 +582,7 @@ impl<'a> ScopedCtxEq<'a> {
     fn enter(&mut self, block: u32, edge: bool) -> u32 {
         let id = ColorId(block);
         let edge_depth = self.frames.last().map_or(0, |f| f.edge_depth) + u32::from(edge);
-        { let alloc = self.frames.1; self.frames.push(ColorFrame {
+        { self.frames.push(ColorFrame {
             id,
             parent: self.active,
             fact_mark: self.relations.len(),
@@ -624,7 +624,7 @@ impl<'a> ScopedCtxEq<'a> {
 
     fn update(&mut self, id: EClassId, class: ColorClass) -> Result<(), SimplifyError> {
         while self.heads.len() <= id.idx() {
-            { let alloc = self.heads.1; self.heads.push(core::cell::Cell::new(NONE)) };
+            { self.heads.push(core::cell::Cell::new(NONE)) };
         }
         let previous = self.version(id);
         if let Some(version) = self.versions.get_mut(u32_ix(previous))
@@ -637,7 +637,7 @@ impl<'a> ScopedCtxEq<'a> {
         let depth = self.frames.len().checked_sub(1).ok_or(SimplifyError::Refused {
             inst: 0, what: "aegraph update without active color",
         })?;
-        { let alloc = self.versions.1; self.versions.push(ColorVersion {
+        { self.versions.push(ColorVersion {
             frame: self.active,
             depth: pool_id(depth, 0)?,
             previous,
@@ -714,14 +714,14 @@ impl<'a> ScopedCtxEq<'a> {
             }
         };
         parent_class.constant = const_a.or(const_b).unwrap_or(ConstId(NONE));
-        { let alloc = self.links.1; self.links.push((ca.rep, cb.rep)) };
+        { self.links.push((ca.rep, cb.rep)) };
         self.update(child, child_class)?;
         self.update(parent, parent_class)?;
         Ok(())
     }
 
     fn record_relation(&mut self, cond: IntCond, a: EClassId, b: EClassId) {
-        { let alloc = self.relations.1; self.relations.push(ColorRelation { cond, a, b }) };
+        { self.relations.push(ColorRelation { cond, a, b }) };
     }
 
     fn aliases<'b>(
@@ -1135,15 +1135,15 @@ impl<'a> AeGraph<'a> {
     #[inline]
     fn make_class(&mut self, ty: u16, owner: u32, node: ENode) -> Result<EClassId, SimplifyError> {
         let id = EClassId(pool_id(self.uf_parent.len(), 0)?);
-        { let alloc = self.uf_parent.1; self.uf_parent.push(id.0) };
-        { let alloc = self.class_head.1; self.class_head.push(NONE) };
-        { let alloc = self.class_ty.1; self.class_ty.push(ty) };
-        { let alloc = self.class_owner.1; self.class_owner.push(owner) };
-        { let alloc = self.class_const.1; self.class_const.push(ConstId(NONE)) };
-        { let alloc = self.class_shape.1; self.class_shape.push(ClassShape::None) };
-        { let alloc = self.best_cost.1; self.best_cost.push(u32::MAX) };
+        { self.uf_parent.push(id.0) };
+        { self.class_head.push(NONE) };
+        { self.class_ty.push(ty) };
+        { self.class_owner.push(owner) };
+        { self.class_const.push(ConstId(NONE)) };
+        { self.class_shape.push(ClassShape::None) };
+        { self.best_cost.push(u32::MAX) };
         self.add_enode(id, node)?;
-        { let alloc = self.best_node.1; self.best_node.push(*self.class_head.get(id.idx()).ok_or(BAD_POOL)?) };
+        { self.best_node.push(*self.class_head.get(id.idx()).ok_or(BAD_POOL)?) };
         Ok(id)
     }
 
@@ -1214,8 +1214,8 @@ impl<'a> AeGraph<'a> {
         let root = self.find(class);
         let head = *self.class_head.get(root.idx()).ok_or(BAD_POOL)?;
         let node_id = pool_id(self.enodes.len(), 0)?;
-        { let alloc = self.enodes.1; self.enodes.push(node) };
-        { let alloc = self.enode_next.1; self.enode_next.push(head) };
+        { self.enodes.push(node) };
+        { self.enode_next.push(head) };
         *self.class_head.get_mut(root.idx()).ok_or(BAD_POOL)? = node_id;
         Ok(())
     }
@@ -1230,7 +1230,7 @@ impl<'a> AeGraph<'a> {
 
     fn add_division(&mut self, class: EClassId, a: EClassId, divisor: u64, plan: MagicUdiv64, is_rem: bool) -> Result<(), SimplifyError> {
         let id = pool_id(self.divisions.len(), 0)?;
-        { let alloc = self.divisions.1; self.divisions.push((divisor, plan)) };
+        { self.divisions.push((divisor, plan)) };
         self.add_enode(class, ENode::MagicDiv64 { a, plan: DivId(id), is_rem })?;
         Ok(())
     }
@@ -2682,7 +2682,7 @@ pub fn aegraph_optimize_with_laws<'a>(
                                 }
                                 BinaryRule::Urem => {
                                     if let Some(d) = cb {
-                                        if let Some(k) = is_pow2_gt1(d).filter(|&k| k < bits) {
+                                        if let Some(_k) = is_pow2_gt1(d).filter(|&k| k < bits) {
                                             let m_val = d - 1;
                                             let m_cls = lookup_or_synth_int_const(&mut eg, &gvn, ty.0, m_val)?;
                                             let (ka, kb) = if a.0 > m_cls.0 { (m_cls, a) } else { (a, m_cls) };

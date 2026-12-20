@@ -4306,7 +4306,7 @@ fn prune_unreachable_empty_blocks<'a>(
     }
 
     if write_pos < orig_len {
-        { let alloc = func.allocator(); func.block_order.truncate(write_pos); }
+        { func.block_order.truncate(write_pos); }
         compact_nops(func, alloc);
         refresh_order_maps(func, next_in_order, block_ord_pos);
         if mopt_branch_fold_fallthrough(func, next_in_order, block_ord_pos, stats) {
@@ -5370,7 +5370,7 @@ fn compact_nops<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) {
     }
     { old_to_new.0.push(u32_of(dst).unwrap_or(u32::MAX), alloc); }
 
-    { let alloc = func.allocator();
+    { 
         func.ops.truncate(dst);
         func.flags.truncate(dst);
         func.vflag_def.truncate(dst);

@@ -246,7 +246,7 @@ impl<'a, A: Allocator + Copy> EGraph<'a, A> {
             core::mem::swap(&mut moved, &mut dc.nodes);
         }
         if let Some(kc) = self.classes.get_mut(to_idx(keep)) {
-            { let alloc = kc.nodes.1; kc.nodes.extend_from_slice(moved.as_slice()) };
+            { kc.nodes.extend_from_slice(moved.as_slice()) };
         }
         true
     }
@@ -1028,7 +1028,7 @@ pub fn superopt_a64<A: Allocator + Copy>(
     }
 
     let mut hot_blocks = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        { blaze_own::cap::Vec::new() },
         move |v: blaze_own::cap::Vec<bool>| { let alloc = wave_alloc; v.free(alloc) },
     );
     if opts.hot_only {
