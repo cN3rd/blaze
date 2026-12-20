@@ -4035,7 +4035,7 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
             locals: snapped_locals,
             ops,
         },
-        alloc)
+        alloc);
         return Ok(());
     }
 
@@ -5380,7 +5380,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
                     ),
                     alloc,
                 ),
-                alloc)
+                alloc);
                 continue;
             }
             match lower_unsafe_proof_obligation(
