@@ -2090,7 +2090,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
         guard(CapSet::with_capacity(seed_syms.len().saturating_mul(2), alloc), alloc)
     };
     for &sym in seed_syms {
-        if { seen.0.insert(sym.0, alloc) } {
+        if seen.0.insert(sym.0, alloc) {
             wave.0.push(sym, alloc);
         }
     }
