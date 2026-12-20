@@ -146,7 +146,7 @@ fn write_all(entries: &[(String, Make<'_>, StdVec<u8>)], plant: impl Planted<Tar
     let mut out = Vec::new();
     let mut sink = (&mut out, alloc);
     for (path, make, bytes) in entries {
-        must_ok(w.entry_into(path, *make, bytes, &mut sink), "written");
+        must_ok(w.entry_into(path, *make, bytes, &mut sink, alloc), "written");
     }
     must_ok(w.finish_into(&mut sink), "finished");
     out
@@ -430,20 +430,20 @@ fn writer_refuses_to_discard_data_and_keeps_pax_base_fields_valid() {
         let mut out = Vec::new();
         let mut sink = (&mut out, arena);
         for make in [Make::Dir, Make::Symlink { target: "x" }] {
-            let err = must_err(writer.entry_into("p", make, b"x", &mut sink), "non-file data");
+            let err = must_err(writer.entry_into("p", make, b"x", &mut sink, alloc), "non-file data");
             assert_eq!(err.why, crate::WriteWhy::Size { declared: 0, written: 1 });
             assert!(sink.0.is_empty());
         }
         let escape = Make::Symlink { target: "d/../outside" };
-        let err = must_err(writer.entry_into("p", escape, &[], &mut sink), "parent target");
+        let err = must_err(writer.entry_into("p", escape, &[], &mut sink, alloc), "parent target");
         assert_eq!(err.why, crate::WriteWhy::Target(PathWhy::Parent));
         let file = Make::File { exec: false };
-        let err = must_err(writer.begin_into("p", file, u64::MAX, &mut sink), "archive cursor overflow");
+        let err = must_err(writer.begin_into("p", file, u64::MAX, &mut sink, alloc), "archive cursor overflow");
         assert!(matches!(err.why, crate::WriteWhy::Size { .. }));
         assert!(sink.0.is_empty());
         let path = format!("{}é", "p".repeat(99));
         let target = format!("{}é", "t".repeat(99));
-        must_ok(writer.entry_into(&path, Make::Symlink { target: &target }, &[], &mut sink), "long link");
+        must_ok(writer.entry_into(&path, Make::Symlink { target: &target }, &[], &mut sink, alloc), "long link");
         must_ok(writer.finish_into(&mut sink), "end");
         let base = &out[1024..1536];
         assert!(core::str::from_utf8(&base[..100]).is_ok());
@@ -586,12 +586,12 @@ fn shared_link_prefixes_stay_distinct_across_index_growth() {
         let mut writer = crate::Writer::new();
         for i in (0..1024).rev() {
             must_ok(
-                writer.entry_into(&format!("pkg/l{i}"), Make::Symlink { target: "lib/tool" }, &[], &mut sink),
+                writer.entry_into(&format!("pkg/l{i}"), Make::Symlink { target: "lib/tool" }, &[], &mut sink, alloc),
                 "sibling link",
             );
         }
-        must_ok(writer.entry_into("pkg/l1024", Make::File { exec: false }, b"x", &mut sink), "distinct name");
-        must_ok(writer.entry_into("pkg/lib", Make::Symlink { target: "other" }, &[], &mut sink), "late link");
+        must_ok(writer.entry_into("pkg/l1024", Make::File { exec: false }, b"x", &mut sink, alloc), "distinct name");
+        must_ok(writer.entry_into("pkg/lib", Make::Symlink { target: "other" }, &[], &mut sink, alloc), "late link");
         must_ok(writer.finish_into(&mut sink), "finish");
         let error = must_err(read_all(&out, LIMITS, &[511, 1, 513], NoPlant), "shared target directory");
         assert_eq!(error.entry, 1025);
@@ -642,7 +642,7 @@ fn a_short_entry_stays_open_until_all_its_bytes_arrive() {
         let mut writer = crate::Writer::new();
         let mut out = Vec::new();
         let mut sink = (&mut out, arena);
-        must_ok(writer.begin_into("x", Make::File { exec: false }, 1, &mut sink), "header");
+        must_ok(writer.begin_into("x", Make::File { exec: false }, 1, &mut sink, alloc), "header");
         assert_eq!(must_err(writer.end_into(&mut sink), "short").why, crate::WriteWhy::Size { declared: 1, written: 0 });
         assert_eq!(must_err(writer.finish_into(&mut sink), "still open").why, crate::WriteWhy::Order);
         must_ok(writer.data_into(b"x", &mut sink), "complete the file");

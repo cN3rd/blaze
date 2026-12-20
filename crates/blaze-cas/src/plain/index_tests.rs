@@ -275,7 +275,7 @@ fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
     if !lost.is_empty() {
         problems.push(format!("{} records a live root reaches do not read back after the sweep (first: {})", lost.len(), lost[0]));
     }
-    let kept = readable(&mut w, dead())?;
+    let kept = readable(&mut w, dead(), alloc)?;
     if !kept.is_empty() {
         problems.push(format!("{} dead records were not swept", kept.len()));
     }
@@ -310,7 +310,7 @@ fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
         w.command(&[], |_| Ok(()), true)?;
         w.sim.advance(Duration::from_secs(1));
     }
-    let kept = readable(&mut w, program())?;
+    let kept = readable(&mut w, program(), alloc)?;
     if !kept.is_empty() {
         problems.push(format!("{} records of an index no unexpired root names were kept", kept.len()));
     }

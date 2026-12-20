@@ -163,7 +163,7 @@ pub fn generate_site<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Vec<GeneratedFile>, SiteGenError> {
     {
-        let site_world = LinearGuard::new(world::build_site_world()?, |site| {
+        let site_world = LinearGuard::new(world::build_site_world(alloc)?, |site| {
             site.world.drop_with(alloc)
         });
         pages::render_all(&site_world, inputs, alloc)

@@ -163,7 +163,7 @@ pub fn parse_quoted<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<(Unquoted<'a>
         return Ok((Unquoted::Borrowed(&text[1..close]), rest));
     };
     let mut out = CapString::try_with_capacity(close - 1).map_err(ParseIn::Refused)?;
-    match unescape_into(&text[..close], first, &mut out) {
+    match unescape_into(&text[..close], first, &mut out, alloc) {
         Ok(()) => Ok((Unquoted::Owned(out), rest)),
         Err(err) => {
             out.free();

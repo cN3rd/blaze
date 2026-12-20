@@ -5143,7 +5143,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         if !t.live {
                             return Err(Stop::Refused(Refusal::Dangling));
                         }
-                        let (at, _) = { let alloc = self.work.mem.storage(); self.work.order.try_insert_full(target)? };
+                        let (at, _) = { let alloc = self.work.mem.storage(); self.work.order.try_insert_full(target, alloc)? };
                         DataTarget::Local(u32::from_usize(at).ok_or(unsupported("constant allocation index past u32"))?)
                     }
                 };

@@ -131,13 +131,13 @@ impl<'a> SourceIndexes<'a> {
                 body: Vec::new(),
                 params: Vec::new(),
             }, alloc);
-            emit_indexes(call.input(), &mut columns.0.input);
+            emit_indexes(call.input(), &mut columns.0.input, alloc);
             if let Some(args) = call.attr_args() {
-                emit_indexes(args, &mut columns.0.attr_args);
+                emit_indexes(args, &mut columns.0.attr_args, alloc);
             }
-            emit_indexes(def.body(), &mut columns.0.body);
+            emit_indexes(def.body(), &mut columns.0.body, alloc);
             if let Some(params) = def.params() {
-                emit_indexes(params, &mut columns.0.params);
+                emit_indexes(params, &mut columns.0.params, alloc);
             }
             SourceIndexes { columns }
         }
@@ -161,7 +161,7 @@ impl<'a> SourceIndexes<'a> {
 /// count: the `word_at` of the one conversion ([`crate::parser_words`]).
 pub fn record_indexes<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u32> {
     let mut indexes = guard(Vec::new(), alloc);
-    emit_indexes(stream, &mut indexes.0);
+    emit_indexes(stream, &mut indexes.0, alloc);
     GuardedVec::new(indexes)
 }
 
@@ -236,7 +236,7 @@ pub fn token_record<'b>(
     maps: &OriginMaps<'_>,
 ) -> Result<&'b [u8], TokenRecordError> {
     { let alloc = arena.alloc();
-        token_record_in(arena, stream, origins, maps)
+        token_record_in(arena, stream, origins, maps, alloc)
     }
 }
 
@@ -252,7 +252,7 @@ fn token_record_in<'b>(
     }
     maps.validate(origins)?;
     let parser = crate::body::parser_words(stream, alloc);
-    let groups = record_groups(stream, &parser)?;
+    let groups = record_groups(stream, &parser, alloc)?;
     let mut out = TokensBuilder::new();
     // Sealing interns equal marks and remaps their users. Both record views
     // therefore share the stream's numbering, including every parent ID.
@@ -372,7 +372,7 @@ pub(crate) fn verify_projection(
     if !nodes.eq(expected) {
         return Err(RecordError::Invalid { column: RecordColumn::Contexts, at: 0, what: "different token record contexts" });
     }
-    let groups = { record_groups(stream, &parser) };
+    let groups = { record_groups(stream, &parser, alloc) };
     let groups = groups.map_err(invalid_projection)?;
     if !record.groups().eq(groups.0.iter().copied()) {
         return Err(RecordError::Invalid { column: RecordColumn::Tokens, at: 0, what: "different invisible groups" });

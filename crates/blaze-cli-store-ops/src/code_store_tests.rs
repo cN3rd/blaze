@@ -340,7 +340,7 @@ fn a_key_without_an_input_is_caught_by_the_two_values_refusal() -> TestResult<()
 #[test]
 fn dst_lease_rearm_manifest_adoption_and_gc_protocol() {
     { let alloc = blaze_own::testing::heap().alloc();
-        run_lease_rearm_manifest_adoption_and_gc_dst();
+        run_lease_rearm_manifest_adoption_and_gc_dst(alloc);
     }
 }
 

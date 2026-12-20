@@ -230,7 +230,7 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
     let (_io, cx) = task();
     let erased = Erased::new(cx.frame());
     { let alloc = erased.handle();
-        let buckets = Buckets::<u32, 2>::from_tagged_slice(&[(1, 7), (0, 3)]);
+        let buckets = Buckets::<u32, 2>::from_tagged_slice(&[(1, 7), (0, 3)], alloc);
         assert_eq!(buckets.bucket(0), &[3]);
         assert_eq!(buckets.bucket(1), &[7]);
         buckets.free();
@@ -582,11 +582,11 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
     let xct = LinearGuard::new(
-        { let alloc = scratch; xchacha.encrypt_in([3u8; 24], b"ad", b"hi") }.expect("xseal"),
+        { let alloc = scratch; xchacha.encrypt_in([3u8; 24], b"ad", b"hi", alloc) }.expect("xseal"),
         move |v| v.drop_with(scratch),
     );
     let opened = LinearGuard::new(
-        { let alloc = scratch; xchacha.decrypt_in([3u8; 24], b"ad", xct.as_slice()) }.expect("xopen"),
+        { let alloc = scratch; xchacha.decrypt_in([3u8; 24], b"ad", xct.as_slice(), alloc) }.expect("xopen"),
         move |v| v.drop_with(scratch),
     );
     assert_eq!(opened.as_slice(), b"hi");
@@ -606,7 +606,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
 
     let mut dns_pkt = LinearGuard::new(crate::cap::Vec::<u8>::new(), move |v| v.drop_with(scratch));
     ({ let alloc = scratch;
-        crate::dns::encode_query_into(0x1234, "example.com", crate::dns::RecordType::A, true, &mut dns_pkt)
+        crate::dns::encode_query_into(0x1234, "example.com", crate::dns::RecordType::A, true, &mut dns_pkt, alloc)
     }).expect("dns enc");
     let dns_msg = crate::dns::decode_message_in(dns_pkt.as_slice(), crate::dns::DnsLimits::USUAL, alloc)
         .expect("dns dec");
@@ -697,7 +697,7 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
         assert_eq!(lists.row(0), &[4, 5, 6]);
         lists.drop_with(handle);
 
-        let buckets = Buckets::<u32, 2>::from_tagged_slice(&[(1, 88), (0, 11)]);
+        let buckets = Buckets::<u32, 2>::from_tagged_slice(&[(1, 88), (0, 11)], alloc);
         assert_eq!((buckets.bucket(0), buckets.bucket(1)), (&[11][..], &[88][..]));
         buckets.drop_with(handle);
 

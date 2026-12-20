@@ -844,7 +844,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             return Err(CongruenceError::Limit);
         }
         let alloc = self.alloc;
-        let (id, _) = { self.congruence.intern_canon_term(words) }?;
+        let (id, _) = { self.congruence.intern_canon_term(words, alloc) }?;
         Ok(CanonicalTermId { id, generation: self.congruence_generation })
     }
 
@@ -1003,7 +1003,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             for c in all.iter() {
                 self.words.try_push(c.bound).map_err(|e| SolveError::Allocation(e.why))?;
                 self.canon.clear();
-                self.canon.pred_into(&*tys, &mut self.words, c.pred)?;
+                self.canon.pred_into(&*tys, &mut self.words, c.pred, alloc)?;
                 universe = universe.max(self.canon.max_universe);
             }
         }
@@ -1552,7 +1552,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         self.resp_goals.clear();
         let origs = self.origs.get(crate::index(orig_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         let ok = { let alloc = self.alloc;
-            self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals)?
+            self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals, alloc)?
         };
         if !ok {
             return Err(Stop::Error(SolveError::Malformed(Malformed::Canonical { at: 0 })));
@@ -1583,7 +1583,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             self.scratch.stats.canon_skipped += 1;
             return Ok(input);
         }
-        { let alloc = self.alloc; canon::goal_input(tys, &mut self.canon, &mut self.words, mode, goal)?; }
+        { let alloc = self.alloc; canon::goal_input(tys, &mut self.canon, &mut self.words, mode, goal, alloc)?; }
         self.scratch.stats.canonicalized += 1;
         self.scratch.stats.canon_words += crate::len64(self.words.len());
         let input = self.inputs.intern(&self.words)?;
@@ -1847,7 +1847,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let mut words = guard(replace_linear(&mut self.share_key, CapVec::new()), self.alloc);
         let alloc = self.alloc;
         let id = self.key_words(input, &mut words.0).ok().and_then(|()| {
-            { self.congruence.intern_canon_goal_key(&words.0).ok().map(|(id, _)| id) }
+            { self.congruence.intern_canon_goal_key(&words.0, alloc).ok().map(|(id, _)| id) }
         });
         swap_linear(&mut self.share_key, &mut words.0);
         if let Some(id) = id {
@@ -1909,8 +1909,8 @@ impl<'a, E: Emit> Solver<'a, E> {
             for _ in 0..2 {
                 let Ok(proof) = u32::try_from(self.congruence_proofs.len()) else { return };
                 let terms = match value {
-                    Some(value) => self.congruence.intern_goal_projection_value(key, value),
-                    None => self.congruence.intern_goal_projection(key),
+                    Some(value) => self.congruence.intern_goal_projection_value(key, value, alloc),
+                    None => self.congruence.intern_goal_projection(key, alloc),
                 };
                 let Ok(Some((alias, output))) = terms else { return };
                 let equal = self.congruence.equiv(alias, output);
@@ -1920,12 +1920,12 @@ impl<'a, E: Emit> Solver<'a, E> {
                     continue;
                 }
                 let mut premises = guard(CapVec::new(), storage);
-                if self.congruence.explain_goal(key, &mut premises.0).is_err()
-                    || value.is_some_and(|value| self.congruence.explain_term(value, &mut premises.0).is_err())
+                if self.congruence.explain_goal(key, &mut premises.0, alloc).is_err()
+                    || value.is_some_and(|value| self.congruence.explain_term(value, &mut premises.0, alloc).is_err())
                 {
                     return;
                 }
-                if equal && self.congruence.explain_equivalence(alias, output, &mut premises.0).is_err() {
+                if equal && self.congruence.explain_equivalence(alias, output, &mut premises.0, alloc).is_err() {
                     return;
                 }
                 premises.0.sort_unstable();
@@ -1955,7 +1955,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 let mark = self.congruence.checkpoint();
                 let output_class = self.congruence.class_id(output);
                 let mut depth = depth.saturating_add(1);
-                if self.congruence.merge_proven(alias, output, self.congruence_plant, proof).is_ok() {
+                if self.congruence.merge_proven(alias, output, self.congruence_plant, proof, alloc).is_ok() {
                     let start = self.congruence_reads.len();
                     self.congruence_reads.extend_from_slice(reads);
                     let mut previous = None;
@@ -2110,8 +2110,8 @@ impl<'a, E: Emit> Solver<'a, E> {
             let storage = self.alloc;
             let mut proof = guard(CapVec::new(), storage);
             let explains = { let alloc = storage;
-                self.congruence.explain_goal(key.words, &mut proof.0) == Ok(class)
-                    && self.congruence.explain_goal(rep.words, &mut proof.0) == Ok(class)
+                self.congruence.explain_goal(key.words, &mut proof.0, alloc) == Ok(class)
+                    && self.congruence.explain_goal(rep.words, &mut proof.0, alloc) == Ok(class)
             };
             if !explains || proof.0.is_empty() {
                 return Ok(Shared::Miss);
@@ -3177,6 +3177,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         { let alloc = self.alloc;
             Ok(self.resps.make_for_input(
                 &*tys, &mut self.canon, &mut self.tmp, vals, &self.resp_goals, certainty, Via::None, f.input_universe,
+                alloc,
             )?)
         }
     }
@@ -3205,7 +3206,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         self.resp_goals.clear();
         let origs = self.origs.get(orig_lo..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         let ok = { let alloc = self.alloc;
-            self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals)?
+            self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals, alloc)?
         };
         self.origs.truncate(orig_lo);
         if !ok {
@@ -4093,7 +4094,7 @@ fn step_for_fields_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, conta
                 return Ok(Step::No);
             }
             let mut fields = guard(CapVec::new(), cx.alloc);
-            ({ let alloc = cx.alloc; crate::builtin::adt_fields(cx, adt_def, adt_args, &mut fields.0) })?;
+            ({ let alloc = cx.alloc; crate::builtin::adt_fields(cx, adt_def, adt_args, &mut fields.0, alloc) })?;
             add_for_fields_goals(cx, trait_, args_after_self, &fields.0, true)?;
             Ok(Step::Done(Certainty::Yes))
         }

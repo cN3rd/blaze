@@ -852,7 +852,7 @@ mod tests {
             panic!("expected Record");
         };
         assert_eq!(row.field_index("score"), Some(2));
-        let names = guard({ let alloc = a; row.canonical_fields_str() }, a);
+        let names = guard({ let alloc = a; row.canonical_fields_str(alloc) }, a);
         assert_eq!(names.0.as_str(), "age,name,score");
         assert_eq!(row.field("age").map(|f| f.ty), Some(i64_ty));
         assert_eq!(row.field("name").map(|f| f.ty), Some(string_ty));

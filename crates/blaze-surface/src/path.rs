@@ -674,7 +674,7 @@ impl<'a> PathView<'a> {
 
     /// The path as a working form, its segments borrowed from the record, in `alloc`.
     pub fn to_path<'alloc>(&self, alloc: Alloc<'alloc>) -> Path<'alloc, &'a str> {
-        Path::from_segments(self.kind, self.segments())
+        Path::from_segments(self.kind, self.segments(), alloc)
     }
 }
 

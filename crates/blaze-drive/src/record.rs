@@ -204,7 +204,7 @@ pub fn write_plain<'a>(
     payload: &[u8],
     alloc: Alloc<'a>,
 ) -> Encoded<'a> {
-    { write_whole(&Whole { name, source, out, reads, cells: &[], parts: &[], paths: &[], findings: &[], payload, split: None }, payload.len()) }
+    { write_whole(&Whole { name, source, out, reads, cells: &[], parts: &[], paths: &[], findings: &[], payload, split: None }, payload.len(), alloc) }
 }
 
 /// What a record lists besides its reads and payload: its parts, the path of each file part,
@@ -231,7 +231,7 @@ pub fn write_listed<'a>(
     alloc: Alloc<'a>,
 ) -> Encoded<'a> {
     let Listed { parts, paths, findings } = *listed;
-    { write_whole(&Whole { name, source, out, reads, cells: &[], parts, paths, findings, payload, split: None }, payload.len()) }
+    { write_whole(&Whole { name, source, out, reads, cells: &[], parts, paths, findings, payload, split: None }, payload.len(), alloc) }
 }
 
 /// The head of [`write_listed`]'s record for a payload of `payload_len` bytes: every byte before
@@ -240,7 +240,7 @@ pub fn write_listed<'a>(
 pub fn write_listed_head<'a>(name: Name, source: ContentId, out: ContentId, reads: &[(Name, ContentId)], listed: &Listed<'_>, payload_len: usize, alloc: Alloc<'a>) -> Encoded<'a> {
     let Listed { parts, paths, findings } = *listed;
     let whole = Whole { name, source, out, reads, cells: &[], parts, paths, findings, payload: &[], split: None };
-    { write_whole(&whole, payload_len) }
+    { write_whole(&whole, payload_len, alloc) }
 }
 
 /// The head of [`write_plain`]'s record for a payload of `payload_len` bytes: every byte before
@@ -250,7 +250,7 @@ pub fn write_listed_head<'a>(name: Name, source: ContentId, out: ContentId, read
 /// engine_store.rs); read back by [`open`], or by [`open_parts`] over the two.
 pub fn write_plain_head<'a>(name: Name, source: ContentId, out: ContentId, reads: &[(Name, ContentId)], payload_len: usize, alloc: Alloc<'a>) -> Encoded<'a> {
     let whole = Whole { name, source, out, reads, cells: &[], parts: &[], paths: &[], findings: &[], payload: &[], split: None };
-    { write_whole(&whole, payload_len) }
+    { write_whole(&whole, payload_len, alloc) }
 }
 
 /// The public result buffer is also the writer's destination. For a split record,
@@ -757,7 +757,7 @@ mod head_tests {
                 name, source: a.1, out: b.1, reads: &[b, a], cells: &cells, parts: &[],
                 paths: &[], findings: &[], payload: &[], split: None,
             };
-            let head = { write_whole(&whole, 0) };
+            let head = { write_whole(&whole, 0, alloc) };
             let shape = shape.try_as_slice()?;
             let head = head.try_as_slice()?;
             if cells == [first, second] {

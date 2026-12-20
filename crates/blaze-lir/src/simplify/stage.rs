@@ -46,7 +46,7 @@ pub fn bind_traps(
         } else {
             continue;
         };
-        *word = intern(origin)?;
+        *word = intern(origin, alloc)?;
         *op = Op::Trap.to_byte();
     }
     Some(count)

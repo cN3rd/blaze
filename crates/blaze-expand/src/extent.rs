@@ -384,7 +384,7 @@ impl<'s, 'a> Words<'s, 'a> {
         let invisible = if count != tokens.len()
             && tokens.iter().any(|t| matches!(t.kind, TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)))
         {
-            Some(boundaries(tokens))
+            Some(boundaries(tokens, alloc))
         } else {
             None
         };
@@ -504,7 +504,7 @@ impl<'s, 'a> Words<'s, 'a> {
                 }
                 size = size.saturating_mul(2);
             };
-            let tree = self.tree_in(prefix, at, output)?;
+            let tree = self.tree_in(prefix, at, output, alloc)?;
             let end = tree.end();
             if end > range.end {
                 return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Trailing, token: index(range.end) });
@@ -531,7 +531,7 @@ impl<'s, 'a> Words<'s, 'a> {
             .ok_or(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(from) })?;
         let output = prefix.entry().parse(parser::Tokens::new(suffix, true));
         {
-            self.tree_in(prefix, from, output)
+            self.tree_in(prefix, from, output, alloc)
         }
     }
 

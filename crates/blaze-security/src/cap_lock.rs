@@ -637,7 +637,7 @@ fn build_sorted_index<'a>(
 ) -> Result<Vec<&'a CapLockEntry>, CapEscalationError>
 {
     let cap = alloc;
-    let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
+    let order = LinearGuard::new(sorted_entries(entries, alloc), |v| v.drop_with(cap));
 
     let mut previous = None;
     for &e in order.as_slice() {
@@ -679,7 +679,7 @@ pub fn verify_lock_transition(
     alloc: Alloc<'_>,
 ) -> Result<CapLockDiff, CapEscalationError>
 {
-    verify_lock_transition_with_approvals(old_lock, new_lock, &[])
+    verify_lock_transition_with_approvals(old_lock, new_lock, &[], alloc)
 }
 
 /// Verifies a lockfile transition `old_lock -> new_lock`, allowing only escalations or `unsafe`
@@ -695,8 +695,8 @@ pub fn verify_lock_transition_with_approvals(
 ) -> Result<CapLockDiff, CapEscalationError>
 {
     let cap = alloc;
-    let old_order = LinearGuard::new(build_sorted_index(old_lock, false)?, |v| v.drop_with(cap));
-    let new_order = LinearGuard::new(build_sorted_index(new_lock, true)?, |v| v.drop_with(cap));
+    let old_order = LinearGuard::new(build_sorted_index(old_lock, false, alloc)?, |v| v.drop_with(cap));
+    let new_order = LinearGuard::new(build_sorted_index(new_lock, true, alloc)?, |v| v.drop_with(cap));
 
     let mut added = LinearGuard::new(Vec::<CapLockAdded>::new(), |v| {
         v.drop_with_alloc_elems(cap);
@@ -882,7 +882,7 @@ pub fn encode_cap_lock(entries: &[CapLockEntry], alloc: Alloc<'_>) -> Result<Vec
         return Err(CapLockCodecError::TooManyEntries { count });
     }
 
-    let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
+    let order = LinearGuard::new(sorted_entries(entries, alloc), |v| v.drop_with(cap));
 
     // Validate every entry and compute the exact encoded payload length BEFORE allocating `out`.
     let mut total_bytes = CAP_LOCK_MAGIC.len() + 1 + 4;
@@ -984,8 +984,8 @@ pub fn decode_cap_lock(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<CapLockEntr
         v.drop_with_alloc_elems(cap);
     });
     for entry_index in 0..count {
-        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
-        let version_str = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
+        let version_str = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
         let blake3_tree_hash = cur.take_exact::<32>()?;
         let raw_bits = cur.take_u16()?;
         let granted_caps = CapMask::from_raw(raw_bits)

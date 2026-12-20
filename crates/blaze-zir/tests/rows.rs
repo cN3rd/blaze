@@ -168,7 +168,7 @@ fn both_ways(text: &str) -> Result<(Outline<'static>, Outline<'static>, String),
     let alloc = blaze_own::testing::heap().alloc();
     let from_tokens = {
         OutlineScratch::new_in(alloc)
-            .outline_tokens(&again, &columns, Edition::E2024)
+            .outline_tokens(&again, &columns, Edition::E2024, alloc)
             .map_err(|e| format!("outlining rendered tokens for {again:?}: {e:?}"))?
     };
     Ok((from_tokens, unparsed(&again), again))
@@ -281,21 +281,21 @@ fn tokens_that_are_not_a_texts_are_refused_by_name() -> Result<(), String> {
     let alloc = blaze_own::testing::heap().alloc();
     let outline = {
         OutlineScratch::new_in(alloc)
-            .outline_tokens(text, &columns, Edition::E2024)
+            .outline_tokens(text, &columns, Edition::E2024, alloc)
             .map_err(|e| format!("outlining tokens for {text:?}: {e:?}"))?
     };
     assert_eq!(named(&outline, text, "é").detail, ItemDetail::Mod { inline: false, path: None });
     assert_rows_equal(&outline, &unparsed(text));
     let mut scratch = OutlineScratch::new_in(alloc);
     assert_eq!(
-        { scratch.outline_tokens("mod é", &columns, Edition::E2024).err() },
+        { scratch.outline_tokens("mod é", &columns, Edition::E2024, alloc).err() },
         Some(TokensRefused::OutsideText { token: 2, end: 7, len: 6 })
     );
     columns.clear();
     assert_eq!(columns.push(word(parser::SyntaxKind::MOD_KW), 0, 3), Ok(()));
     assert_eq!(columns.push(ident, 4, 5), Ok(()));
     assert_eq!(
-        { scratch.outline_tokens(text, &columns, Edition::E2024).err() },
+        { scratch.outline_tokens(text, &columns, Edition::E2024, alloc).err() },
         Some(TokensRefused::SplitsChar { token: 1, at: 5 })
     );
     Ok(())

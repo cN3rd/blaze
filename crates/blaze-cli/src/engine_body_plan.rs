@@ -2007,7 +2007,7 @@ mod tests {
         assert_eq!(reach.disagrees(docs_unit, &[]), Some(docs_root));
         let roots = { let alloc = g;
             let mut roots = crate::guarded::Scratch::new();
-            reach.roots_reaching(&[swarm_ui], &mut roots);
+            reach.roots_reaching(&[swarm_ui], &mut roots, alloc);
             roots
         };
         let mut expected_roots = [swarm_root, swarm_found];

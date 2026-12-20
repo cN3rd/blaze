@@ -513,6 +513,7 @@ pub fn emit_msl41_coop_chain(
                 CoopBridgeOp::ScaleSoftmax { scale_bits } => {
                     crate::msl_coop::emit_row_softmax(
                         &mut out, Some(idx_u32), acc_ty, Some(scale_bits),
+                        alloc,
                     );
                 }
             }
@@ -544,9 +545,9 @@ pub fn emit_msl(
     if opts.msl_version == MslTargetVersion::V4_1
         && detect_coop_matmul_chain(module, func_idx).is_some()
     {
-        return emit_msl41_coop_chain(module, verified, func_idx, opts);
+        return emit_msl41_coop_chain(module, verified, func_idx, opts, alloc);
     }
-    emit_gpu(module, verified, func_idx, opts, GpuLang::Msl)
+    emit_gpu(module, verified, func_idx, opts, GpuLang::Msl, alloc)
 }
 
 /// Emits clean structured WebGPU Shading Language (**WGSL**) directly from verified RVSDG `module`.
@@ -557,7 +558,7 @@ pub fn emit_wgsl(
     opts: GpuEmitOpts<'_>,
     alloc: Alloc<'_>,
 ) -> Result<String, LowerGpuError> {
-    emit_gpu(module, verified, func_idx, opts, GpuLang::Wgsl)
+    emit_gpu(module, verified, func_idx, opts, GpuLang::Wgsl, alloc)
 }
 
 /// Action executed when a region finishes emitting its statements.
@@ -647,7 +648,7 @@ fn emit_gpu(
             what: "AIR->GPU: parameter count exceeds 32-bit binding space",
         });
     }
-    let used_builtins = scan_used_gpu_builtins(module, root)?;
+    let used_builtins = scan_used_gpu_builtins(module, root, alloc)?;
 
     // Kernel entry points return void. Tensor intermediates must reach an explicit Store;
     // inventing an extra output buffer here would change the caller's binding ABI.
@@ -731,7 +732,7 @@ fn emit_gpu(
                         }
                         Some(ty @ AirGpuTy::Tensor { .. }) => {
                             out.push_str("    constant ");
-                            emit_tensor_type(&mut out, ty, lang)?;
+                            emit_tensor_type(&mut out, ty, lang, alloc)?;
                             out.push_str("* v");
                             push_u32(&mut out, p.0);
                             out.push_str(";\n");
@@ -785,7 +786,7 @@ fn emit_gpu(
                             }
                             Some(ty @ AirGpuTy::Tensor { .. }) => {
                                 out.push_str("    constant ");
-                                emit_tensor_type(&mut out, ty, lang)?;
+                                emit_tensor_type(&mut out, ty, lang, alloc)?;
                                 out.push_str("& v");
                                 push_u32(&mut out, p.0);
                                 out.push_str(" [[buffer(");
@@ -865,7 +866,7 @@ fn emit_gpu(
                         }
                         Some(ty @ AirGpuTy::Tensor { .. }) => {
                             out.push_str("    constant ");
-                            emit_tensor_type(&mut out, ty, lang)?;
+                            emit_tensor_type(&mut out, ty, lang, alloc)?;
                             out.push_str("& v");
                             push_u32(&mut out, p.0);
                             out.push_str(" = *root.v");
@@ -945,7 +946,7 @@ fn emit_gpu(
                         out.push_str(") var<storage, read> v");
                         push_u32(&mut out, p.0);
                         out.push_str(": ");
-                        emit_tensor_type(&mut out, ty, lang)?;
+                        emit_tensor_type(&mut out, ty, lang, alloc)?;
                         out.push_str(";\n");
                         binding += 1;
                     }
@@ -1060,10 +1061,10 @@ fn emit_gpu(
             match kind {
                 NodeKind::If { cond, inputs, then_region, else_region } => {
                     // Declare mutable outputs before the `if`.
-                    emit_output_decls(module, &mut out, outs, indent, lang)?;
-                    push_indent(&mut out, indent);
+                    emit_output_decls(module, &mut out, outs, indent, lang, alloc)?;
+                    push_indent(&mut out, indent, alloc);
                     out.push_str("if (");
-                    push_val(&mut out, cond);
+                    push_val(&mut out, cond, alloc);
                     out.push_str(") {\n");
                     emit_region_param_bindings(
                         module,
@@ -1072,6 +1073,7 @@ fn emit_gpu(
                         inputs,
                         indent + 1,
                         lang,
+                        alloc,
                     )?;
                     if stack.len() >= MAX_REGION_DEPTH {
                         return Err(LowerGpuError::NestingTooDeep { limit: MAX_REGION_DEPTH });
@@ -1096,10 +1098,10 @@ fn emit_gpu(
                             what: "AIR->GPU: expected scalar switch selector",
                         })?;
                     lang_scalar(lang, selector)?;
-                    emit_output_decls(module, &mut out, outs, indent, lang)?;
-                    push_indent(&mut out, indent);
+                    emit_output_decls(module, &mut out, outs, indent, lang, alloc)?;
+                    push_indent(&mut out, indent, alloc);
                     out.push_str("switch (");
-                    push_val(&mut out, scrutinee);
+                    push_val(&mut out, scrutinee, alloc);
                     out.push_str(") {\n");
 
                     let arm_slice = module.switch_arm_slice(arms);
@@ -1107,8 +1109,8 @@ fn emit_gpu(
                         return Err(LowerGpuError::NestingTooDeep { limit: MAX_REGION_DEPTH });
                     }
                     if let Some(&first_arm) = arm_slice.first() {
-                        push_indent(&mut out, indent + 1);
-                        emit_case_open(&mut out, lang, selector, first_arm.value);
+                        push_indent(&mut out, indent + 1, alloc);
+                        emit_case_open(&mut out, lang, selector, first_arm.value, alloc);
                         emit_region_param_bindings(
                             module,
                             &mut out,
@@ -1116,6 +1118,7 @@ fn emit_gpu(
                             inputs,
                             indent + 2,
                             lang,
+                            alloc,
                         )?;
                         stack.push(
                             EmitFrame {
@@ -1133,7 +1136,7 @@ fn emit_gpu(
                             },
                         );
                     } else {
-                        push_indent(&mut out, indent + 1);
+                        push_indent(&mut out, indent + 1, alloc);
                         out.push_str(lang_default_open(lang));
                         emit_region_param_bindings(
                             module,
@@ -1142,6 +1145,7 @@ fn emit_gpu(
                             inputs,
                             indent + 2,
                             lang,
+                            alloc,
                         )?;
                         stack.push(
                             EmitFrame {
@@ -1171,7 +1175,7 @@ fn emit_gpu(
                             });
                         }
                         if let Some(s) = module.val_ty(ov).and_then(register_ty) {
-                            emit_var_init(&mut out, indent, lang, s, ov, iv)?;
+                            emit_var_init(&mut out, indent, lang, s, ov, iv, alloc)?;
                         }
                     }
 
@@ -1183,54 +1187,54 @@ fn emit_gpu(
                         .ok_or(LowerGpuError::ProofMismatch)?;
                     let iv_ty_s = lang_scalar(lang, iv_scalar)?;
 
-                    push_indent(&mut out, indent);
+                    push_indent(&mut out, indent, alloc);
                     match lang {
                         GpuLang::Msl => {
                             out.push_str("for (");
                             out.push_str(iv_ty_s);
                             out.push_str(" ");
-                            push_val(&mut out, iv_val);
+                            push_val(&mut out, iv_val, alloc);
                             out.push_str(" = ");
-                            push_val(&mut out, start);
+                            push_val(&mut out, start, alloc);
                             out.push_str("; ");
-                            push_val(&mut out, iv_val);
+                            push_val(&mut out, iv_val, alloc);
                             out.push_str(" < ");
-                            push_val(&mut out, end);
+                            push_val(&mut out, end, alloc);
                             out.push_str("; ");
-                            push_val(&mut out, iv_val);
+                            push_val(&mut out, iv_val, alloc);
                             out.push_str(" += ");
-                            push_val(&mut out, step);
+                            push_val(&mut out, step, alloc);
                             out.push_str(") {\n");
                         }
                         GpuLang::Wgsl => {
                             out.push_str("for (var ");
-                            push_val(&mut out, iv_val);
+                            push_val(&mut out, iv_val, alloc);
                             out.push_str(": ");
                             out.push_str(iv_ty_s);
                             out.push_str(" = ");
-                            push_val(&mut out, start);
+                            push_val(&mut out, start, alloc);
                             out.push_str("; ");
-                            push_val(&mut out, iv_val);
+                            push_val(&mut out, iv_val, alloc);
                             out.push_str(" < ");
-                            push_val(&mut out, end);
+                            push_val(&mut out, end, alloc);
                             out.push_str("; ");
-                            push_val(&mut out, iv_val);
+                            push_val(&mut out, iv_val, alloc);
                             out.push_str(" = ");
-                            push_val(&mut out, iv_val);
+                            push_val(&mut out, iv_val, alloc);
                             out.push_str(" + ");
-                            push_val(&mut out, step);
+                            push_val(&mut out, step, alloc);
                             out.push_str(") {\n");
                         }
                     }
 
                     if opts.loop_fuel.is_some() {
-                        emit_fuel_check(&mut out, indent + 1, lang);
+                        emit_fuel_check(&mut out, indent + 1, lang, alloc);
                     }
 
                     // Bind body's carried params to the loop output variables.
                     for (&p, &ov) in carried.iter().zip(outs.iter()) {
                         if let Some(s) = module.val_ty(p).and_then(register_ty) {
-                            emit_const_alias(&mut out, indent + 1, lang, s, p, ov)?;
+                            emit_const_alias(&mut out, indent + 1, lang, s, p, ov, alloc)?;
                         }
                     }
 
@@ -1251,20 +1255,20 @@ fn emit_gpu(
                     let inits = module.val_slice(init_vals);
                     for (&ov, &iv) in outs.iter().zip(inits.iter()) {
                         if let Some(s) = module.val_ty(ov).and_then(register_ty) {
-                            emit_var_init(&mut out, indent, lang, s, ov, iv)?;
+                            emit_var_init(&mut out, indent, lang, s, ov, iv, alloc)?;
                         }
                     }
-                    push_indent(&mut out, indent);
+                    push_indent(&mut out, indent, alloc);
                     match lang {
                         GpuLang::Msl => out.push_str("while (true) {\n"),
                         GpuLang::Wgsl => out.push_str("loop {\n"),
                     }
                     if opts.loop_fuel.is_some() {
-                        emit_fuel_check(&mut out, indent + 1, lang);
+                        emit_fuel_check(&mut out, indent + 1, lang, alloc);
                     }
                     for (&p, &ov) in module.region_params(cond_region).iter().zip(outs.iter()) {
                         if let Some(s) = module.val_ty(p).and_then(register_ty) {
-                            emit_const_alias(&mut out, indent + 1, lang, s, p, ov)?;
+                            emit_const_alias(&mut out, indent + 1, lang, s, p, ov, alloc)?;
                         }
                     }
                     if stack.len() >= MAX_REGION_DEPTH {
@@ -1294,6 +1298,7 @@ fn emit_gpu(
                         transpose_rhs,
                         indent,
                         lang,
+                        alloc,
                     )?;
                 }
 
@@ -1303,6 +1308,7 @@ fn emit_gpu(
                     emit_attention_tile(
                         module, &mut out, nid, q, k, v, required_output(outs)?, seq_len,
                         head_dim, causal, scale_bits, indent, lang,
+                        alloc,
                     )?;
                 }
 
@@ -1326,6 +1332,7 @@ fn emit_gpu(
                     emit_fused_pipeline(
                         module, &mut out, nid, source_buf, rhs_buf, len, elem, stages, sink, outs,
                         indent, lang, opts.loop_fuel.is_some(),
+                        alloc,
                     )?;
                 }
 
@@ -1357,7 +1364,7 @@ fn emit_gpu(
                 | NodeKind::GpuThreadId { .. }
                 | NodeKind::GpuBuiltin { .. }
                 | NodeKind::Barrier { .. } => {
-                    emit_simple_stmt(module, &mut out, kind, outs, indent, lang)?;
+                    emit_simple_stmt(module, &mut out, kind, outs, indent, lang, alloc)?;
                 }
             }
         } else {
@@ -1377,8 +1384,9 @@ fn emit_gpu(
                         module.val_slice(node_outputs),
                         results,
                         frame.indent,
+                        alloc,
                     );
-                    push_indent(&mut out, frame.indent - 1);
+                    push_indent(&mut out, frame.indent - 1, alloc);
                     out.push_str("} else {\n");
                     emit_region_param_bindings(
                         module,
@@ -1387,6 +1395,7 @@ fn emit_gpu(
                         inputs,
                         frame.indent,
                         lang,
+                        alloc,
                     )?;
                     stack.push(
                         EmitFrame {
@@ -1405,8 +1414,9 @@ fn emit_gpu(
                         module.val_slice(node_outputs),
                         results,
                         frame.indent,
+                        alloc,
                     );
-                    push_indent(&mut out, frame.indent - 1);
+                    push_indent(&mut out, frame.indent - 1, alloc);
                     out.push_str("}\n");
                 }
 
@@ -1419,18 +1429,19 @@ fn emit_gpu(
                         module.val_slice(node_outputs),
                         results,
                         frame.indent,
+                        alloc,
                     );
                     if lang == GpuLang::Msl {
-                        push_indent(&mut out, frame.indent);
+                        push_indent(&mut out, frame.indent, alloc);
                         out.push_str("break;\n");
                     }
-                    push_indent(&mut out, frame.indent - 1);
+                    push_indent(&mut out, frame.indent - 1, alloc);
                     out.push_str("}\n");
 
                     let arm_slice = module.switch_arm_slice(arms);
                     if let Some(&arm) = arm_slice.get(next_arm) {
-                        push_indent(&mut out, frame.indent - 1);
-                        emit_case_open(&mut out, lang, selector, arm.value);
+                        push_indent(&mut out, frame.indent - 1, alloc);
+                        emit_case_open(&mut out, lang, selector, arm.value, alloc);
                         emit_region_param_bindings(
                             module,
                             &mut out,
@@ -1438,6 +1449,7 @@ fn emit_gpu(
                             inputs,
                             frame.indent,
                             lang,
+                            alloc,
                         )?;
                         stack.push(
                             EmitFrame {
@@ -1455,7 +1467,7 @@ fn emit_gpu(
                             },
                         );
                     } else {
-                        push_indent(&mut out, frame.indent - 1);
+                        push_indent(&mut out, frame.indent - 1, alloc);
                         out.push_str(lang_default_open(lang));
                         emit_region_param_bindings(
                             module,
@@ -1464,6 +1476,7 @@ fn emit_gpu(
                             inputs,
                             frame.indent,
                             lang,
+                            alloc,
                         )?;
                         stack.push(
                             EmitFrame {
@@ -1483,14 +1496,15 @@ fn emit_gpu(
                         module.val_slice(node_outputs),
                         results,
                         frame.indent,
+                        alloc,
                     );
                     if lang == GpuLang::Msl {
-                        push_indent(&mut out, frame.indent);
+                        push_indent(&mut out, frame.indent, alloc);
                         out.push_str("break;\n");
                     }
-                    push_indent(&mut out, frame.indent - 1);
+                    push_indent(&mut out, frame.indent - 1, alloc);
                     out.push_str("}\n");
-                    push_indent(&mut out, frame.indent - 2);
+                    push_indent(&mut out, frame.indent - 2, alloc);
                     out.push_str("}\n");
                 }
 
@@ -1501,25 +1515,26 @@ fn emit_gpu(
                         module.val_slice(node_outputs),
                         results,
                         frame.indent,
+                        alloc,
                     );
-                    push_indent(&mut out, frame.indent - 1);
+                    push_indent(&mut out, frame.indent - 1, alloc);
                     out.push_str("}\n");
                 }
 
                 EmitFinish::WhileCond { body_region, node_outputs } => {
-                    push_indent(&mut out, frame.indent);
+                    push_indent(&mut out, frame.indent, alloc);
                     out.push_str("if (!(");
                     let [condition] = results else {
                         return Err(LowerGpuError::UnsupportedOperation {
                             what: "AIR->GPU: while condition requires one result",
                         });
                     };
-                    push_val(&mut out, *condition);
+                    push_val(&mut out, *condition, alloc);
                     out.push_str(")) { break; }\n");
                     let outs = module.val_slice(node_outputs);
                     for (&p, &ov) in module.region_params(body_region).iter().zip(outs.iter()) {
                         if let Some(s) = module.val_ty(p).and_then(register_ty) {
-                            emit_const_alias(&mut out, frame.indent, lang, s, p, ov)?;
+                            emit_const_alias(&mut out, frame.indent, lang, s, p, ov, alloc)?;
                         }
                     }
                     stack.push(
@@ -1660,7 +1675,7 @@ fn emit_tensor_coord(
         TensorCoord::Name(name) => out.push_str(name),
         TensorCoord::Flat { idx, cols, row } => {
             out.push_str("(");
-            push_val(out, idx);
+            push_val(out, idx, alloc);
             out.push_str(if row { " / " } else { " % " });
             push_u32(out, cols);
             out.push_str("u)");
@@ -1680,11 +1695,11 @@ fn emit_matrix_offset(
         (rs, cs)
     });
     out.push_str("(");
-    emit_tensor_coord(out, row);
+    emit_tensor_coord(out, row, alloc);
     out.push_str(" * ");
     push_u32(out, rs);
     out.push_str("u + ");
-    emit_tensor_coord(out, col);
+    emit_tensor_coord(out, col, alloc);
     out.push_str(" * ");
     push_u32(out, cs);
     out.push_str("u)");
@@ -1702,12 +1717,12 @@ fn emit_matrix_access(
     col: TensorCoord<'_>,
     alloc: Alloc<'_>,
 ) {
-    push_val(out, val);
+    push_val(out, val, alloc);
     out.push_str("[");
-    emit_matrix_offset(out, storage, row, col);
+    emit_matrix_offset(out, storage, row, col, alloc);
     if let Some(sw) = storage.tile.and_then(|t| t.swizzle).filter(active_swizzle) {
         out.push_str(" ^ (((");
-        emit_matrix_offset(out, storage, row, col);
+        emit_matrix_offset(out, storage, row, col, alloc);
         out.push_str(" >> ");
         push_u32(out, u32::from(sw.base) + u32::from(sw.shift));
         out.push_str("u) & ");
@@ -1753,16 +1768,16 @@ fn emit_tensor_output(
             });
         }
     }
-    push_indent(out, indent);
+    push_indent(out, indent, alloc);
     if lang == GpuLang::Wgsl {
         out.push_str("var ");
-        push_val(out, val);
+        push_val(out, val, alloc);
         out.push_str(": ");
-        emit_tensor_type(out, ty, lang)?;
+        emit_tensor_type(out, ty, lang, alloc)?;
     } else {
-        emit_tensor_type(out, ty, lang)?;
+        emit_tensor_type(out, ty, lang, alloc)?;
         out.push_str(" ");
-        push_val(out, val);
+        push_val(out, val, alloc);
     }
     out.push_str(";\n");
     Ok(storage)
@@ -1777,7 +1792,7 @@ fn emit_named_var(
     init: &str,
     alloc: Alloc<'_>,
 ) {
-    push_indent(out, indent);
+    push_indent(out, indent, alloc);
     match lang {
         GpuLang::Msl => {
             out.push_str(ty);
@@ -1804,7 +1819,7 @@ fn emit_tensor_loop(
     bound: u32,
     alloc: Alloc<'_>,
 ) {
-    push_indent(out, indent);
+    push_indent(out, indent, alloc);
     out.push_str(if lang == GpuLang::Msl { "for (uint " } else { "for (var " });
     out.push_str(name);
     out.push_str(if lang == GpuLang::Msl { " = 0u; " } else { ": u32 = 0u; " });
@@ -1823,7 +1838,7 @@ fn close_tensor_block(
     indent: u32,
     alloc: Alloc<'_>,
 ) {
-    push_indent(out, indent);
+    push_indent(out, indent, alloc);
     out.push_str("}\n");
 }
 
@@ -1854,7 +1869,7 @@ fn emit_dot_update(
     policy: NumericPolicy,
     alloc: Alloc<'_>,
 ) {
-    push_indent(out, indent);
+    push_indent(out, indent, alloc);
     out.push_str(
         if policy.contract_fma {
             "_bz_acc = fma(_bz_a, _bz_b, _bz_acc);\n"
@@ -1895,13 +1910,13 @@ fn emit_matmul_tile(
     let policy = module.node_policies().get(node.index()).copied()
         .ok_or(LowerGpuError::ProofMismatch)?;
     let acc_ty = tensor_accumulator(policy, &[a.elem, b.elem], c.elem, lang)?;
-    emit_tensor_output(module, out, dst, lang, indent)?;
-    push_indent(out, indent);
+    emit_tensor_output(module, out, dst, lang, indent, alloc)?;
+    push_indent(out, indent, alloc);
     out.push_str("{\n");
-    emit_tensor_loop(out, lang, indent + 1, "_bz_r", m);
-    emit_tensor_loop(out, lang, indent + 2, "_bz_c", n);
-    emit_named_var(out, lang, indent + 3, "_bz_acc", acc_ty, "0.0");
-    emit_tensor_loop(out, lang, indent + 3, "_bz_k", k);
+    emit_tensor_loop(out, lang, indent + 1, "_bz_r", m, alloc);
+    emit_tensor_loop(out, lang, indent + 2, "_bz_c", n, alloc);
+    emit_named_var(out, lang, indent + 3, "_bz_acc", acc_ty, "0.0", alloc);
+    emit_tensor_loop(out, lang, indent + 3, "_bz_k", k, alloc);
     for (name, val, storage, row, col) in [
         ("_bz_a", lhs, a, "_bz_r", "_bz_k"),
         (
@@ -1912,8 +1927,8 @@ fn emit_matmul_tile(
             if transpose_rhs { "_bz_k" } else { "_bz_c" },
         ),
     ] {
-        emit_named_var(out, lang, indent + 4, name, acc_ty, "0.0");
-        push_indent(out, indent + 4);
+        emit_named_var(out, lang, indent + 4, name, acc_ty, "0.0", alloc);
+        push_indent(out, indent + 4, alloc);
         out.push_str(name);
         out.push_str(" = ");
         out.push_str(acc_ty);
@@ -1924,19 +1939,20 @@ fn emit_matmul_tile(
             storage,
             TensorCoord::Name(row),
             TensorCoord::Name(col),
+            alloc,
         );
         out.push_str(");\n");
     }
-    emit_dot_update(out, indent + 4, policy);
-    close_tensor_block(out, indent + 3);
-    push_indent(out, indent + 3);
-    emit_matrix_access(out, dst, c, TensorCoord::Name("_bz_r"), TensorCoord::Name("_bz_c"));
+    emit_dot_update(out, indent + 4, policy, alloc);
+    close_tensor_block(out, indent + 3, alloc);
+    push_indent(out, indent + 3, alloc);
+    emit_matrix_access(out, dst, c, TensorCoord::Name("_bz_r"), TensorCoord::Name("_bz_c"), alloc);
     out.push_str(" = ");
     out.push_str(lang_scalar(lang, c.elem)?);
     out.push_str("(_bz_acc);\n");
-    close_tensor_block(out, indent + 2);
-    close_tensor_block(out, indent + 1);
-    close_tensor_block(out, indent);
+    close_tensor_block(out, indent + 2, alloc);
+    close_tensor_block(out, indent + 1, alloc);
+    close_tensor_block(out, indent, alloc);
     Ok(())
 }
 
@@ -1947,7 +1963,7 @@ fn emit_causal_skip(
     alloc: Alloc<'_>,
 ) {
     if causal {
-        push_indent(out, indent);
+        push_indent(out, indent, alloc);
         out.push_str("if (_bz_j > _bz_r) { continue; }\n");
     }
 }
@@ -1980,11 +1996,11 @@ fn emit_attention_tile(
     let policy = module.node_policies().get(node.index()).copied()
         .ok_or(LowerGpuError::ProofMismatch)?;
     let acc_ty = tensor_accumulator(policy, &[qs.elem, ks.elem, vs.elem], ds.elem, lang)?;
-    emit_tensor_output(module, out, dst, lang, indent)?;
-    push_indent(out, indent);
+    emit_tensor_output(module, out, dst, lang, indent, alloc)?;
+    push_indent(out, indent, alloc);
     out.push_str("{\n");
-    emit_tensor_loop(out, lang, indent + 1, "_bz_r", seq_len);
-    push_indent(out, indent + 2);
+    emit_tensor_loop(out, lang, indent + 1, "_bz_r", seq_len, alloc);
+    push_indent(out, indent + 2, alloc);
     if lang == GpuLang::Wgsl {
         out.push_str("var _bz_scores: ");
     }
@@ -2000,7 +2016,7 @@ fn emit_attention_tile(
     if lang == GpuLang::Wgsl {
         // Like ConstF32, materialize the bits before casting to avoid a non-finite
         // constant expression at shader creation.
-        push_indent(out, indent + 2);
+        push_indent(out, indent + 2, alloc);
         out.push_str("let _bz_neg_inf_bits = 0xff800000u;\n");
     }
     emit_named_var(
@@ -2010,14 +2026,15 @@ fn emit_attention_tile(
         "_bz_max",
         acc_ty,
         if lang == GpuLang::Msl { "-INFINITY" } else { "bitcast<f32>(_bz_neg_inf_bits)" },
+        alloc,
     );
-    emit_tensor_loop(out, lang, indent + 2, "_bz_j", seq_len);
-    emit_causal_skip(out, indent + 3, causal);
-    emit_named_var(out, lang, indent + 3, "_bz_acc", acc_ty, "0.0");
-    emit_tensor_loop(out, lang, indent + 3, "_bz_k", head_dim);
+    emit_tensor_loop(out, lang, indent + 2, "_bz_j", seq_len, alloc);
+    emit_causal_skip(out, indent + 3, causal, alloc);
+    emit_named_var(out, lang, indent + 3, "_bz_acc", acc_ty, "0.0", alloc);
+    emit_tensor_loop(out, lang, indent + 3, "_bz_k", head_dim, alloc);
     for (name, val, storage, row) in [("_bz_a", q, qs, "_bz_r"), ("_bz_b", k, ks, "_bz_j")] {
-        emit_named_var(out, lang, indent + 4, name, acc_ty, "0.0");
-        push_indent(out, indent + 4);
+        emit_named_var(out, lang, indent + 4, name, acc_ty, "0.0", alloc);
+        push_indent(out, indent + 4, alloc);
         out.push_str(name);
         out.push_str(" = ");
         out.push_str(acc_ty);
@@ -2028,55 +2045,56 @@ fn emit_attention_tile(
             storage,
             TensorCoord::Name(row),
             TensorCoord::Name("_bz_k"),
+            alloc,
         );
         out.push_str(");\n");
     }
-    emit_dot_update(out, indent + 4, policy);
-    close_tensor_block(out, indent + 3);
-    push_indent(out, indent + 3);
+    emit_dot_update(out, indent + 4, policy, alloc);
+    close_tensor_block(out, indent + 3, alloc);
+    push_indent(out, indent + 3, alloc);
     out.push_str("_bz_scores[_bz_j] = _bz_acc * ");
     out.push_str(acc_ty);
     out.push_str("(");
-    push_f32_lit(out, f32::from_bits(scale_bits), lang);
+    push_f32_lit(out, f32::from_bits(scale_bits), lang, alloc);
     out.push_str(");\n");
-    push_indent(out, indent + 3);
+    push_indent(out, indent + 3, alloc);
     out.push_str("_bz_max = max(_bz_max, _bz_scores[_bz_j]);\n");
-    close_tensor_block(out, indent + 2);
-    emit_named_var(out, lang, indent + 2, "_bz_sum", acc_ty, "0.0");
-    emit_tensor_loop(out, lang, indent + 2, "_bz_j", seq_len);
-    emit_causal_skip(out, indent + 3, causal);
-    push_indent(out, indent + 3);
+    close_tensor_block(out, indent + 2, alloc);
+    emit_named_var(out, lang, indent + 2, "_bz_sum", acc_ty, "0.0", alloc);
+    emit_tensor_loop(out, lang, indent + 2, "_bz_j", seq_len, alloc);
+    emit_causal_skip(out, indent + 3, causal, alloc);
+    push_indent(out, indent + 3, alloc);
     out.push_str("_bz_scores[_bz_j] = exp(_bz_scores[_bz_j] - _bz_max);\n");
-    push_indent(out, indent + 3);
+    push_indent(out, indent + 3, alloc);
     out.push_str("_bz_sum = _bz_sum + _bz_scores[_bz_j];\n");
-    close_tensor_block(out, indent + 2);
-    emit_tensor_loop(out, lang, indent + 2, "_bz_j", seq_len);
-    emit_causal_skip(out, indent + 3, causal);
-    push_indent(out, indent + 3);
+    close_tensor_block(out, indent + 2, alloc);
+    emit_tensor_loop(out, lang, indent + 2, "_bz_j", seq_len, alloc);
+    emit_causal_skip(out, indent + 3, causal, alloc);
+    push_indent(out, indent + 3, alloc);
     out.push_str("_bz_scores[_bz_j] = _bz_scores[_bz_j] / _bz_sum;\n");
-    close_tensor_block(out, indent + 2);
-    emit_tensor_loop(out, lang, indent + 2, "_bz_c", head_dim);
-    emit_named_var(out, lang, indent + 3, "_bz_acc", acc_ty, "0.0");
-    emit_tensor_loop(out, lang, indent + 3, "_bz_j", seq_len);
-    emit_causal_skip(out, indent + 4, causal);
-    emit_named_var(out, lang, indent + 4, "_bz_a", acc_ty, "_bz_scores[_bz_j]");
-    emit_named_var(out, lang, indent + 4, "_bz_b", acc_ty, "0.0");
-    push_indent(out, indent + 4);
+    close_tensor_block(out, indent + 2, alloc);
+    emit_tensor_loop(out, lang, indent + 2, "_bz_c", head_dim, alloc);
+    emit_named_var(out, lang, indent + 3, "_bz_acc", acc_ty, "0.0", alloc);
+    emit_tensor_loop(out, lang, indent + 3, "_bz_j", seq_len, alloc);
+    emit_causal_skip(out, indent + 4, causal, alloc);
+    emit_named_var(out, lang, indent + 4, "_bz_a", acc_ty, "_bz_scores[_bz_j]", alloc);
+    emit_named_var(out, lang, indent + 4, "_bz_b", acc_ty, "0.0", alloc);
+    push_indent(out, indent + 4, alloc);
     out.push_str("_bz_b = ");
     out.push_str(acc_ty);
     out.push_str("(");
-    emit_matrix_access(out, v, vs, TensorCoord::Name("_bz_j"), TensorCoord::Name("_bz_c"));
+    emit_matrix_access(out, v, vs, TensorCoord::Name("_bz_j"), TensorCoord::Name("_bz_c"), alloc);
     out.push_str(");\n");
-    emit_dot_update(out, indent + 4, policy);
-    close_tensor_block(out, indent + 3);
-    push_indent(out, indent + 3);
-    emit_matrix_access(out, dst, ds, TensorCoord::Name("_bz_r"), TensorCoord::Name("_bz_c"));
+    emit_dot_update(out, indent + 4, policy, alloc);
+    close_tensor_block(out, indent + 3, alloc);
+    push_indent(out, indent + 3, alloc);
+    emit_matrix_access(out, dst, ds, TensorCoord::Name("_bz_r"), TensorCoord::Name("_bz_c"), alloc);
     out.push_str(" = ");
     out.push_str(lang_scalar(lang, ds.elem)?);
     out.push_str("(_bz_acc);\n");
-    close_tensor_block(out, indent + 2);
-    close_tensor_block(out, indent + 1);
-    close_tensor_block(out, indent);
+    close_tensor_block(out, indent + 2, alloc);
+    close_tensor_block(out, indent + 1, alloc);
+    close_tensor_block(out, indent, alloc);
     Ok(())
 }
 
@@ -2103,21 +2121,21 @@ fn emit_fused_pipeline(
     // Initialize accumulator before the single fused loop.
     match sink {
         FusedSink::Reduce { init, .. } | FusedSink::Scan { init, .. } => {
-            emit_var_init(out, indent, lang, AirGpuTy::Scalar(acc_scalar), acc_val, init)?;
+            emit_var_init(out, indent, lang, AirGpuTy::Scalar(acc_scalar), acc_val, init, alloc)?;
         }
         FusedSink::Store { .. } => {
             let ty_s = lang_scalar(lang, ScalarTy::U32)?;
-            push_indent(out, indent);
+            push_indent(out, indent, alloc);
             match lang {
                 GpuLang::Msl => {
                     out.push_str(ty_s);
                     out.push_str(" ");
-                    push_val(out, acc_val);
+                    push_val(out, acc_val, alloc);
                     out.push_str(" = 0u;\n");
                 }
                 GpuLang::Wgsl => {
                     out.push_str("var ");
-                    push_val(out, acc_val);
+                    push_val(out, acc_val, alloc);
                     out.push_str(": u32 = 0u;\n");
                 }
             }
@@ -2125,7 +2143,7 @@ fn emit_fused_pipeline(
     }
 
     // Single zero-allocation structured `for` loop!
-    push_indent(out, indent);
+    push_indent(out, indent, alloc);
     match lang {
         GpuLang::Msl => {
             out.push_str("for (uint f_i");
@@ -2155,10 +2173,10 @@ fn emit_fused_pipeline(
 
     let body_indent = indent + 1;
     if fuel {
-        emit_fuel_check(out, body_indent, lang);
+        emit_fuel_check(out, body_indent, lang, alloc);
     }
     let elem_ty_s = lang_scalar(lang, elem)?;
-    push_indent(out, body_indent);
+    push_indent(out, body_indent, alloc);
     match lang {
         GpuLang::Msl => {
             out.push_str(elem_ty_s);
@@ -2174,7 +2192,7 @@ fn emit_fused_pipeline(
             out.push_str(" = ");
         }
     }
-    push_val(out, source_buf);
+    push_val(out, source_buf, alloc);
     out.push_str("[f_i");
     push_u32(out, nid.0);
     out.push_str("];\n");
@@ -2184,7 +2202,7 @@ fn emit_fused_pipeline(
             return Err(LowerGpuError::ProofMismatch);
         };
         let re_s = lang_scalar(lang, re)?;
-        push_indent(out, body_indent);
+        push_indent(out, body_indent, alloc);
         match lang {
             GpuLang::Msl => {
                 out.push_str(re_s);
@@ -2200,7 +2218,7 @@ fn emit_fused_pipeline(
                 out.push_str(" = ");
             }
         }
-        push_val(out, rb);
+        push_val(out, rb, alloc);
         out.push_str("[f_i");
         push_u32(out, nid.0);
         out.push_str("];\n");
@@ -2220,30 +2238,30 @@ fn emit_fused_pipeline(
         let [result] = module.region_results(region) else {
             return Err(LowerGpuError::ProofMismatch);
         };
-        emit_fused_input(module, out, p, nid, current, cur_indent, lang)?;
+        emit_fused_input(module, out, p, nid, current, cur_indent, lang, alloc)?;
         if let FusedStage::ZipMap { .. } = stage {
             let [rhs] = rest else {
                 return Err(LowerGpuError::ProofMismatch);
             };
             let ty = module.val_ty(*rhs).ok_or(LowerGpuError::ProofMismatch)?;
-            push_indent(out, cur_indent);
-            emit_decl_prefix(out, lang, lang_value_ty(lang, ty)?, *rhs, true);
+            push_indent(out, cur_indent, alloc);
+            emit_decl_prefix(out, lang, lang_value_ty(lang, ty)?, *rhs, true, alloc);
             out.push_str("f_rhs");
             push_u32(out, nid.0);
             out.push_str(";\n");
         } else if !rest.is_empty() {
             return Err(LowerGpuError::ProofMismatch);
         }
-        emit_pure_region_stmts(module, out, region, cur_indent, lang)?;
+        emit_pure_region_stmts(module, out, region, cur_indent, lang, alloc)?;
         match stage {
             FusedStage::Map { .. } | FusedStage::ZipMap { .. } => current = Some(*result),
             FusedStage::Filter { .. } => {
                 if u32_to_usize(cur_indent - body_indent) >= MAX_REGION_DEPTH {
                     return Err(LowerGpuError::NestingTooDeep { limit: MAX_REGION_DEPTH });
                 }
-                push_indent(out, cur_indent);
+                push_indent(out, cur_indent, alloc);
                 out.push_str("if (");
-                push_val(out, *result);
+                push_val(out, *result, alloc);
                 out.push_str(") {\n");
                 cur_indent += 1;
             }
@@ -2253,59 +2271,59 @@ fn emit_fused_pipeline(
     // Emit terminal sink update inside the surviving block.
     match sink {
         FusedSink::Reduce { op, .. } => {
-            push_indent(out, cur_indent);
-            push_val(out, acc_val);
+            push_indent(out, cur_indent, alloc);
+            push_val(out, acc_val, alloc);
             out.push_str(" = ");
-            emit_monoid_expr(out, op, acc_val, nid, current, acc_scalar, lang);
+            emit_monoid_expr(out, op, acc_val, nid, current, acc_scalar, lang, alloc);
             out.push_str(";\n");
         }
         FusedSink::Scan { op, out_buf, inclusive, .. } => {
             if !inclusive {
-                push_indent(out, cur_indent);
-                push_val(out, out_buf);
+                push_indent(out, cur_indent, alloc);
+                push_val(out, out_buf, alloc);
                 out.push_str("[f_i");
                 push_u32(out, nid.0);
                 out.push_str("] = ");
-                push_val(out, acc_val);
+                push_val(out, acc_val, alloc);
                 out.push_str(";\n");
             }
-            push_indent(out, cur_indent);
-            push_val(out, acc_val);
+            push_indent(out, cur_indent, alloc);
+            push_val(out, acc_val, alloc);
             out.push_str(" = ");
-            emit_monoid_expr(out, op, acc_val, nid, current, acc_scalar, lang);
+            emit_monoid_expr(out, op, acc_val, nid, current, acc_scalar, lang, alloc);
             out.push_str(";\n");
             if inclusive {
-                push_indent(out, cur_indent);
-                push_val(out, out_buf);
+                push_indent(out, cur_indent, alloc);
+                push_val(out, out_buf, alloc);
                 out.push_str("[f_i");
                 push_u32(out, nid.0);
                 out.push_str("] = ");
-                push_val(out, acc_val);
+                push_val(out, acc_val, alloc);
                 out.push_str(";\n");
             }
         }
         FusedSink::Store { out_buf } => {
-            push_indent(out, cur_indent);
-            push_val(out, out_buf);
+            push_indent(out, cur_indent, alloc);
+            push_val(out, out_buf, alloc);
             out.push_str("[");
-            push_val(out, acc_val);
+            push_val(out, acc_val, alloc);
             out.push_str("] = ");
-            push_fused_value(out, nid, current);
+            push_fused_value(out, nid, current, alloc);
             out.push_str(";\n");
-            push_indent(out, cur_indent);
-            push_val(out, acc_val);
+            push_indent(out, cur_indent, alloc);
+            push_val(out, acc_val, alloc);
             out.push_str(" = ");
-            push_val(out, acc_val);
+            push_val(out, acc_val, alloc);
             out.push_str(" + 1u;\n");
         }
     }
 
     for depth in (body_indent..cur_indent).rev() {
-        push_indent(out, depth);
+        push_indent(out, depth, alloc);
         out.push_str("}\n");
     }
 
-    push_indent(out, indent);
+    push_indent(out, indent, alloc);
     out.push_str("}\n");
     Ok(())
 }
@@ -2323,9 +2341,9 @@ fn emit_fused_input(
     let ty = module.val_ty(param).ok_or(LowerGpuError::UnsupportedOperation {
         what: "AIR->GPU: missing fused stage param type",
     })?;
-    push_indent(out, indent);
-    emit_decl_prefix(out, lang, lang_value_ty(lang, ty)?, param, true);
-    push_fused_value(out, nid, current);
+    push_indent(out, indent, alloc);
+    emit_decl_prefix(out, lang, lang_value_ty(lang, ty)?, param, true, alloc);
+    push_fused_value(out, nid, current, alloc);
     out.push_str(";\n");
     Ok(())
 }
@@ -2337,7 +2355,7 @@ fn push_fused_value(
     alloc: Alloc<'_>,
 ) {
     if let Some(value) = current {
-        push_val(out, value);
+        push_val(out, value, alloc);
     } else {
         out.push_str("f_cur");
         push_u32(out, nid.0);
@@ -2356,14 +2374,14 @@ fn emit_monoid_expr(
 ) {
     match op {
         MonoidOp::Add => {
-            push_val(out, acc);
+            push_val(out, acc, alloc);
             out.push_str(" + ");
-            push_fused_value(out, nid, current);
+            push_fused_value(out, nid, current, alloc);
         }
         MonoidOp::Mul => {
-            push_val(out, acc);
+            push_val(out, acc, alloc);
             out.push_str(" * ");
-            push_fused_value(out, nid, current);
+            push_fused_value(out, nid, current, alloc);
         }
         MonoidOp::Min | MonoidOp::Max if scalar == ScalarTy::F32 => {
             // MonoidOp::combine_f32 propagates NaNs and takes the right operand
@@ -2375,27 +2393,27 @@ fn emit_monoid_expr(
             out.push_str(float);
             out.push_str("select(select(");
             out.push_str(bits);
-            push_fused_value(out, nid, current);
+            push_fused_value(out, nid, current, alloc);
             out.push_str("), ");
             out.push_str(bits);
-            push_val(out, acc);
+            push_val(out, acc, alloc);
             out.push_str("), ");
-            push_val(out, acc);
+            push_val(out, acc, alloc);
             out.push_str(if op == MonoidOp::Min { " < " } else { " > " });
-            push_fused_value(out, nid, current);
+            push_fused_value(out, nid, current, alloc);
             out.push_str("), 0x7fc00000u, (");
             out.push_str(bits);
-            push_val(out, acc);
+            push_val(out, acc, alloc);
             out.push_str(") & 0x7fffffffu) > 0x7f800000u || (");
             out.push_str(bits);
-            push_fused_value(out, nid, current);
+            push_fused_value(out, nid, current, alloc);
             out.push_str(") & 0x7fffffffu) > 0x7f800000u))");
         }
         MonoidOp::Min | MonoidOp::Max => {
             out.push_str(if op == MonoidOp::Min { "min(" } else { "max(" });
-            push_val(out, acc);
+            push_val(out, acc, alloc);
             out.push_str(", ");
-            push_fused_value(out, nid, current);
+            push_fused_value(out, nid, current, alloc);
             out.push_str(")");
         }
     }
@@ -2412,7 +2430,7 @@ fn emit_pure_region_stmts(
     for &nid in module.region_nodes(region) {
         let kind = module.node_kind(nid).ok_or(LowerGpuError::ProofMismatch)?;
         let outs = module.node_outputs(nid);
-        emit_simple_stmt(module, out, kind, outs, indent, lang)?;
+        emit_simple_stmt(module, out, kind, outs, indent, lang, alloc)?;
     }
     Ok(())
 }
@@ -2430,25 +2448,25 @@ fn emit_simple_stmt(
         NodeKind::ConstI32(v) => {
             let ov = required_output(outs)?;
             let ty_s = lang_scalar(lang, ScalarTy::I32)?;
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
-            push_signed_literal(out, lang, ScalarTy::I32, i64::from(v));
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
+            push_signed_literal(out, lang, ScalarTy::I32, i64::from(v), alloc);
             out.push_str(";\n");
         }
         NodeKind::ConstU32(v) => {
             let ov = required_output(outs)?;
             let ty_s = lang_scalar(lang, ScalarTy::U32)?;
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
             push_u32(out, v);
             out.push_str("u;\n");
         }
         NodeKind::ConstI64(v) => {
             let ov = required_output(outs)?;
             let ty_s = lang_scalar(lang, ScalarTy::I64)?;
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
-            push_signed_literal(out, lang, ScalarTy::I64, v);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
+            push_signed_literal(out, lang, ScalarTy::I64, v, alloc);
             out.push_str(";\n");
         }
         NodeKind::ConstF32(bits) => {
@@ -2457,39 +2475,39 @@ fn emit_simple_stmt(
             let value = f32::from_bits(bits);
             let runtime_bits = lang == GpuLang::Wgsl && !value.is_finite();
             if runtime_bits {
-                push_indent(out, indent);
+                push_indent(out, indent, alloc);
                 out.push_str("let ");
-                push_val(out, ov);
+                push_val(out, ov, alloc);
                 out.push_str("_bits = ");
                 push_u32(out, bits);
                 out.push_str("u;\n");
             }
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
             if runtime_bits {
                 // Keep the bitcast out of WGSL constant evaluation, where non-finite
                 // results can cause a shader creation error.
                 out.push_str("bitcast<f32>(");
-                push_val(out, ov);
+                push_val(out, ov, alloc);
                 out.push_str("_bits)");
             } else {
-                push_f32_lit(out, value, lang);
+                push_f32_lit(out, value, lang, alloc);
             }
             out.push_str(";\n");
         }
         NodeKind::ConstBool(v) => {
             let ov = required_output(outs)?;
             let ty_s = lang_scalar(lang, ScalarTy::Bool)?;
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
             out.push_str(if v { "true" } else { "false" });
             out.push_str(";\n");
         }
         NodeKind::GpuThreadId { axis } => {
             let ov = required_output(outs)?;
             let ty_s = lang_scalar(lang, ScalarTy::U32)?;
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
             out.push_str(
                 match axis {
                     0 => "gid.x",
@@ -2502,8 +2520,8 @@ fn emit_simple_stmt(
         NodeKind::GpuBuiltin { kind, axis } => {
             let ov = required_output(outs)?;
             let ty_s = lang_scalar(lang, ScalarTy::U32)?;
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
             let var = match kind {
                 GpuBuiltinKind::GlobalId => "gid",
                 GpuBuiltinKind::LocalId => "lid",
@@ -2522,7 +2540,7 @@ fn emit_simple_stmt(
         }
         NodeKind::Barrier { scope, .. } => {
             // AIR threads a single state through both global and shared accesses.
-            push_indent(out, indent);
+            push_indent(out, indent, alloc);
             match (lang, scope) {
                 (GpuLang::Msl, BarrierScope::Workgroup) => {
                     out.push_str("threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);\n")
@@ -2532,7 +2550,7 @@ fn emit_simple_stmt(
                 }
                 (GpuLang::Wgsl, BarrierScope::Workgroup) => {
                     out.push_str("workgroupBarrier();\n");
-                    push_indent(out, indent);
+                    push_indent(out, indent, alloc);
                     out.push_str("storageBarrier();\n")
                 }
                 (GpuLang::Wgsl, BarrierScope::Subgroup) => {
@@ -2546,52 +2564,52 @@ fn emit_simple_stmt(
             let ov = required_output(outs)?;
             let dst_ty = module.val_ty(ov).ok_or(LowerGpuError::ProofMismatch)?;
             let ty_s = lang_value_ty(lang, dst_ty)?;
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
             match op {
                 UnaryOp::Neg => {
                     out.push_str("-");
-                    push_val(out, arg);
+                    push_val(out, arg, alloc);
                 }
                 UnaryOp::Not => {
                     out.push_str(
                         if extract_elem_scalar(dst_ty) == Some(ScalarTy::Bool) { "!" } else { "~" },
                     );
-                    push_val(out, arg);
+                    push_val(out, arg, alloc);
                 }
                 UnaryOp::Abs => {
                     out.push_str("abs(");
-                    push_val(out, arg);
+                    push_val(out, arg, alloc);
                     out.push_str(")");
                 }
                 UnaryOp::Sqrt => {
                     out.push_str("sqrt(");
-                    push_val(out, arg);
+                    push_val(out, arg, alloc);
                     out.push_str(")");
                 }
                 UnaryOp::Exp => {
                     out.push_str("exp(");
-                    push_val(out, arg);
+                    push_val(out, arg, alloc);
                     out.push_str(")");
                 }
                 UnaryOp::Sin => {
                     out.push_str("sin(");
-                    push_val(out, arg);
+                    push_val(out, arg, alloc);
                     out.push_str(")");
                 }
                 UnaryOp::Cos => {
                     out.push_str("cos(");
-                    push_val(out, arg);
+                    push_val(out, arg, alloc);
                     out.push_str(")");
                 }
                 UnaryOp::Floor => {
                     out.push_str("floor(");
-                    push_val(out, arg);
+                    push_val(out, arg, alloc);
                     out.push_str(")");
                 }
                 UnaryOp::Fract => {
                     out.push_str("fract(");
-                    push_val(out, arg);
+                    push_val(out, arg, alloc);
                     out.push_str(")");
                 }
                 UnaryOp::Rsqrt => {
@@ -2601,7 +2619,7 @@ fn emit_simple_stmt(
                             GpuLang::Wgsl => "inverseSqrt(",
                         },
                     );
-                    push_val(out, arg);
+                    push_val(out, arg, alloc);
                     out.push_str(")");
                 }
                 UnaryOp::Cast(dst) => {
@@ -2622,9 +2640,9 @@ fn emit_simple_stmt(
                             GpuLang::Wgsl => {
                                 out.push_str(cast_s);
                                 out.push_str("(select(f32(");
-                                push_val(out, arg);
+                                push_val(out, arg, alloc);
                                 out.push_str("), 0.0, (bitcast<u32>(f32(");
-                                push_val(out, arg);
+                                push_val(out, arg, alloc);
                                 out.push_str(")) & 0x7fffffffu) > 0x7f800000u))");
                             }
                             GpuLang::Msl => {
@@ -2632,60 +2650,60 @@ fn emit_simple_stmt(
                                 let power = dst.bit_width() - u32::from(signed);
                                 let top = f32::from_bits((127 + power) << 23);
                                 out.push_str("(as_type<uint>(float(");
-                                push_val(out, arg);
+                                push_val(out, arg, alloc);
                                 out.push_str(")) & 0x7fffffffu) > 0x7f800000u ? ");
                                 out.push_str(cast_s);
                                 out.push_str("(0) : float(");
-                                push_val(out, arg);
+                                push_val(out, arg, alloc);
                                 out.push_str(") >= ");
-                                push_f32_lit(out, top, lang);
+                                push_f32_lit(out, top, lang, alloc);
                                 out.push_str(" ? ");
                                 out.push_str(cast_s);
                                 out.push('(');
                                 push_u64(out, u64::MAX >> (64 - power));
                                 out.push_str(if power > 32 { "ul) : float(" } else { "u) : float(" });
-                                push_val(out, arg);
+                                push_val(out, arg, alloc);
                                 out.push_str(") < ");
-                                push_f32_lit(out, if signed { -top } else { 0.0 }, lang);
+                                push_f32_lit(out, if signed { -top } else { 0.0 }, lang, alloc);
                                 out.push_str(" ? ");
                                 out.push_str(cast_s);
                                 out.push('(');
                                 if signed {
-                                    push_signed_literal(out, lang, dst, i64::MIN >> (63 - power));
+                                    push_signed_literal(out, lang, dst, i64::MIN >> (63 - power), alloc);
                                 } else {
                                     out.push('0');
                                 }
                                 out.push_str(") : ");
                                 out.push_str(cast_s);
                                 out.push('(');
-                                push_val(out, arg);
+                                push_val(out, arg, alloc);
                                 out.push(')');
                             }
                         }
                     } else if lang == GpuLang::Wgsl && src == Some(ScalarTy::Bool) {
                         if dst == ScalarTy::Bool {
-                            push_val(out, arg);
+                            push_val(out, arg, alloc);
                         } else {
                             out.push_str("select(");
                             out.push_str(cast_s);
                             out.push_str("(0), ");
                             out.push_str(cast_s);
                             out.push_str("(1), ");
-                            push_val(out, arg);
+                            push_val(out, arg, alloc);
                             out.push_str(")");
                         }
                     } else if lang == GpuLang::Wgsl && dst == ScalarTy::Bool {
                         let src = src.ok_or(LowerGpuError::UnsupportedOperation {
                             what: "AIR->WGSL: expected scalar input for bool conversion",
                         })?;
-                        push_val(out, arg);
+                        push_val(out, arg, alloc);
                         out.push_str(" != ");
                         out.push_str(lang_scalar(lang, src)?);
                         out.push_str("(0)");
                     } else {
                         out.push_str(cast_s);
                         out.push_str("(");
-                        push_val(out, arg);
+                        push_val(out, arg, alloc);
                         out.push_str(")");
                     }
                 }
@@ -2697,8 +2715,8 @@ fn emit_simple_stmt(
             let dst_ty = module.val_ty(ov).ok_or(LowerGpuError::ProofMismatch)?;
             let boolean = dst_ty == AirGpuTy::BOOL;
             let ty_s = lang_value_ty(lang, dst_ty)?;
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
             match op {
                 BinaryOp::Min | BinaryOp::Max => {
                     // Unlike reductions, these follow LIR FminNum/FmaxNum.
@@ -2711,16 +2729,16 @@ fn emit_simple_stmt(
                         });
                     }
                     out.push_str(if op == BinaryOp::Min { "min(" } else { "max(" });
-                    push_val(out, lhs);
+                    push_val(out, lhs, alloc);
                     out.push_str(", ");
-                    push_val(out, rhs);
+                    push_val(out, rhs, alloc);
                     out.push_str(")");
                     if numeric && lang == GpuLang::Wgsl {
                         for (value, other) in [(lhs, rhs), (rhs, lhs)] {
                             out.push_str(", ");
-                            push_val(out, value);
+                            push_val(out, value, alloc);
                             out.push_str(", (bitcast<u32>(");
-                            push_val(out, other);
+                            push_val(out, other, alloc);
                             out.push_str(") & 0x7fffffffu) > 0x7f800000u)");
                         }
                     }
@@ -2730,23 +2748,23 @@ fn emit_simple_stmt(
                         && extract_elem_scalar(dst_ty).is_some_and(ScalarTy::is_float) =>
                 {
                     out.push_str("fmod(");
-                    push_val(out, lhs);
+                    push_val(out, lhs, alloc);
                     out.push_str(", ");
-                    push_val(out, rhs);
+                    push_val(out, rhs, alloc);
                     out.push_str(")");
                 }
                 BinaryOp::Pow => {
                     out.push_str("pow(");
-                    push_val(out, lhs);
+                    push_val(out, lhs, alloc);
                     out.push_str(", ");
-                    push_val(out, rhs);
+                    push_val(out, rhs, alloc);
                     out.push_str(")");
                 }
                 BinaryOp::Atan2 => {
                     out.push_str("atan2(");
-                    push_val(out, lhs);
+                    push_val(out, lhs, alloc);
                     out.push_str(", ");
-                    push_val(out, rhs);
+                    push_val(out, rhs, alloc);
                     out.push_str(")");
                 }
                 BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div
@@ -2782,25 +2800,25 @@ fn emit_simple_stmt(
                         // Unsigned arithmetic avoids signed left-shift overflow, including
                         // signed promotion of narrow lanes. The declaration narrows back.
                         out.push_str(if scalar.bit_width() == 64 { "ulong(" } else { "uint(" });
-                        push_val(out, lhs);
+                        push_val(out, lhs, alloc);
                         out.push_str(")");
                     } else {
-                        push_val(out, lhs);
+                        push_val(out, lhs, alloc);
                     }
                     out.push_str(sym);
                     if lang == GpuLang::Msl && shift {
                         out.push_str("(uint(");
-                        push_val(out, rhs);
+                        push_val(out, rhs, alloc);
                         out.push_str(") & ");
                         push_u32(out, scalar.bit_width() - 1);
                         out.push_str("u)");
                     } else if lang == GpuLang::Wgsl && dst_ty == AirGpuTy::I32 && shift {
                         // AIR requires equal operand types. WGSL requires a u32 shift count.
                         out.push_str("u32(");
-                        push_val(out, rhs);
+                        push_val(out, rhs, alloc);
                         out.push_str(")");
                     } else {
-                        push_val(out, rhs);
+                        push_val(out, rhs, alloc);
                     }
                     out.push_str(")");
                 }
@@ -2811,34 +2829,34 @@ fn emit_simple_stmt(
             let ov = required_output(outs)?;
             let dst_ty = module.val_ty(ov).ok_or(LowerGpuError::ProofMismatch)?;
             let ty_s = lang_value_ty(lang, dst_ty)?;
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
             match lang {
                 GpuLang::Msl if matches!(module.val_ty(cond), Some(AirGpuTy::VecN { .. })) => {
                     out.push_str("select(");
-                    push_val(out, if_false);
+                    push_val(out, if_false, alloc);
                     out.push_str(", ");
-                    push_val(out, if_true);
+                    push_val(out, if_true, alloc);
                     out.push_str(", ");
-                    push_val(out, cond);
+                    push_val(out, cond, alloc);
                     out.push_str(");\n");
                 }
                 GpuLang::Msl => {
                     out.push_str("(");
-                    push_val(out, cond);
+                    push_val(out, cond, alloc);
                     out.push_str(" ? ");
-                    push_val(out, if_true);
+                    push_val(out, if_true, alloc);
                     out.push_str(" : ");
-                    push_val(out, if_false);
+                    push_val(out, if_false, alloc);
                     out.push_str(");\n");
                 }
                 GpuLang::Wgsl => {
                     out.push_str("select(");
-                    push_val(out, if_false);
+                    push_val(out, if_false, alloc);
                     out.push_str(", ");
-                    push_val(out, if_true);
+                    push_val(out, if_true, alloc);
                     out.push_str(", ");
-                    push_val(out, cond);
+                    push_val(out, cond, alloc);
                     out.push_str(");\n");
                 }
             }
@@ -2847,8 +2865,8 @@ fn emit_simple_stmt(
             let ov = required_output(outs)?;
             let dst_ty = module.val_ty(ov).ok_or(LowerGpuError::ProofMismatch)?;
             let ty_s = lang_value_ty(lang, dst_ty)?;
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, ov, true);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, ov, true, alloc);
             if let Some(ty @ AirGpuTy::Tensor { .. }) = module.val_ty(buf) {
                 let storage = tensor_storage(ty)?;
                 if storage.tile.is_some() {
@@ -2858,28 +2876,29 @@ fn emit_simple_stmt(
                         storage,
                         TensorCoord::Flat { idx, cols: storage.cols, row: true },
                         TensorCoord::Flat { idx, cols: storage.cols, row: false },
+                        alloc,
                     );
                 } else {
-                    push_val(out, buf);
+                    push_val(out, buf, alloc);
                     out.push_str("[");
-                    push_val(out, idx);
+                    push_val(out, idx, alloc);
                     out.push_str("]");
                 }
             } else {
-                push_val(out, buf);
+                push_val(out, buf, alloc);
                 out.push_str("[");
-                push_val(out, idx);
+                push_val(out, idx, alloc);
                 out.push_str("]");
             }
             out.push_str(";\n");
         }
         NodeKind::Store { buf, idx, val, .. } => {
-            push_indent(out, indent);
-            push_val(out, buf);
+            push_indent(out, indent, alloc);
+            push_val(out, buf, alloc);
             out.push_str("[");
-            push_val(out, idx);
+            push_val(out, idx, alloc);
             out.push_str("] = ");
-            push_val(out, val);
+            push_val(out, val, alloc);
             out.push_str(";\n");
         }
         NodeKind::AtomicAddU32 { buf, idx, val, .. } => {
@@ -2896,6 +2915,7 @@ fn emit_simple_stmt(
                     msl_fn: "atomic_fetch_add_explicit",
                     is_u64: false,
                 },
+                alloc,
             )?;
         }
         NodeKind::AtomicMinU32 { buf, idx, val, .. } => {
@@ -2912,6 +2932,7 @@ fn emit_simple_stmt(
                     msl_fn: "atomic_fetch_min_explicit",
                     is_u64: false,
                 },
+                alloc,
             )?;
         }
         NodeKind::AtomicAddU64 { buf, idx, val, .. } => {
@@ -2928,6 +2949,7 @@ fn emit_simple_stmt(
                     msl_fn: "atomic_fetch_add_explicit",
                     is_u64: true,
                 },
+                alloc,
             )?;
         }
         NodeKind::AtomicMinU64 { buf, idx, val, .. } => {
@@ -2944,6 +2966,7 @@ fn emit_simple_stmt(
                     msl_fn: "atomic_fetch_min_explicit",
                     is_u64: true,
                 },
+                alloc,
             )?;
         }
         NodeKind::AtomicCasU32 { buf, idx, expected, desired, .. } => {
@@ -2956,30 +2979,30 @@ fn emit_simple_stmt(
                 GpuLang::Msl => {
                     let sp_s = msl_atomic_addr_space(module, buf, false)?;
                     let ov = required_output(outs)?;
-                    push_indent(out, indent);
+                    push_indent(out, indent, alloc);
                     out.push_str("uint _cas_v");
                     push_u32(out, ov.0);
                     out.push_str(" = ");
-                    push_val(out, expected);
+                    push_val(out, expected, alloc);
                     out.push_str(";\n");
-                    push_indent(out, indent);
+                    push_indent(out, indent, alloc);
                     out.push_str("while (!atomic_compare_exchange_weak_explicit(reinterpret_cast<");
                     out.push_str(sp_s);
                     out.push_str(" atomic_uint*>(&");
-                    push_val(out, buf);
+                    push_val(out, buf, alloc);
                     out.push_str("[");
-                    push_val(out, idx);
+                    push_val(out, idx, alloc);
                     out.push_str("]), &_cas_v");
                     push_u32(out, ov.0);
                     out.push_str(", ");
-                    push_val(out, desired);
+                    push_val(out, desired, alloc);
                     out.push_str(", memory_order_relaxed, memory_order_relaxed) && _cas_v");
                     push_u32(out, ov.0);
                     out.push_str(" == ");
-                    push_val(out, expected);
+                    push_val(out, expected, alloc);
                     out.push_str(") {}\n");
-                    push_indent(out, indent);
-                    emit_decl_prefix(out, lang, "uint", ov, true);
+                    push_indent(out, indent, alloc);
+                    emit_decl_prefix(out, lang, "uint", ov, true, alloc);
                     out.push_str("_cas_v");
                     push_u32(out, ov.0);
                     out.push_str(";\n");
@@ -3076,19 +3099,19 @@ fn emit_atomic_rmw(
             let sp_s = msl_atomic_addr_space(module, spec.buf, spec.is_u64)?;
             let (ty_s, atomic_ty) =
                 if spec.is_u64 { ("ulong", "atomic_ulong") } else { ("uint", "atomic_uint") };
-            push_indent(out, indent);
-            emit_decl_prefix(out, lang, ty_s, spec.out_val, true);
+            push_indent(out, indent, alloc);
+            emit_decl_prefix(out, lang, ty_s, spec.out_val, true, alloc);
             out.push_str(spec.msl_fn);
             out.push_str("(reinterpret_cast<");
             out.push_str(sp_s);
             out.push_str(" ");
             out.push_str(atomic_ty);
             out.push_str("*>(&");
-            push_val(out, spec.buf);
+            push_val(out, spec.buf, alloc);
             out.push_str("[");
-            push_val(out, spec.idx);
+            push_val(out, spec.idx, alloc);
             out.push_str("]), ");
-            push_val(out, spec.val);
+            push_val(out, spec.val, alloc);
             out.push_str(", memory_order_relaxed);\n");
         }
     }
@@ -3114,17 +3137,17 @@ fn emit_output_decls(
         }
         if let Some(s) = module.val_ty(ov).and_then(register_ty) {
             let ty_s = lang_value_ty(lang, s)?;
-            push_indent(out, indent);
+            push_indent(out, indent, alloc);
             match lang {
                 GpuLang::Msl => {
                     out.push_str(ty_s);
                     out.push_str(" ");
-                    push_val(out, ov);
+                    push_val(out, ov, alloc);
                     out.push_str(";\n");
                 }
                 GpuLang::Wgsl => {
                     out.push_str("var ");
-                    push_val(out, ov);
+                    push_val(out, ov, alloc);
                     out.push_str(": ");
                     out.push_str(ty_s);
                     out.push_str(";\n");
@@ -3156,7 +3179,7 @@ fn emit_region_param_bindings(
             });
         }
         if let Some(s) = module.val_ty(p).and_then(register_ty) {
-            emit_const_alias(out, indent, lang, s, p, iv)?;
+            emit_const_alias(out, indent, lang, s, p, iv, alloc)?;
         }
     }
     Ok(())
@@ -3172,10 +3195,10 @@ fn emit_assign_results(
 ) {
     for (&ov, &rv) in outs.iter().zip(results.iter()) {
         if module.val_ty(ov).and_then(register_ty).is_some() {
-            push_indent(out, indent);
-            push_val(out, ov);
+            push_indent(out, indent, alloc);
+            push_val(out, ov, alloc);
             out.push_str(" = ");
-            push_val(out, rv);
+            push_val(out, rv, alloc);
             out.push_str(";\n");
         }
     }
@@ -3191,9 +3214,9 @@ fn emit_var_init(
     alloc: Alloc<'_>,
 ) -> Result<(), LowerGpuError> {
     let ty_s = lang_value_ty(lang, ty)?;
-    push_indent(out, indent);
-    emit_decl_prefix(out, lang, ty_s, dst, false);
-    push_val(out, src);
+    push_indent(out, indent, alloc);
+    emit_decl_prefix(out, lang, ty_s, dst, false, alloc);
+    push_val(out, src, alloc);
     out.push_str(";\n");
     Ok(())
 }
@@ -3208,9 +3231,9 @@ fn emit_const_alias(
     alloc: Alloc<'_>,
 ) -> Result<(), LowerGpuError> {
     let ty_s = lang_value_ty(lang, ty)?;
-    push_indent(out, indent);
-    emit_decl_prefix(out, lang, ty_s, dst, true);
-    push_val(out, src);
+    push_indent(out, indent, alloc);
+    emit_decl_prefix(out, lang, ty_s, dst, true, alloc);
+    push_val(out, src, alloc);
     out.push_str(";\n");
     Ok(())
 }
@@ -3230,12 +3253,12 @@ fn emit_decl_prefix(
             }
             out.push_str(ty_s);
             out.push_str(" ");
-            push_val(out, dst);
+            push_val(out, dst, alloc);
             out.push_str(" = ");
         }
         GpuLang::Wgsl => {
             out.push_str(if immutable { "let " } else { "var " });
-            push_val(out, dst);
+            push_val(out, dst, alloc);
             out.push_str(": ");
             out.push_str(ty_s);
             out.push_str(" = ");
@@ -3277,7 +3300,7 @@ fn emit_case_open(
     out.push_str("case ");
     if selector.is_signed_int() {
         let signed = i64::from_le_bytes((bits << shift).to_le_bytes()) >> shift;
-        push_signed_literal(out, lang, selector, signed);
+        push_signed_literal(out, lang, selector, signed, alloc);
     } else {
         push_u64(out, (bits << shift) >> shift);
         out.push_str(if selector == ScalarTy::U64 { "ul" } else { "u" });
@@ -3594,7 +3617,7 @@ fn emit_fuel_check(
     lang: GpuLang,
     alloc: Alloc<'_>,
 ) {
-    push_indent(out, indent);
+    push_indent(out, indent, alloc);
     match lang {
         GpuLang::Msl => {
             out.push_str("if (_bz_gpu_fuel == 0u) { break; } _bz_gpu_fuel -= 1u;\n");
@@ -3869,7 +3892,7 @@ mod tests {
                 (GpuLang::Msl, ScalarTy::I64, 1u64 << 63, "case (-9223372036854775807l - 1l): {\n"),
                 (GpuLang::Msl, ScalarTy::U64, u64::MAX, "case 18446744073709551615ul: {\n"),
             ] {
-                emit_case_open(&mut out, lang, ty, bits);
+                emit_case_open(&mut out, lang, ty, bits, alloc);
                 assert_eq!(out.as_str(), label);
                 out.clear();
             }
@@ -3886,15 +3909,15 @@ mod tests {
         { let alloc = erased.handle();
             let mut m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let f = (AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE);
-            let root = m.create_region(RegionKind::FuncRoot, &[f, f, f]);
+            let root = m.create_region(RegionKind::FuncRoot, &[f, f, f], alloc);
             let params = m.region_params(root);
             let mut out = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
             for (op, expected) in [(BinaryOp::Min, "fmin("), (BinaryOp::Max, "fmax(")] {
                 let kind = NodeKind::Binary { op, lhs: params[0], rhs: params[1] };
-                emit_simple_stmt(&m, &mut out, kind, &[params[2]], 0, GpuLang::Msl)?;
+                emit_simple_stmt(&m, &mut out, kind, &[params[2]], 0, GpuLang::Msl, alloc)?;
                 assert!(out.as_str().contains(expected));
                 out.clear();
-                emit_simple_stmt(&m, &mut out, kind, &[params[2]], 0, GpuLang::Wgsl)?;
+                emit_simple_stmt(&m, &mut out, kind, &[params[2]], 0, GpuLang::Wgsl, alloc)?;
                 assert!(out.as_str().contains("select(select("));
                 assert_eq!(out.as_str().matches("& 0x7fffffffu) > 0x7f800000u").count(), 2);
                 out.clear();
@@ -3915,7 +3938,7 @@ mod tests {
                 (GpuLang::Wgsl, "bitcast<f32>", None, "v1 < f_cur2", MonoidOp::Min),
                 (GpuLang::Msl, "as_type<float>", Some(ValId(3)), "v1 > v3", MonoidOp::Max),
             ] {
-                emit_monoid_expr(&mut out, op, ValId(1), NodeId(2), input, ScalarTy::F32, lang);
+                emit_monoid_expr(&mut out, op, ValId(1), NodeId(2), input, ScalarTy::F32, lang, alloc);
                 assert!(out.as_str().starts_with(prefix));
                 assert!(out.as_str().contains(cmp));
                 assert!(out.as_str().contains("0x7fc00000u"));
@@ -3937,7 +3960,7 @@ mod tests {
             let mut out = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
             for scope in [BarrierScope::Workgroup, BarrierScope::Subgroup] {
                 let barrier = NodeKind::Barrier { state: ValId(0), scope };
-                emit_simple_stmt(&m, &mut out, barrier, &[ValId(1)], 0, GpuLang::Msl)?;
+                emit_simple_stmt(&m, &mut out, barrier, &[ValId(1)], 0, GpuLang::Msl, alloc)?;
             }
             assert_eq!(out.as_str(), concat!(
                 "threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);\n",
@@ -3945,7 +3968,7 @@ mod tests {
             ));
             out.clear();
             let barrier = NodeKind::Barrier { state: ValId(0), scope: BarrierScope::Workgroup };
-            emit_simple_stmt(&m, &mut out, barrier, &[ValId(1)], 0, GpuLang::Wgsl)?;
+            emit_simple_stmt(&m, &mut out, barrier, &[ValId(1)], 0, GpuLang::Wgsl, alloc)?;
             assert_eq!(out.as_str(), "workgroupBarrier();\nstorageBarrier();\n");
         }
         assert_eq!(counting.live(), 0);
@@ -3966,16 +3989,16 @@ mod tests {
                 (0xff80_0000, "as_type<float>(4286578688u)", "let v0_bits = 4286578688u;"),
             ] {
                 let kind = NodeKind::ConstF32(bits);
-                emit_simple_stmt(&m, &mut out, kind, &[ValId(0)], 0, GpuLang::Msl)?;
+                emit_simple_stmt(&m, &mut out, kind, &[ValId(0)], 0, GpuLang::Msl, alloc)?;
                 assert!(out.as_str().contains(metal));
                 out.clear();
-                emit_simple_stmt(&m, &mut out, kind, &[ValId(0)], 0, GpuLang::Wgsl)?;
+                emit_simple_stmt(&m, &mut out, kind, &[ValId(0)], 0, GpuLang::Wgsl, alloc)?;
                 assert!(out.as_str().contains(wgsl));
                 assert!(out.as_str().contains("bitcast<f32>(v0_bits)"));
                 out.clear();
             }
             for bits in [f32::MAX.to_bits(), f32::MIN.to_bits()] {
-                emit_simple_stmt(&m, &mut out, NodeKind::ConstF32(bits), &[ValId(0)], 0, GpuLang::Wgsl)?;
+                emit_simple_stmt(&m, &mut out, NodeKind::ConstF32(bits), &[ValId(0)], 0, GpuLang::Wgsl, alloc)?;
                 let literal = if bits == f32::MAX.to_bits() {
                     "bitcast<f32>(2139095039u)"
                 } else {
@@ -3984,10 +4007,10 @@ mod tests {
                 assert!(out.as_str().contains(literal));
                 out.clear();
             }
-            emit_simple_stmt(&m, &mut out, NodeKind::ConstI32(i32::MIN), &[ValId(0)], 0, GpuLang::Wgsl)?;
+            emit_simple_stmt(&m, &mut out, NodeKind::ConstI32(i32::MIN), &[ValId(0)], 0, GpuLang::Wgsl, alloc)?;
             assert!(out.as_str().contains("(-2147483647i - 1i)"));
             out.clear();
-            emit_simple_stmt(&m, &mut out, NodeKind::ConstI64(i64::MIN), &[ValId(0)], 0, GpuLang::Msl)?;
+            emit_simple_stmt(&m, &mut out, NodeKind::ConstI64(i64::MIN), &[ValId(0)], 0, GpuLang::Msl, alloc)?;
             assert!(out.as_str().contains("(-9223372036854775807l - 1l)"));
         }
         assert_eq!(counting.live(), 0);
@@ -4001,20 +4024,21 @@ mod tests {
         { let alloc = erased.handle();
             let mut m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let spec = (AirGpuTy::I32, Uniformity::Uniform, EffectMask::PURE);
-            let root = m.create_region(RegionKind::FuncRoot, &[spec, spec]);
+            let root = m.create_region(RegionKind::FuncRoot, &[spec, spec], alloc);
             let lhs = m.region_params(root)[0];
             let rhs = m.region_params(root)[1];
             for op in [BinaryOp::Shl, BinaryOp::Shr] {
                 let kind = NodeKind::Binary { op, lhs, rhs };
                 let node = m.push_node(
                     kind, EffectMask::PURE, Uniformity::Uniform, NumericPolicy::STRICT, &[spec],
+                    alloc,
                 );
                 let mut out = LinearGuard::new(super::String::new(), |v| v.drop_with(alloc));
-                super::emit_simple_stmt(&m, &mut out, kind, m.node_outputs(node), 0, super::GpuLang::Wgsl)?;
+                super::emit_simple_stmt(&m, &mut out, kind, m.node_outputs(node), 0, super::GpuLang::Wgsl, alloc)?;
                 let expr = if op == BinaryOp::Shl { "(v0 << u32(v1))" } else { "(v0 >> u32(v1))" };
                 assert!(out.as_str().contains(expr));
                 out.clear();
-                super::emit_simple_stmt(&m, &mut out, kind, m.node_outputs(node), 0, super::GpuLang::Msl)?;
+                super::emit_simple_stmt(&m, &mut out, kind, m.node_outputs(node), 0, super::GpuLang::Msl, alloc)?;
                 let expr = if op == BinaryOp::Shl {
                     "(uint(v0) << (uint(v1) & 31u))"
                 } else {
@@ -4042,6 +4066,7 @@ mod tests {
                 ),
                 (AirGpuTy::State, Uniformity::Uniform, EffectMask::PURE),
             ],
+            alloc,
         );
         let in_buf = m.region_params(root)[0];
         let s0 = m.region_params(root)[1];
@@ -4059,12 +4084,13 @@ mod tests {
                 ),
                 (AirGpuTy::State, Uniformity::Uniform, EffectMask::READ_MEM),
             ],
+            alloc,
         );
         let stream0 = m.node_outputs(src)[0];
         let s1 = m.node_outputs(src)[1];
 
-        let tile0_body = m.create_region(RegionKind::TileBody, &[]);
-        m.seal_region(tile0_body, &[], &[]);
+        let tile0_body = m.create_region(RegionKind::TileBody, &[], alloc);
+        m.seal_region(tile0_body, &[], &[], alloc);
         let tile0 = m.push_node(
             NodeKind::Tile {
                 input: stream0,
@@ -4082,6 +4108,7 @@ mod tests {
                 Uniformity::Uniform,
                 EffectMask::PURE,
             )],
+            alloc,
         );
         let t0_out = m.node_outputs(tile0)[0];
 
@@ -4089,6 +4116,7 @@ mod tests {
         let bridge_r = m.create_region(
             RegionKind::Combinator,
             &[(AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE)],
+            alloc,
         );
         let bx = m.region_params(bridge_r)[0];
         if use_softmax_bridge {
@@ -4098,6 +4126,7 @@ mod tests {
                 Uniformity::Uniform,
                 NumericPolicy::STRICT,
                 &[(AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE)],
+                alloc,
             );
             let scaled = m.push_node(
                 NodeKind::Binary { op: BinaryOp::Mul, lhs: bx, rhs: m.node_outputs(scale_c)[0] },
@@ -4105,6 +4134,7 @@ mod tests {
                 Uniformity::Uniform,
                 NumericPolicy::STRICT,
                 &[(AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE)],
+                alloc,
             );
             let exp_n = m.push_node(
                 NodeKind::Unary { op: UnaryOp::Exp, arg: m.node_outputs(scaled)[0] },
@@ -4112,9 +4142,10 @@ mod tests {
                 Uniformity::Uniform,
                 NumericPolicy::STRICT,
                 &[(AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE)],
+                alloc,
             );
             let res = m.node_outputs(exp_n)[0];
-            m.seal_region(bridge_r, &[scale_c, scaled, exp_n], &[res]);
+            m.seal_region(bridge_r, &[scale_c, scaled, exp_n], &[res], alloc);
         } else {
             let zero_c = m.push_node(
                 NodeKind::ConstF32(0.0_f32.to_bits()),
@@ -4122,6 +4153,7 @@ mod tests {
                 Uniformity::Uniform,
                 NumericPolicy::STRICT,
                 &[(AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE)],
+                alloc,
             );
             let relu_n = m.push_node(
                 NodeKind::Binary { op: BinaryOp::Max, lhs: bx, rhs: m.node_outputs(zero_c)[0] },
@@ -4129,9 +4161,10 @@ mod tests {
                 Uniformity::Uniform,
                 NumericPolicy::STRICT,
                 &[(AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE)],
+                alloc,
             );
             let res = m.node_outputs(relu_n)[0];
-            m.seal_region(bridge_r, &[zero_c, relu_n], &[res]);
+            m.seal_region(bridge_r, &[zero_c, relu_n], &[res], alloc);
         }
 
         let bridge_map = m.push_node(
@@ -4144,11 +4177,12 @@ mod tests {
                 Uniformity::Uniform,
                 EffectMask::PURE,
             )],
+            alloc,
         );
         let bridged = m.node_outputs(bridge_map)[0];
 
-        let tile1_body = m.create_region(RegionKind::TileBody, &[]);
-        m.seal_region(tile1_body, &[], &[]);
+        let tile1_body = m.create_region(RegionKind::TileBody, &[], alloc);
+        m.seal_region(tile1_body, &[], &[], alloc);
         let tile1 = m.push_node(
             NodeKind::Tile {
                 input: bridged,
@@ -4166,15 +4200,17 @@ mod tests {
                 Uniformity::Uniform,
                 EffectMask::PURE,
             )],
+            alloc,
         );
         let t1_out = m.node_outputs(tile1)[0];
 
-        m.seal_region(root, &[src, tile0, bridge_map, tile1], &[t1_out, s1]);
+        m.seal_region(root, &[src, tile0, bridge_map, tile1], &[t1_out, s1], alloc);
         m.push_func(
             if use_softmax_bridge { "fused_attention_chain" } else { "fused_mlp_chain" },
             root,
             true,
             [32, 1, 1],
+            alloc,
         );
         m
     }
@@ -4201,17 +4237,17 @@ mod tests {
         { let alloc = erased.handle();
 
             // 1. Matmul -> ReLU -> Matmul chained AIR pipeline.
-            let m_relu = LinearGuard::new(build_chained_tile_matmul(false), |v| v.drop_with(alloc));
-            let ver_relu = verify_module(&m_relu).map_err(|e| e.describe())?;
+            let m_relu = LinearGuard::new(build_chained_tile_matmul(false, alloc), |v| v.drop_with(alloc));
+            let ver_relu = verify_module(&m_relu, alloc).map_err(|e| e.describe())?;
             let chain = detect_coop_matmul_chain(&m_relu, 0)
                 .ok_or("missing chained Tile matmul-bridge-matmul pipeline")?;
             assert_eq!(chain.stage_count, 2);
             assert!(chain.stages()[0].bridge_after == CoopBridgeOp::Relu);
 
             let opts41 = GpuEmitOpts::new().with_msl_version(MslTargetVersion::V4_1);
-            let msl_direct = LinearGuard::new(emit_msl41_coop_chain(&m_relu, &ver_relu, 0, opts41)
+            let msl_direct = LinearGuard::new(emit_msl41_coop_chain(&m_relu, &ver_relu, 0, opts41, alloc)
                 .map_err(|e| e.describe())?, |v| v.drop_with(alloc));
-            let msl_via_emit = emit_msl(&m_relu, &ver_relu, 0, opts41).map_err(|e| e.describe())?;
+            let msl_via_emit = emit_msl(&m_relu, &ver_relu, 0, opts41, alloc).map_err(|e| e.describe())?;
             assert_eq!(msl_direct.as_str(), msl_via_emit.as_str());
 
             let s = msl_via_emit.as_str();
@@ -4234,7 +4270,7 @@ mod tests {
             );
 
             // Negative control: pre-Metal 4.1 refuses direct cooperative_tensor chaining loudly.
-            match emit_msl41_coop_chain(&m_relu, &ver_relu, 0, GpuEmitOpts::new()) {
+            match emit_msl41_coop_chain(&m_relu, &ver_relu, 0, GpuEmitOpts::new(), alloc) {
                 Err(LowerGpuError::UnsupportedMslCoopChain { .. }) => {}
                 Ok(unexpected) => {
                     unexpected.free();
@@ -4248,10 +4284,10 @@ mod tests {
             msl_via_emit.free();
 
             // A pointwise scaled exponential has no normalization or row reduction.
-            let m_attn = LinearGuard::new(build_chained_tile_matmul(true), |v| v.drop_with(alloc));
-            let ver_attn = verify_module(&m_attn).map_err(|e| e.describe())?;
+            let m_attn = LinearGuard::new(build_chained_tile_matmul(true, alloc), |v| v.drop_with(alloc));
+            let ver_attn = verify_module(&m_attn, alloc).map_err(|e| e.describe())?;
             assert!(detect_coop_matmul_chain(&m_attn, 0).is_none());
-            match emit_msl41_coop_chain(&m_attn, &ver_attn, 0, opts41) {
+            match emit_msl41_coop_chain(&m_attn, &ver_attn, 0, opts41, alloc) {
                 Err(LowerGpuError::UnsupportedMslCoopChain { .. }) => {}
                 Ok(unexpected) => {
                     unexpected.free();

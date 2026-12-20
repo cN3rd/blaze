@@ -292,14 +292,14 @@ fn decide<'a, 's, W: World>(
                 }
             }
             let start = pending.len();
-            ({ record.collect_children(node, &mut pending) })?;
+            ({ record.collect_children(node, &mut pending, alloc) })?;
             if pending.len() > remaining {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
             children.clear();
             // The same node and child count already passed the record walk.
             // A missing list in the supplied table breaks the prefix contract.
-            let supplied = { types.collect_children(node, &mut children) };
+            let supplied = { types.collect_children(node, &mut children, alloc) };
             if let Err(error) = supplied {
                 if let CheckError::Malformed(Malformed::List { .. }) = error {
                     return Err(mismatch);
@@ -352,7 +352,7 @@ fn decide<'a, 's, W: World>(
             if let (Goal::Projection { trait_, args, name, .. },
                 Some(Because::Unmet { goal: UnmetGoal::Projection { term: expected_term, .. }, leaf: None }),
             ) = (goal, row.diag.because) {
-                let found = { projection_found(&mut cx, reads, trait_, args, name) }?;
+                let found = { projection_found(&mut cx, reads, trait_, args, name, alloc) }?;
                 if let Some(found_ty) = found {
                     let mut diag = row.diag;
                     diag.code = DiagCode::ProjectionMismatch;
@@ -414,7 +414,7 @@ fn decide<'a, 's, W: World>(
                         // capture or saved value. The root failure alone cannot identify one.
                         return Err(StalledError::Ambiguous { trait_: row.trait_, site: row.diag.at, storage: None, undecided: None });
                     }
-                    ({ unsize_storage(row, active_goal, body, types, exact, active_cx, reads) })?
+                    ({ unsize_storage(row, active_goal, body, types, exact, active_cx, reads, alloc) })?
                 }
             };
             // The row's own goal walked by the solver on the exact interiors: root, the
@@ -823,7 +823,7 @@ fn unsize_storage<W: World>(
             | PNode::Pat(..) | PNode::Adt(..) | PNode::Closure { .. } | PNode::Param(_)
             | PNode::Alias { .. } | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
             | PNode::ConstParam(_) | PNode::ExTrait(..) | PNode::ExProj { .. }
-            | PNode::ExAuto(_) | PNode::Foreign(_)) => types.collect_children(n, &mut nodes)?,
+            | PNode::ExAuto(_) | PNode::Foreign(_)) => types.collect_children(n, &mut nodes, alloc)?,
         }
     }
     Ok(None)

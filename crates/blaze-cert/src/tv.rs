@@ -841,8 +841,8 @@ pub fn emit_smtlib2_qf_bv(
         format_into(out, format_args!("(declare-const p{p} (_ BitVec {w}))\n"));
     }
 
-    emit_func_smt(out, "b", before);
-    emit_func_smt(out, "a", after);
+    emit_func_smt(out, "b", before, alloc);
+    emit_func_smt(out, "a", after, alloc);
 
     let br = before.root.0;
     let ar = after.root.0;
@@ -1004,7 +1004,7 @@ fn emit_func_smt(out: &mut String, prefix: &str, func: &AirFunc, alloc: Alloc<'_
         }
         let overflow = matches!(kind, Bin::UnsignedAdd | Bin::SignedAdd | Bin::Shift);
         let trap = matches!(kind, Bin::UnsignedDiv | Bin::SignedDiv);
-        emit_strict_bin_guards(out, prefix, idx, a, b, overflow, trap);
+        emit_strict_bin_guards(out, prefix, idx, a, b, overflow, trap, alloc);
         if matches!(kind, Bin::Comparison) {
             format_into(out, format_args!(
                 "(define-fun {prefix}{idx}_val () (_ BitVec {w}) (ite ({smt_op} {prefix}{a}_val {prefix}{b}_val) (_ bv1 {w}) (_ bv0 {w})))\n"
@@ -1081,7 +1081,7 @@ mod tests {
                 ));
 
                 let query = LinearGuard::new(
-                    emit_smtlib2_qf_bv(&before, &after, 10_000).expect("emit signed operations"),
+                    emit_smtlib2_qf_bv(&before, &after, 10_000, alloc).expect("emit signed operations"),
                     |s| s.drop_with(alloc),
                 );
                 let rem_guard = crate::guarded::format_scratch(alloc, format_args!(
@@ -1159,7 +1159,7 @@ mod tests {
             f.width = 1;
             f.param_count = 8;
             let query = LinearGuard::new(
-                emit_smtlib2_qf_bv(&f, &f, 10_000).expect("emit one-bit right shift"),
+                emit_smtlib2_qf_bv(&f, &f, 10_000, alloc).expect("emit one-bit right shift"),
                 |s| s.drop_with(alloc),
             );
             assert!(query.as_str().contains("(bvuge ((_ zero_extend 8) b1_val) (_ bv1 9))"));
@@ -1362,11 +1362,11 @@ mod tests {
 
             // Deterministic SMT-LIB2 QF_BV query emission includes `:rlimit` and Alive2 negation.
             let smt1 = LinearGuard::new(
-                emit_smtlib2_qf_bv(&before, &after, 50_000).expect("emit smt 1"),
+                emit_smtlib2_qf_bv(&before, &after, 50_000, alloc).expect("emit smt 1"),
                 |s| s.drop_with(alloc),
             );
             let smt2 = LinearGuard::new(
-                emit_smtlib2_qf_bv(&before, &after, 50_000).expect("emit smt 2"),
+                emit_smtlib2_qf_bv(&before, &after, 50_000, alloc).expect("emit smt 2"),
                 |s| s.drop_with(alloc),
             );
             assert_eq!(smt1.as_str(), smt2.as_str());

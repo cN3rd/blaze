@@ -155,7 +155,7 @@ fn count_guards<'u>(v: &View<'u, '_>, mut at: usize, site: usize, guards: &mut G
             break;
         }
         let Some((operator, pipe)) = super::lossy_map_err::handler_start(v, open - 1) else { break };
-        count_handler(v, pipe, at - 1, site, guards)?;
+        count_handler(v, pipe, at - 1, site, guards, alloc)?;
         at = operator;
     }
     Ok(())
@@ -211,7 +211,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                 && matches!(v.kind(j - 1), Some(K::Ident | K::Raw | K::Int | K::P(b')' | b']' | b'}' | b'?')))
             {
                 sites += 1;
-                if let Err(why) = count_guards(v, j, sites, &mut guards) {
+                if let Err(why) = count_guards(v, j, sites, &mut guards, alloc) {
                     sink.refused.get_or_insert(why);
                     break;
                 }

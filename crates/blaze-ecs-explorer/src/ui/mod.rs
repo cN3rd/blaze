@@ -246,7 +246,7 @@ impl<'a> ExplorerApp<'a> {
         }
         // The old snapshot and mirror remain live until the entire replacement succeeds.
         let previous = self.snapshot.replace(val);
-        if self.sync_client_world().is_err() {
+        if self.sync_client_world(alloc).is_err() {
             self.snapshot = previous;
             return false;
         }
@@ -267,7 +267,7 @@ impl<'a> ExplorerApp<'a> {
         if initial || self.selected_slot.is_some() {
             self.ensure_selection();
         }
-        self.refresh_open_find();
+        self.refresh_open_find(alloc);
         true
     }
 
@@ -351,15 +351,15 @@ impl<'a> ExplorerApp<'a> {
                     false
                 }
             }
-            "toggle_all_comps" => self.toggle_all_selected_comps().is_ok(),
+            "toggle_all_comps" => self.toggle_all_selected_comps(alloc).is_ok(),
             "builtins" => {
                 self.hide_builtins = !self.hide_builtins;
-                if self.sync_client_world().is_err() {
+                if self.sync_client_world(alloc).is_err() {
                     self.hide_builtins = !self.hide_builtins;
                     return false;
                 }
                 self.ensure_selection();
-                self.refresh_open_find();
+                self.refresh_open_find(alloc);
                 true
             }
             "theme" => {
@@ -371,7 +371,7 @@ impl<'a> ExplorerApp<'a> {
                 true
             }
             "find_open" => {
-                self.find_open = self.recompute_find(true).is_ok();
+                self.find_open = self.recompute_find(true, alloc).is_ok();
                 self.find_open
             }
             "find_close" => {
@@ -386,11 +386,11 @@ impl<'a> ExplorerApp<'a> {
                     let Ok(query) = CapString::try_from_str(q) else { return false };
                     let mut previous = guard(query, alloc);
                     swap_linear(&mut self.find_query, &mut previous.0);
-                    if self.recompute_find(false).is_err() {
+                    if self.recompute_find(false, alloc).is_err() {
                         swap_linear(&mut self.find_query, &mut previous.0);
                         return false;
                     }
-                    self.reveal_current_match();
+                    self.reveal_current_match(alloc);
                     true
                 } else {
                     false
@@ -399,7 +399,7 @@ impl<'a> ExplorerApp<'a> {
             "find_step" => {
                 if !self.find_open { return false; }
                 let delta = map.get("delta").and_then(Value::as_i64).unwrap_or(1);
-                self.step_find(delta);
+                self.step_find(delta, alloc);
                 true
             }
             "query_result" => {
@@ -456,7 +456,7 @@ impl<'a> ExplorerApp<'a> {
                 }
                 core::mem::swap(previous, values);
                 self.query_result = None;
-                self.refresh_open_find();
+                self.refresh_open_find(alloc);
                 true
             }
             "patch_local" => {
@@ -568,7 +568,7 @@ impl<'a> ExplorerApp<'a> {
                 } else {
                     6.5 + f32::from(comp_count.min(6)) * 1.15
                 };
-                new_world.0.set_copy(ent, RemoteSlot(slot))?;
+                new_world.0.set_copy(ent, RemoteSlot(slot), alloc)?;
                 new_world.0.set_copy(
                     ent,
                     GraphNode {
@@ -581,9 +581,10 @@ impl<'a> ExplorerApp<'a> {
                         is_prefab,
                         comp_count,
                     },
+                    alloc,
                 )?;
                 let spatial = extract_spatial(em);
-                new_world.0.set_copy(ent, spatial)?;
+                new_world.0.set_copy(ent, spatial, alloc)?;
 
                 let name_start = new_entry_names.0.len();
                 if name_str.is_empty() {
@@ -627,7 +628,7 @@ impl<'a> ExplorerApp<'a> {
                                 // A component-backed Parent follows the exclusive ChildOf pair.
                                 new_world.0.set_parent(entity, target)?;
                             } else {
-                                new_world.0.add_pair(entity, rel, target)?;
+                                new_world.0.add_pair(entity, rel, target, alloc)?;
                             }
                         }
                     }
@@ -669,6 +670,7 @@ impl<'a> ExplorerApp<'a> {
             cur_slot,
             self.light_theme,
             &mut self.gpu,
+            alloc,
         ).err();
     }
 
@@ -777,7 +779,7 @@ impl<'a> ExplorerApp<'a> {
     pub fn render_sidebar(&mut self, alloc: Alloc<'_>) -> &str {
         let mut out_buf = guard(CapString::new(), alloc);
         let mut out = CapStringWriter::new(&mut out_buf.0, alloc);
-        let result = self.write_sidebar(&mut out);
+        let result = self.write_sidebar(&mut out, alloc);
         self.render_error = out.finish().map_err(RenderError::Alloc).and(result).err();
         if self.render_error.is_some() {
             return "";
@@ -805,7 +807,7 @@ impl<'a> ExplorerApp<'a> {
         write_icon(out, Icon::Tree, 12, " sec-ico")?;
         write!(out, r#"<span>Hierarchy</span><span class="cnt">{}</span></summary><div id="tree">"#, vis_count)?;
 
-        self.write_hierarchy_tree(out)?;
+        self.write_hierarchy_tree(out, alloc)?;
 
         out.write_str(r#"</div></details>"#)?;
 
@@ -1028,7 +1030,7 @@ impl<'a> ExplorerApp<'a> {
         let mut out_buf = guard(CapString::new(), alloc);
         let mut out = CapStringWriter::new(&mut out_buf.0, alloc);
         let result = match self.active_view {
-            ViewKind::Inspector => self.write_inspector(&mut out),
+            ViewKind::Inspector => self.write_inspector(&mut out, alloc),
             ViewKind::Graph => self.write_graph_view(&mut out),
             ViewKind::Archetypes => self.write_archetypes(&mut out),
             ViewKind::Query => self.write_query(&mut out),
@@ -1315,7 +1317,7 @@ impl<'a> ExplorerApp<'a> {
                 if sparse {
                     out.write_str("<fieldset disabled><legend>Sparse · read only</legend>")?;
                 }
-                self.write_component_fields(out, cname, cval, schema, cur_match, is_comp_cur)?;
+                self.write_component_fields(out, cname, cval, schema, cur_match, is_comp_cur, alloc)?;
                 if sparse {
                     out.write_str("</fieldset>")?;
                 }
@@ -1762,7 +1764,7 @@ impl<'a> ExplorerApp<'a> {
 
     // Once the world update commits, close search on failure to avoid showing stale hits.
     fn refresh_open_find(&mut self, alloc: Alloc<'_>) {
-        if self.find_open && self.recompute_find(true).is_err() {
+        if self.find_open && self.recompute_find(true, alloc).is_err() {
             self.find_open = false;
             self.find_cur = None;
             self.find_matches.clear();
@@ -1898,7 +1900,7 @@ impl<'a> ExplorerApp<'a> {
             (cur + 1) % n
         };
         self.find_cur = Some(next);
-        self.reveal_current_match();
+        self.reveal_current_match(alloc);
     }
 
     fn reveal_current_match(&mut self, alloc: Alloc<'_>) {

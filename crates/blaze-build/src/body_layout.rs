@@ -981,7 +981,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
                         value: Value::Aggregate { kind: AggregateKind::Array, ty, .. },
                         ..
                     } = view.statement_at(index).kind {
-                        { let alloc = scratch; mark_array_ty(&mut array_literal_tys.0, ty); }
+                        { let alloc = scratch; mark_array_ty(&mut array_literal_tys.0, ty, alloc); }
                     }
                 }
                 (
@@ -1281,7 +1281,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
             return Err(bad());
         }
         ({ let alloc = self.layout_cx.scratch;
-            crate::shims::box_pointer_offset(ground, &mut self.layouts, &mut self.layout_cx, &mut self.work.0.field_types)
+            crate::shims::box_pointer_offset(ground, &mut self.layouts, &mut self.layout_cx, &mut self.work.0.field_types, alloc)
         })
             .map_err(|error| {
                 self.failure = Some(error);
@@ -1536,10 +1536,10 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
                     let source_id = self.layouts.of(from, &mut self.layout_cx).map_err(layout_error)?;
                     let dest_id = self.layouts.of(to, &mut self.layout_cx).map_err(layout_error)?;
                     ({ let alloc = self.layout_cx.scratch;
-                        self.layouts.field_types(from, &mut self.layout_cx, &mut source_fields)
+                        self.layouts.field_types(from, &mut self.layout_cx, &mut source_fields, alloc)
                     }).map_err(layout_error)?;
                     ({ let alloc = self.layout_cx.scratch;
-                        self.layouts.field_types(to, &mut self.layout_cx, &mut dest_fields)
+                        self.layouts.field_types(to, &mut self.layout_cx, &mut dest_fields, alloc)
                     }).map_err(layout_error)?;
                     if source_fields.len() != dest_fields.len() {
                         return Err(BuildError::Malformed { what: "an AIR unsizing with unequal struct field counts" });
@@ -1866,7 +1866,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
             .ok_or_else(|| malformed("an untouched field without a layout offset"))?;
         self.work.0.field_types.clear();
         ({ let alloc = self.layout_cx.scratch;
-            self.layouts.field_types(owner, &mut self.layout_cx, &mut self.work.0.field_types)
+            self.layouts.field_types(owner, &mut self.layout_cx, &mut self.work.0.field_types, alloc)
         })
             .map_err(crate::shims::layout_error)?;
         let field = self.work.0.field_types.get(u32_to_usize(index)).copied()
@@ -2892,7 +2892,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                     return Err(StageBError::Layout { ty });
                 }
                 ({ let alloc = self.layout_cx.scratch;
-                    self.layouts.field_types(field_owner, &mut self.layout_cx, &mut self.work.0.field_types)
+                    self.layouts.field_types(field_owner, &mut self.layout_cx, &mut self.work.0.field_types, alloc)
                 })
                     .map_err(|error| {
                         self.failure = Some(crate::shims::layout_error(error));
@@ -2981,7 +2981,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                             | PortableTy::RawMut(_)
                     ) => {
                         ({ let alloc = self.layout_cx.scratch;
-                            self.layouts.field_types(field_owner, &mut self.layout_cx, &mut self.work.0.field_types)
+                            self.layouts.field_types(field_owner, &mut self.layout_cx, &mut self.work.0.field_types, alloc)
                         })
                             .map_err(|error| {
                                 self.failure = Some(crate::shims::layout_error(error));
@@ -3204,7 +3204,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
             let id = self.layouts.of(ground, &mut self.layout_cx).map_err(crate::shims::layout_error)?;
             let mut fields = scratch_vec(CapVec::new(), self.layout_cx.scratch);
             ({ let alloc = self.layout_cx.scratch;
-                self.layouts.field_types(ground, &mut self.layout_cx, &mut fields)
+                self.layouts.field_types(ground, &mut self.layout_cx, &mut fields, alloc)
             })
                 .map_err(crate::shims::layout_error)?;
             for (index, &field) in fields.iter().enumerate() {
@@ -3421,7 +3421,7 @@ fn wide_tuple_projections_leave_field_directories_empty() {
         let mut tys = PortableTys::new();
         let unit = tys.push(PortableTy::Unit);
         let word = tys.push(PortableTy::Usize);
-        let members = tys.push_list(&[word; 64]);
+        let members = tys.push_list(&[word; 64], alloc);
         let tuple = tys.push(PortableTy::Tuple(members));
         let mut body = guard(AirBodyBuilder::new(tys), alloc);
         for (ty, kind) in [(unit, LocalKind::Return), (tuple, LocalKind::Param(0))] {

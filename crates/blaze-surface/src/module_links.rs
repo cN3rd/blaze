@@ -284,7 +284,7 @@ impl<'n> LinksBuilder<'n> {
         expansion: u16,
         alloc: Alloc<'_>,
     ) {
-        let written = Some(self.take_path(kind, segments));
+        let written = Some(self.take_path(kind, segments, alloc));
         self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis: Visibility::Public, origin, expansion, order: 0, first: 0, written });
     }
 
@@ -327,7 +327,7 @@ impl<'n> LinksBuilder<'n> {
         expansion: u16,
         alloc: Alloc<'_>,
     ) {
-        let to = self.take_path(kind, segments);
+        let to = self.take_path(kind, segments, alloc);
         self.names.push(NameRow { cell, ns, name, to, vis, origin, expansion, order: 0, first: 0, written: None });
     }
 
@@ -338,7 +338,7 @@ impl<'n> LinksBuilder<'n> {
 
     /// A glob link as written: `use kind segments::*`.
     pub fn glob_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I, vis: Visibility, expansion: u16, alloc: Alloc<'_>) {
-        let to = self.take_path(kind, segments);
+        let to = self.take_path(kind, segments, alloc);
         self.globs.push(GlobRow { to, vis, expansion });
     }
 
@@ -353,7 +353,7 @@ impl<'n> LinksBuilder<'n> {
     /// one key is a collision of the key, never a merge (rule 21).
     pub fn write<'o>(&self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError> {
         {
-            self.write_record()
+            self.write_record(alloc)
         }
     }
 
@@ -379,7 +379,7 @@ impl<'n> LinksBuilder<'n> {
             let r = self.names[i];
             let name = intern(&mut tail, &mut interned.0, r.name)?;
             // A definition has no path of its own: its list slot holds a written visibility's.
-            let list = self.segment_list(r.written.unwrap_or(r.to), &mut tail, &mut interned.0, &mut spans)?;
+            let list = self.segment_list(r.written.unwrap_or(r.to), &mut tail, &mut interned.0, &mut spans, alloc)?;
             let mut row = [0u8; LINK_ROW];
             row[..CELL].copy_from_slice(&r.cell);
             row[16] = r.ns.byte();
@@ -403,8 +403,8 @@ impl<'n> LinksBuilder<'n> {
             scratch.clear();
             scratch.extend_from_slice(&row[16..24]);
             scratch.extend_from_slice(&row[40..112]);
-            text_part(&mut scratch, r.name)?;
-            self.path_part(&mut scratch, r.written.unwrap_or(r.to))?;
+            text_part(&mut scratch, r.name, alloc)?;
+            self.path_part(&mut scratch, r.written.unwrap_or(r.to), alloc)?;
             row[112..].copy_from_slice(&ContentId::of(LINK_DOMAIN, &scratch).0);
             rows.extend_from_slice(&row);
         }
@@ -416,7 +416,7 @@ impl<'n> LinksBuilder<'n> {
             scratch.clear();
             scratch.extend_from_slice(&row[16..24]);
             scratch.extend_from_slice(&row[48..112]);
-            self.path_part(&mut scratch, g.to)?;
+            self.path_part(&mut scratch, g.to, alloc)?;
             globs.push((ContentId::of(LINK_DOMAIN, &scratch).0, g));
         }
         // Two equal digests are one link written twice (`use a::*;` twice): one fact, one row.
@@ -428,7 +428,7 @@ impl<'n> LinksBuilder<'n> {
             scratch.clear();
             for (digest, g) in globs.iter() {
                 scratch.extend_from_slice(digest);
-                let list = self.segment_list(g.to, &mut tail, &mut interned.0, &mut spans)?;
+                let list = self.segment_list(g.to, &mut tail, &mut interned.0, &mut spans, alloc)?;
                 let mut row = [0u8; GLOB_ROW];
                 code_link(&mut row, g.to, g.vis, g.expansion);
                 row[32..36].copy_from_slice(&list.0.to_le_bytes());
@@ -482,7 +482,7 @@ impl<'n> LinksBuilder<'n> {
         if let To::Path { at, len, .. } = to {
             scratch.extend_from_slice(&len32(len, "ModuleLinks path")?.to_le_bytes());
             for &s in self.segs[at..at + len].iter() {
-                text_part(scratch, s)?;
+                text_part(scratch, s, alloc)?;
             }
         }
         Ok(())
@@ -881,7 +881,7 @@ impl<'a> ImportsBuilder<'a> {
 
     pub fn write<'o>(&mut self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError> {
         {
-            self.write_record()
+            self.write_record(alloc)
         }
     }
 
@@ -1100,7 +1100,7 @@ mod tests {
         // As in the scope writer, shorten the module's name lifetime to a local borrow.
         fn with_local_name<'n>(table: LinksBuilder<'static>, name: &'n str, alloc: Alloc<'_>) -> LinksBuilder<'n> {
             let mut table: LinksBuilder<'n> = table;
-            table.path(cell(1), Namespace::Values, name, PathKind::SelfMod, ["inner", name], Visibility::Public, Origin::Import, 0);
+            table.path(cell(1), Namespace::Values, name, PathKind::SelfMod, ["inner", name], Visibility::Public, Origin::Import, 0, alloc);
             table
         }
 
@@ -1108,8 +1108,8 @@ mod tests {
         {
             let mut b = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
             let def = Def { key: module(9), kind: DefKind::Other };
-            b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0);
-            let mut b = LinearGuard::new(with_local_name(LinearGuard::dismiss(b), "one"), |table| table.drop_with(alloc));
+            b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0, alloc);
+            let mut b = LinearGuard::new(with_local_name(LinearGuard::dismiss(b), "one", alloc), |table| table.drop_with(alloc));
             let Ok(bytes) = b.write(alloc) else { panic!("failed to write links") };
             let Ok(view) = LinksView::open(&bytes) else { panic!("failed to open links") };
             assert_eq!(view.check(), Ok(()));
@@ -1127,13 +1127,13 @@ mod tests {
             assert!(links_part(&long, cell(3)).is_err());
             assert_eq!(links_part(&bytes[..10], cell(3)), Err(refused("a record shorter than its head (torn)")));
             // With a glob link, a missing cell is the glob links' digest.
-            b.glob_path(PathKind::Super(1), [], Visibility::Public, 0);
+            b.glob_path(PathKind::Super(1), [], Visibility::Public, 0, alloc);
             let Ok(with_glob) = b.write(alloc) else { panic!("failed to write links with a glob") };
             let Ok(CellSeen::Is(globs)) = links_part(&with_glob, cell(2)) else { panic!("the globs' digest") };
             assert_ne!(globs, row.digest);
             assert_eq!(links_part(&with_glob, cell(3)), Ok(CellSeen::Is(row.digest)), "a found cell is unmoved by a glob");
             // Two rows of one cell are refused.
-            b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0);
+            b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0, alloc);
             assert!(matches!(b.write(alloc), Err(BuildError::Twice { .. })));
         }
     }
@@ -1145,10 +1145,10 @@ mod tests {
             let mut a = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
             let mut b = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
             for name in ["alpha", "beta"] {
-                a.glob_path(PathKind::SelfMod, ["shared", name], Visibility::Public, 0);
+                a.glob_path(PathKind::SelfMod, ["shared", name], Visibility::Public, 0, alloc);
             }
             for name in ["beta", "alpha", "beta"] {
-                b.glob_path(PathKind::SelfMod, ["shared", name], Visibility::Public, 0);
+                b.glob_path(PathKind::SelfMod, ["shared", name], Visibility::Public, 0, alloc);
             }
             assert_eq!(&*a.write(alloc)?, &*b.write(alloc)?);
         }

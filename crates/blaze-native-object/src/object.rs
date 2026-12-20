@@ -248,7 +248,7 @@ pub fn read<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Result
             if !bytes.starts_with(&crate::elf::MAGIC_BYTES) {
                 return Err(ReadError::WrongFormat { want: platform });
             }
-            crate::elf::read_for(platform, bytes)
+            crate::elf::read_for(platform, bytes, alloc)
         }
     }
 }

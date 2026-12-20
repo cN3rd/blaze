@@ -794,7 +794,7 @@ fn plan<'a, R: ExportRunner>(
     }
     let leaves = holes.len().checked_next_power_of_two().ok_or(Refusal::ImageMismatch)?;
     let nodes = leaves.checked_mul(2).ok_or(Refusal::ImageMismatch)?;
-    let mut maxima = LinearGuard::new(Vec::<u64>::try_from_elem(0, nodes)
+    let mut maxima = LinearGuard::new(Vec::<u64>::try_from_elem(0, nodes, alloc)
             .map_err(|cause| ExportError::Allocation { what: "free slot index", cause })?, move |v| v.drop_with(alloc));
     for (i, row) in holes.iter().enumerate() {
         *maxima.as_mut_slice().get_mut(leaves + i).ok_or(Refusal::ImageMismatch)? = row.1.cap;
@@ -937,7 +937,7 @@ fn plan<'a, R: ExportRunner>(
     let base = if fixed { previous.image_base_vaddr() } else { 0 };
     let view = previous.view();
     let mut results = LinearGuard::new(
-        Vec::<Option<Result<[u8; 32], Failure>>>::try_from_elem(None, edits.len())
+        Vec::<Option<Result<[u8; 32], Failure>>>::try_from_elem(None, edits.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "patch results", cause })?,
         move |v| v.drop_with(alloc),
     );
@@ -1052,7 +1052,7 @@ fn plan<'a, R: ExportRunner>(
                 }
             }
         }
-        let mut digests = LinearGuard::new(Vec::<Option<[u8; sign::HASH]>>::try_from_elem(None, pages.len())
+        let mut digests = LinearGuard::new(Vec::<Option<[u8; sign::HASH]>>::try_from_elem(None, pages.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "page digests", cause })?, move |v| v.drop_with(alloc));
         let payload = image.get(..limit).ok_or(Refusal::ImageMismatch)?;
         sign::hash_pages_with_overlay_par(payload, batch.spans(), batch.bytes(), &pages, &mut digests, runner)?;

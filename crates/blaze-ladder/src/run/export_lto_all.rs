@@ -1534,7 +1534,7 @@ fn classify_batch_emit_profiles<'a, R: LtoRunner>(
                 {
                     return (EmitProfile::Fast, None);
                 }
-                let lh = { let alloc = scratch; compute_loop_heat(view) };
+                let lh = { let alloc = scratch; compute_loop_heat(view, alloc) };
                 let profile = classify_body_emit_profile(view, effective_policy, pgo_w, lh, effective_hot_threshold);
                 (profile, Some(lh))
             })
@@ -2673,7 +2673,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
         for &csym in adj_callee_syms.0.iter() {
             if let Some(ib) = frontier.get_inline_body(&csym.0) {
                 for (vsym, bytes) in ib.vtable_data.iter() {
-                    absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0)?;
+                    absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0, alloc)?;
                 }
             }
         }
@@ -2682,7 +2682,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 continue;
             };
             for (vsym, bytes) in m_orig.vtable_data.iter() {
-                absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0)?;
+                absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0, alloc)?;
             }
             if let Some(m_mb) = mod_bodies.get(m) {
                 let mv = m_mb.func.view();
@@ -4185,7 +4185,7 @@ impl CompileSession {
         funcs: &mut CapVec<Callee<'_>>,
         alloc: Alloc<'_>,
     ) -> Result<(crate::front2::builtins_shim::Routines<'d>, blaze_lir::Verified<'v>), ParLtoErr> {
-        let routines = Self::bind_finished(&view, bound, funcs)
+        let routines = Self::bind_finished(&view, bound, funcs, alloc)
             .map_err(|error| ParLtoErr::Record { symbol: symbol.0, error })?;
         let verified = verify(view)
             .map_err(|error| ParLtoErr::Verify { symbol: symbol.0, error })?;
@@ -4366,7 +4366,7 @@ fn emit_surviving_deferred_par<R: LtoRunner>(
                 plan.symbol, &ib.c_text, &ib.funcs, &ib.c_statics.rows, &ib.statics, &ib.vtables, &ib.tls, fn_alloc,
             )?;
             let (routines, verified) = { let alloc = fn_alloc;
-                CompileSession::bind_lto(plan.symbol, ib.func.view(), bound_routines, &mut resolved.funcs)
+                CompileSession::bind_lto(plan.symbol, ib.func.view(), bound_routines, &mut resolved.funcs, alloc)
             }?;
             let view = verified.view();
             let mut decl_map = { let alloc = fn_alloc;
@@ -4377,7 +4377,7 @@ fn emit_surviving_deferred_par<R: LtoRunner>(
                 is_hot: plan.emit_profile != EmitProfile::Fast,
                 ..OptRecordAbiOpts::for_machine(machine)
             };
-            let loop_heat = { let alloc = fn_alloc; compute_loop_heat(view) };
+            let loop_heat = { let alloc = fn_alloc; compute_loop_heat(view, alloc) };
             let heat = plan.heat(view, Some(loop_heat));
             let (mut item, targets) = CompileSession::emit_lto(
                 plan, heat, SharedVec::new_in(shared), VtableData::copy(&ib.vtable_data, shared, fn_alloc).rows,
@@ -4660,7 +4660,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
     let final_view = rewritten.as_ref().map_or(input, |func| func.view());
 
     let (routines, verified) = { let alloc = fn_alloc;
-        CompileSession::bind_lto(orig.symbol, final_view, bound_routines, &mut resolved.funcs)
+        CompileSession::bind_lto(orig.symbol, final_view, bound_routines, &mut resolved.funcs, alloc)
     }?;
     let view = verified.view();
     let escape_mask = if orig.force_emitted {
@@ -4693,7 +4693,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
     } else if let Some(Some(cached_lh)) = pre_loop_heats_slice.get(b_idx).copied().filter(|_| !is_hot) {
         Some(cached_lh)
     } else {
-        Some({ let alloc = fn_alloc; compute_loop_heat(view) })
+        Some({ let alloc = fn_alloc; compute_loop_heat(view, alloc) })
     };
     let pgo_w = if let Some(pgo) = batch_pgo_ref {
         pgo.body_weight(BodyId(orig.symbol.0))
@@ -5380,7 +5380,7 @@ where
                 install(u, row, InMemoryBuiltLir { built, declared });
             }
             {
-                put_owned_batch(cache, &lir_puts_owned);
+                put_owned_batch(cache, &lir_puts_owned, alloc);
             }
         }
     }
@@ -5676,7 +5676,7 @@ where
             )?;
         }
         {
-            put_owned_batch(cache, &surv_puts);
+            put_owned_batch(cache, &surv_puts, alloc);
         }
     }
     times.emit_ns = times.emit_ns.saturating_add(cache.now_ns().saturating_sub(t_defer));
@@ -6602,7 +6602,7 @@ fn materialize_dedup_duplicates<'a, C: ExportLtoCache>(
     }
 
     {
-        put_owned_batch(cache, &dedup_puts);
+        put_owned_batch(cache, &dedup_puts, alloc);
     }
     Ok(())
 }
@@ -6996,6 +6996,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
                     scc_profiles.0.as_slice(),
                     dag_frontier,
                     shared,
+                    alloc,
                 )
                 .map_err(into_dag_scc_err)?;
             }
@@ -7495,7 +7496,7 @@ fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
     }
 
     {
-        put_owned_batch(cache, &batch_puts_owned);
+        put_owned_batch(cache, &batch_puts_owned, alloc);
     }
     Ok((inline_ns, emit_ns))
 }
@@ -8120,7 +8121,7 @@ fn prepare_thin_schedule<'a, B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCach
             }
         }
         {
-            put_owned_batch(cache, &encoded_summaries);
+            put_owned_batch(cache, &encoded_summaries, alloc);
         }
     }
     Ok(LtoSchedule::Thin { summaries, slab })
@@ -9213,7 +9214,7 @@ where
         |_| false,
         |row, node_by_sym, out, scratch| { let alloc = scratch;
             if let Some(rec_bytes) = code_record_of(row) {
-                extract_direct_calls(rec_bytes, arch, node_by_sym, out);
+                extract_direct_calls(rec_bytes, arch, node_by_sym, out, alloc);
             }
         },
         lir_builder,
@@ -9360,7 +9361,7 @@ mod tests {
         let mut exact = guard(CapVec::new(), alloc);
         let mut dynamic = guard(CapVec::new(), alloc);
         {
-            crate::must_ok(absorb_vtable(64, table, bytes.0.as_slice(), &mut exact.0, &mut dynamic.0), "absorb vtable");
+            crate::must_ok(absorb_vtable(64, table, bytes.0.as_slice(), &mut exact.0, &mut dynamic.0, alloc), "absorb vtable");
         }
         let first = crate::must_some(VtableMethodOffset::from_slot_index(64, 0), "valid vtable slot");
         assert_eq!(exact.0.as_slice(), &[
@@ -9689,7 +9690,7 @@ mod tests {
         node_by_sym.insert(walk.symbol(r_tail).0, 1);
         node_by_sym.insert(walk.symbol(r_addr).0, 2);
         let mut out = guard(CapVec::new(), alloc);
-        { extract_direct_calls(bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0); }
+        { extract_direct_calls(bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0, alloc); }
         assert_eq!(out.0.as_slice(), &[0, 1], "must capture Call and br x16 TailCall, excluding FuncAddr");
     }
 
@@ -10395,7 +10396,7 @@ mod tests {
             let args = crate::must_ok(tys.intern_list(&[ptr]), "intern arguments");
             let mut name = guard(CapVec::new(), alloc);
             {
-                crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name.0), "encode instance");
+                crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name.0, alloc), "encode instance");
             }
             crate::must_some(quotient_arguments(&name.0, owner, alloc), "read quotient arguments")
         };
@@ -10423,7 +10424,7 @@ mod tests {
             let args = crate::must_ok(tys.intern_list(&[ptr]), "intern arguments");
             let mut name = guard(CapVec::new(), alloc);
             {
-                crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name.0), "encode instance");
+                crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name.0, alloc), "encode instance");
             }
             crate::must_ok(walk.root_from::<()>(root, (owner, &name.0), 8), "register LTO row")
         });
@@ -11484,7 +11485,7 @@ mod tests {
         encode_bzcode10(&crate::must_ok(seal_x86_64(x64_e), "seal x64"), &mut x64_bytes);
 
         let mut out = guard(CapVec::new(), alloc);
-        { extract_direct_calls(x64_bytes.as_slice(), Arch::X86_64, &node_by_sym, &mut out.0); }
+        { extract_direct_calls(x64_bytes.as_slice(), Arch::X86_64, &node_by_sym, &mut out.0, alloc); }
         assert_eq!(out.0.as_slice(), &[1, 2, 3], "x86-64 direct calls & tail jmps found; FuncAddr excluded");
 
         // 2. ARM64 `bzcode10`: `Branch26` (`bl`) + `GotPage21`/`GotPageOff12` + `br x16` (tail) +
@@ -11516,7 +11517,7 @@ mod tests {
         let mut a64_bytes = crate::code_records::EncodedRecord::new_in(alloc);
         encode_bzcode10(&crate::must_ok(seal(a64_e), "seal a64"), &mut a64_bytes);
 
-        { extract_direct_calls(a64_bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0); }
+        { extract_direct_calls(a64_bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0, alloc); }
         assert_eq!(out.0.as_slice(), &[1, 2], "ARM64 Branch26 & br x16 tail found; FuncAddr excluded");
     }
 

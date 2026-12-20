@@ -679,18 +679,18 @@ mod tests {
         assert_eq!(size_of::<crate::cap::String>(), 3 * size_of::<usize>());
         let inline = Inline::<256>::new();
         let erased = Erased::new(&inline);
-        { let alloc = erased.handle(); check_owned(|| inline.used()) }
+        { let alloc = erased.handle(); check_owned(|| inline.used(), alloc) }
 
         let io = Io::sim(7);
         let cx = success(io.cx(Duration::from_secs(1), TASK_FRAME));
         let frame = cx.frame();
         let erased = Erased::new(frame);
-        { let alloc = erased.handle(); check_owned(|| frame.used()) }
+        { let alloc = erased.handle(); check_owned(|| frame.used(), alloc) }
 
         let Some(mem) = io.mem() else { panic!("simulation requires memory") };
         let arena = success(mem.arena("fmt", 256));
         let erased = Erased::new(arena.alloc());
-        { let alloc = erased.handle(); check_owned(|| arena.used()) }
+        { let alloc = erased.handle(); check_owned(|| arena.used(), alloc) }
     }
 
     #[derive(Debug)]

@@ -725,7 +725,7 @@ pub fn write_geometry_sidecar(
     use blaze_sys::posix::io::{CWD, OpenFlags, openat};
     use blaze_sys::posix::proc::rename_at;
 
-    let path = { sidecar_temp(sidecar_path, pid) };
+    let path = { sidecar_temp(sidecar_path, pid, alloc) };
     let tmp = &path.0;
     remove_staged(tmp.as_str())?;
     let flags = OpenFlags::WRITE
@@ -765,7 +765,7 @@ pub fn write_geometry_sidecar(
     if sidecar_path.is_empty() || sidecar_path.as_bytes().contains(&0) {
         return Err(ReadFileError::InvalidPath);
     }
-    let path = { sidecar_temp(sidecar_path, pid) };
+    let path = { sidecar_temp(sidecar_path, pid, alloc) };
     let tmp = &path.0;
     let encoded = geom.encode();
     std::fs::write(tmp.as_str(), encoded).map_err(|_| ReadFileError::Os(blaze_sys::Errno::Io))?;

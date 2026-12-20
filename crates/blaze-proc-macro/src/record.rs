@@ -796,7 +796,7 @@ impl DirStore {
         let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Frame(cause) })?;
         let erased = blaze_own::Erased::new(&frame);
         let alloc = erased.handle();
-        let mut whole = { sealed_probe(bytes) };
+        let mut whole = { sealed_probe(bytes, alloc) };
         if self.plant == RecordPlant::BlindOverwrite {
             return self.files.publish(&name, whole.as_slice());
         }
@@ -812,7 +812,7 @@ impl DirStore {
         if let Some((held, len)) = held {
             return if held.as_slice().get(..len) == Some(bytes) { Ok(()) } else { Err(FilesError::OtherBytes { name }) };
         }
-        { self.repair_c_probe_after_invalid(&name, bytes) }
+        { self.repair_c_probe_after_invalid(&name, bytes, alloc) }
     }
 
     /// Repair path taken after `publish_if_absent` saw an existing entry and the initial bounded
@@ -820,7 +820,7 @@ impl DirStore {
     /// under the lock so a concurrent valid repair is never overwritten, and atomically publishes.
     #[cfg(feature = "runtime")]
     fn repair_c_probe_after_invalid(&self, name: &RecordName, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), FilesError> {
-        let whole = sealed_probe(bytes);
+        let whole = sealed_probe(bytes, alloc);
         let lock_name = RecordName::from_ascii(b"c-probe/.repair.lock");
         if self.plant == RecordPlant::UnserializedRepair {
             return self.files.publish(name, whole.as_slice());
@@ -828,6 +828,7 @@ impl DirStore {
         self.files.repair_sealed(
             lock_name, name, bytes, whole.as_slice(),
             Some(crate::probe_clang::MAX_RECORD_BYTES), self.plant == RecordPlant::SingleReadCProbe,
+            alloc,
         )
     }
 
@@ -871,7 +872,7 @@ impl DirStore {
         // compare again through the lock before replacing a torn record.
         let lock = RecordName::from_ascii(b".record-repair.lock");
         {
-            self.files.repair_sealed(lock, &name, bytes, &whole.0, None, false)
+            self.files.repair_sealed(lock, &name, bytes, &whole.0, None, false, alloc)
         }
     }
 }
@@ -1344,7 +1345,7 @@ fn answer_of<'a>(mut c: Cursor<'_>, reads: Reads<'a>, edition: Edition, alloc: A
         let text = c.str("a token's text")?;
         tokens.push(kind, text, ctx).map_err(Corrupt::Stream)?;
     }
-    let mut out = { new_produced(tokens, reads) };
+    let mut out = { new_produced(tokens, reads, alloc) };
     for _ in 0..count {
         out.origins.push(c.origin()?);
     }

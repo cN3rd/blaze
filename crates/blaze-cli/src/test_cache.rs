@@ -715,7 +715,7 @@ impl VerifiedCache {
         ws_list.sort_unstable();
         dedup_sorted(&mut ws_list);
         let mut vbytes: Scratch<'_, u8> = { Scratch::new() };
-        { encode_verified(cert, closed_crates_digest, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes); }
+        { encode_verified(cert, closed_crates_digest, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes, alloc); }
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
         lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice()).map_err(CacheError::Store)?;
@@ -1047,7 +1047,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
     if !closed_list.is_empty() || !ws_list.is_empty() {
         let cert = *certificate.bytes();
         let mut vbytes: Scratch<'_, u8> = { Scratch::new() };
-        { encode_verified(cert, cert, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes); }
+        { encode_verified(cert, cert, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes, alloc); }
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
         lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice()).map_err(store_err)?;
@@ -1652,7 +1652,7 @@ pub(crate) fn check_record_purity_with_grant<'a>(
     bytes: &'a [u8],
     grant: StdPurityGrant,
 ) -> Result<(), (NotKept, PurityDetail<'a>)> {
-    let Ok(view) = read_record(bytes) else {
+    let Ok(view) = read_record(bytes, alloc) else {
         return Err((NotKept::Untraced, PurityDetail::Malformed));
     };
     for i in 0..view.targets() {
@@ -2757,6 +2757,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                             closed_pairs.as_slice(),
                             ws_pairs.as_slice(),
                             &mut vbytes,
+                            alloc,
                         );
                     }
                     let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
@@ -2885,10 +2886,10 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             let mut raw_csr_edges: Scratch<'_, (ItemKey, u32)> = { let alloc = self.alloc; Scratch::new() };
             for (out_idx, &i) in kept_fns.iter().enumerate() {
                 let Some(f) = slot.fns.get(i) else { continue };
-                let closed = { let alloc = self.alloc; classify_closed_entry(f.tabled, f.name.as_slice(), ids, &mut closed_crates) };
+                let closed = { let alloc = self.alloc; classify_closed_entry(f.tabled, f.name.as_slice(), ids, &mut closed_crates, alloc) };
                 let mut flags = u8::from(closed);
                 if !closed {
-                    { let alloc = self.alloc; collect_workspace_crate_facts(f.tabled, f.name.as_slice(), ids, &mut workspace_crates); }
+                    { let alloc = self.alloc; collect_workspace_crate_facts(f.tabled, f.name.as_slice(), ids, &mut workspace_crates, alloc); }
                     if let Ok(fn_idx) = u32::try_from(out_idx) {
                         let edge_start = raw_csr_edges.len();
                         { let alloc = self.alloc; raw_csr_edges.push((f.tabled, fn_idx)); }
@@ -2936,6 +2937,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     kept_reads.as_slice(),
                     &csr,
                     &mut state_bytes,
+                    alloc,
                 );
             }
 
@@ -4057,6 +4059,7 @@ mod tests {
                 &kept_reads,
                 &csr,
                 &mut bytes,
+                alloc,
             );
         }
 
@@ -4242,7 +4245,7 @@ mod tests {
             let mut pure_x86 = Emitted::new_in(alloc);
             pure_x86.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0x01, 0x10, 0x00, 0xd4, 0xc3]);
             let pure_bytes = encoded(&seal_x86_64(pure_x86).expect("seal pure x86 leaf"), alloc);
-            assert!(read_record(pure_bytes.as_slice()).expect("read pure x86 leaf").is_x86_64());
+            assert!(read_record(pure_bytes.as_slice(), alloc).expect("read pure x86 leaf").is_x86_64());
             assert_eq!(check_record_purity_with_grant(pure_bytes.as_slice(), StdPurityGrant::None), Ok(()));
 
             for (name, why) in [
@@ -4259,7 +4262,7 @@ mod tests {
                 let _ = rec.outside("memcpy");
                 let _ = rec.weak_outside(name);
                 let bytes = encoded(&seal_x86_64(rec).expect("seal x86 leaf"), alloc);
-                let view = read_record(bytes.as_slice()).expect("read x86 leaf");
+                let view = read_record(bytes.as_slice(), alloc).expect("read x86 leaf");
                 assert!(view.is_x86_64());
                 assert_eq!((view.targets(), view.relocs(), view.words()), (2, 0, 0));
                 let expected = (why, PurityDetail::WeakOutside(name));
@@ -4440,7 +4443,7 @@ mod tests {
         let closed_pairs = [([1u8; 32], [2u8; 32]), ([3u8; 32], [4u8; 32])];
         let ws_pairs = [([5u8; 32], [6u8; 32])];
         let mut bytes = { Scratch::new() };
-        { encode_verified(suite_a, closed_a, &closed_pairs, &ws_pairs, &mut bytes); }
+        { encode_verified(suite_a, closed_a, &closed_pairs, &ws_pairs, &mut bytes, alloc); }
 
         // 1. Exact match: both closed and workspace verified pairs load.
         let mut loaded_closed = Set::new(blaze_hash::SetOpts { hasher: FixedState, alloc, capacity: None });
@@ -4572,7 +4575,7 @@ mod tests {
         }
 
         let mut good = { Scratch::new() };
-        { encode_verified(cert, cert, &[([1; 32], [2; 32])], &[], &mut good); }
+        { encode_verified(cert, cert, &[([1; 32], [2; 32])], &[], &mut good, alloc); }
         let good_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, good.as_slice()));
         let _put = bstd::test::expect_ok(lent.put(&good_key, Namespace::LOCAL, TestIndex::TAG, good.as_slice()));
         let _pointed = bstd::test::expect_ok(lent.point(TestIndex::TAG, &verified_ptr_key(id), &good_key));
@@ -4721,7 +4724,7 @@ mod tests {
         let closed_digest2 = [0xb2; 32];
 
         let mut encoded = { Scratch::new() };
-        { encode_verified(cert1, closed_digest1, &[closed_pair], &[ws_pair], &mut encoded); }
+        { encode_verified(cert1, closed_digest1, &[closed_pair], &[ws_pair], &mut encoded, alloc); }
 
         // 1. Exact cert + closed_digest: loads BOTH closed and workspace pairs.
         let mut cache_same = VerifiedCache::new(alloc);
@@ -4869,7 +4872,7 @@ mod tests {
                 // Control (rule 23): pre-fix behavior that pinned ONLY `[vptr_key, vstate_key]`
                 // without pinning any code records.
                 let mut vbytes: Scratch<'_, u8> = { Scratch::new() };
-                { encode_verified([0x55; 32], [0x66; 32], closed_pairs.as_slice(), ws_pairs.as_slice(), &mut vbytes); }
+                { encode_verified([0x55; 32], [0x66; 32], closed_pairs.as_slice(), ws_pairs.as_slice(), &mut vbytes, alloc); }
                 let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
                 let vptr_key = verified_ptr_key(suite_id);
                 lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice()).expect("put vstate");

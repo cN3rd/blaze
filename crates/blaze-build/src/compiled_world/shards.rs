@@ -779,7 +779,7 @@ impl<A: Allocator + Copy> ShardIndex<A> {
             .ok_or(ShardError::Overflow)?;
         // An index can outgrow the address space even when the wire rows fit.
         let erased = Erased::new(alloc);
-        let entries = { let alloc = erased.handle(); CapVec::try_from_elem(None, size) }.map_err(allocation)?;
+        let entries = { let alloc = erased.handle(); CapVec::try_from_elem(None, size, alloc) }.map_err(allocation)?;
         Ok(Self { partition_bits: count.trailing_zeros(), alloc, entries })
     }
 
@@ -849,7 +849,7 @@ impl<A: Allocator + Copy> ShardManifest<A> {
         let mut plan = ShardDelta::new_in(alloc);
         let erased = Erased::new(alloc);
         let dirty = { let alloc = erased.handle();
-            CapVec::try_from_elem(false, self.indices.len())
+            CapVec::try_from_elem(false, self.indices.len(), alloc)
         }.map_err(allocation)?;
         let mut dirty = scratch(dirty, erased.handle());
         let mut mark_dirty = |key| {

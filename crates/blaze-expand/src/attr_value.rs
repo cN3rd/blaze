@@ -99,9 +99,9 @@ pub fn attr_literal<'a>(expr: &str, edition: Edition, bump: Bump<'a>) -> Result<
     let mut work = guard(Vec::<Piece>::new(), alloc);
     {
         let root = Piece { start: 0, end: stream.len(), depth: 0, top: true };
-        read_piece(&stream, root, &mut value, &mut work.0, &mut words, bump)?;
+        read_piece(&stream, root, &mut value, &mut work.0, &mut words, bump, alloc)?;
         while let Some(piece) = work.0.pop() {
-            read_piece(&stream, piece, &mut value, &mut work.0, &mut words, bump)?;
+            read_piece(&stream, piece, &mut value, &mut work.0, &mut words, bump, alloc)?;
         }
     }
     Ok(bump.alloc_str(value.as_str()))

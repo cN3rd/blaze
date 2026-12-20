@@ -189,7 +189,7 @@ impl Machine<'_, '_, '_, '_> {
         }
         let Some((cs, ce, raw)) = lit::str_contents(tr.get(self.text()).ok_or(Why::NonStringTemplate)?) else { return Err(Why::NonStringTemplate) };
         let template = Range::new(tr.start + idx(cs), tr.start + idx(ce));
-        { let alloc = self.scratch_allocator(); self.format_args_of(template, raw, args, r) }
+        { let alloc = self.scratch_allocator(); self.format_args_of(template, raw, args, r, alloc) }
     }
 
     /// Lowers `format_args!(input)` (`input` the token tree's range, delimiters included).
@@ -198,7 +198,7 @@ impl Machine<'_, '_, '_, '_> {
         if self.format_depth() >= MAX_FORMAT_DEPTH {
             return Err(Why::TooDeep);
         }
-        { let alloc = self.scratch_allocator(); self.format_args_in(newline, input, r) }
+        { let alloc = self.scratch_allocator(); self.format_args_in(newline, input, r, alloc) }
     }
 
     /// The container owns only values produced by this expression. Closing it
@@ -294,7 +294,7 @@ impl Machine<'_, '_, '_, '_> {
     /// `\u{...}`), arbitrary Rust expressions inside `{...}` (including nested blocks, strings,
     /// `::` paths, `?:`, and `|>`), and optional `:fmt` format specifiers.
     pub(crate) fn f_string_expr(&mut self, tok_range: Range, r: Range) -> ExprId {
-        { let alloc = self.scratch_allocator(); self.f_string_expr_in(tok_range, r) }
+        { let alloc = self.scratch_allocator(); self.f_string_expr_in(tok_range, r, alloc) }
     }
 
     fn f_string_expr_in(&mut self, tok_range: Range, r: Range, alloc: Alloc<'_>) -> ExprId {
@@ -406,7 +406,7 @@ impl Machine<'_, '_, '_, '_> {
                                             return self.put_expr(Expr::Missing, r);
                                         };
                                         let we = ws + idx(word.len());
-                                        self.fmt_named(&mut names, &mut captured, word, Range::new(base + ws, base + we));
+                                        self.fmt_named(&mut names, &mut captured, word, Range::new(base + ws, base + we), alloc);
                                     }
                                 }
                             }
@@ -516,7 +516,7 @@ impl Machine<'_, '_, '_, '_> {
                                     // offset_in measured the byte offset in this very string.
                                     let ws = crate::wide(start);
                                     let we = ws + word.len();
-                                    self.fmt_named(&mut names, &mut args, word, Range::new(at(ws), end(we)));
+                                    self.fmt_named(&mut names, &mut args, word, Range::new(at(ws), end(we)), alloc);
                                 }
                                 Count::Star => next = next.checked_add(1).ok_or(Why::TooMany)?,
                                 Count::Index(_) => {}
@@ -539,7 +539,7 @@ impl Machine<'_, '_, '_, '_> {
                             let Some(word) = before.get(start..) else { continue };
                             if word.chars().next().is_some_and(|c| !c.is_ascii_digit()) {
                                 let (ws, we) = (spec_v.start + start, spec_v.start + d);
-                                self.fmt_named(&mut names, &mut args, word, Range::new(at(ws), end(we)));
+                                self.fmt_named(&mut names, &mut args, word, Range::new(at(ws), end(we)), alloc);
                             }
                         }
                         if spec_text.contains(".*") {
@@ -564,7 +564,7 @@ impl Machine<'_, '_, '_, '_> {
                     } else {
                         let ws = i + 1 + (arg.len() - arg.trim_start().len());
                         let we = ws + arg_text.len();
-                        self.fmt_named(&mut names, &mut args, arg_text, Range::new(at(ws), end(we)))
+                        self.fmt_named(&mut names, &mut args, arg_text, Range::new(at(ws), end(we)), alloc)
                     };
                     let piece = FmtPiece::Arg { arg: index, spec: BodyRange::building(spec) };
                     pieces.push((piece.encode(), Range::new(at(i), end(close + 1))));

@@ -641,7 +641,7 @@ mod head_byte_tests {
         let alloc = owner.handle();
         let mut work = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
         let mut check = |goal, args| {
-            super::header_may_match(&arena, goal, p, args, &mut work.0)
+            super::header_may_match(&arena, goal, p, args, &mut work.0, alloc)
         };
         assert!(matches!(check(goal, args), Err(SolveError::Allocation(_))));
         assert_eq!(check(goal, args), Ok(true));
@@ -755,7 +755,7 @@ mod head_byte_tests {
         let fps: alloc::vec::Vec<Fingerprint> = impl_args.iter().map(|&l| fingerprint_impl(portable, l)).collect();
         let alloc = blaze_own::testing::heap().alloc();
         let mut cols = guard(cap::Vec::new(), alloc);
-        let stride = { columns_into(&fps, &mut cols.0) };
+        let stride = { columns_into(&fps, &mut cols.0, alloc) };
         let columns = Columns { bytes: &cols.0, stride, len: row(fps.len())? };
 
         // Construct goal `U512` in a solver TestTys arena.

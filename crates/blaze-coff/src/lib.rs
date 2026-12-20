@@ -2033,7 +2033,7 @@ mod tests {
 
         // Section 0 header (name = "/4")
         assert!(sec_name_off == 4);
-        push_name8(&mut out, b"/4");
+        push_name8(&mut out, b"/4", alloc);
         push_u32(&mut out, 0);
         push_u32(&mut out, 0);
         push_u32(&mut out, u32::try_from(text_data.len()).map_err(|_| "fixture field overflow")?);
@@ -2049,7 +2049,7 @@ mod tests {
         );
 
         // Section 1 header (".rdata")
-        push_name8(&mut out, b".rdata");
+        push_name8(&mut out, b".rdata", alloc);
         push_u32(&mut out, 0);
         push_u32(&mut out, 0);
         push_u32(&mut out, u32::try_from(rdata.len()).map_err(|_| "fixture field overflow")?);
@@ -2072,25 +2072,25 @@ mod tests {
         }
 
         // Symbol 0: main
-        push_name8(&mut out, b"main");
+        push_name8(&mut out, b"main", alloc);
         push_u32(&mut out, 0);
-        push_i16(&mut out, 1);
+        push_i16(&mut out, 1, alloc);
         push_u16(&mut out, 0x20);
         out.push(IMAGE_SYM_CLASS_EXTERNAL);
         out.push(0);
 
         // Symbol 1: long external symbol
-        push_strtab_name(&mut out, sym_name_off);
+        push_strtab_name(&mut out, sym_name_off, alloc);
         push_u32(&mut out, 0);
-        push_i16(&mut out, IMAGE_SYM_UNDEFINED);
+        push_i16(&mut out, IMAGE_SYM_UNDEFINED, alloc);
         push_u16(&mut out, 0);
         out.push(IMAGE_SYM_CLASS_EXTERNAL);
         out.push(0);
 
         // Symbol 2: section def + 1 aux
-        push_name8(&mut out, b".text");
+        push_name8(&mut out, b".text", alloc);
         push_u32(&mut out, 0);
-        push_i16(&mut out, 1);
+        push_i16(&mut out, 1, alloc);
         push_u16(&mut out, 0);
         out.push(IMAGE_SYM_CLASS_STATIC);
         out.push(1);
@@ -2104,9 +2104,9 @@ mod tests {
         out.extend_from_slice(&[0u8; 3]);
 
         // Symbol 4: weak external + 1 aux
-        push_name8(&mut out, b"weak_sym");
+        push_name8(&mut out, b"weak_sym", alloc);
         push_u32(&mut out, 0);
-        push_i16(&mut out, IMAGE_SYM_UNDEFINED);
+        push_i16(&mut out, IMAGE_SYM_UNDEFINED, alloc);
         push_u16(&mut out, 0);
         out.push(IMAGE_SYM_CLASS_WEAK_EXTERNAL);
         out.push(1);
@@ -2163,7 +2163,7 @@ mod tests {
         push_u16(&mut out, 0);
         push_u16(&mut out, 0);
 
-        push_name8(&mut out, b".text");
+        push_name8(&mut out, b".text", alloc);
         push_u32(&mut out, 0);
         push_u32(&mut out, 0);
         push_u32(&mut out, u32::try_from(text.len()).map_err(|_| "fixture field overflow")?);
@@ -2182,9 +2182,9 @@ mod tests {
         }
 
         // Symbol 0: target_fn
-        push_name8(&mut out, b"target");
+        push_name8(&mut out, b"target", alloc);
         push_u32(&mut out, 0);
-        push_i16(&mut out, 1);
+        push_i16(&mut out, 1, alloc);
         push_u16(&mut out, 0x20);
         out.push(IMAGE_SYM_CLASS_EXTERNAL);
         out.push(0);
@@ -2200,7 +2200,7 @@ mod tests {
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
         {
-            let obj = build_amd64_coff()?;
+            let obj = build_amd64_coff(alloc)?;
             let coff = VerifiedCoff::verify(&obj).map_err(|_| "valid AMD64 COFF")?;
             assert!(coff.machine() == CoffMachine::Amd64);
             assert!(coff.section_count() == 2);
@@ -2389,7 +2389,7 @@ mod tests {
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
         {
-            let obj = build_arm64_coff()?;
+            let obj = build_arm64_coff(alloc)?;
             let coff = VerifiedCoff::verify(&obj).map_err(|_| "valid ARM64 COFF")?;
             assert!(coff.machine() == CoffMachine::Arm64);
             assert!(coff.section_count() == 1);
@@ -2581,7 +2581,7 @@ mod tests {
         let alloc = erased.handle();
         {
             for field in [8usize, COFF_HEADER_LEN + 20, COFF_HEADER_LEN + 24] {
-                let mut obj = build_arm64_coff()?;
+                let mut obj = build_arm64_coff(alloc)?;
                 obj[field..field + 4].copy_from_slice(&1u32.to_le_bytes());
                 assert!(matches!(VerifiedCoff::verify(&obj), Err(CoffError::Malformed { at, .. }) if at == at32(field)));
             }
@@ -2612,7 +2612,7 @@ mod tests {
             push_u16(&mut out, 0);
             push_u16(&mut out, 0);
 
-            push_name8(&mut out, b".text");
+            push_name8(&mut out, b".text", alloc);
             push_u32(&mut out, 0);
             push_u32(&mut out, 0);
             push_u32(&mut out, 16);
@@ -2644,9 +2644,9 @@ mod tests {
             }
 
             // Symbol 0
-            push_name8(&mut out, b"foo");
+            push_name8(&mut out, b"foo", alloc);
             push_u32(&mut out, 0);
-            push_i16(&mut out, 1);
+            push_i16(&mut out, 1, alloc);
             push_u16(&mut out, 0);
             out.push(IMAGE_SYM_CLASS_EXTERNAL);
             out.push(0);
@@ -2706,15 +2706,15 @@ mod tests {
         {
             let mut lib = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
             lib.extend_from_slice(AR_GLOBAL_HEADER);
-            write_ar_member(&mut lib, b"//", b"a/\nbb/\n")?;
+            write_ar_member(&mut lib, b"//", b"a/\nbb/\n", alloc)?;
             let member = lib.len();
             let pad = member - 1;
             assert!(VerifiedCoffLib::verify(&lib[..pad]).is_err());
             lib[pad] = 0;
             assert!(matches!(VerifiedCoffLib::verify(&lib), Err(CoffError::InvalidArchive { .. })));
             lib[pad] = b'\n';
-            let obj = build_amd64_coff()?;
-            write_ar_member(&mut lib, b"/3", &obj)?;
+            let obj = build_amd64_coff(alloc)?;
+            write_ar_member(&mut lib, b"/3", &obj, alloc)?;
             let archive = VerifiedCoffLib::verify(&lib).map_err(|_| "GNU long names")?;
             assert!(archive.members().next().ok_or("member")?.name == b"bb");
             for digit in [b'4', b'5', b'6', b'7'] {
@@ -2781,15 +2781,15 @@ mod tests {
             assert!(parsed2.resolved_export_name() == Some(&b"foo"[..]));
 
             // Wrap both + an AMD64 COFF object inside a Windows `.lib` archive with dual `/` index + NUL `//` table.
-            let obj = build_amd64_coff()?;
+            let obj = build_amd64_coff(alloc)?;
             let mut lib = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
             lib.extend_from_slice(AR_GLOBAL_HEADER);
-            write_ar_member(&mut lib, b"/", b"\0\0\0\0")?;
-            write_ar_member(&mut lib, b"/", b"\0\0\0\0")?;
-            write_ar_member(&mut lib, b"//", b"kernel32_exit_process_import.obj\0")?;
-            write_ar_member(&mut lib, b"/0", &imp1)?;
-            write_ar_member(&mut lib, b"ucrt.obj/", &imp2)?;
-            write_ar_member(&mut lib, b"main.obj/", &obj)?;
+            write_ar_member(&mut lib, b"/", b"\0\0\0\0", alloc)?;
+            write_ar_member(&mut lib, b"/", b"\0\0\0\0", alloc)?;
+            write_ar_member(&mut lib, b"//", b"kernel32_exit_process_import.obj\0", alloc)?;
+            write_ar_member(&mut lib, b"/0", &imp1, alloc)?;
+            write_ar_member(&mut lib, b"ucrt.obj/", &imp2, alloc)?;
+            write_ar_member(&mut lib, b"main.obj/", &obj, alloc)?;
 
             let verified_lib = VerifiedCoffLib::verify(&lib).map_err(|_| "valid .lib archive")?;
             assert!(verified_lib.member_count() == 3);
@@ -2824,20 +2824,20 @@ mod tests {
             assert!(VerifiedCoff::verify(&bad_machine) == Err(CoffError::UnsupportedMachine { machine: 0x014C }));
 
             // Planted-bug control: truncate valid AMD64 COFF at every prefix boundary -> must fail
-            let valid = build_amd64_coff()?;
+            let valid = build_amd64_coff(alloc)?;
             assert!(VerifiedCoff::verify(&valid).is_ok());
             for end in 0..valid.len() {
                 assert!(VerifiedCoff::verify(&valid[..end]).is_err());
             }
 
             // Planted-bug control: point a relocation to auxiliary symbol slot 3 -> must fail
-            let mut bad_reloc_sym = build_amd64_coff()?;
+            let mut bad_reloc_sym = build_amd64_coff(alloc)?;
             let reloc_sym_off = COFF_HEADER_LEN + 2 * COFF_SECTION_HEADER_LEN + 64 + 16 + 4;
             bad_reloc_sym[reloc_sym_off..reloc_sym_off + 4].copy_from_slice(&3u32.to_le_bytes());
             assert!(matches!(VerifiedCoff::verify(&bad_reloc_sym), Err(CoffError::Malformed { .. })));
 
             // Planted-bug control: invalid relocation type code -> UnsupportedReloc
-            let mut bad_reloc_type = build_amd64_coff()?;
+            let mut bad_reloc_type = build_amd64_coff(alloc)?;
             let reloc_type_off = COFF_HEADER_LEN + 2 * COFF_SECTION_HEADER_LEN + 64 + 16 + 8;
             bad_reloc_type[reloc_type_off..reloc_type_off + 2].copy_from_slice(&0x00FEu16.to_le_bytes());
             assert!(

@@ -436,7 +436,7 @@ fn filtered_and_unread_owners_are_released_once() {
         Some(())
     }
     { let alloc = blaze_own::testing::heap().alloc();
-        assert_eq!(collect_until_missing(&dropped, &[Some("a"), Some("b"), None]), None);
+        assert_eq!(collect_until_missing(&dropped, &[Some("a"), Some("b"), None], alloc), None);
         assert_eq!(dropped.replace(0), 2);
         let mut rows = GuardedVec::new();
         for text in ["skip", "a", "a", "b", "c"] {

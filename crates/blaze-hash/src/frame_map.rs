@@ -713,7 +713,7 @@ mod tests {
     fn entry_case(tape: &Tape) -> Result<(), Broke> {
         blaze_own::testing::with_arena(|arena| { let alloc = arena.alloc();
             let mut map = Map::with_hasher(Clustered);
-            let result = compare_entries(&mut map, tape);
+            let result = compare_entries(&mut map, tape, alloc);
             map.drop_in_bump();
             result
         })
@@ -863,10 +863,10 @@ mod tests {
                 let want: Vec<u64> = (0..40u64).filter(|key| key % 4 != 0 && key % 5 != 1).collect();
                 assert_eq!(keys, want);
                 let walked: Vec<u64> = set.iter().copied().collect();
-                let copy = set.clone_in();
+                let copy = set.clone_in(alloc);
                 assert!(copy.iter().copied().eq(walked.iter().copied()), "a clone walks in the source's order");
                 let elsewhere = blaze_own::testing::with_arena(|other| {
-                    let copy = { let alloc = other.alloc(); set.clone_in() };
+                    let copy = { let alloc = other.alloc(); set.clone_in(alloc) };
                     let keys: Vec<u64> = copy.iter().copied().collect();
                     copy.drop_in_bump();
                     keys

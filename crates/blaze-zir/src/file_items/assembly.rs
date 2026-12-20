@@ -261,7 +261,7 @@ impl<'o, 'a> Assembled<'o, 'a> {
                 .map_or(parser::Extensions::NONE, |part| part.outline.extensions),
         };
         out.items.extend_from_iter(self.items());
-        out.topology = Some(BpTree::from_items(&out.items));
+        out.topology = Some(BpTree::from_items(&out.items, alloc));
         for part in self.parts.iter() {
             out.attrs.extend_from_slice(&part.outline.attrs);
             // A names digest holds no position and no parent's place: a part's are the file's.
@@ -273,6 +273,7 @@ impl<'o, 'a> Assembled<'o, 'a> {
         for (error, message) in self.errors() {
             super::walk::push_error(
                 &mut out.errors, &mut out.messages, error.range, error.origin, message,
+                alloc,
             );
         }
         out

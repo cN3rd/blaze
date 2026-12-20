@@ -337,7 +337,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
         };
         all_imports.push(ChainImport { lead: b"", name: row.name, ordinal: FLAT_LOOKUP, weak: row.weak, addend });
     }
-    let (blob, slots) = macho::chained_fixups(&chains, |c: &(u64, Chain)| *c, &chain_segs, ImportRows::Addend64, &all_imports)
+    let (blob, slots) = macho::chained_fixups(&chains, |c: &(u64, Chain)| *c, &chain_segs, ImportRows::Addend64, &all_imports, alloc)
         .map_err(|error| match error {
             ChainError::Allocation { cause, .. } => DylibError::Alloc(cause),
             ChainError::Runner { what, error } => DylibError::Runner { what, error },
@@ -352,7 +352,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     // The exports: the trie dyld and dlsym search, and the symbol table tools read.
     let blob = LinearGuard::new(blob, move |v| v.drop_with(alloc));
     let slots = LinearGuard::new(slots, move |v| v.drop_with(alloc));
-    let trie = LinearGuard::new(export_trie(image, thread_vars)?, move |v| v.drop_with(alloc));
+    let trie = LinearGuard::new(export_trie(image, thread_vars, alloc)?, move |v| v.drop_with(alloc));
     let mut nsect = LinearGuard::new(Vec::<u8>::try_with_capacity(image.exports.len()).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
     for &(_, at) in image.exports.iter() {
         let inside = sects.iter().position(|s| at.checked_sub(s.at).map_or(false, |off| off < s.len));
@@ -458,7 +458,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
             flags: s.flags,
             reserved1: 0,
         });
-        cmds.segment(segment, sections);
+        cmds.segment(segment, sections, alloc);
     }
     cmds.push(Command::Dylib { cmd: LC_ID_DYLIB, name: identifier, timestamp: 1, current: DYLIB_VERSION, compat: DYLIB_VERSION });
     for (k, path) in paths.iter().enumerate() {
@@ -518,7 +518,7 @@ fn export_trie<'a>(image: &Image<'a>, thread_vars: &Placed, alloc: Alloc<'_>) ->
         let flags = if in_tlv { EXPORT_KIND_THREAD_LOCAL } else { EXPORT_KIND_REGULAR };
         entries.push((name, flags, at));
     }
-    let result = encode_export_trie(&entries);
+    let result = encode_export_trie(&entries, alloc);
     entries.free();
     result.map_err(|e| match e {
         TrieError::Shape { what, at } => shape(what, at),

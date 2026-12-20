@@ -820,7 +820,7 @@ impl Transport for Pipe {
         into.clear();
         let deadline = raw_os::mono_ns().map_err(|errno| TransportError::Io { errno })?.saturating_add(ANSWER_WITHIN_NS);
         loop {
-            if let Some(()) = self.pending.take_reply(into)? {
+            if let Some(()) = self.pending.take_reply(into, alloc)? {
                 return Ok(());
             }
             let now = raw_os::mono_ns().map_err(|errno| TransportError::Io { errno })?;
@@ -934,7 +934,7 @@ impl Transport for InprocTransport {
 
     fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
         into.clear();
-        self.pending.take_reply(into)?.ok_or(TransportError::Closed)
+        self.pending.take_reply(into, alloc)?.ok_or(TransportError::Closed)
     }
 
     fn now(&mut self) -> Nanos {
@@ -1626,18 +1626,18 @@ mod tests {
         { let alloc = layer_alloc();
             for byte in &bytes[..5] {
                 pending.append(core::slice::from_ref(byte));
-                assert_eq!(pending.take_reply(&mut out), Ok(None));
+                assert_eq!(pending.take_reply(&mut out, alloc), Ok(None));
                 assert!(out.is_empty());
             }
             pending.append(&bytes[5..6]);
-            assert_eq!(pending.take_reply(&mut out), Ok(Some(())));
+            assert_eq!(pending.take_reply(&mut out, alloc), Ok(Some(())));
             assert_eq!(&out[..], &[7, 8]);
             assert!(pending.bytes.is_empty());
             out.clear();
             for end in 7..=bytes.len() {
                 let mut extra = Pending::new();
                 extra.append(&bytes[..end]);
-                assert_eq!(extra.take_reply(&mut out), Err(TransportError::Frame));
+                assert_eq!(extra.take_reply(&mut out, alloc), Err(TransportError::Frame));
                 assert!(out.is_empty());
             }
         }

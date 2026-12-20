@@ -208,7 +208,7 @@ impl<'s> Digests<'s> {
         node_head(node)?;
         let kids_at = self.kids.len();
         { let alloc = self.memo.slots.alloc;
-            each_child_cap(ground, node, &mut self.kids)?;
+            each_child_cap(ground, node, &mut self.kids, alloc)?;
             let kids_len = self.kids.len() - kids_at;
             self.open.push(OpenNode { ty: t, node, kids_at, kids_len, done_at: self.done.len() });
         }
@@ -757,7 +757,7 @@ fn walk_rpitit(
                 &mut arguments
             };
             let at = pending.len();
-            rpitit_children(types, node, pending).map_err(|_| RPITIT_PAST)?;
+            rpitit_children(types, node, pending, alloc).map_err(|_| RPITIT_PAST)?;
             let children = pending.get_mut(at..).ok_or(RPITIT_PAST)?;
             if children.iter().any(|child| child.0 >= t.0) {
                 return Err(RPITIT_BAD_EDGE);
@@ -845,8 +845,8 @@ pub fn rpitit_place(tv: PTys<'_>, tr: PTy, iv: PTys<'_>, imp: PTy, o: ItemKey, a
             }
             a.clear();
             b.clear();
-            rpitit_children(tv, nt, &mut a).map_err(|_| PAST)?;
-            rpitit_children(iv, ni, &mut b).map_err(|_| PAST)?;
+            rpitit_children(tv, nt, &mut a, alloc).map_err(|_| PAST)?;
+            rpitit_children(iv, ni, &mut b, alloc).map_err(|_| PAST)?;
             if a.len() != b.len() {
                 continue;
             }
@@ -1238,7 +1238,7 @@ impl<'s> SparseReach<'s> {
             return Ok(());
         }
         self.children.clear();
-        { let alloc = self.slots.alloc; each_child_cap(from, root_node, &mut self.children)?; }
+        { let alloc = self.slots.alloc; each_child_cap(from, root_node, &mut self.children, alloc)?; }
         if self.children.is_empty() {
             return Ok(());
         }
@@ -1255,7 +1255,7 @@ impl<'s> SparseReach<'s> {
                 continue;
             }
             self.children.clear();
-            { let alloc = self.slots.alloc; each_child_cap(from, node, &mut self.children)?; }
+            { let alloc = self.slots.alloc; each_child_cap(from, node, &mut self.children, alloc)?; }
             for i in 0..self.children.len() {
                 let child = *self.children.get(i).ok_or(BuildError::Malformed { what: past_err })?;
                 if child.0 >= cur {
@@ -1352,26 +1352,26 @@ fn map_tree(
                 }
                 PNode::ConstValue { ty, bits } => PNode::ConstValue { ty: m(ty)?, bits },
                 n @ (PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never) => n,
-                PNode::Tuple(l) => PNode::Tuple(map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?),
-                PNode::Record(s, l) => PNode::Record(s, map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?),
-                PNode::Union(l) => PNode::Union(map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?),
+                PNode::Tuple(l) => PNode::Tuple(map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?),
+                PNode::Record(s, l) => PNode::Record(s, map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?),
+                PNode::Union(l) => PNode::Union(map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?),
                 PNode::Ref(mu, t) => PNode::Ref(mu, m(t)?),
                 PNode::OutRef(t) => PNode::OutRef(m(t)?),
                 PNode::Ptr(mu, t) => PNode::Ptr(mu, m(t)?),
                 PNode::Array(t, n) => PNode::Array(m(t)?, m(n)?),
                 PNode::Slice(t) => PNode::Slice(m(t)?),
-                PNode::Pat(t, l) => PNode::Pat(m(t)?, map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?),
-                PNode::Adt(key, l) => PNode::Adt(key, map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?),
-                PNode::FnDef(key, l) => PNode::FnDef(key, map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?),
-                PNode::FnPtr(l, header) => PNode::FnPtr(map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?, header),
+                PNode::Pat(t, l) => PNode::Pat(m(t)?, map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?),
+                PNode::Adt(key, l) => PNode::Adt(key, map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?),
+                PNode::FnDef(key, l) => PNode::FnDef(key, map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?),
+                PNode::FnPtr(l, header) => PNode::FnPtr(map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?, header),
                 PNode::Closure { owner, ordinal, args } => {
-                    PNode::Closure { owner, ordinal, args: map_list_sparse(from, args, &reached, &mapped, ground, &mut list)? }
+                    PNode::Closure { owner, ordinal, args: map_list_sparse(from, args, &reached, &mapped, ground, &mut list, alloc)? }
                 }
                 // A coroutine by identity grounds like a closure: its owner's arguments mapped
                 // (coroutine.rs, the module doc). The checker's in-body form has no identity outside
                 // its body: refused by name, never guessed.
                 PNode::Coroutine { owner, ordinal, args } => {
-                    PNode::Coroutine { owner, ordinal, args: map_list_sparse(from, args, &reached, &mapped, ground, &mut list)? }
+                    PNode::Coroutine { owner, ordinal, args: map_list_sparse(from, args, &reached, &mapped, ground, &mut list, alloc)? }
                 }
                 PNode::Future(e, ..) => match settle {
                     Settle::Instance { own: None, .. } => {
@@ -1393,7 +1393,7 @@ fn map_tree(
                 },
                 PNode::Alias { trait_, name, args } => {
                     projections |= matches!(settle, Settle::Instance { .. });
-                    PNode::Alias { trait_, name, args: map_list_sparse(from, args, &reached, &mapped, ground, &mut list)? }
+                    PNode::Alias { trait_, name, args: map_list_sparse(from, args, &reached, &mapped, ground, &mut list, alloc)? }
                 }
                 // An `impl Trait` type is its hidden type at these arguments, the world's answer
                 // (`LayoutFacts::opaque_hidden`; an `async fn`'s is its coroutine, coroutine.rs).
@@ -1401,7 +1401,7 @@ fn map_tree(
                 // name. Copied as written it is kept, revealed when an instance grounds it.
                 PNode::Opaque(key, l) => match settle {
                     Settle::Instance { facts, .. } => {
-                        map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?;
+                        map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?;
                         // Asked at GROUND arguments, every projection among them normalized first
                         // (as the whole type is at the end): the question names its arguments, and
                         // a projection is no instance's argument (core's `for_each` and its inner
@@ -1414,14 +1414,14 @@ fn map_tree(
                         mapped.push(facts.opaque_hidden(key, &list, ground)?);
                         continue;
                     }
-                    Settle::Written(_) => PNode::Opaque(key, map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?),
+                    Settle::Written(_) => PNode::Opaque(key, map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?),
                 },
                 // The predicates' order is by (kind, trait, name), which no argument changes: the
                 // mapped list keeps the one form (`PortableTys::dynamic`).
-                PNode::Dynamic(l) => PNode::Dynamic(map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?),
-                PNode::ExTrait(key, l) => PNode::ExTrait(key, map_list_sparse(from, l, &reached, &mapped, ground, &mut list)?),
+                PNode::Dynamic(l) => PNode::Dynamic(map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?),
+                PNode::ExTrait(key, l) => PNode::ExTrait(key, map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?),
                 PNode::ExProj { trait_, name, args, term } => {
-                    PNode::ExProj { trait_, name, args: map_list_sparse(from, args, &reached, &mapped, ground, &mut list)?, term: m(term)? }
+                    PNode::ExProj { trait_, name, args: map_list_sparse(from, args, &reached, &mapped, ground, &mut list, alloc)?, term: m(term)? }
                 }
                 PNode::ExAuto(key) => PNode::ExAuto(key),
                 PNode::Foreign(key) => PNode::Foreign(key),
@@ -1475,7 +1475,7 @@ fn rpitit_children(
             return Err(BuildError::Malformed { what: "too many object predicates" });
         }
     }
-    each_child_cap(from, node, out)
+    each_child_cap(from, node, out, alloc)
 }
 
 fn child_slices(from: PTys<'_>, node: PNode, mut emit: impl FnMut(&[PTy])) -> Result<(), BuildError> {
@@ -1653,7 +1653,7 @@ mod digest_tests {
             kids.clear();
             { let alloc = scratch;
                 let Ok(node) = ground.node(t) else { panic!("a ground type") };
-                if let Err(err) = each_child_cap(ground, node, &mut kids) {
+                if let Err(err) = each_child_cap(ground, node, &mut kids, alloc) {
                     panic!("its children: {err:?}");
                 }
                 left.extend_from_slice(&kids);

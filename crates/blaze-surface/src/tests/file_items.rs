@@ -144,7 +144,7 @@ struct Drawn {
 
 fn drawn(tape: &Tape) -> Drawn {
     { let alloc = blaze_own::testing::heap().alloc();
-        draw_file(tape)
+        draw_file(tape, alloc)
     }
 }
 

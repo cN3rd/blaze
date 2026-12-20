@@ -489,11 +489,11 @@ mod tests {
     fn hoists_inner_attributes_after_unhiding_lines() {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let code = preprocess_hidden_lines("#![no_std]\n# use core::fmt;\n##[test]");
-            let (attrs, body) = split_crate_attrs(code.as_str());
+            let code = preprocess_hidden_lines("#![no_std]\n# use core::fmt;\n##[test]", alloc);
+            let (attrs, body) = split_crate_attrs(code.as_str(), alloc);
             assert_eq!(attrs.as_str(), "#![no_std]\n");
             assert_eq!(body.as_str(), "use core::fmt;\n#[test]\n");
-            let (attrs, body) = split_crate_attrs("#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n] fn f() {}");
+            let (attrs, body) = split_crate_attrs("#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n] fn f() {}", alloc);
             assert_eq!(attrs.as_str(), "#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n]\n");
             assert_eq!(body.as_str(), " fn f() {}\n");
         }

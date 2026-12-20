@@ -307,8 +307,8 @@ impl SoaLenEnv {
     /// Registers an independent container (`Vec`, slice, array) with a fresh [`SymLen`].
     pub fn register_container(&mut self, container: ContainerRef, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         self.containers.try_reserve(1).map_err(table_alloc)?;
-        let sym = self.fresh_sym_len()?;
-        self.bind_container_sym(container, sym)?;
+        let sym = self.fresh_sym_len(alloc)?;
+        self.bind_container_sym(container, sym, alloc)?;
         Ok(sym)
     }
 
@@ -317,10 +317,10 @@ impl SoaLenEnv {
     pub fn register_soa(&mut self, soa: PatId, column_names: &[Name], alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let slots = column_names.len().checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
         self.containers.try_reserve(slots).map_err(table_alloc)?;
-        let sym = self.fresh_sym_len()?;
-        self.bind_container_sym(ContainerRef::Local(soa), sym)?;
+        let sym = self.fresh_sym_len(alloc)?;
+        self.bind_container_sym(ContainerRef::Local(soa), sym, alloc)?;
         for &field in column_names {
-            self.bind_container_sym(ContainerRef::SoaField { soa, field }, sym)?;
+            self.bind_container_sym(ContainerRef::SoaField { soa, field }, sym, alloc)?;
         }
         Ok(sym)
     }
@@ -330,10 +330,10 @@ impl SoaLenEnv {
     pub fn register_soa_layout(&mut self, soa: PatId, layout: &SoaColumnLayout<'_, '_>, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let slots = layout.columns().len().checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
         self.containers.try_reserve(slots).map_err(table_alloc)?;
-        let sym = self.fresh_sym_len()?;
-        self.bind_container_sym(ContainerRef::Local(soa), sym)?;
+        let sym = self.fresh_sym_len(alloc)?;
+        self.bind_container_sym(ContainerRef::Local(soa), sym, alloc)?;
         for col in layout.columns() {
-            self.bind_container_sym(ContainerRef::SoaField { soa, field: Name::of(col.name) }, sym)?;
+            self.bind_container_sym(ContainerRef::SoaField { soa, field: Name::of(col.name) }, sym, alloc)?;
         }
         Ok(sym)
     }
@@ -349,14 +349,14 @@ impl SoaLenEnv {
         alloc: Alloc<'_>,
     ) -> Result<SymLen, CheckError> {
         let count = plan.field_count().min(field_names.len());
-        self.register_soa(soa, field_names.get(..count).ok_or(CheckError::Limit(Limit::Table))?)
+        self.register_soa(soa, field_names.get(..count).ok_or(CheckError::Limit(Limit::Table))?, alloc)
     }
 
     /// Binds a local slice variable derived from `source` (`let col_a = soa.col_a()`) to the exact
     /// same symbolic length as `source`.
     pub fn bind_column_slice(&mut self, slice_local: PatId, source: ContainerRef, alloc: Alloc<'_>) -> Result<Option<SymLen>, CheckError> {
         let Some(sym) = self.len_of(source) else { return Ok(None) };
-        self.bind_container_sym(ContainerRef::Local(slice_local), sym)?;
+        self.bind_container_sym(ContainerRef::Local(slice_local), sym, alloc)?;
         Ok(Some(sym))
     }
 
@@ -389,7 +389,7 @@ impl SoaLenEnv {
     /// every registered `SoaField { soa, .. }` is also rebound to that same fresh [`SymLen`] so
     /// sibling columns remain mutually equal while pre-mutation indices are rejected.
     pub fn invalidate_container(&mut self, container: ContainerRef, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
-        let fresh = self.register_container(container)?;
+        let fresh = self.register_container(container, alloc)?;
         if let ContainerRef::Local(soa) = container {
             for (c, sym) in self.containers.iter_mut() {
                 if matches!(*c, ContainerRef::SoaField { soa: s, .. } if s == soa) {
@@ -461,7 +461,7 @@ impl SoaLenEnv {
         let Some(len) = self.len_of(container) else {
             return Err(BoundsCheckRejected::UnknownContainer { target: container });
         };
-        self.record_guard(idx_local, base, len, RefinementOrigin::UnsignedLtLenGuard)
+        self.record_guard(idx_local, base, len, RefinementOrigin::UnsignedLtLenGuard, alloc)
             .map_err(|cause| BoundsCheckRejected::Allocation(cause.into()))
     }
 
@@ -477,7 +477,7 @@ impl SoaLenEnv {
         let Some(len) = self.len_of(container) else {
             return Err(BoundsCheckRejected::UnknownContainer { target: container });
         };
-        self.record_guard(idx_local, base, len, RefinementOrigin::RangeFromZero)
+        self.record_guard(idx_local, base, len, RefinementOrigin::RangeFromZero, alloc)
             .map_err(|cause| BoundsCheckRejected::Allocation(cause.into()))
     }
 
@@ -699,7 +699,7 @@ pub fn check_soa_column_index(
     alloc: Alloc<'_>,
 ) -> Result<BoundsCheckElided, BoundsCheckRejected> {
     let witness = verify_soa_column_index(env, expr, target, index_local)?;
-    env.record_witness(witness)?;
+    env.record_witness(witness, alloc)?;
     Ok(witness)
 }
 
@@ -729,7 +729,7 @@ pub fn check_trait_index_bounds(
     alloc: Alloc<'_>,
 ) -> Result<BoundsCheckElided, IndexProofError> {
     let proof = contract.discharge(idx)?;
-    Ok(env.record_index_proof(expr, index_local, target, &proof, RefinementOrigin::TraitAssocRefinement)?)
+    Ok(env.record_index_proof(expr, index_local, target, &proof, RefinementOrigin::TraitAssocRefinement, alloc)?)
 }
 
 /// Discharges a `Soa<C>` column indexing expression (`soa.col[idx]`) through
@@ -762,6 +762,7 @@ pub fn check_soa_column_trait_bounds(
         ContainerRef::SoaField { soa, field },
         &proof,
         RefinementOrigin::TraitAssocRefinement,
+        alloc,
     )?)
 }
 
@@ -1823,7 +1824,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 for &(n, _) in fields.as_slice() {
                     ({ let alloc = self.alloc; names.try_push(n) }).map_err(|r| table_alloc(r.why))?;
                 }
-                ({ let alloc = self.alloc; self.soa_len_env.value_mut().register_soa_plan(soa_pat, &plan, names.as_slice()) })?;
+                ({ let alloc = self.alloc; self.soa_len_env.value_mut().register_soa_plan(soa_pat, &plan, names.as_slice(), alloc) })?;
             }
         }
         Ok(())
@@ -1900,6 +1901,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let _ = { let alloc = self.alloc; self.soa_len_env.value_mut().bind_column_slice(
                     pat,
                     ContainerRef::SoaField { soa: soa_pat, field: field_name },
+                    alloc,
                 ) }?;
                 self.soa_slice_locals.try_push((pat, soa_pat, field_name, field_id, is_mut)).map_err(|r| table_alloc(r.why))?;
                 let acc = SoaColumnAccess {
@@ -1947,7 +1949,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // 3. `let alias = tracked_container;`
             if let Some(src_pat) = self.local_of_expr(init_e)? {
                 if self.soa_len_env.len_of(ContainerRef::Local(src_pat)).is_some() {
-                    let _ = { let alloc = self.alloc; self.soa_len_env.value_mut().bind_column_slice(pat, ContainerRef::Local(src_pat)) }?;
+                    let _ = { let alloc = self.alloc; self.soa_len_env.value_mut().bind_column_slice(pat, ContainerRef::Local(src_pat), alloc) }?;
                     if let Some(&(_, row)) = self.soa_locals.iter().rev().find(|&&(p, _)| p == src_pat) {
                         self.soa_locals.try_push((pat, row)).map_err(|r| table_alloc(r.why))?;
                     }
@@ -1967,13 +1969,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // 5. Explicit `LenRefinedIdx` (`u32 is 0..soa.len` / `usize is 0..soa.len`).
         if let Some(refined) = self.decode_len_refined_idx(ty) {
-            ({ let alloc = self.alloc; self.soa_len_env.value_mut().bind_refined_idx(pat, refined) })?;
+            ({ let alloc = self.alloc; self.soa_len_env.value_mut().bind_refined_idx(pat, refined, alloc) })?;
             return Ok(());
         }
 
         // 6. Independent slice / array / `Vec`-like container.
         if self.is_trackable_container_ty(ty)? {
-            ({ let alloc = self.alloc; self.soa_len_env.value_mut().register_container(ContainerRef::Local(pat)) })?;
+            ({ let alloc = self.alloc; self.soa_len_env.value_mut().register_container(ContainerRef::Local(pat), alloc) })?;
             if let Some(exact_len) = self.array_exact_len_of_ty(ty) {
                 self.soa_len_env.value_mut().set_exact_len(ContainerRef::Local(pat), exact_len);
             }
@@ -2098,7 +2100,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         if let Some(root_pat) = self.local_of_expr(receiver)? {
             if self.soa_len_env.len_of(ContainerRef::Local(root_pat)).is_some() {
-                ({ let alloc = self.alloc; self.soa_len_env.value_mut().invalidate_container(ContainerRef::Local(root_pat)) })?;
+                ({ let alloc = self.alloc; self.soa_len_env.value_mut().invalidate_container(ContainerRef::Local(root_pat), alloc) })?;
             }
         }
         Ok(())
@@ -2196,7 +2198,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let idx_ty = self.local_ty.get(idx_pat.ix()).copied().unwrap_or(self.common.err);
                 if let (Some(base), Some(len)) = (self.idx_int_ty_of(idx_ty), self.soa_len_env.len_of(cont)) {
                     if !base.is_signed() {
-                        ({ let alloc = self.alloc; self.soa_len_env.value_mut().record_guard(idx_pat, base, len, RefinementOrigin::UnsignedLtLenGuard) }).map_err(table_alloc)?;
+                        ({ let alloc = self.alloc; self.soa_len_env.value_mut().record_guard(idx_pat, base, len, RefinementOrigin::UnsignedLtLenGuard, alloc) }).map_err(table_alloc)?;
                     }
                 }
                 continue;
@@ -2210,7 +2212,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if local == index {
                         let ty = self.local_ty.get(index.ix()).copied().unwrap_or(self.common.err);
                         if let (Some(base), Some(len)) = (self.idx_int_ty_of(ty), self.soa_len_env.len_of(container)) {
-                            ({ let alloc = self.alloc; self.soa_len_env.value_mut().record_guard(index, base, len, RefinementOrigin::RangeFromZero) }).map_err(table_alloc)?;
+                            ({ let alloc = self.alloc; self.soa_len_env.value_mut().record_guard(index, base, len, RefinementOrigin::RangeFromZero, alloc) }).map_err(table_alloc)?;
                         }
                         paired = true;
                         break;
@@ -2242,7 +2244,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         self.soa_loop_scopes.try_reserve(1).map_err(table_alloc)?;
         if let Some(len) = self.soa_len_env.len_of(ContainerRef::Local(fi.col_root)) {
             ({ let alloc = self.alloc;
-                self.soa_len_env.value_mut().record_guard(fi.pat, base, len, RefinementOrigin::ForIndices)
+                self.soa_len_env.value_mut().record_guard(fi.pat, base, len, RefinementOrigin::ForIndices, alloc)
             }).map_err(table_alloc)?;
         }
         self.soa_loop_scopes.try_push(scope).map_err(|r| table_alloc(r.why))?;
@@ -2264,7 +2266,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(());
         }
         if let Some(pat) = self.local_of_expr(lhs)? {
-            ({ let alloc = self.alloc; self.soa_len_env.value_mut().invalidate_idx(pat) })?;
+            ({ let alloc = self.alloc; self.soa_len_env.value_mut().invalidate_idx(pat, alloc) })?;
         }
         Ok(())
     }
@@ -2358,6 +2360,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     target_opt.unwrap_or(col_ref),
                     &proof,
                     origin,
+                    alloc,
                 ) }.map_err(table_alloc)?;
                 return Ok(true);
             }
@@ -2435,6 +2438,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 target_opt.unwrap_or(ContainerRef::Local(PatId(0))),
                 &proof,
                 origin,
+                alloc,
             ) }.map_err(table_alloc)?;
             return Ok(true);
         }
@@ -2655,13 +2659,13 @@ mod tests {
                 Err(err) => panic!("layout must be valid: {err}"),
             };
 
-            let soa_len = env.register_soa_layout(soa, &layout)?;
+            let soa_len = env.register_soa_layout(soa, &layout, alloc)?;
             assert_eq!(
-                env.bind_column_slice(col_a_slice, ContainerRef::SoaField { soa, field: dom_tin })?,
+                env.bind_column_slice(col_a_slice, ContainerRef::SoaField { soa, field: dom_tin }, alloc)?,
                 Some(soa_len)
             );
             assert_eq!(
-                env.bind_column_slice(col_b_slice, ContainerRef::SoaField { soa, field: idom })?,
+                env.bind_column_slice(col_b_slice, ContainerRef::SoaField { soa, field: idom }, alloc)?,
                 Some(soa_len)
             );
             assert!(env.same_length(
@@ -2672,7 +2676,7 @@ mod tests {
 
             // Enter `for i in 0..soa.len()` scope.
             let scope = env.push_scope();
-            let refined = match env.narrow_range_from_zero(loop_i, IdxIntTy::U32, ContainerRef::Local(soa)) {
+            let refined = match env.narrow_range_from_zero(loop_i, IdxIntTy::U32, ContainerRef::Local(soa), alloc) {
                 Ok(r) => r,
                 Err(err) => panic!("range narrowing must succeed: {err}"),
             };
@@ -2686,7 +2690,7 @@ mod tests {
                 (ExprId(13), ContainerRef::Local(col_b_slice)),
             ];
             for (expr, target) in targets {
-                let witness = match check_soa_column_index(env, expr, target, loop_i) {
+                let witness = match check_soa_column_index(env, expr, target, loop_i, alloc) {
                     Ok(w) => w,
                     Err(err) => panic!("sibling column access must elide bounds check: {err}"),
                 };
@@ -2701,7 +2705,7 @@ mod tests {
             // Exiting the `for` loop scope removes `i`'s refinement.
             env.pop_scope(scope);
             assert_eq!(
-                check_soa_column_index(env, ExprId(14), ContainerRef::Local(col_b_slice), loop_i),
+                check_soa_column_index(env, ExprId(14), ContainerRef::Local(col_b_slice), loop_i, alloc),
                 Err(BoundsCheckRejected::UnguardedIndex {
                     index_local: loop_i,
                     target: ContainerRef::Local(col_b_slice),
@@ -2725,7 +2729,7 @@ mod tests {
             let col_b = Name::of("col_b");
             let idx = PatId(11);
 
-            let soa_len = env.register_soa(soa, &[col_a, col_b])?;
+            let soa_len = env.register_soa(soa, &[col_a, col_b], alloc)?;
 
             // Guard: `if idx < soa.col_a.len()` -> elides bounds check on `soa.col_b[idx]`.
             let guard_scope = env.push_scope();
@@ -2733,6 +2737,7 @@ mod tests {
                 idx,
                 IdxIntTy::USIZE,
                 ContainerRef::SoaField { soa, field: col_a },
+                alloc,
             ) {
                 Ok(r) => r,
                 Err(err) => panic!("unsigned `< col_a.len()` must narrow: {err}"),
@@ -2744,6 +2749,7 @@ mod tests {
                 ExprId(20),
                 ContainerRef::SoaField { soa, field: col_b },
                 idx,
+                alloc,
             ) {
                 Ok(w) => w,
                 Err(err) => panic!("sibling column col_b[idx] must be proven in bounds: {err}"),
@@ -2756,9 +2762,9 @@ mod tests {
             let vec_a = ContainerRef::Local(PatId(20));
             let vec_b = ContainerRef::Local(PatId(21));
             let vec_c = ContainerRef::Local(PatId(22));
-            env.register_container(vec_a)?;
-            env.register_container(vec_b)?;
-            env.register_container(vec_c)?;
+            env.register_container(vec_a, alloc)?;
+            env.register_container(vec_b, alloc)?;
+            env.register_container(vec_c, alloc)?;
             assert!(!env.same_length(vec_a, vec_c));
 
             assert!(env.equate_lengths(vec_a, vec_b).is_some());
@@ -2766,8 +2772,8 @@ mod tests {
             assert!(env.same_length(vec_a, vec_c));
 
             let scope = env.push_scope();
-            assert!(env.narrow_lt_len(idx, IdxIntTy::U32, vec_a).is_ok());
-            let eq_witness = match check_soa_column_index(env, ExprId(21), vec_c, idx) {
+            assert!(env.narrow_lt_len(idx, IdxIntTy::U32, vec_a, alloc).is_ok());
+            let eq_witness = match check_soa_column_index(env, ExprId(21), vec_c, idx, alloc) {
                 Ok(w) => w,
                 Err(err) => panic!("transitively equated parallel vec must elide bounds check: {err}"),
             };
@@ -2793,13 +2799,13 @@ mod tests {
             let col_a = Name::of("col_a");
             let col_b = Name::of("col_b");
 
-            let soa_len = env.register_soa(soa, &[col_a, col_b])?;
-            let other_len = env.register_container(other_vec)?;
+            let soa_len = env.register_soa(soa, &[col_a, col_b], alloc)?;
+            let other_len = env.register_container(other_vec, alloc)?;
             assert_ne!(soa_len, other_len);
 
             // 1. Unknown container is rejected.
             assert_eq!(
-                check_soa_column_index(env, ExprId(30), unknown_vec, idx),
+                check_soa_column_index(env, ExprId(30), unknown_vec, idx, alloc),
                 Err(BoundsCheckRejected::UnknownContainer { target: unknown_vec })
             );
 
@@ -2809,7 +2815,8 @@ mod tests {
                     env,
                     ExprId(31),
                     ContainerRef::SoaField { soa, field: col_a },
-                    idx
+                    idx,
+                    alloc
                 ),
                 Err(BoundsCheckRejected::UnguardedIndex {
                     index_local: idx,
@@ -2820,9 +2827,9 @@ mod tests {
 
             // 3. Guarded against `soa.len()`, used on `other_vec` -> LengthMismatch!
             let scope = env.push_scope();
-            assert!(env.narrow_lt_len(idx, IdxIntTy::U32, ContainerRef::Local(soa)).is_ok());
+            assert!(env.narrow_lt_len(idx, IdxIntTy::U32, ContainerRef::Local(soa), alloc).is_ok());
             assert_eq!(
-                check_soa_column_index(env, ExprId(32), other_vec, idx),
+                check_soa_column_index(env, ExprId(32), other_vec, idx, alloc),
                 Err(BoundsCheckRejected::LengthMismatch {
                     index_local: idx,
                     index_len: soa_len,
@@ -2833,31 +2840,33 @@ mod tests {
 
             // 4. Signed index with only `< len` (no `>= 0`) is rejected; `0..len` succeeds.
             assert_eq!(
-                env.narrow_lt_len(signed_idx, IdxIntTy::I32, ContainerRef::Local(soa)),
+                env.narrow_lt_len(signed_idx, IdxIntTy::I32, ContainerRef::Local(soa), alloc),
                 Err(BoundsCheckRejected::SignedIndexNotProvenNonNegative {
                     index_local: signed_idx,
                     base: IdxIntTy::Int(IntTy::I32),
                 })
             );
-            assert!(env.narrow_range_from_zero(signed_idx, IdxIntTy::I32, ContainerRef::Local(soa)).is_ok());
+            assert!(env.narrow_range_from_zero(signed_idx, IdxIntTy::I32, ContainerRef::Local(soa), alloc).is_ok());
             assert!(check_soa_column_index(
                 env,
                 ExprId(33),
                 ContainerRef::SoaField { soa, field: col_b },
-                signed_idx
+                signed_idx,
+                alloc
             )
             .is_ok());
 
             // 5. Reassigning `idx` inside an inner branch permanently invalidates its outer refinement
             //    even after `pop_scope(inner)` exits the branch (mutation persists past `if b { idx = ... }`).
             let inner = env.push_scope();
-            env.invalidate_idx(idx)?;
+            env.invalidate_idx(idx, alloc)?;
             assert_eq!(
                 check_soa_column_index(
                     env,
                     ExprId(34),
                     ContainerRef::SoaField { soa, field: col_a },
-                    idx
+                    idx,
+                    alloc
                 ),
                 Err(BoundsCheckRejected::UnguardedIndex {
                     index_local: idx,
@@ -2871,7 +2880,8 @@ mod tests {
                     env,
                     ExprId(35),
                     ContainerRef::SoaField { soa, field: col_a },
-                    idx
+                    idx,
+                    alloc
                 ),
                 Err(BoundsCheckRejected::UnguardedIndex {
                     index_local: idx,
@@ -2880,11 +2890,11 @@ mod tests {
                 })
             );
             // Re-narrow `idx` before step 6 tests container-length invalidation (`LengthMismatch`).
-            assert!(env.narrow_lt_len(idx, IdxIntTy::U32, ContainerRef::Local(soa)).is_ok());
+            assert!(env.narrow_lt_len(idx, IdxIntTy::U32, ContainerRef::Local(soa), alloc).is_ok());
 
             // 6. Mutating `soa` (push/pop/truncate) assigns a fresh SymLen: stale `idx` is rejected
             //    with LengthMismatch, while `col_a` and `col_b` still share the new length!
-            let new_soa_len = env.invalidate_container(ContainerRef::Local(soa))?;
+            let new_soa_len = env.invalidate_container(ContainerRef::Local(soa), alloc)?;
             assert_ne!(new_soa_len, soa_len);
             assert!(env.same_length(
                 ContainerRef::SoaField { soa, field: col_a },
@@ -2895,7 +2905,8 @@ mod tests {
                     env,
                     ExprId(36),
                     ContainerRef::SoaField { soa, field: col_b },
-                    idx
+                    idx,
+                    alloc
                 ),
                 Err(BoundsCheckRejected::LengthMismatch {
                     index_local: idx,
@@ -2908,12 +2919,13 @@ mod tests {
 
             // 7. Explicit annotation (`idx: u32 is 0..new_soa_len`) works immediately.
             let param_idx = PatId(35);
-            env.bind_refined_idx(param_idx, LenRefinedIdx::uint(UintTy::U32, new_soa_len))?;
+            env.bind_refined_idx(param_idx, LenRefinedIdx::uint(UintTy::U32, new_soa_len), alloc)?;
             let param_witness = match check_soa_column_index(
                 env,
                 ExprId(37),
                 ContainerRef::SoaField { soa, field: col_a },
                 param_idx,
+                alloc,
             ) {
                 Ok(w) => w,
                 Err(err) => panic!("explicitly refined parameter must elide bounds check: {err}"),
@@ -2968,10 +2980,10 @@ mod tests {
                 Name::of("flag_7"),
                 Name::of("flag_8"),
             ];
-            let nodes_len = env.register_soa_plan(nodes, &plan, &names)?;
+            let nodes_len = env.register_soa_plan(nodes, &plan, &names, alloc)?;
 
             // Closure-free `for i in nodes.indices()` binds `i: Idx<nodes>` directly in scope!
-            let Ok(binding) = env.enter_for_indices(loop_i, IdxIntTy::U32, nodes) else {
+            let Ok(binding) = env.enter_for_indices(loop_i, IdxIntTy::U32, nodes, alloc) else {
                 panic!("for i in nodes.indices() must bind PathDepIdx");
             };
             assert_eq!(binding.idx, PathDepIdx::new(nodes.0, nodes_len));
@@ -2992,7 +3004,7 @@ mod tests {
                 index_local: loop_i,
                 is_mut: true,
             };
-            let Ok(proof) = SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_a, acc_b) else {
+            let Ok(proof) = SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_a, acc_b, alloc) else {
                 panic!("disjoint direct columns with Idx<nodes> must produce InBoundsProof");
             };
             assert_eq!(proof.col_a.origin, RefinementOrigin::ForIndices);
@@ -3016,7 +3028,7 @@ mod tests {
                 is_mut: true,
             };
             assert_eq!(
-                SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_flag0_mut, acc_flag1_mut),
+                SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_flag0_mut, acc_flag1_mut, alloc),
                 Err(SoaSplitBorrowError::SharedBitPackWordConflict {
                     field_a: 2,
                     field_b: 3,
@@ -3028,7 +3040,7 @@ mod tests {
             let acc_flag0_ro = SoaColumnAccess { is_mut: false, ..acc_flag0_mut };
             let acc_flag1_ro = SoaColumnAccess { is_mut: false, ..acc_flag1_mut };
             assert!(
-                SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_flag0_ro, acc_flag1_ro)
+                SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_flag0_ro, acc_flag1_ro, alloc)
                     .is_ok()
             );
 
@@ -3041,7 +3053,7 @@ mod tests {
                 is_mut: true,
             };
             assert!(
-                SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_flag0_mut, acc_flag8_mut)
+                SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_flag0_mut, acc_flag8_mut, alloc)
                     .is_ok()
             );
 
@@ -3051,6 +3063,7 @@ mod tests {
                 &plan,
                 nodes,
                 &[acc_a, acc_b, acc_flag0_mut, acc_flag8_mut],
+                alloc,
             );
             let Ok(many) = result else {
                 panic!("4-way disjoint split borrow with Idx<nodes> must succeed");
@@ -3060,14 +3073,14 @@ mod tests {
 
             // 6. Same-field mutable conflict is detected.
             assert_eq!(
-                SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_b, acc_b),
+                SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_b, acc_b, alloc),
                 Err(SoaSplitBorrowError::SameFieldConflict { field_id: 1 })
             );
 
             // 7. Exiting `for i in nodes.indices()` removes `i`'s refinement immediately.
             env.exit_for_indices(binding);
             assert_eq!(
-                SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_a, acc_b),
+                SoaSplitBorrowCheck::check_pair(env, &plan, nodes, acc_a, acc_b, alloc),
                 Err(SoaSplitBorrowError::Bounds(BoundsCheckRejected::UnguardedIndex {
                     index_local: loop_i,
                     target: ContainerRef::SoaField { soa: nodes, field: Name::of("col_a") },
@@ -3732,10 +3745,10 @@ mod tests {
             let arr_ref = ContainerRef::Local(PatId(51));
             let vec_ref = ContainerRef::Local(PatId(52));
             let soa_pat = PatId(53);
-            let slice_len = env.register_container(slice_ref)?;
-            let arr_len = env.register_container(arr_ref)?;
-            let vec_len = env.register_container(vec_ref)?;
-            let soa_len = env.register_soa(soa_pat, &[Name::of("pos"), Name::of("vel")])?;
+            let slice_len = env.register_container(slice_ref, alloc)?;
+            let arr_len = env.register_container(arr_ref, alloc)?;
+            let vec_len = env.register_container(vec_ref, alloc)?;
+            let soa_len = env.register_soa(soa_pat, &[Name::of("pos"), Name::of("vel")], alloc)?;
             assert_eq!(env.set_exact_len(arr_ref, 16), Some(arr_len));
             assert_eq!(env.set_min_len(vec_ref, 8), Some(vec_len));
             assert_eq!(env.set_min_len(ContainerRef::Local(soa_pat), 4), Some(soa_len));
@@ -3753,6 +3766,7 @@ mod tests {
                 PatId(60),
                 &slice_contract,
                 IndexRefinementArg::LenRefined(slice_idx),
+                alloc,
             )
             else { panic!("symbolic slice index must discharge") };
             assert_eq!(slice_w.origin, RefinementOrigin::TraitAssocRefinement);
@@ -3774,6 +3788,7 @@ mod tests {
                 PatId(61),
                 &arr_contract,
                 IndexRefinementArg::IntPat(&pat_0_15),
+                alloc,
             )
             else { panic!("0..=15 must discharge against [u32; 16]") };
             assert_eq!(arr_w.proven_len, arr_len);
@@ -3785,6 +3800,7 @@ mod tests {
                     PatId(62),
                     &arr_contract,
                     IndexRefinementArg::IntPat(&pat_0_16),
+                    alloc,
                 ) == Err(IndexProofError::Bounds(IndexBoundError::StaticUpperOutOfBounds { max_value: 16, known_min_len: 16 }))
             );
 
@@ -3806,6 +3822,7 @@ mod tests {
                 PatId(63),
                 &vec_contract,
                 IndexRefinementArg::IntPat(&pat_0_7),
+                alloc,
             )
             else { panic!("0..=7 must discharge against Vec with min_len 8") };
             assert_eq!(vec_w.proven_len, vec_len);
@@ -3817,6 +3834,7 @@ mod tests {
                     PatId(64),
                     &vec_contract,
                     IndexRefinementArg::IntPat(&pat_0_8),
+                    alloc,
                 ) == Err(IndexProofError::Bounds(IndexBoundError::StaticUpperOutOfBounds { max_value: 8, known_min_len: 8 }))
             );
             assert!(
@@ -3827,6 +3845,7 @@ mod tests {
                     PatId(65),
                     &vec_contract,
                     IndexRefinementArg::IntPat(&pat_neg),
+                    alloc,
                 ) == Err(IndexProofError::Bounds(IndexBoundError::NegativeIndex { min_value: -1 }))
             );
 
@@ -3851,6 +3870,7 @@ mod tests {
                 &soa_layout,
                 "pos",
                 IndexRefinementArg::LenRefined(soa_sym_idx),
+                alloc,
             )
             else { panic!("Soa pos symbolic index must discharge") };
             assert_eq!(pos_w.proven_len, soa_len);
@@ -3864,6 +3884,7 @@ mod tests {
                 &soa_layout,
                 "vel",
                 IndexRefinementArg::IntPat(&pat_0_3),
+                alloc,
             )
             else { panic!("Soa vel 0..=3 must discharge against min_len 4") };
             assert_eq!(vel_w.proven_len, soa_len);
@@ -3880,6 +3901,7 @@ mod tests {
                     &soa_layout,
                     "pos",
                     IndexRefinementArg::LenRefined(slice_idx),
+                    alloc,
                 ) == Err(IndexProofError::Bounds(IndexBoundError::SymbolicLenMismatch { idx_len: slice_len, receiver_len: soa_len }))
             );
             assert!(
@@ -3893,6 +3915,7 @@ mod tests {
                     &soa_layout,
                     "vel",
                     IndexRefinementArg::IntPat(&pat_0_7),
+                    alloc,
                 ) == Err(IndexProofError::Bounds(IndexBoundError::StaticUpperOutOfBounds { max_value: 7, known_min_len: 4 }))
             );
 
@@ -4133,19 +4156,19 @@ mod tests {
         let env = owner.value_mut();
         { let alloc = a;
             let cont = ContainerRef::Local(PatId(1));
-            env.register_container(cont)?;
+            env.register_container(cont, alloc)?;
             let i = PatId(2);
             let branch_local = PatId(3);
 
             let outer = env.push_scope();
-            assert!(env.narrow_lt_len(i, IdxIntTy::USIZE, cont).is_ok());
+            assert!(env.narrow_lt_len(i, IdxIntTy::USIZE, cont, alloc).is_ok());
             assert!(env.lookup_idx(i).is_some());
 
             let mid = env.push_scope();
-            assert!(env.narrow_lt_len(branch_local, IdxIntTy::USIZE, cont).is_ok());
+            assert!(env.narrow_lt_len(branch_local, IdxIntTy::USIZE, cont, alloc).is_ok());
             let inner = env.push_scope();
-            env.invalidate_idx(i)?;
-            env.invalidate_idx(branch_local)?;
+            env.invalidate_idx(i, alloc)?;
+            env.invalidate_idx(branch_local, alloc)?;
             env.pop_scope(inner);
             assert!(env.lookup_idx(i).is_none());
             assert!(env.lookup_idx(branch_local).is_none());

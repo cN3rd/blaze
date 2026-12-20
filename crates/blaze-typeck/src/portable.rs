@@ -289,7 +289,7 @@ impl<'a> PTys<'a> {
         &self, node: PNode, out: &mut blaze_own::cap::Vec<PTy>,
         alloc: Alloc<'_>,
     ) -> Result<(), CheckError> {
-        self.collect_bounded(node, out, usize::MAX, crate::error::Limit::Steps)
+        self.collect_bounded(node, out, usize::MAX, crate::error::Limit::Steps, alloc)
     }
 
     /// Stop before allocating space for a child beyond the caller's budget.
@@ -1903,13 +1903,13 @@ impl<'a> PortableTys<'a> {
                 continue;
             }
             children.clear();
-            ({ view.collect_children(node, &mut children) })?;
+            ({ view.collect_children(node, &mut children, alloc) })?;
             if children.is_empty() {
                 mapped.insert(at, at);
                 continue;
             }
             if !expanded {
-                ({ schedule_children(&mut stack, &mut remaining, at, &children) })?;
+                ({ schedule_children(&mut stack, &mut remaining, at, &children, alloc) })?;
                 continue;
             }
             let mut changed = false;
@@ -1972,9 +1972,9 @@ impl<'a> PortableTys<'a> {
             children.clear();
             // On the second visit these edges have already been charged.
             let room = if expanded { usize::MAX } else { *remaining };
-            ({ src.collect_bounded(node, &mut children, room, crate::error::Limit::Steps) })?;
+            ({ src.collect_bounded(node, &mut children, room, crate::error::Limit::Steps, alloc) })?;
             if !expanded && !children.is_empty() {
-                ({ schedule_children(&mut stack, remaining, at, &children) })?;
+                ({ schedule_children(&mut stack, remaining, at, &children, alloc) })?;
                 continue;
             }
             for child in children.iter_mut() {
@@ -3623,14 +3623,14 @@ impl<'a> PortableTys<'a> {
                 }
             }
             children.clear();
-            ({ src.collect_children(node, &mut children) })?;
+            ({ src.collect_children(node, &mut children, alloc) })?;
             if children.is_empty() {
                 let value = self.rebuild(node, &children, src.record_defaults_tag(at))?;
                 mapped.insert(at, value);
                 continue;
             }
             if !expanded {
-                ({ schedule_children(&mut stack, &mut remaining, at, &children) })?;
+                ({ schedule_children(&mut stack, &mut remaining, at, &children, alloc) })?;
                 continue;
             }
             for child in children.iter_mut() {

@@ -587,7 +587,7 @@ pub fn grad_reverse<A: Allocator + Copy>(
     vars: &[VarId],
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
-    grad_reverse_with_plant(g, root, vars, AlgebraPlant::None)
+    grad_reverse_with_plant(g, root, vars, AlgebraPlant::None, alloc)
 }
 
 /// Reverse-mode symbolic gradient with explicit [`AlgebraPlant`] for oracle controls.
@@ -599,7 +599,7 @@ pub fn grad_reverse_with_plant<A: Allocator + Copy>(
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
     let mut out = cap::Vec::new();
-    reverse_into(g, root, vars, plant, &mut out)?;
+    reverse_into(g, root, vars, plant, &mut out, alloc)?;
     Ok(out)
 }
 
@@ -613,9 +613,9 @@ fn reverse_into<A: Allocator + Copy>(
 ) -> Result<(), AlgebraError> {
     let n = g.root_len(root)?;
     // 1. Collect reachable nodes in post-order (children always precede parents).
-    let mut visited = filled_table(n, false)?;
+    let mut visited = filled_table(n, false, alloc)?;
     let mut order = cap::Vec::<ExprId>::new();
-    collect_reachable_postorder(g, root, &mut visited, &mut order)?;
+    collect_reachable_postorder(g, root, &mut visited, &mut order, alloc)?;
 
     // 2. Initialize symbolic adjoint table over the original nodes `[0..n)`.
     // Store a path predicate alongside each adjoint. A numerically zero adjoint
@@ -851,7 +851,7 @@ pub fn jacobian<A: Allocator + Copy>(
         .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     if cells != 0 {
         for &f in outputs {
-            reverse_into(g, f, vars, AlgebraPlant::None, &mut out)?;
+            reverse_into(g, f, vars, AlgebraPlant::None, &mut out, alloc)?;
         }
     }
     Ok(out)
@@ -865,8 +865,8 @@ pub fn hessian<A: Allocator + Copy>(
     vars: &[VarId],
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
-    let first = grad_reverse(g, root, vars)?;
-    jacobian(g, &first, vars)
+    let first = grad_reverse(g, root, vars, alloc)?;
+    jacobian(g, &first, vars, alloc)
 }
 
 /// Single-sweep O(|V|) forward-mode directional derivative (Jacobian-Vector Product)
@@ -905,7 +905,7 @@ pub fn hvp<A: Allocator + Copy>(
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
     let directional = jvp(g, root, vars, dir)?;
-    grad_reverse(g, directional, vars)
+    grad_reverse(g, directional, vars, alloc)
 }
 
 /// O(|V|) DAG sparsity detection: returns a boolean mask of length `nvars` where entry `i` is
@@ -918,11 +918,11 @@ pub fn active_vars<A: Allocator + Copy>(
 ) -> Result<cap::Vec<bool>, AlgebraError> {
     let n = g.root_len(root)?;
     crate::table_limit::<bool>(nvars)?;
-    let mut visited = filled_table(n, false)?;
+    let mut visited = filled_table(n, false, alloc)?;
     let mut order = cap::Vec::<ExprId>::new();
-    collect_reachable_postorder(g, root, &mut visited, &mut order)?;
+    collect_reachable_postorder(g, root, &mut visited, &mut order, alloc)?;
 
-    let mut active = filled_table(nvars, false)?;
+    let mut active = filled_table(nvars, false, alloc)?;
     for &id in order.iter() {
         let Op::Var(v) = g.node(id)? else { continue };
         if let Some(slot) = active.get_mut(u32_to_usize(v.0)) {

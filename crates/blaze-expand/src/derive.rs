@@ -107,7 +107,7 @@ pub fn derive_attr<'a>(attr: &TokenStream<'_>, alloc: Alloc<'a>) -> Option<(Cons
     if close + 1 != tokens.len() {
         return None;
     }
-    derive_meta(attr, 2..index(close))
+    derive_meta(attr, 2..index(close), alloc)
 }
 
 /// [`derive_attr`] of the meta at `meta` of `tokens` (`derive(A, b::C)`, as a
@@ -907,7 +907,7 @@ mod tests {
         crate::ok(attr.close(Delim::Invisible, ctx));
         crate::ok(attr.close(Delim::Bracket, ctx));
         assert!(super::attr_call(&attr).is_none());
-        let derive = { super::derive_attr(&attr) };
+        let derive = { super::derive_attr(&attr, alloc) };
         assert!(derive.is_none());
     }
 

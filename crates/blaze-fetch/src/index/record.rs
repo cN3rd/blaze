@@ -282,8 +282,8 @@ impl<'a> Table<'a> {
                 put32(&mut out, count);
             }
             out.extend_from_slice(&[kind, 0, 0, 0]);
-            put_span(&mut out, validator);
-            put_span(&mut out, name);
+            put_span(&mut out, validator, alloc);
+            put_span(&mut out, name, alloc);
             out.extend_from_slice(&total.to_le_bytes());
             out.extend_from_slice(&[0; 8]);
             for at in order {
@@ -291,14 +291,14 @@ impl<'a> Table<'a> {
                     len: u64::from(*at) + 1,
                     most: self.versions.len().widen_to::<u64>(),
                 })?;
-                put_span(&mut out, row.name);
-                put_span(&mut out, row.vers);
+                put_span(&mut out, row.name, alloc);
+                put_span(&mut out, row.vers, alloc);
                 out.extend_from_slice(&row.cksum);
-                put_span(&mut out, row.links);
-                put_span(&mut out, row.rust_version);
-                put_span(&mut out, row.pubtime);
-                put_run(&mut out, row.deps);
-                put_run(&mut out, row.features);
+                put_span(&mut out, row.links, alloc);
+                put_span(&mut out, row.rust_version, alloc);
+                put_span(&mut out, row.pubtime, alloc);
+                put_run(&mut out, row.deps, alloc);
+                put_run(&mut out, row.features, alloc);
                 put32(&mut out, row.line);
                 put32(&mut out, row.v);
                 let (status, field) = match row.status {
@@ -311,17 +311,17 @@ impl<'a> Table<'a> {
             }
             for dep in self.deps.as_slice() {
                 for span in [dep.name, dep.package, dep.req, dep.target, dep.registry] {
-                    put_span(&mut out, span);
+                    put_span(&mut out, span, alloc);
                 }
-                put_run(&mut out, dep.features);
+                put_run(&mut out, dep.features, alloc);
                 out.extend_from_slice(&[dep.kind.code(), dep.flags, 0, 0, 0, 0, 0, 0]);
             }
             for feature in self.features.as_slice() {
-                put_span(&mut out, feature.name);
-                put_run(&mut out, feature.values);
+                put_span(&mut out, feature.name, alloc);
+                put_run(&mut out, feature.values, alloc);
             }
             for value in self.values.as_slice() {
-                put_span(&mut out, *value);
+                put_span(&mut out, *value, alloc);
             }
             out.extend_from_slice(self.strings.as_bytes());
             if out.len() != capacity {

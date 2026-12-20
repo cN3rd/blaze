@@ -128,7 +128,7 @@ pub fn part_digest(bytes: &[u8]) -> ContentId {
 /// group with no end (an unclosed `{`) ends the cutting; the rest is one part.
 /// Files too large for u32 offsets yield no parts.
 pub fn split_top_level<'a>(text: &str, alloc: Alloc<'a>) -> crate::Guarded<'a, Vec<Range>> {
-    split_top_level_with(text, SkipOptions::CURRENT)
+    split_top_level_with(text, SkipOptions::CURRENT, alloc)
 }
 
 /// Split with the same literal rules inside and outside brace groups.
@@ -161,7 +161,7 @@ pub fn split_top_level_par<'a>(
     par: &impl OutlinePar,
     alloc: Alloc<'a>,
 ) -> crate::Guarded<'a, Vec<Range>> {
-    split_top_level_par_with(text, chunks, SkipOptions::CURRENT, par)
+    split_top_level_par_with(text, chunks, SkipOptions::CURRENT, par, alloc)
 }
 
 /// Parallel [`split_top_level_with`] using the same options for speculation and reconciliation.
@@ -173,9 +173,9 @@ pub fn split_top_level_par_with<'a>(
     alloc: Alloc<'a>,
 ) -> crate::Guarded<'a, Vec<Range>> {
     if let Some(cuts) = parallel_cuts(text, chunks, options, par) {
-        return collect_ranges(&cuts, text.len());
+        return collect_ranges(&cuts, text.len(), alloc);
     }
-    split_top_level_with(text, options)
+    split_top_level_with(text, options, alloc)
 }
 
 /// Reconcile speculative cuts in shared storage. A single chunk uses the
@@ -194,7 +194,7 @@ fn parallel_cuts<'a>(
 
     let end = u32::try_from(text.len()).ok()?;
     let shared = par.shared_alloc();
-    let starts = { let alloc = shared.local(); chunk_starts(text, chunks) };
+    let starts = { let alloc = shared.local(); chunk_starts(text, chunks, alloc) };
     if starts.len() == 1 {
         return None;
     }
@@ -218,7 +218,7 @@ fn parallel_cuts<'a>(
             let (cuts, end) = blaze_own::take_option(&mut job.scan)?;
             scans.push(Speculated { start: job.start, cuts: cuts.into_local(), end, options });
         }
-        Some(join_cuts(text, &scans, options).0)
+        Some(join_cuts(text, &scans, options, alloc).0)
     }
 }
 
@@ -453,7 +453,7 @@ enum Plant {
 /// Invalid previous ranges cause a full rescan. A file too large for u32
 /// offsets yields no parts.
 pub fn resplit<'a>(prev_text: &str, prev: &[Part], text: &str, alloc: Alloc<'a>) -> Resplit<'a> {
-    resplit_with(prev_text, prev, text, SkipOptions::CURRENT)
+    resplit_with(prev_text, prev, text, SkipOptions::CURRENT, alloc)
 }
 
 /// Rescan an edit using the same literal rules used to produce `prev`.
@@ -465,7 +465,7 @@ pub fn resplit_with<'a>(
     options: SkipOptions,
     alloc: Alloc<'a>,
 ) -> Resplit<'a> {
-    resplit_in(prev_text, prev, text, options, Plant::Clean)
+    resplit_in(prev_text, prev, text, options, Plant::Clean, alloc)
 }
 
 fn resplit_in<'a>(
@@ -607,7 +607,7 @@ pub struct Speculated<'a> {
 /// `until` (the next one, or the text's length): run on any thread, one per chunk, and given to
 /// [`join`] in order.
 pub fn speculate<'a>(text: &str, start: u32, until: u32, alloc: Alloc<'a>) -> Speculated<'a> {
-    speculate_with(text, start, until, SkipOptions::CURRENT)
+    speculate_with(text, start, until, SkipOptions::CURRENT, alloc)
 }
 
 /// Scan one speculative chunk with the literal rules for [`join_with`].
@@ -645,7 +645,7 @@ pub fn join<'a>(
     chunks: &[Speculated<'_>],
     alloc: Alloc<'a>,
 ) -> (crate::Guarded<'a, Vec<Range>>, usize) {
-    join_with(text, chunks, SkipOptions::CURRENT)
+    join_with(text, chunks, SkipOptions::CURRENT, alloc)
 }
 
 /// Reconcile scans from [`speculate_with`]. Invalid seams or incompatible options trigger a serial scan.
@@ -655,8 +655,8 @@ pub fn join_with<'a>(
     options: SkipOptions,
     alloc: Alloc<'a>,
 ) -> (crate::Guarded<'a, Vec<Range>>, usize) {
-    let (cuts, again) = join_cuts(text, chunks, options);
-    (collect_ranges(&cuts, text.len()), again)
+    let (cuts, again) = join_cuts(text, chunks, options, alloc);
+    (collect_ranges(&cuts, text.len(), alloc), again)
 }
 
 fn join_cuts<'a>(

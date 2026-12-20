@@ -1198,7 +1198,7 @@ fn q_certificate() -> (Guarded<'static, CapVec<u8>>, Questions<'static>) {
     let mut checker = Checker::new_in(alloc());
     let checked = checker.check(view, &mut fx.tys, &fx.world, fx.solver.env_clauses(fx.env)).unwrap_or_else(|e| panic!("{e}"));
     let qs = { let alloc = alloc();
-        Questions::from_solve(solve_reads.as_slice(), &checked).unwrap_or_else(|e| panic!("{e}"))
+        Questions::from_solve(solve_reads.as_slice(), &checked, alloc).unwrap_or_else(|e| panic!("{e}"))
     };
     assert!(!qs.reads().is_empty(), "a solve rests on at least its impl bucket");
     assert!(qs.stands(&fx.world).unwrap_or_else(|e| panic!("{e}")), "the questions stand in the world they were read in");
@@ -1210,11 +1210,11 @@ fn recorded_questions_collapse_duplicates_and_reject_conflicts() {
     let question = blaze_solve::facts::Question::IsLocal(Def(0));
     let read = Read { question, digest: 1 };
     { let alloc = alloc();
-        let qs = Questions::from_reads([read, read]).unwrap_or_else(|e| panic!("{e}"));
+        let qs = Questions::from_reads([read, read], alloc).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(qs.reads(), &[read]);
         let conflict = Read { question, digest: 2 };
         assert!(matches!(
-            Questions::from_reads([conflict, read]),
+            Questions::from_reads([conflict, read], alloc),
             Err(crate::StandError::Conflict { question: q, a: 1, b: 2 }) if q == question
         ));
     }

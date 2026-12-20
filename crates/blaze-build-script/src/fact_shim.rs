@@ -288,7 +288,7 @@ pub fn ask_rustc_probe<'a>(
         }
         Ok(Ask::Print { what: "target-features", target }) => {
             let eff = target.unwrap_or(host);
-            match ({ probe::target_features(eff) }) {
+            match ({ probe::target_features(eff, alloc) }) {
                 Some(stdout) => {
                     let subject = { facts::subject(&facts::Fact::RustcPrintTargetFeatures { target }) };
                     Reply { code: 0, stdout, stderr: GuardedString::new_in(alloc), answered: true, subject }
@@ -932,8 +932,8 @@ mod tests {
         const HOST: &str = "aarch64-unknown-linux-gnu";
         let alloc = blaze_own::testing::heap().alloc();
 
-        let mut rows = { crate::probe::pinned_rows(HOST, crate::pinned::TEMPO) };
-        let ships = { crate::probe_ask::ships_rows(HOST, ["core", "std"]) };
+        let mut rows = { crate::probe::pinned_rows(HOST, crate::pinned::TEMPO, alloc) };
+        let ships = { crate::probe_ask::ships_rows(HOST, ["core", "std"], alloc) };
         rows.extend_from_slice(ships.as_slice());
         rows.sort_unstable_by_key(|row| row.key);
         let table = crate::probe::Table { rows: rows.as_slice() };
@@ -941,10 +941,10 @@ mod tests {
         // Round-trip probe table encoding/decoding (and reject truncated/corrupt payloads).
         let mut encoded = GuardedVec::new_in(alloc);
         super::encode_probes(HOST, &table, &mut encoded);
-        let (decoded_host, decoded_rows) = ({ super::decode_probes(encoded.as_slice()) }).required("decode probes");
+        let (decoded_host, decoded_rows) = ({ super::decode_probes(encoded.as_slice(), alloc) }).required("decode probes");
         assert_eq!(decoded_host, HOST);
         assert_eq!(decoded_rows.len(), table.rows.len());
-        assert_eq!(({ super::decode_probes(&encoded.as_slice()[..encoded.len() - 1]) }).err(), Some(ShimError::Probes));
+        assert_eq!(({ super::decode_probes(&encoded.as_slice()[..encoded.len() - 1], alloc) }).err(), Some(ShimError::Probes));
 
         let decoded_table = crate::probe::Table { rows: decoded_rows.as_slice() };
 

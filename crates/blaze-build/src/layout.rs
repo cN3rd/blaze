@@ -1102,7 +1102,7 @@ fn repr_soa_plan_and_repr_wire_declaration_order() {
     let mut cols = scratch_vec(CapVec::new(), heap.alloc());
     let plan = { let alloc = heap.alloc();
         let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
-        match ls.soa_plan(particle_ty, &mut cx, &mut cols) {
+        match ls.soa_plan(particle_ty, &mut cx, &mut cols, alloc) {
             Ok(plan) => plan,
             Err(err) => panic!("repr(soa) struct must produce SoaPlan: {err:?}"),
         }
@@ -1129,7 +1129,7 @@ fn repr_soa_plan_and_repr_wire_declaration_order() {
     // Non-`#[repr(soa)]` struct is refused loudly by `soa_plan`.
     let err = { let alloc = heap.alloc();
         let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
-        ls.soa_plan(plain_ty, &mut cx, &mut cols)
+        ls.soa_plan(plain_ty, &mut cx, &mut cols, alloc)
     };
     assert!(err.is_err(), "non-repr(soa) struct must be refused by soa_plan");
     assert_eq!(cols.len(), 4);

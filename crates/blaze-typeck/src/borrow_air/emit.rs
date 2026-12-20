@@ -174,7 +174,7 @@ pub fn emit_structural_air<'m, F: Facts>(
     let ret = lower.builder.local(0);
     lower.expr(body.root, ret)?;
     if lower.open {
-        lower.return_(lower.expr_span(body.root))?;
+        lower.return_(lower.expr_span(body.root), alloc)?;
     }
     let air = lower.builder.finish().map_err(BorrowAirError::Flow)?;
     Ok(Guarded::new(EmittedBorrowAir {
@@ -356,7 +356,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
     }
 
     fn return_(&mut self, span: Span, alloc: Alloc<'m>) -> Emit<()> {
-        self.clean_exit(0)?;
+        self.clean_exit(0, alloc)?;
         if self.open {
             self.builder.ret(span);
             self.open = false;
@@ -457,7 +457,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::ConstBlock { .. }
             | Expr::Asm { .. } => {
                 let place = self.temp(e, Role::Value)?;
-                self.raw_expr(e, place)?;
+                self.raw_expr(e, place, alloc)?;
                 place
             }
         };
@@ -480,7 +480,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
 
     fn place(&mut self, e: ExprId, alloc: Alloc<'m>) -> Emit<Option<(Place, PTy)>> {
         self.enter()?;
-        let base = self.base_place(e);
+        let base = self.base_place(e, alloc);
         self.depth -= 1;
         let Some((mut place, mut ty)) = base? else { return Ok(None) };
         let span = self.expr_span(e);
@@ -534,7 +534,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             return Ok(());
         }
         self.enter()?;
-        let result = self.raw_expr(e, dest);
+        let result = self.raw_expr(e, dest, alloc);
         self.depth -= 1;
         result
     }
@@ -609,7 +609,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
     }
 
     fn bind(&mut self, root: PatId, root_source: Option<(Place, PTy)>, guarded: bool, alloc: Alloc<'m>) -> Emit<()> {
-        BrandedAlloc::scope(alloc, |cx| self.bind_in(cx, root, root_source, guarded))
+        BrandedAlloc::scope(alloc, |cx| self.bind_in(cx, root, root_source, guarded, alloc))
     }
 
     fn bind_in(
@@ -916,7 +916,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                 break;
             }
             match *self.body.stmts.get(id.ix()).ok_or(INVALID)? {
-                Stmt::Let { pat, init, else_, .. } => self.init_pattern(pat, init, else_)?,
+                Stmt::Let { pat, init, else_, .. } => self.init_pattern(pat, init, else_, alloc)?,
                 Stmt::Expr { expr, .. } => {
                     if let Some(Expr::Defer(body)) = self.body.exprs.get(expr.ix()) {
                         self.cleanup.try_push(Cleanup::Defer(*body)).map_err(|r| BorrowAirError::Allocation(r.why))?;
@@ -1081,11 +1081,11 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         let span = self.expr_span(e);
         let expr = *self.body.exprs.get(e.ix()).ok_or(INVALID)?;
         match expr {
-            Expr::Block { stmts, tail, .. } => self.block(stmts, tail, dest, span)?,
+            Expr::Block { stmts, tail, .. } => self.block(stmts, tail, dest, span, alloc)?,
             Expr::Paren(inner) => self.expr(inner, dest)?,
-            Expr::If { cond, then, else_ } => self.if_expr(cond, then, else_, dest, span)?,
-            Expr::Match { scrutinee, arms } => self.match_expr(scrutinee, arms, dest, span)?,
-            Expr::Loop { body } => self.loop_expr(e, body, dest, span)?,
+            Expr::If { cond, then, else_ } => self.if_expr(cond, then, else_, dest, span, alloc)?,
+            Expr::Match { scrutinee, arms } => self.match_expr(scrutinee, arms, dest, span, alloc)?,
+            Expr::Loop { body } => self.loop_expr(e, body, dest, span, alloc)?,
             Expr::Break { value, target } => {
                 let index = self.loops.iter().rposition(|t| t.expr == target).ok_or(INVALID)?;
                 let target = *self.loops.get(index).ok_or(INVALID)?;
@@ -1095,14 +1095,14 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                         self.builder.assign(target.dest, Operand::Const, span);
                     }
                 }
-                self.clean_exit(target.scope)?;
+                self.clean_exit(target.scope, alloc)?;
                 let reached_exit = self.goto(target.exit, span);
                 self.loops.get_mut(index).ok_or(INVALID)?.has_break |= reached_exit;
             }
             Expr::Continue { target } => {
                 let target =
                     self.loops.iter().rfind(|t| t.expr == target).copied().ok_or(INVALID)?;
-                self.clean_exit(target.scope)?;
+                self.clean_exit(target.scope, alloc)?;
                 self.goto(target.head, span);
             }
             Expr::Return { value } => {
@@ -1114,13 +1114,13 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                     }
                 }
                 if self.open {
-                    self.return_(span)?;
+                    self.return_(span, alloc)?;
                 }
             }
             Expr::Become { value } => {
                 self.expr(value, self.builder.local(0))?;
                 if self.open {
-                    self.return_(span)?;
+                    self.return_(span, alloc)?;
                 }
             }
             Expr::Ref { operand, .. } | Expr::OutRef { operand } | Expr::RawRef { operand, .. } => {
@@ -1165,7 +1165,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                     self.inputs(cx, &[callee], ops)?;
                     self.inputs(cx, args, ops)?;
                     if self.open {
-                        self.using_inputs(cx, e, ops, span)?;
+                        self.using_inputs(cx, e, ops, span, alloc)?;
                         self.builder.call(ops, dest, span);
                         if matches!(self.node(self.expr_ty(e)?)?, PNode::Never) {
                             self.abort(span);

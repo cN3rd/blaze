@@ -51,7 +51,7 @@ fn vis(tape: &Tape) -> Visibility {
 /// A drawn scope's bindings: at most one per (namespace, name), in a drawn order.
 pub(super) fn bindings(tape: &Tape) -> ScratchVec<'static, ScopeEntry<&'static str>> {
     { let alloc = blaze_own::testing::heap().alloc();
-        draw_bindings(tape)
+        draw_bindings(tape, alloc)
     }
 }
 
@@ -153,7 +153,7 @@ fn path<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> Path<'alloc, &'static str>
         4 => PathKind::Abs,
         _ => PathKind::DollarCrate(CrateItemKey(ContentId([7; 32]))),
     };
-    Path::from_segments(kind, (0..tape.below(4, "segments")).map(|_| name(tape)))
+    Path::from_segments(kind, (0..tape.below(4, "segments")).map(|_| name(tape)), alloc)
 }
 
 fn site(tape: &Tape) -> UseSite {
@@ -209,7 +209,7 @@ fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc,
 fn a_scope_round_trips_through_its_record() {
     let heap = blaze_own::testing::heap().alloc();
     blaze_sim::check(Config::cases(300), |tape| { let alloc = heap;
-        let mut scope = LinearGuard::new(full_scope(tape), |scope| scope.drop_with(heap));
+        let mut scope = LinearGuard::new(full_scope(tape, alloc), |scope| scope.drop_with(heap));
         let bytes = scope.write(heap).map_err(|error| Broke::Oracle(error.to_string()))?;
         let buffer = Aligned::copy_from(&bytes);
         let view = ScopeView::read(&buffer).map_err(|error| Broke::Oracle(error.to_string()))?;
@@ -330,7 +330,7 @@ fn module_decls_round_trip_in_source_order() {
 fn moved_names_keep_their_allocator_across_declarations_and_errors() {
     let heap = blaze_own::testing::heap().alloc();
     let names = blaze_own::Erased::new(blaze_own::testing::Counting::new(heap));
-    let path = || { let alloc = names.handle(); Path::from_segments(PathKind::Crate, ["m"]) };
+    let path = || { let alloc = names.handle(); Path::from_segments(PathKind::Crate, ["m"], alloc) };
     { let alloc = heap;
         let mut scope = LinearGuard::new(ScopeBuilder::new(key(1)), |scope| scope.drop_with(heap));
         {

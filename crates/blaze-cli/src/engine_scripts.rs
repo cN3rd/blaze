@@ -4184,7 +4184,7 @@ mod readiness_tests {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let standalone_subject = crate::macros::subject_of("thiserror-impl", "2.0.21");
-        let bytes_with = { encode_empty_with_macros(&[standalone_subject.0]) };
+        let bytes_with = { encode_empty_with_macros(&[standalone_subject.0], alloc) };
         let list_with = blaze_world::crate_list::CrateList::open(&bytes_with).expect("open list_with");
         bstd::test::assert_eq!(
             blaze_world::crate_list::CrateGraph::len(&list_with), 0,
@@ -4199,7 +4199,7 @@ mod readiness_tests {
             "an elided standalone proc-macro must skip dep-probe planning"
         );
 
-        let bytes_empty = { encode_empty_with_macros(&[]) };
+        let bytes_empty = { encode_empty_with_macros(&[], alloc) };
         let list_empty = blaze_world::crate_list::CrateList::open(&bytes_empty).expect("open list_empty");
         assert!(
             !has_unscoped_proc_macros(&list_empty, &[]),

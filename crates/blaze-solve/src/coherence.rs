@@ -239,7 +239,7 @@ fn orphan_walk<T: Tys, F: Facts, L: Log + ?Sized>(
     let (stack, work) = &mut buffers.0;
     let base = stack.len();
     let r = {
-        orphan_walk_inner(tys, ask, reads, stack, work, base, self_ty, args, in_crate)
+        orphan_walk_inner(tys, ask, reads, stack, work, base, self_ty, args, in_crate, alloc)
     };
     stack.truncate(base);
     r
@@ -319,7 +319,7 @@ fn orphan_walk_inner<T: Tys, F: Facts, L: Log + ?Sized>(
             // A rigid alias (and, here, a non-rigid one: see the module doc) may normalize to
             // anything: with a type variable inside, to that variable.
             TyKind::Alias(..) => {
-                if has_ty_var(tys, work, t, &mut fuel)? {
+                if has_ty_var(tys, work, t, &mut fuel, alloc)? {
                     return Ok(var_exit);
                 }
                 // Otherwise non-local, opaque types included (they hide their hidden type).
@@ -641,7 +641,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
         }
     }
     let mut is_const = {
-        guard(cap::Vec::try_from_elem(false, crate::index(h.generics)).map_err(SolveError::Allocation)?, alloc)
+        guard(cap::Vec::try_from_elem(false, crate::index(h.generics), alloc).map_err(SolveError::Allocation)?, alloc)
     };
     // A GAT can extend either namespace. Each value must fit its combined
     // arity, and only the excess over its own slots constrains the impl.
@@ -669,7 +669,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
             }
             if let TyKind::ConstParam(i) = k { Some(i) } else { None }
         };
-        ({ let alloc = scratch_alloc; crate::builtin::params_reached(p, xs, classify, marks, work) })?;
+        ({ let alloc = scratch_alloc; crate::builtin::params_reached(p, xs, classify, marks, work, alloc) })?;
         check(crate::error::row(marks.len())?, lifetimes, terms)?;
         regions = regions.max(lifetimes.saturating_sub(own));
         required = required.max(terms.saturating_sub(own));
@@ -1112,12 +1112,12 @@ goal u8: Other => maybe";
             let slot = tys.mk(TyKind::Bound(depth, 0))?;
             let io = tys.mk_list(&[slot])?;
             let ptr = tys.mk_fn_ptr(io, FnPtrHeader::RUST, FnBinder { bound_vars: 1, effects: None })?;
-            let found = { has_ty_var(&tys, &mut work.0, ptr, &mut fuel) }?;
+            let found = { has_ty_var(&tys, &mut work.0, ptr, &mut fuel, alloc) }?;
             assert_eq!(found, expected);
         }
         for k in [TyKind::Placeholder(0, CONST_SLOT), TyKind::Bound(0, CONST_SLOT)] {
             let slot = tys.mk(k)?;
-            let found = { has_ty_var(&tys, &mut work.0, slot, &mut fuel) }?;
+            let found = { has_ty_var(&tys, &mut work.0, slot, &mut fuel, alloc) }?;
             assert!(!found);
         }
         Ok(())

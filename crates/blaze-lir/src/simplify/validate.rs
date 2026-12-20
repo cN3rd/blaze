@@ -463,11 +463,11 @@ pub fn validate_equivalence<A: Allocator + Copy>(
 
     let n_params = abi.param_bits.len();
     let mut args_u64 = crate::guard_vec(
-        { let alloc = wave_alloc; Vec::try_from_elem(0u64, n_params)? },
+        { let alloc = wave_alloc; Vec::try_from_elem(0u64, n_params, alloc)? },
         wave_alloc,
     );
     let mut args_vals = crate::guard_vec(
-        { let alloc = wave_alloc; Vec::try_from_elem(Val::Int(0), n_params)? },
+        { let alloc = wave_alloc; Vec::try_from_elem(Val::Int(0), n_params, alloc)? },
         wave_alloc,
     );
 

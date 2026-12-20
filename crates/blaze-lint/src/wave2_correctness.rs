@@ -293,7 +293,7 @@ impl<'a> State<'a> {
         }
 
         if self.implementation.is_some() {
-            self.impl_token(v, i, parent, out)?;
+            self.impl_token(v, i, parent, out, alloc)?;
         }
 
         if i > self.attrs.next {
@@ -315,10 +315,10 @@ impl<'a> State<'a> {
                 }
             }
             if self.attrs.derives != 0 && !self.attrs.conditional && v.ident(i + 1) {
-                self.record(v, parent, i + 1, self.attrs.derives, v.span(i, i + 1), out)?;
+                self.record(v, parent, i + 1, self.attrs.derives, v.span(i, i + 1), out, alloc)?;
             }
         } else if v.is(i, "impl") && v.word_trigger(i) {
-            self.impl_header(v, i, parent, out)?;
+            self.impl_header(v, i, parent, out, alloc)?;
         }
         Ok(())
     }
@@ -438,7 +438,7 @@ impl<'a> State<'a> {
         let open = name + 1;
         let Some(end) = opens(v, open, "{") else { return Ok(()) };
         if facts != 0 {
-            self.record(v, parent, name, facts, v.span(i, name), out)?;
+            self.record(v, parent, name, facts, v.span(i, name), out, alloc)?;
         }
         if self.active & IMPL_BODIES != 0 && self.implementation.is_none() {
             self.implementation = kind.map(|kind| ImplBody {
@@ -470,7 +470,7 @@ impl<'a> State<'a> {
                 ImplKind::Inherent if self.active & bit(Check::ShadowDisplay) != 0 => {
                     if let Some(range) = inherent_to_string(v, i) {
                         let (parent, name) = (body.parent, body.name);
-                        self.record(v, parent, name, TO_STRING, range, out)?;
+                        self.record(v, parent, name, TO_STRING, range, out, alloc)?;
                     }
                 }
                 ImplKind::Display | ImplKind::Debug | ImplKind::Inherent => {}
@@ -479,7 +479,7 @@ impl<'a> State<'a> {
         if self.active & FORMAT_CHECKS != 0 && v.is(i, "!") {
             let Some(body) = &self.implementation else { return Ok(()) };
             if scope != body.open && body.fmt.is_some_and(|fmt| i > fmt) {
-                format_macro(v, i, body.kind, self.active, out)?;
+                format_macro(v, i, body.kind, self.active, out, alloc)?;
             }
         }
         Ok(())
@@ -502,7 +502,7 @@ fn type_fact_and_finding_growth_report_refusal() {
     let Some(mut state) = State::new(TYPE_PAIRS, storage.handle()) else { panic!("type checks disabled") };
     { let alloc = storage.handle();
         let mut out = Vec::new();
-        let fact = state.record(v, 0, 0, ORD, range, &mut out);
+        let fact = state.record(v, 0, 0, ORD, range, &mut out, alloc);
         let finding = emit(&mut out, Check::DeriveOrd, range);
         out.free();
         for result in [fact, finding] {

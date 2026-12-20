@@ -689,7 +689,7 @@ mod tests {
             ops: &ops,
         };
 
-        let result = { check_scoped_unsafe_block(&block) };
+        let result = { check_scoped_unsafe_block(&block, alloc) };
         let Ok(Err(errs)) = result else {
             panic!("unsafe(bounds) must refuse FFI, TRANSMUTE, and ASM privilege escalation");
         };
@@ -728,7 +728,7 @@ mod tests {
             granted: UnsafeCapSet::BOUNDS.union(UnsafeCapSet::INIT),
             ops: &valid_ops,
         };
-        let result = { check_scoped_unsafe_block(&ok_block) };
+        let result = { check_scoped_unsafe_block(&ok_block, alloc) };
         let Ok(Ok(outcome)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("scoped block covering all exercised capabilities must pass");
         };
@@ -776,7 +776,8 @@ mod tests {
                 capability_params: &[],
                 inline_asm_exprs: &[],
                 callees: &[],
-            }) };
+            },
+            alloc) };
         let Ok(Ok(pure_proof)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("pure item must mint PureProof");
         };
@@ -841,6 +842,7 @@ mod tests {
                 UnsafeCapSet::NONE,
                 &proofs,
                 BuildProfile::ReleaseStrict,
+                alloc,
             )
         };
         let Ok(report) = result else {
@@ -901,6 +903,7 @@ mod tests {
                 UnsafeCapSet::BOUNDS,
                 &proofs,
                 BuildProfile::ReleaseStrict,
+                alloc,
             )
         };
         let Ok(denied) = result else {
@@ -927,6 +930,7 @@ mod tests {
                 UnsafeCapSet::BOUNDS.union(UnsafeCapSet::ALIAS),
                 &proofs,
                 BuildProfile::ReleaseStrict,
+                alloc,
             )
         };
         let Ok(ok) = result else {
@@ -983,6 +987,7 @@ mod tests {
                 granted,
                 &ContractProofEnv::EMPTY,
                 BuildProfile::DebugOrDst,
+                alloc,
             )
         };
         let Ok(debug_report_a) = result else {
@@ -996,6 +1001,7 @@ mod tests {
                 granted,
                 &ContractProofEnv::EMPTY,
                 BuildProfile::DebugOrDst,
+                alloc,
             )
         };
         let Ok(debug_report_b) = result else {
@@ -1026,6 +1032,7 @@ mod tests {
                 granted,
                 &ContractProofEnv::EMPTY,
                 BuildProfile::ReleaseStrict,
+                alloc,
             )
         }.map(|report| report.drop_with(alloc));
         assert_eq!(

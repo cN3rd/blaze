@@ -1746,7 +1746,7 @@ mod tests {
             let mut body_tys = PortableTys::new_in(alloc);
             let mut env = MiniTypes { field_names: FixedVec::new() };
             let tb = {
-                success(crate::zir::to_typeck(&lowered.view(), owner, &mut body_tys, &mut env))
+                success(crate::zir::to_typeck(&lowered.view(), owner, &mut body_tys, &mut env, alloc))
             };
             let root = tb.root;
             let mut cx = InferCtx::new_in(alloc);

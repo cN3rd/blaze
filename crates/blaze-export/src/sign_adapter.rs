@@ -18,7 +18,7 @@ const PAGES_PER_JOB: usize = 16;
 /// Returns false without changing the file if the identifier or either 32-bit
 /// LC_CODE_SIGNATURE field is unrepresentable, or the signed size overflows.
 pub fn sign(file: &mut Vec<u8>, identifier: &str, text_len: u64, main: bool, alloc: Alloc<'_>) -> bool {
-    matches!(sign_par(file, identifier, text_len, main, &SequentialExportRunner), Ok(true))
+    matches!(sign_par(file, identifier, text_len, main, &SequentialExportRunner, alloc), Ok(true))
 }
 
 /// Parallel [`sign`]: hashes every 4 KiB code page in `file[..limit]` across `runner` directly
@@ -115,7 +115,8 @@ pub(crate) fn write_signature_via_writer<R: ExportRunner, W: BulkSliceWriter + ?
             usize_to_u64(hash_table + (start / PAGE) * HASH),
             hashes.get(..count * HASH).ok_or_else(invalid)?,
         ).map_err(EmitError::Storage)
-    })
+    },
+    alloc)
 }
 
 pub(crate) fn write_signature_into<R: ExportRunner>(
@@ -163,7 +164,7 @@ mod tests {
             let mut bytes = blaze_own::cap::Vec::new();
             let mut sink = MemSliceSink::new(&mut bytes, alloc);
             let result = sink.write_slices(0, |writer| {
-                let result = super::write_signature_via_writer(writer, 0, "x\0y", 0, true, &SequentialExportRunner);
+                let result = super::write_signature_via_writer(writer, 0, "x\0y", 0, true, &SequentialExportRunner, alloc);
                 assert!(matches!(result, Err(EmitError::Export(crate::error::ExportError::InvalidExportName { .. }))));
                 Ok(())
             });

@@ -4279,7 +4279,7 @@ impl<A: Allocator + Clone> Plain<A> {
             }
             let storage = Erased::new(&self.alloc);
             { let alloc = storage.handle();
-                let candidates = self.plan_tiered();
+                let candidates = self.plan_tiered(alloc);
                 !candidates.is_empty()
             }
         };
@@ -6105,7 +6105,7 @@ impl<A: Allocator + Clone> Plain<A> {
         }
         let storage = Erased::new(self.alloc.clone());
         { let alloc = storage.handle();
-            let bytes = sorted_keys(keys);
+            let bytes = sorted_keys(keys, alloc);
             let key = self.set_root(name, &bytes, life_ns, ReservedTag::Root.tag(), ROOT_DOMAIN)?;
             self.named.roots = self.named.roots.saturating_add(1);
             self.named.keys = self.named.keys.saturating_add((bytes.len() / 32).widen_to::<u64>());
@@ -6127,7 +6127,7 @@ impl<A: Allocator + Clone> Plain<A> {
     pub fn index(&mut self, keys: &[Key]) -> Result<Key, StoreError> {
         let storage = Erased::new(self.alloc.clone());
         { let alloc = storage.handle();
-            let bytes = sorted_keys(keys);
+            let bytes = sorted_keys(keys, alloc);
             let count = (bytes.len() / 32).widen_to::<u64>();
             if count > INDEX_KEYS_MOST.widen_to::<u64>() {
                 return Err(StoreError::IndexOver { keys: count, most: INDEX_KEYS_MOST.widen_to::<u64>() });
@@ -6150,7 +6150,7 @@ impl<A: Allocator + Clone> Plain<A> {
     pub fn index_beside(&mut self, owner: Key, keys: &[Key]) -> Result<Key, StoreError> {
         let storage = Erased::new(self.alloc.clone());
         { let alloc = storage.handle();
-            let bytes = sorted_keys(keys);
+            let bytes = sorted_keys(keys, alloc);
             let count = (bytes.len() / 32).widen_to::<u64>();
             if count > INDEX_KEYS_MOST.widen_to::<u64>() {
                 return Err(StoreError::IndexOver { keys: count, most: INDEX_KEYS_MOST.widen_to::<u64>() });
@@ -6268,6 +6268,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     Some((Entry { key: key.0, tag: index, at: 0, len: bytes.len().saturate::<u32>(), crc }, bytes))
                 },
                 par,
+                alloc,
             );
             // Check `TwoValues` and insert into `self.held[local_at]` in deterministic batch order.
             let mut to_write = CapVec::with_capacity(items.len());
@@ -6346,7 +6347,7 @@ impl<A: Allocator + Clone> Plain<A> {
     pub fn root_through(&mut self, name: &str, indexes: &[Key], life_ns: u64) -> Result<Key, StoreError> {
         let storage = Erased::new(self.alloc.clone());
         { let alloc = storage.handle();
-            let bytes = sorted_keys(indexes);
+            let bytes = sorted_keys(indexes, alloc);
             let count = (bytes.len() / 32).widen_to::<u64>();
             if count > ROOT_INDEXES_MOST.widen_to::<u64>() {
                 return Err(StoreError::IndexOver { keys: count, most: ROOT_INDEXES_MOST.widen_to::<u64>() });
@@ -6395,7 +6396,7 @@ impl<A: Allocator + Clone> Plain<A> {
             }
             merged_added.sort_unstable();
             merged_added.dedup();
-            let bytes = sorted_keys(&merged_indexes);
+            let bytes = sorted_keys(&merged_indexes, alloc);
             merged_indexes.free();
             let count = (bytes.len() / 32).widen_to::<u64>();
             let most = ROOT_INDEXES_MOST.widen_to::<u64>();
@@ -7792,7 +7793,7 @@ impl<A: Allocator + Clone> Plain<A> {
             blaze_own::swap_linear(&mut self.held, &mut self.sealed);
             let mut nexts = CapVec::with_capacity(self.cfg.writes.len());
             let mut skipped = CapVec::new();
-            if let Err(why) = self.lay_out_plan_par(sink, batches, records, par, &mut nexts, &mut skipped) {
+            if let Err(why) = self.lay_out_plan_par(sink, batches, records, par, &mut nexts, &mut skipped, alloc) {
                 self.sealed_back();
                 return Err(why);
             }
@@ -8215,6 +8216,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     Some((entry, resolve_record(src, sealed_batches, batches, records)?))
                 },
                 par,
+                alloc,
             );
             let most = self.tiers().segment_most();
             let no_split = self.plant() == Plant::CommitNoSplit;
@@ -9350,7 +9352,7 @@ impl<A: Allocator + Clone> Plain<A> {
         let mut stats = Sliced { merged: true, ..Sliced::default() };
         let storage = Erased::new(self.alloc.clone());
         let (out, ids) = { let alloc = storage.handle();
-            let candidates = self.plan_tiered();
+            let candidates = self.plan_tiered(alloc);
             if candidates.is_empty() {
                 return Ok(false);
             }
@@ -9388,13 +9390,13 @@ impl<A: Allocator + Clone> Plain<A> {
         let current = self.manifest.generation;
         // Merging never reads a published segment, nor one not here.
         if !self.over_budget() {
-            return (self.plan_tiered(), false);
+            return (self.plan_tiered(alloc), false);
         }
         // Pruning reads published segments too (it lets go of this machine's copy, rewriting
         // nothing). One namespace a slice: no segment mixes two.
         let eligible = |it: &&Segment| it.local && !self.dropped.contains(&it.id) && current.saturating_sub(it.generation) >= WINDOW;
         let Some(first) = self.manifest.segments.iter().find(eligible) else {
-            return (self.plan_tiered(), false);
+            return (self.plan_tiered(alloc), false);
         };
         let mut out = CapVec::new();
         let mut bytes = 0u64;
@@ -10158,7 +10160,7 @@ impl<A: Allocator + Clone> Plain<A> {
     /// index bytes (`SWEEP_INDEX_BYTES`) with a floor of `SWEEP_SEGMENTS_MIN` sweepable segments
     /// so a single large live closed segment never blinds GC to sparse segments behind it.
     fn plan_reached(&mut self, now_ns: u64, over_or_evict: bool, alloc: blaze_own::Alloc<'_>) -> Result<(CapVec<Segment>, bool), StoreError> {
-        let merge = self.plan_tiered();
+        let merge = self.plan_tiered(alloc);
         self.ensure_reach(now_ns, false)?;
         let (owner, has_foreign_roots) = match self.reach_cache.as_ref() {
             Some(cache) => (cache.owner.share(), cache.has_foreign_roots),
@@ -10758,7 +10760,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 direct_holed.push(idx);
             }
         }
-        self.expand_holed_roots(&self.manifest.roots, &direct_holed)
+        self.expand_holed_roots(&self.manifest.roots, &direct_holed, alloc)
     }
 
     /// Expands `direct_holed` indices in `roots` to full fate groups (`fate_head`) so losing a
@@ -10855,7 +10857,7 @@ impl<A: Allocator + Clone> Plain<A> {
             if direct_holed.is_empty() {
                 return;
             }
-            let mut drop_names = self.expand_holed_roots(&m.roots, &direct_holed);
+            let mut drop_names = self.expand_holed_roots(&m.roots, &direct_holed, alloc);
             drop_names.sort_unstable();
             delta.retain_roots(m, |root| drop_names.binary_search(&root.name).is_err());
         }
@@ -11572,7 +11574,7 @@ impl<A: Allocator + Clone> Plain<A> {
         let mut orphans = self.alloc_vec();
         let scratch = Erased::new(&self.alloc);
         { let alloc = scratch.handle();
-            let known = self.known_files();
+            let known = self.known_files(alloc);
             for (name, meta) in &listed {
                 let leaf = name.as_str().rsplit('/').next().unwrap_or(name.as_str());
                 if let Some((pid, nonce, _)) = parse_staged_segment(leaf) {
@@ -11618,7 +11620,7 @@ impl<A: Allocator + Clone> Plain<A> {
         }
         let storage = Erased::new(self.alloc.clone());
         { let alloc = storage.handle();
-            self.plan_compact(CompactWork { orphans, now_ns }, effects);
+            self.plan_compact(CompactWork { orphans, now_ns }, effects, alloc);
         }
     }
 
@@ -11667,7 +11669,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 Ok(false) => {}
                 Err(why) => return self.stop(why),
             }
-            let (chosen, merged) = match self.plan_reached(now_ns, over_or_evict) {
+            let (chosen, merged) = match self.plan_reached(now_ns, over_or_evict, alloc) {
                 Ok(plan) => plan,
                 Err(why) => return self.stop(why),
             };
@@ -11686,7 +11688,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 }
             }
             if was_lost != self.dropped.len() {
-                self.plan_compact(work, effects);
+                self.plan_compact(work, effects, alloc);
                 return;
             }
         }
@@ -11700,14 +11702,14 @@ impl<A: Allocator + Clone> Plain<A> {
         let (candidates, prune, merged) = match self.cfg.liveness {
             Liveness::Everything => {
                 if foreign_roots {
-                    (self.plan_tiered(), false, true)
+                    (self.plan_tiered(alloc), false, true)
                 } else {
                     let (it, prune) = self.plan();
                     (it, prune, !prune)
                 }
             }
             Liveness::Reached => {
-                let (it, merged) = match self.plan_reached(now_ns, over_or_evict) {
+                let (it, merged) = match self.plan_reached(now_ns, over_or_evict, alloc) {
                     Ok(plan) => plan,
                     Err(why) => return self.stop(why),
                 };
@@ -11786,7 +11788,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     return;
                 }
                 Ok(false) if was_lost != self.dropped.len() || (unknown && candidates.iter().any(|seg| self.extent_stream(seg))) => {
-                    self.plan_compact(work, effects);
+                    self.plan_compact(work, effects, alloc);
                     return;
                 }
                 Ok(false) => {}
@@ -13805,7 +13807,7 @@ impl<A: Allocator + Clone> Plain<A> {
         if refused || flip.aborted {
             let storage = Erased::new(&flip.files.alloc);
             { let alloc = storage.handle();
-                flip.change.discard_staged(&mut flip.files.unused_staged);
+                flip.change.discard_staged(&mut flip.files.unused_staged, alloc);
                 flip.files.installing.reverse();
                 while let Some((from, _)) = flip.files.installing.pop() {
                     flip.files.unused_staged.push(from);
@@ -14336,7 +14338,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         return self.commit_refused(CommitScope::All, StoreError::RootGone { generation: self.manifest.generation, key: ck.0 }, roots, segs, effects);
                     }
                 }
-                let bytes = sorted_keys(&merged);
+                let bytes = sorted_keys(&merged, alloc);
                 merged.free();
                 let count = (bytes.len() / 32).widen_to::<u64>();
                 let most = ROOT_INDEXES_MOST.widen_to::<u64>();
@@ -14928,7 +14930,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         { let alloc = storage.handle();
                             let (next, _) = match self.cfg.liveness {
                                 Liveness::Everything => self.plan(),
-                                Liveness::Reached => match self.plan_reached(self.now_ns, over) {
+                                Liveness::Reached => match self.plan_reached(self.now_ns, over, alloc) {
                                     Ok(plan) => plan,
                                     Err(why) => return self.stop(why),
                                 },
@@ -14946,7 +14948,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 if let Some(work) = self.planning_compact.take() {
                     let storage = Erased::new(self.alloc.clone());
                     { let alloc = storage.handle();
-                        self.plan_compact(work, effects);
+                        self.plan_compact(work, effects, alloc);
                     }
                     return;
                 }
@@ -15375,7 +15377,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 self.listed.clear();
                 let scratch = Erased::new(self.alloc.clone());
                 { let alloc = scratch.handle();
-                    let known = self.known_files();
+                    let known = self.known_files(alloc);
                     for (name, meta) in listed {
                         let leaf = name.as_str().rsplit('/').next().unwrap_or(name.as_str());
                         let Some((id, log)) = parse_leaf(leaf) else { continue };
@@ -16097,15 +16099,15 @@ impl<A: Allocator + Clone> Plain<A> {
                 }
             }
             if let Phase::OrderingStaged { change, .. } = &mut self.phase {
-                change.discard_staged(&mut unused);
+                change.discard_staged(&mut unused, alloc);
             }
             if let Some(mut change) = self.retry_commit.take() {
-                change.discard_staged(&mut unused);
+                change.discard_staged(&mut unused, alloc);
             }
             unused.extend_from_iter(self.folding.take().and_then(|slice| slice.staged));
             let active = if let Phase::Flipping(flip) = &mut self.phase { Some(flip) } else { None };
             for flip in active.into_iter().chain(self.flip_parked.as_mut()) {
-                flip.change.discard_staged(&mut unused);
+                flip.change.discard_staged(&mut unused, alloc);
                 while let Some(file) = flip.files.unused_staged.pop() {
                     unused.push(file);
                 }

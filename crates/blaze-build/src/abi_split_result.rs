@@ -141,7 +141,7 @@ fn hot_field<A: Allocator + Copy>(
             return Ok(false);
         }
         let mut children = crate::guarded::scratch(CapVec::new(), cx.scratch);
-        ({ let alloc = cx.scratch; layouts.field_types(ty, cx, &mut children) }).map_err(crate::shims::layout_error)?;
+        ({ let alloc = cx.scratch; layouts.field_types(ty, cx, &mut children, alloc) }).map_err(crate::shims::layout_error)?;
         if children.len() != idx(len) {
             return Ok(false);
         }
@@ -211,7 +211,7 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
         let malformed = || BuildError::Malformed { what: "invalid split enum layout" };
         let tag_offset = i32::try_from(tag_offset).map_err(|_| malformed())?;
         let mut types = crate::guarded::scratch(CapVec::new(), cx.scratch);
-        ({ let alloc = cx.scratch; layouts.field_types(result, cx, &mut types) }).map_err(crate::shims::layout_error)?;
+        ({ let alloc = cx.scratch; layouts.field_types(result, cx, &mut types, alloc) }).map_err(crate::shims::layout_error)?;
         let owner = layouts.alloc();
         let erased = blaze_own::Erased::new(&owner);
         let arena = erased.handle();
@@ -695,7 +695,7 @@ fn extend_types<P: Allocator>(
     let types = air_column_start(view.tys.len(), 4)?;
     let operation = CalleeId(air_column_start(view.callees.len(), 1)?);
     for &word in view.tys.list_words() {
-        tys.push_list(&[AirTy(word)]);
+        tys.push_list(&[AirTy(word)], alloc);
     }
     for i in 0..types {
         let ty = view.tys.get(AirTy(i)).ok_or_else(malformed)?;
@@ -731,7 +731,7 @@ pub(crate) fn lower<R, P: Allocator>(
     let original_places = air_column_start(view.places.len(), if call { 5 } else { 3 })?;
     let original_operands = air_column_start(view.operands.len(), 2)?;
     let mut tys = crate::guarded::guard(PortableTys::new(), scratch);
-    let transport = { let alloc = scratch; extend_types(view, &mut tys.0, plan, boundary) }?;
+    let transport = { let alloc = scratch; extend_types(view, &mut tys.0, plan, boundary, alloc) }?;
     let Transport { pointer, wire, operation, .. } = transport;
     let mut locals = crate::guarded::scratch(CapVec::new(), scratch);
     let mut places = crate::guarded::scratch(CapVec::new(), scratch);
@@ -1316,7 +1316,7 @@ mod tests {
             let byte = tys.push(PortableTy::U8);
             let hot = if zst { tys.push(PortableTy::Unit) } else { byte };
             let large = tys.push(PortableTy::Array(byte, 400));
-            let args = tys.push_list(&[hot, large]);
+            let args = tys.push_list(&[hot, large], alloc);
             let result = tys.push(PortableTy::Adt { item: ItemId(0), args });
             let mut ground_types = blaze_own::Vec::new_in(alloc);
             let byte = g.n(BYTE);

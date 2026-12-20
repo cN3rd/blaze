@@ -865,7 +865,7 @@ pub fn synthesize_klatt(
     opts: SynthOpts,
     alloc: Alloc<'_>,
 ) -> Result<AudioTrack, TtsError> {
-    synthesize_frames(plan.frames(), opts)
+    synthesize_frames(plan.frames(), opts, alloc)
 }
 
 /// Synthesizes an arbitrary slice of `10 ms` [`ProsodyFrame`]s into `24,000 Hz` mono `f32` audio.
@@ -1053,5 +1053,5 @@ pub fn synthesize_sustained_phoneme(
             tone: crate::frontend::BoundaryTone::Continuation,
         }).map_err(|e| TtsError::Allocation(e.why))?;
     }
-    synthesize_frames(frames.as_slice(), opts)
+    synthesize_frames(frames.as_slice(), opts, alloc)
 }

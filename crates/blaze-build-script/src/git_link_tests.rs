@@ -150,7 +150,7 @@ impl GitFiles for NoLinks<'_, '_> {
         self.0.read(rel, into)
     }
     fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
-        self.0.read_range(rel, at, len, into)
+        self.0.read_range(rel, at, len, into, alloc)
     }
     fn stat(&mut self, rel: &str) -> Option<FileStat> {
         self.0.stat(rel)
@@ -164,7 +164,7 @@ impl GitFiles for NoLinks<'_, '_> {
 }
 
 fn porcelain(files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<std::string::String, Refused> {
-    let text = { status(".git", ".git", "", false, false, TREE, files) }?;
+    let text = { status(".git", ".git", "", false, false, TREE, files, alloc) }?;
     Ok(text.0.as_str().to_owned())
 }
 

@@ -268,7 +268,7 @@ impl<A: Allocator + Clone> Clone for AutoPlan<A> {
         { let alloc = storage;
             ops.reserve_exact(self.ops.len());
             for item in self.ops.as_slice() {
-                ops.push(item.clone_in());
+                ops.push(item.clone_in(alloc));
             }
         };
         Self {
@@ -542,14 +542,14 @@ impl<A: Allocator + Clone> Clone for SchemaDiffReport<A> {
         { let alloc = storage;
             auto_ops.reserve_exact(self.auto_ops.len());
             for item in self.auto_ops.as_slice() {
-                auto_ops.push(item.clone_in());
+                auto_ops.push(item.clone_in(alloc));
             }
         };
         let mut breaking = plan_items(storage);
         { let alloc = storage;
             breaking.reserve_exact(self.breaking.len());
             for item in self.breaking.as_slice() {
-                breaking.push(item.clone_in());
+                breaking.push(item.clone_in(alloc));
             }
         };
         Self {
@@ -616,7 +616,7 @@ impl<A: Allocator + Clone> Clone for MigrationPromptSpec<A> {
         { let alloc = storage;
             breaking.reserve_exact(self.breaking.len());
             for item in self.breaking.as_slice() {
-                breaking.push(item.clone_in());
+                breaking.push(item.clone_in(alloc));
             }
         };
         Self {
@@ -1242,7 +1242,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
         let mut prompt_deltas = plan_items(storage);
         ({ let alloc = storage; prompt_deltas.try_reserve_exact(breaking.len()) })?;
         for delta in breaking.as_slice() {
-            let copy = { let alloc = storage; delta.clone_in() };
+            let copy = { let alloc = storage; delta.clone_in(alloc) };
             push_item(storage, &mut prompt_deltas, copy)?;
         }
         let prompt_spec = MigrationPromptSpec {

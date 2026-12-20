@@ -1535,10 +1535,10 @@ fn collect_subterms(env: &KernelEnv<'_>, e: ExprId, out: &mut Vec<ExprId>, depth
     }
     match env.expr(e) {
         Expr::App(f, a) => {
-            collect_subterms(env, f, out, depth + 1);
-            collect_subterms(env, a, out, depth + 1);
+            collect_subterms(env, f, out, depth + 1, alloc);
+            collect_subterms(env, a, out, depth + 1, alloc);
         }
-        Expr::Proj { expr, .. } => collect_subterms(env, expr, out, depth + 1),
+        Expr::Proj { expr, .. } => collect_subterms(env, expr, out, depth + 1, alloc),
         Expr::BVar(_) | Expr::FVar { .. } | Expr::Sort(_) | Expr::Const { .. }
         | Expr::Lam { .. } | Expr::ForallE { .. } | Expr::LetE { .. } | Expr::Lit(_) => {}
     }
@@ -2331,22 +2331,22 @@ fn try_equational_rewrite<'a>(
     let mut lhs_subs = guard(Vec::new(), env.alloc());
     let g_lhs_w = env.whnf(g_lhs).unwrap_or(g_lhs);
     { let alloc = env.alloc();
-        collect_subterms(env, g_lhs, lhs_subs.get_mut(), 0);
+        collect_subterms(env, g_lhs, lhs_subs.get_mut(), 0, alloc);
     }
     if g_lhs != g_lhs_w {
         { let alloc = env.alloc();
-            collect_subterms(env, g_lhs_w, lhs_subs.get_mut(), 0);
+            collect_subterms(env, g_lhs_w, lhs_subs.get_mut(), 0, alloc);
         }
     }
 
     let mut rhs_subs = guard(Vec::new(), env.alloc());
     let g_rhs_w = env.whnf(g_rhs).unwrap_or(g_rhs);
     { let alloc = env.alloc();
-        collect_subterms(env, g_rhs, rhs_subs.get_mut(), 0);
+        collect_subterms(env, g_rhs, rhs_subs.get_mut(), 0, alloc);
     }
     if g_rhs != g_rhs_w {
         { let alloc = env.alloc();
-            collect_subterms(env, g_rhs_w, rhs_subs.get_mut(), 0);
+            collect_subterms(env, g_rhs_w, rhs_subs.get_mut(), 0, alloc);
         }
     }
 
@@ -2950,7 +2950,7 @@ fn try_cases_and_induction<'a>(
 fn score_nat_induction_var(env: &KernelEnv<'_>, goal: ExprId, fv_id: u32) -> u32 {
     let mut subs = guard(Vec::new(), env.alloc());
     { let alloc = env.alloc();
-        collect_subterms(env, goal, subs.get_mut(), 0);
+        collect_subterms(env, goal, subs.get_mut(), 0, alloc);
     }
     let mut last_arg_hits = 0u32;
     let mut first_arg_hits = 0u32;

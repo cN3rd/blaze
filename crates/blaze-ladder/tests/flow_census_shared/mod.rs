@@ -372,16 +372,16 @@ impl Tally {
                 match (&types.refused, types.diagnostics.first(), types.gaps.first()) {
                     (Some(r), _, _) => {
                         x.push_str(": ");
-                        clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x);
+                        clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x, alloc);
                     }
                     (None, Some(d), _) => {
                         format_into!(&mut x, " at {}..{}: {} `", d.start, d.end, d.code);
-                        snippet(e.text, d.start, d.end, &mut x);
+                        snippet(e.text, d.start, d.end, &mut x, alloc);
                         x.push('`');
                     }
                     (None, None, Some(g)) => {
                         x.push_str(": ");
-                        clipped(format_covariant(alloc, format_args!("{g:?}")).as_str(), DETAIL, &mut x);
+                        clipped(format_covariant(alloc, format_args!("{g:?}")).as_str(), DETAIL, &mut x, alloc);
                     }
                     (None, None, None) => {}
                 }
@@ -393,12 +393,12 @@ impl Tally {
         self.borrows_ns += borrows_part;
         self.slowest.push((took, borrows_part, at));
         match &borrows.refused {
-            Some(r) => self.refused.file(form_name(r), || {
+            Some(r) => self.refused.file(form_name(r, alloc), || {
                 let mut x = e.path.clone();
                 match r.range() {
                     Some((s, end)) => {
                         format_into!(&mut x, " at {s}..{end}: `");
-                        snippet(e.text, s, end, &mut x);
+                        snippet(e.text, s, end, &mut x, alloc);
                         x.push('`');
                     }
                     None => x.push_str(" at -"),
@@ -407,7 +407,7 @@ impl Tally {
                     format_into!(&mut x, " in the closure or async block at {s}..{end}");
                 }
                 x.push_str("; ");
-                clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x);
+                clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x, alloc);
                 x
             }),
             None => {
@@ -423,7 +423,7 @@ impl Tally {
         for d in borrows.findings.iter() {
             *self.kinds.entry(d.code).or_insert(0) += 1;
             let mut x = format_covariant(alloc, format_args!("{}: {} {}..{} `", e.path, d.code, d.start, d.end));
-            snippet(e.text, d.start, d.end, &mut x);
+            snippet(e.text, d.start, d.end, &mut x, alloc);
             format_into!(&mut x, "`: {}", d.text);
             self.findings.push(x);
         }

@@ -352,12 +352,12 @@ fn emit_tenant_access(
 ) -> usize {
     match mode {
         SpectreMitigationMode::Uxtw4GiB => match access {
-            TenantAccess::Load(rt) => emit_uxtw_load(code, rt, idx_reg),
-            TenantAccess::Store(rt) => emit_uxtw_store(code, rt, idx_reg),
+            TenantAccess::Load(rt) => emit_uxtw_load(code, rt, idx_reg, alloc),
+            TenantAccess::Store(rt) => emit_uxtw_store(code, rt, idx_reg, alloc),
         },
         SpectreMitigationMode::AndMaskPht => match access {
-            TenantAccess::Load(rt) => emit_and_mask_pht_load(code, rt, masked_reg, idx_reg),
-            TenantAccess::Store(rt) => emit_and_mask_pht_store(code, rt, masked_reg, idx_reg),
+            TenantAccess::Load(rt) => emit_and_mask_pht_load(code, rt, masked_reg, idx_reg, alloc),
+            TenantAccess::Store(rt) => emit_and_mask_pht_store(code, rt, masked_reg, idx_reg, alloc),
         },
         SpectreMitigationMode::CselSlh => {
             // `CselSlh` clamps the index in place in `masked_reg` and ignores `idx_reg`.
@@ -390,7 +390,7 @@ pub fn emit_tenant_load(
     oob_trap_rel_words: i32,
     alloc: Alloc<'_>,
 ) -> usize {
-    emit_tenant_access(code, mode, TenantAccess::Load(rt), masked_reg, idx_reg, oob_trap_rel_words)
+    emit_tenant_access(code, mode, TenantAccess::Load(rt), masked_reg, idx_reg, oob_trap_rel_words, alloc)
 }
 
 /// Emits a hardened 64-bit tenant slice store under `mode`.
@@ -407,7 +407,7 @@ pub fn emit_tenant_store(
     oob_trap_rel_words: i32,
     alloc: Alloc<'_>,
 ) -> usize {
-    emit_tenant_access(code, mode, TenantAccess::Store(rt), masked_reg, idx_reg, oob_trap_rel_words)
+    emit_tenant_access(code, mode, TenantAccess::Store(rt), masked_reg, idx_reg, oob_trap_rel_words, alloc)
 }
 
 #[cfg(test)]

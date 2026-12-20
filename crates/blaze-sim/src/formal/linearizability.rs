@@ -471,7 +471,7 @@ pub fn check_linearizability<S: SequentialSpec>(
     config: LinearizabilityConfig,
     alloc: Alloc<'_>,
 ) -> Result<LinearizabilityOutcome, HistoryError> {
-    let (ops_raw, completed) = parse_history(history)?;
+    let (ops_raw, completed) = parse_history(history, alloc)?;
     let ops = LinearGuard::new(
         ops_raw,
         move |v: CompactVec<OpRecord<S::Arg, S::Ret>>| v.drop_with(alloc),
@@ -491,6 +491,7 @@ pub fn check_linearizability<S: SequentialSpec>(
         completed,
         config.max_steps,
         config.max_visited,
+        alloc,
     )? {
         SolveResult::Found { order, steps } => {
             Ok(LinearizabilityOutcome::Linearizable(LinearizableProof { order, steps }))
@@ -516,6 +517,7 @@ pub fn check_linearizability<S: SequentialSpec>(
                                 completed,
                                 config.minimize_steps_per_probe,
                                 config.max_visited,
+                                alloc,
                             )? {
                                 SolveResult::Unsat { steps } => (steps, true),
                                 SolveResult::Found { order, steps } => {
@@ -569,7 +571,7 @@ pub fn verify_linearization_proof<S: SequentialSpec>(
     alloc: Alloc<'_>,
 ) -> Result<(), ProofCheckError> {
     let (ops_raw, completed) =
-        parse_history(history).map_err(ProofCheckError::InvalidHistory)?;
+        parse_history(history, alloc).map_err(ProofCheckError::InvalidHistory)?;
     let ops = LinearGuard::new(
         ops_raw,
         move |v: CompactVec<OpRecord<S::Arg, S::Ret>>| v.drop_with(alloc),

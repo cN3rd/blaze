@@ -64,7 +64,7 @@ fn rows_round_trip_and_another_certificate_yields_symbols_only() {
     let alloc = erased.handle();
     let model = rows(300);
     let mut bytes = { Scratch::new() };
-    ({ encode_lines(&TODAY, ENTRY, &model, &mut bytes) }).expect("300 rows fit");
+    ({ encode_lines(&TODAY, ENTRY, &model, &mut bytes, alloc) }).expect("300 rows fit");
     assert_eq!(bytes.len(), HEAD + 300 * ROW);
     let view = read(bytes.as_slice(), alloc).expect("a list reads");
     let back: std::vec::Vec<Row> = view.iter().collect();
@@ -80,7 +80,7 @@ fn rows_round_trip_and_another_certificate_yields_symbols_only() {
         Held::Other(_) => panic!("today's certificate read as another"),
     };
     assert_eq!(entry, ENTRY, "the entry line read is not the one written");
-    ({ encode_lines(&TODAY, entry, &back, &mut again) }).expect("again");
+    ({ encode_lines(&TODAY, entry, &back, &mut again, alloc) }).expect("again");
     assert_eq!(again.as_slice(), bytes.as_slice(), "a rewrite of the rows read is other bytes");
     match view.under(&OTHER) {
         Held::Other(symbols) => {
@@ -112,7 +112,7 @@ fn the_cap_refuses_row_8193_by_name() {
     let mut over = rows(limit);
     over.push(past);
     let mut bytes = { Scratch::new() };
-    let refused = { encode_lines(&TODAY, ENTRY, &over, &mut bytes) };
+    let refused = { encode_lines(&TODAY, ENTRY, &over, &mut bytes, alloc) };
     assert_eq!(refused, Err(CapError::Full { symbol: past.symbol }));
     assert!(bytes.is_empty(), "a refused encode wrote bytes");
     ({ kept.encode(&TODAY, ENTRY, &mut bytes) }).expect("the cap itself fits");
@@ -133,7 +133,7 @@ fn truncated_or_oversized_input_is_a_typed_error() {
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut bytes = { Scratch::new() };
-    ({ encode_lines(&TODAY, ENTRY, &rows(3), &mut bytes) }).expect("3 rows");
+    ({ encode_lines(&TODAY, ENTRY, &rows(3), &mut bytes, alloc) }).expect("3 rows");
     let whole = bytes.as_slice();
     for cut in 0..whole.len() {
         match read(&whole[..cut], alloc) {
@@ -176,13 +176,13 @@ fn truncated_or_oversized_input_is_a_typed_error() {
     assert_eq!(read(&stray, alloc).map(|_| ()), Err(ReadError::Personality { found: 0 }), "no routine with a symbol that is not zero was read");
     let none = StartHead { personality: None, ..ENTRY };
     let mut unnamed = { Scratch::new() };
-    ({ encode_lines(&TODAY, none, &rows(1), &mut unnamed) }).expect("1 row");
+    ({ encode_lines(&TODAY, none, &rows(1), &mut unnamed, alloc) }).expect("1 row");
     match read(unnamed.as_slice(), alloc).expect("a list naming no routine").under(&TODAY) {
         Held::Today(today) => assert_eq!(today.head(), none, "a head naming no routine read back as another"),
         Held::Other(_) => panic!("today's certificate read as another"),
     }
     let mut twice = { Scratch::new() };
-    ({ encode_lines(&TODAY, ENTRY, &[row(1), row(2), row(1)], &mut twice) }).expect("the encoder does not dedup");
+    ({ encode_lines(&TODAY, ENTRY, &[row(1), row(2), row(1)], &mut twice, alloc) }).expect("the encoder does not dedup");
     assert_eq!(read(twice.as_slice(), alloc).map(|_| ()), Err(ReadError::Twice { symbol: row(1).symbol }));
     std::println!("start list: every truncation and overlong input refused by kind");
 }
@@ -212,7 +212,7 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     changed.producer = Producers::for_tests(b"another builder").get();
     assert_ne!(name, ListName::for_launch(root, &TODAY, &changed));
     let mut first = { Scratch::new() };
-    ({ encode_lines(&TODAY, ENTRY, &rows(5), &mut first) }).expect("5 rows");
+    ({ encode_lines(&TODAY, ENTRY, &rows(5), &mut first, alloc) }).expect("5 rows");
     let cx = test_cx();
     let lent = process(Sim::new(1, Faults::default()), 1);
     assert_eq!(held(&lent, &name).expect("a read"), None, "a list before any was written");
@@ -225,7 +225,7 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     assert_eq!(write(&lent, &name, Some(kept), first.as_slice()).expect("a write"), Wrote::Nothing);
     assert_eq!((lent.counts().puts, lent.uncommitted_bytes()), (puts, 0), "an equal list wrote");
     let mut second = { Scratch::new() };
-    ({ encode_lines(&OTHER, ENTRY, &rows(2), &mut second) }).expect("2 rows");
+    ({ encode_lines(&OTHER, ENTRY, &rows(2), &mut second, alloc) }).expect("2 rows");
     assert_eq!(held(&lent, &other).expect("a read"), None, "B inherited A's descriptor");
     assert_eq!(write(&lent, &other, None, second.as_slice()).expect("a write"), Wrote::Written);
     after_answer(&cx, &lent, 0).expect("the commit after the answer");

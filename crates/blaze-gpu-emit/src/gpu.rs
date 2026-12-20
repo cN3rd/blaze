@@ -1780,7 +1780,7 @@ impl AirGpuModule {
         param_specs: &[(AirGpuTy, Uniformity, EffectMask)],
         alloc: Alloc<'_>,
     ) -> RegionId {
-        if self.regions.try_reserve(1).is_err() || !self.reserve_ports(param_specs.len()) {
+        if self.regions.try_reserve(1).is_err() || !self.reserve_ports(param_specs.len(), alloc) {
             return RegionId(u32::MAX);
         }
         let rid = RegionId(usize_to_u32_sat(self.regions.len()));
@@ -1805,8 +1805,8 @@ impl AirGpuModule {
         results: &[ValId],
         alloc: Alloc<'_>,
     ) {
-        let node_range = self.push_node_list(nodes);
-        let res_range = self.push_val_list(results);
+        let node_range = self.push_node_list(nodes, alloc);
+        let res_range = self.push_val_list(results, alloc);
         if let Some(slot) = self.regions.column_mut::<2>().get_mut(region.index()) {
             *slot = node_range;
         }
@@ -1825,7 +1825,7 @@ impl AirGpuModule {
         out_specs: &[(AirGpuTy, Uniformity, EffectMask)],
         alloc: Alloc<'_>,
     ) -> NodeId {
-        if self.nodes.try_reserve(1).is_err() || !self.reserve_ports(out_specs.len()) {
+        if self.nodes.try_reserve(1).is_err() || !self.reserve_ports(out_specs.len(), alloc) {
             return NodeId(u32::MAX);
         }
         let nid = NodeId(usize_to_u32_sat(self.nodes.len()));
@@ -1876,7 +1876,7 @@ impl AirGpuModule {
         proc_kind: ProcKind,
         alloc: Alloc<'_>,
     ) -> Result<EventId, AllocFailure> {
-        self.events.push_signal(producer_node, proc_kind)
+        self.events.push_signal(producer_node, proc_kind, alloc)
     }
 
     /// Records a linear async wait on [`Self::events`] making `consumer_node` await `event`.
@@ -1888,7 +1888,7 @@ impl AirGpuModule {
         proc_kind: ProcKind,
         alloc: Alloc<'_>,
     ) -> Result<(), AllocFailure> {
-        self.events.push_wait(event, consumer_node, proc_kind)
+        self.events.push_wait(event, consumer_node, proc_kind, alloc)
     }
 
     /// Recorded asynchronous signal and wait operations, in insertion order.

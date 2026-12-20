@@ -669,7 +669,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
         let n = self.root_len(root)?;
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            let mut cache = filled_table(n, None::<f64>)?;
+            let mut cache = filled_table(n, None::<f64>, alloc)?;
             let get_v = |cache: &[Option<f64>], e: ExprId| -> f64 {
                 cache.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(f64::NAN)
             };
@@ -785,7 +785,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
         let n = self.root_len(root)?;
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            let mut cache = filled_table(n, None::<ExprId>)?;
+            let mut cache = filled_table(n, None::<ExprId>, alloc)?;
             let get_s = |cache: &[Option<ExprId>], e: ExprId| -> ExprId {
                 cache.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(e)
             };

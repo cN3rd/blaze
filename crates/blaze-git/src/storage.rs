@@ -201,7 +201,7 @@ pub trait ObjectStore<'a> {
     fn object_size(&self, oid: &Oid, alloc: Alloc<'a>) -> Result<Option<u64>, GitError> {
         {
             let mut bytes = Scratch::new();
-            Ok(read_verified(self, oid, &mut bytes)?.map(|_| crate::offset(bytes.len())))
+            Ok(read_verified(self, oid, &mut bytes, alloc)?.map(|_| crate::offset(bytes.len())))
         }
     }
 
@@ -220,7 +220,7 @@ pub(crate) fn read_verified<'a, S: ObjectStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<Option<ObjectKind>, GitError> {
     out.clear();
-    match store.read_object_into(oid, out) {
+    match store.read_object_into(oid, out, alloc) {
         Ok(Some(kind)) if oid_of(kind, out) == *oid => Ok(Some(kind)),
         Ok(Some(_)) => {
             out.clear();
@@ -538,7 +538,7 @@ pub fn peel_tag<'a, S: ObjectStore<'a> + ?Sized>(
         let mut cur = oid;
         let mut expected = None;
         for depth in 0..=max_depth {
-            let Some(kind) = read_verified(store, &cur, &mut buf)? else {
+            let Some(kind) = read_verified(store, &cur, &mut buf, alloc)? else {
                 if expected.is_some() {
                     return Err(GitError {
                         file: GitFile::TagObject(oid), at: 0, kind: ErrorKind::ObjectMissing(cur),
@@ -745,7 +745,7 @@ impl<'a> RefStore<'a> for MemStore<'a> {
         atomic: bool,
         alloc: Alloc<'a>,
     ) -> Result<Scratch<'a, RefUpdateStatus>, GitError> {
-        { self.update_refs(updates, atomic) }
+        { self.update_refs(updates, atomic, alloc) }
     }
 }
 

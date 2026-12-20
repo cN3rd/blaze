@@ -464,7 +464,7 @@ impl<'a> Units<'a> {
                 }
                 let tokens = ZirTokens::new(view, at, plan.base)?;
                 let mut done = {
-                    run_with_zir(rules, &unit, &mut pass_scratch, out, tokens)?
+                    run_with_zir(rules, &unit, &mut pass_scratch, out, tokens, alloc)?
                 };
                 crate::finish_scratch(rules, &unit, &variants, plan.base, out, &mut done)?;
                 done

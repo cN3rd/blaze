@@ -399,7 +399,7 @@ fn set_up<'e, 'w>(
                 sha256,
                 |_| Some(sha256),
             )
-            .map_err(|err| CTaskWhy::Setup { words: crate::work::held_str(({ err.format_message() }).as_str(), scratch) })?;
+            .map_err(|err| CTaskWhy::Setup { words: crate::work::held_str(({ err.format_message(alloc) }).as_str(), scratch) })?;
             let setting = blaze_proc_macro::native_setting::command_native_setting_for_pinned(
                 home,
                 &verified,
@@ -463,7 +463,7 @@ fn set_up<'e, 'w>(
                 sha256,
                 |_| Some(sha256),
             )
-            .map_err(|err| CTaskWhy::Setup { words: crate::work::held_str(({ err.format_message() }).as_str(), scratch) })?;
+            .map_err(|err| CTaskWhy::Setup { words: crate::work::held_str(({ err.format_message(alloc) }).as_str(), scratch) })?;
             let setting = blaze_proc_macro::native_setting::command_native_setting_for_pinned(
                 home,
                 &verified,
@@ -751,7 +751,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
         Place::Fetched { source, files } => PkgSource::Fetched { source, files },
         Place::Checkout | Place::CheckoutDep => {
             let (host_dir, rel_dir) = resolve_checkout_pkg_dir(c.checkout_root, list, r, scratch)?;
-            let walk = { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch)? };
+            let walk = { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch, alloc)? };
             PkgSource::Checkout { host_dir, rel_dir, walk }
         }
         Place::Toolchain => return Err(CTaskWhy::NotPinned { why: "a toolchain crate with C requests" }),
@@ -984,7 +984,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
         let mut body = Scratch::with_capacity(1 + encoded.len());
         body.push(ran.wire_byte());
         body.extend_from_slice(&encoded);
-        c_tasks_built::encode_built(&body, &mut encoded);
+        c_tasks_built::encode_built(&body, &mut encoded, alloc);
         (encoded, body)
     };
     store.put(&cx, Key(key), &encoded).map_err(|e| {
@@ -1197,7 +1197,7 @@ fn dep_tree<'d, 's, 'a>(
         Place::Fetched { files, .. } => Ok(DepTree { guest, digest: package_digest(list, at, files).0, source: DepSource::FetchedTree { r: at, files } }),
         Place::Checkout | Place::CheckoutDep => {
             let (host_dir, rel_dir) = resolve_checkout_pkg_dir(checkout_root, list, at, scratch)?;
-            let walk = { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch)? };
+            let walk = { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch, alloc)? };
             let laid_guest = if rel_dir.is_empty() { guest } else { kept(scratch, format_args!("{guest}/{rel_dir}")) };
             let digest = walk.digest.0;
             Ok(DepTree { guest: laid_guest, digest, source: DepSource::CheckoutTree { host_dir, walk } })
@@ -1715,7 +1715,7 @@ fn lay_checkout_snapshot<'s>(work: &str, pkg_dir: &str, walk: &CheckoutWalk<'_>,
             Err(error) => return Err(lay(format_args!("{part_str}: {error}"))),
         }
         std::fs::create_dir_all(part_str).map_err(|e| lay(format_args!("{part_str}: {e}")))?;
-        let populated = { populate_checkout_part(pkg_dir, part_str, walk, scratch) };
+        let populated = { populate_checkout_part(pkg_dir, part_str, walk, scratch, alloc) };
         if let Err(err) = populated {
             let _ = std::fs::remove_dir_all(part_str);
             return Err(err);
@@ -1954,8 +1954,8 @@ mod checkout_tests {
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        let walk_a = { walk_checkout_pkg(tree_a.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_a") };
-        let walk_b = { walk_checkout_pkg(tree_b.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_b") };
+        let walk_a = { walk_checkout_pkg(tree_a.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_a") };
+        let walk_b = { walk_checkout_pkg(tree_b.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_b") };
 
         assert_eq!(walk_a.digest, walk_b.digest, "equal trees must hash to the same digest regardless of target/.git noise");
         let paths_a: std::vec::Vec<&str> = walk_a.files.iter().map(|s| s.as_str()).collect();
@@ -1963,12 +1963,12 @@ mod checkout_tests {
 
         // Editing one file must move the digest.
         tree_b.write("src/helpers.c", b"int helper(void) { return 43; }\n");
-        let walk_edited = { walk_checkout_pkg(tree_b.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk edited tree_b") };
+        let walk_edited = { walk_checkout_pkg(tree_b.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk edited tree_b") };
         assert_ne!(walk_edited.digest, walk_a.digest, "editing a source file must change the digest");
 
         // Adding a new file must move the digest.
         tree_a.write("include/extra.h", b"#define EXTRA 1\n");
-        let walk_added = { walk_checkout_pkg(tree_a.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_a with extra file") };
+        let walk_added = { walk_checkout_pkg(tree_a.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_a with extra file") };
         assert_ne!(walk_added.digest, walk_a.digest, "adding a file must change the digest");
     }
 
@@ -1984,7 +1984,7 @@ mod checkout_tests {
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        let walk = { walk_checkout_pkg(src.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk src") };
+        let walk = { walk_checkout_pkg(src.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk src") };
         let hex_bytes = crate::fetch::key_hex(&walk.digest);
         let hex = core::str::from_utf8(&hex_bytes).expect("hex utf8");
 
@@ -2062,7 +2062,7 @@ mod checkout_tests {
             pkg_escape.write("Cargo.toml", b"[package]\n");
             symlink(outside.path().join("secret.txt"), pkg_escape.path().join("escape.h")).expect("create escaping symlink");
             let err = {
-                walk_checkout_pkg(pkg_escape.path_str(), CheckoutLimits::DEFAULT, &scratch)
+                walk_checkout_pkg(pkg_escape.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc)
                     .err()
                     .expect("escaping symlink must be refused")
             };
@@ -2072,7 +2072,7 @@ mod checkout_tests {
             let pkg_broken = TempDir::new("symlink-broken");
             pkg_broken.write("Cargo.toml", b"[package]\n");
             symlink(pkg_broken.path().join("does-not-exist.h"), pkg_broken.path().join("broken.h")).expect("create broken symlink");
-            let broken = { walk_checkout_pkg(pkg_broken.path_str(), CheckoutLimits::DEFAULT, &scratch) };
+            let broken = { walk_checkout_pkg(pkg_broken.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc) };
             assert!(broken.is_err(), "broken symlink must be refused");
 
             // 3. Symlink directory cycle must be refused.
@@ -2080,7 +2080,7 @@ mod checkout_tests {
             pkg_cycle.write("sub/file.c", b"int x;\n");
             symlink(pkg_cycle.path(), pkg_cycle.path().join("sub/loop")).expect("create directory cycle symlink");
             let err = {
-                walk_checkout_pkg(pkg_cycle.path_str(), CheckoutLimits::DEFAULT, &scratch)
+                walk_checkout_pkg(pkg_cycle.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc)
                     .err()
                     .expect("symlink directory cycle must be refused")
             };
@@ -2092,7 +2092,7 @@ mod checkout_tests {
             std::fs::create_dir_all(pkg_ok.path().join("src")).expect("create src dir");
             symlink("../include/real.h", pkg_ok.path().join("src/alias.h")).expect("create internal symlink");
             let walk = {
-                walk_checkout_pkg(pkg_ok.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("internal symlink accepted")
+                walk_checkout_pkg(pkg_ok.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("internal symlink accepted")
             };
             let work = TempDir::new("symlink-internal-work");
             let laid = lay_checkout_snapshot(work.path_str(), pkg_ok.path_str(), &walk, alloc, &scratch).expect("lay internal symlink snapshot");
@@ -2110,7 +2110,7 @@ mod checkout_tests {
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        let walk = |limits| { walk_checkout_pkg(tree.path_str(), limits, &scratch) };
+        let walk = |limits| { walk_checkout_pkg(tree.path_str(), limits, &scratch, alloc) };
 
         // Exceeds max_files.
         let tight_files = CheckoutLimits { max_files: 2, ..CheckoutLimits::DEFAULT };

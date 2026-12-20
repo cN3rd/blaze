@@ -1154,7 +1154,7 @@ pub(crate) fn facts_with_inits<A: Allocator + Copy>(
                         block_trans.copy_row_into(blk, &mut trans[b * words..(b + 1) * words]);
                     }
                     let (solved, stats) = { let alloc = cap;
-                        solve_gen_kill_squaring(nb, &cfg_edges, &generated, &trans, words)
+                        solve_gen_kill_squaring(nb, &cfg_edges, &generated, &trans, words, alloc)
                     }?;
                     let solved = { let alloc = cap; guarded(solved) };
                     liveness_squaring_steps = stats.squaring_steps;
@@ -1739,7 +1739,7 @@ pub(crate) fn facts_with_inits<A: Allocator + Copy>(
                     reached[b].then_some((s, b))
                 }));
                 let (solved, stats) = { let alloc = cap;
-                    solve_gen_kill_squaring(nb, &dependencies, &generated, &trans, words)
+                    solve_gen_kill_squaring(nb, &dependencies, &generated, &trans, words, alloc)
                 }?;
                 let solved = { let alloc = cap; guarded(solved) };
                 activation_squaring_steps = stats.squaring_steps;
@@ -2612,7 +2612,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
                 let closure_data = if plant == Plant::None && (2..=256).contains(&o)
                     && subset_is_cyclic(&out, o)
                 {
-                    let data = { let alloc = cap; scratch_words(bit_matrix_words(o, o)) }?;
+                    let data = { let alloc = cap; scratch_words(bit_matrix_words(o, o), alloc) }?;
                     let mut adjacency_data = { let alloc = cap; guarded(data) };
                     let mut adjacency = BitMatrixMut::new(o, o, &mut adjacency_data)?;
                     for from in 0..o {
@@ -2620,7 +2620,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
                             adjacency.set(from, to.index())?;
                         }
                     }
-                    let (closed, stats) = { let alloc = cap; reflexive_transitive_closure(adjacency.as_view()) }?;
+                    let (closed, stats) = { let alloc = cap; reflexive_transitive_closure(adjacency.as_view(), alloc) }?;
                     *squaring_steps = stats.squaring_steps;
                     Some({ let alloc = cap; guarded(closed) })
                 } else {

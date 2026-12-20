@@ -27,9 +27,9 @@ fn decode(name: &str, out: &mut String, alloc: Alloc<'_>) {
             !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'@')
         }).map_or(spelling, |(symbol, _)| symbol);
         let decoded = if let Some(path) = spelling.strip_prefix("_ZN").and_then(|s| s.strip_suffix('E')) {
-            legacy(path, out)
+            legacy(path, out, alloc)
         } else if let Some(path) = spelling.strip_prefix("_R") {
-            v0(path, out)
+            v0(path, out, alloc)
         } else {
             None
         };
@@ -78,7 +78,7 @@ fn legacy(mut input: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
         if !out.is_empty() {
             out.push_str("::");
         }
-        rust |= legacy_part(part, out)?;
+        rust |= legacy_part(part, out, alloc)?;
     }
     // Rust and Itanium C++ share the length-prefixed path syntax. A Rust
     // escape or the rustc hash distinguishes ordinary Rust legacy names.
@@ -133,12 +133,12 @@ fn legacy_part(part: &str, out: &mut String, alloc: Alloc<'_>) -> Option<bool> {
 
 fn v0(full: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
     let mut input = full;
-    v0_path(full, &mut input, out, MAX_PATH_DEPTH)?;
+    v0_path(full, &mut input, out, MAX_PATH_DEPTH, alloc)?;
     if !input.is_empty() {
         // The optional instantiating crate follows the path without a
         // separator. Validate it without including it in the displayed name.
         let end = out.len();
-        v0_path(full, &mut input, out, MAX_PATH_DEPTH)?;
+        v0_path(full, &mut input, out, MAX_PATH_DEPTH, alloc)?;
         out.truncate(end);
     }
     input.is_empty().then_some(())
@@ -156,14 +156,14 @@ fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize, alloc: 
             if name.is_empty() {
                 return None;
             }
-            push_identifier(out, name, unicode)
+            push_identifier(out, name, unicode, alloc)
         }
         "N" => {
             let namespace = take(input, 1)?.bytes().next()?;
             if !namespace.is_ascii_alphabetic() {
                 return None;
             }
-            v0_path(full, input, out, depth - 1)?;
+            v0_path(full, input, out, depth - 1, alloc)?;
             let index = disambiguator(input)?;
             let (name, unicode) = identifier(input)?;
             out.push_str("::");
@@ -171,7 +171,7 @@ fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize, alloc: 
                 if name.is_empty() {
                     return None;
                 }
-                return push_identifier(out, name, unicode);
+                return push_identifier(out, name, unicode, alloc);
             }
             out.push('{');
             match namespace {
@@ -181,7 +181,7 @@ fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize, alloc: 
             }
             if !name.is_empty() {
                 out.push(':');
-                push_identifier(out, name, unicode)?;
+                push_identifier(out, name, unicode, alloc)?;
             }
             format_into(out, format_args!("#{index}}}"));
             Some(())
@@ -192,7 +192,7 @@ fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize, alloc: 
             // even through a nested path that points back to an ancestor.
             let prefix = full.get(..start)?;
             let mut reference = prefix.get(offset..)?;
-            v0_path(prefix, &mut reference, out, depth - 1)
+            v0_path(prefix, &mut reference, out, depth - 1, alloc)
         }
         _ => None,
     }
@@ -237,7 +237,7 @@ fn identifier<'s>(input: &mut &'s str) -> Option<(&'s str, bool)> {
 
 fn push_identifier(out: &mut String, name: &str, unicode: bool, alloc: Alloc<'_>) -> Option<()> {
     if unicode {
-        punycode(name, out)?;
+        punycode(name, out, alloc)?;
     } else {
         out.push_str(name);
     }

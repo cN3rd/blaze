@@ -137,7 +137,7 @@ fn tail_target(platform: Platform, image: &[u8], slot: SlotRecord) -> TestResult
 fn link(platform: Platform, mode: ElfLinkMode, padding: SlotPadding) -> TestResult<(TestBytes, SlotTable<'static>)> {
     let mut image = guard_bytes(CapVec::new());
     let (summary, table) = program(platform, |input| {
-        Ok({ let alloc = alloc(); export_records_with_padding(input, platform, mode, padding, &mut image) }?)
+        Ok({ let alloc = alloc(); export_records_with_padding(input, platform, mode, padding, &mut image, alloc) }?)
     })?;
     assert_eq!(summary.len, crate::par::usize_to_u64(image.len()));
     assert_eq!(table.overflow_remaining(), 0);
@@ -175,7 +175,7 @@ fn capacity_checks_rounding_minima_and_overflow() {
 fn no_headroom_and_empty_edits_have_no_hidden_reservations_or_writes() -> TestResult {
     let mut image = guard_bytes(CapVec::new());
     let (_, mut table) = program(MAC, |input| {
-        Ok({ let alloc = alloc(); export_records_with_padding(input, MAC, DYNAMIC, SlotPadding::None, &mut image) }?)
+        Ok({ let alloc = alloc(); export_records_with_padding(input, MAC, DYNAMIC, SlotPadding::None, &mut image, alloc) }?)
     })?;
     let dir = SlotDirectory::new(&table)?;
     assert!(dir.iter().all(|slot| slot.slot_capacity == slot.code_len));
@@ -220,7 +220,7 @@ fn strong_alignment_and_weak_import_contract_survive_export() -> TestResult {
         functions[2].record = read(weak.as_slice())?;
         let custom = RecordsProgramIn { functions: &functions, ..*input };
         let padding = SlotPadding::HeadroomPercent { percent: 10, min_bytes: 17 };
-        Ok({ let alloc = alloc(); export_records_with_padding(&custom, MAC, DYNAMIC, padding, &mut image) }?)
+        Ok({ let alloc = alloc(); export_records_with_padding(&custom, MAC, DYNAMIC, padding, &mut image, alloc) }?)
     })?;
     let dir = SlotDirectory::new(&table)?;
     let slot = dir.lookup(leaf).ok_or("missing slot")?;
@@ -252,6 +252,7 @@ fn directory_round_trips_and_matches_parallel_export() -> TestResult {
     let (_, _, parallel) = program(MAC, |input| {
         Ok({ let alloc = alloc(); export_records_par_with_padding(
             input, MAC, DYNAMIC, SMALL, &mut other, &ThreadExportRunner::new_forced(4),
+            alloc,
         ) }?)
     })?;
     assert_eq!(image.as_slice(), other.as_slice());
@@ -586,7 +587,7 @@ fn folded_body_cannot_be_patched_through_either_symbol() -> TestResult {
         let mut functions = [input.functions[0], input.functions[1], input.functions[2]];
         functions[1].record = input.functions[2].record;
         let custom = RecordsProgramIn { functions: &functions, ..*input };
-        Ok({ let alloc = alloc(); export_records_with_slots(&custom, MAC, &mut image) }?)
+        Ok({ let alloc = alloc(); export_records_with_slots(&custom, MAC, &mut image, alloc) }?)
     })?;
     let table = slots.ok_or("missing slot table")?;
     let dir = SlotDirectory::new(&table)?;

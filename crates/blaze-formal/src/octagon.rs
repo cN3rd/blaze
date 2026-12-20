@@ -594,7 +594,7 @@ impl<'id> Octagon<'id> {
         alloc: &BrandedAlloc<'dst, A>,
     ) -> Result<Octagon<'dst>, FormalError> {
         let erased = Erased::new(alloc.alloc());
-        let matrix = { let alloc = erased.handle(); self.matrix.try_clone_in() }
+        let matrix = { let alloc = erased.handle(); self.matrix.try_clone_in(alloc) }
             .map_err(|_| FormalError::AllocFailure)?;
         Ok(Octagon {
             var_count: self.var_count,

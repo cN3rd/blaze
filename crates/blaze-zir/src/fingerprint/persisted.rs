@@ -13,8 +13,8 @@ pub fn verify_file_items_cutoff(
     new: FileItemsView<'_>,
     alloc: Alloc<'_>,
 ) -> EarlyCutoffStats {
-    let mut before = cutoff_rows(old);
-    let mut after = cutoff_rows(new);
+    let mut before = cutoff_rows(old, alloc);
+    let mut after = cutoff_rows(new, alloc);
     let mut stats = EarlyCutoffStats::default();
     join_cutoff(&mut before, &mut after, |decision| stats.record(decision.verdict));
     stats

@@ -62,7 +62,7 @@ where
     let alloc = bump.alloc();
     let mut out = Covariant::new(Vec::new(), alloc);
     match scope_links(c, bump) {
-        Ok(links) => { write_table(&links, &mut out) }?,
+        Ok(links) => { write_table(&links, &mut out, alloc) }?,
         Err(refused) => {
             let mut words = guard(String::new(), alloc);
             {

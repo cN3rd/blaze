@@ -247,8 +247,8 @@ impl<'src> ModuleInfo<'src> {
                     }).map_err(|r| r.why)?;
                 }
             } else if kind == SyntaxKind::FN {
-                if let Some(fn_info) = analyze_fn(cst, item)? {
-                    push_owned(&mut info.functions, fn_info)?;
+                if let Some(fn_info) = analyze_fn(cst, item, alloc)? {
+                    push_owned(&mut info.functions, fn_info, alloc)?;
                 }
             }
         }
@@ -261,7 +261,7 @@ impl<'src> ModuleInfo<'src> {
             let _ = info.variant_index.try_insert((None, v.variant_name), idx).map_err(|r| r.why)?;
             let _ = info.variant_index.try_insert((Some(v.enum_name), v.variant_name), idx).map_err(|r| r.why)?;
         }
-        info.propagate_async(cst)?;
+        info.propagate_async(cst, alloc)?;
 
         // Detect Cloudflare Worker `fetch` entry point and collect unique `Env` bindings in order.
         let mut seen = scoped(BTreeSet::new());
@@ -296,7 +296,8 @@ impl<'src> ModuleInfo<'src> {
                         rust_type,
                         ts_type: LinearGuard::dismiss(ts_s),
                         kind: u.kind,
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
         }
@@ -484,7 +485,7 @@ fn analyze_fn<'src>(
 
     let direct_async = explicit_async
         || match body {
-            Some(b) => subtree_contains_suspension(cst, b)?,
+            Some(b) => subtree_contains_suspension(cst, b, alloc)?,
             None => false,
         };
 

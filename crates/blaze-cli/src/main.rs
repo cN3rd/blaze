@@ -1812,7 +1812,7 @@ fn write_run_diagnostic(
     let alloc = erased.handle();
     let mut drawn = guarded::guard(blaze_own::cap::String::new(), alloc);
     match plain::view(view, err.is_terminal()) {
-        View::Json => { plain::json_refused(&mut drawn.0, words) },
+        View::Json => { plain::json_refused(&mut drawn.0, words, alloc) },
         mode @ (View::Agent | View::Person) => {
             let caps = if mode == View::Person {
                 diagnostic_caps(env, err, color)?

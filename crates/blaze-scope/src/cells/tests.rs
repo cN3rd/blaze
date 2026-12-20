@@ -1535,7 +1535,7 @@ fn u32_depth_does_not_saturate_at_u16_max() {
     {
         decls.0.calls.push(crate::MacroCallDecl {
             call: call_key,
-            path: crate::Path::from_segments(crate::PathKind::Plain, ["m"]),
+            path: crate::Path::from_segments(crate::PathKind::Plain, ["m"], alloc),
             kind: crate::CallShape::FnLike,
             role: blaze_surface::CallRole::Call,
             item: None,

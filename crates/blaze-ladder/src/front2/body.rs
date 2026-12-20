@@ -632,7 +632,7 @@ pub(super) fn check_defaults<'n, S: NamesSource<'n>>(
     let mut lowered = OwnedVec::new_in(alloc);
     for expr in &defaults.exprs {
         default_scope.set(expr.scope_owner);
-        let converted = { to_typeck(&expr.lowered.view(), owner, &mut tys, &mut types) };
+        let converted = { to_typeck(&expr.lowered.view(), owner, &mut tys, &mut types, alloc) };
         let converted = converted.map_err(|error| match types.failed.take() {
             Some(why) => fail(why),
             None => bad(&format!("parameter default {}: {error:?}", expr.slot)),
@@ -2530,10 +2530,10 @@ impl<'n> Site<'n> {
             regions_owner,
             container: head.container,
             params: OwnedVec::from_slice_in(&head.params, alloc),
-            consts: { copy_scratch(&head.consts) },
-            bounds: { copy_scratch(&head.bounds) },
+            consts: { copy_scratch(&head.consts, alloc) },
+            bounds: { copy_scratch(&head.bounds, alloc) },
             self_: head.self_,
-            self_assoc: { copy_scratch(&head.self_assoc) },
+            self_assoc: { copy_scratch(&head.self_assoc, alloc) },
         }
     }
 }
@@ -2887,10 +2887,10 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
             if let Some(cr) = store.container_regions.get(&c) {
                 if matches!(self_, SelfTy::Ty(..)) {
                     if let Some(sr) = cr.self_regions.as_deref().map(CapVec::as_slice) {
-                        given_self = Some({ copy_scratch(sr) });
+                        given_self = Some({ copy_scratch(sr, alloc) });
                     }
                     if let Some(tr) = cr.trait_regions.as_deref().map(CapVec::as_slice) {
-                        given_impl_trait = Some({ copy_scratch(tr) });
+                        given_impl_trait = Some({ copy_scratch(tr, alloc) });
                     }
                 }
                 if let Some(filed) = store.regions.made(c) {
@@ -2918,9 +2918,9 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
                 if let SelfTy::Ty(self_ty, _) = self_ {
                     if let Some((self_col, trait_col)) = h.impl_header.as_ref() {
                         if self_col.ty() == self_ty {
-                            given_self = Some({ copy_scratch(self_col.as_slice()) });
+                            given_self = Some({ copy_scratch(self_col.as_slice(), alloc) });
                             if let Some(tc) = trait_col.as_ref() {
-                                given_impl_trait = Some({ copy_scratch(tc.as_slice()) });
+                                given_impl_trait = Some({ copy_scratch(tc.as_slice(), alloc) });
                             }
                         }
                     }
@@ -3002,7 +3002,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
             (None, true) => TypesInto::Store,
             (None, false) => TypesInto::Overlay,
         };
-        let mut convert = |tys: &mut PortableTys<'_>| { to_typeck(&view, owner, tys, &mut types) };
+        let mut convert = |tys: &mut PortableTys<'_>| { to_typeck(&view, owner, tys, &mut types, alloc) };
         let (converted, kept) = match target {
             TypesInto::Again(t) => (convert(t), None),
             TypesInto::Store => {
@@ -3679,7 +3679,7 @@ mod closure_param_regions_tests {
             .items(0)
             .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some(fn_name)), "target fn");
         let body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, item), "lower_fn");
-        { region_rows(&body.typeck) }
+        { region_rows(&body.typeck, alloc) }
     }
 
     fn lower_member_regions<'a>(source: &str, method_name: &str, alloc: blaze_own::Alloc<'a>) -> Covariant<'a, CapVec<RegionRow>> {
@@ -3718,7 +3718,7 @@ mod closure_param_regions_tests {
         }
         let key = crate::must_some(target, "target member fn");
         let body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, key), "lower_member");
-        { region_rows(&body.typeck) }
+        { region_rows(&body.typeck, alloc) }
     }
 
     #[test]
@@ -3961,7 +3961,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
             }
             let key = crate::must_some(target, "target member");
             let body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, key), "lower_member");
-            { region_rows(&body.typeck) }
+            { region_rows(&body.typeck, alloc) }
         };
 
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
@@ -4066,7 +4066,7 @@ pub fn make_from() {
 
         let body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, fn_key), "lower_fn");
         assert!(store.maps.generics.contains_key(&names_key), "lower_at must ensure Names for closure_param_regions");
-        let out = { region_rows(&body.typeck) };
+        let out = { region_rows(&body.typeck, alloc) };
 
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
         let root = ClosureParamRegion::ROOT;

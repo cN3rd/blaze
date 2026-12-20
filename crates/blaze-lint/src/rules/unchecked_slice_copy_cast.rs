@@ -113,9 +113,9 @@ pub(crate) fn impl_copy_params(v: &View<'_, '_>, i: usize, body: usize, alloc: A
         return 0;
     }
     let mut params = Params::new();
-    predicates(v, i + 2, close, &mut params, true);
+    predicates(v, i + 2, close, &mut params, true, alloc);
     if let Some(at) = (close + 1..body).find(|&j| v.is_ident(j, "where")) {
-        predicates(v, at + 1, body, &mut params, false);
+        predicates(v, at + 1, body, &mut params, false, alloc);
     }
     let mut mask = 0u32;
     for (&name, bounds) in params.iter() {
@@ -145,9 +145,9 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
             inherited &= inherited - 1;
         }
         if v.punct(i + 2, b'<') {
-            predicates(v, i + 3, open - 1, &mut params, true);
+            predicates(v, i + 3, open - 1, &mut params, true, alloc);
         }
-        predicates(v, where_at + 1, body, &mut params, false);
+        predicates(v, where_at + 1, body, &mut params, false, alloc);
         let output_end = (close + 3..where_at)
             .find(|&j| matches!(v.ident(j), Some("using" | "requires" | "ensures" | "decreases")))
             .unwrap_or(where_at);

@@ -162,19 +162,19 @@ pub trait ReflectComponent: 'static {
         Self: Sized,
     {
         if let Value::Map(patch_map) = patch {
-            let mut current = self.reflect_to_value()?;
+            let mut current = self.reflect_to_value(alloc)?;
             if let Value::Map(ref mut cur_map) = current {
                 for (k, v) in patch_map.iter() {
                     let key_owned = OwnString::try_from_str_in(k, alloc)?;
                     let val_copy = v.copy_in(alloc);
                     let _: Option<_> = cur_map.insert(key_owned, val_copy);
                 }
-                let updated = Self::from_patch_value(&current)?;
+                let updated = Self::from_patch_value(&current, alloc)?;
                 *self = updated;
                 return Ok(());
             }
         }
-        let updated = Self::from_patch_value(patch)?;
+        let updated = Self::from_patch_value(patch, alloc)?;
         *self = updated;
         Ok(())
     }
@@ -195,7 +195,7 @@ pub(super) fn schema_map<'a>(entries: &[(&str, &str)], alloc: Alloc<'a>) -> Resu
 /// Build a primitive schema with the canonical Rust type name.
 pub(crate) fn primitive_schema<'a>(ty_name: &str, alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, AllocFailure>
 {
-    Ok(Value::Map(schema_map(&[("kind", "primitive"), ("type", ty_name)])?))
+    Ok(Value::Map(schema_map(&[("kind", "primitive"), ("type", ty_name)], alloc)?))
 }
 
 // Only the primitives below participate. Other components supply their own schema.
@@ -221,7 +221,7 @@ impl<T: Primitive> ReflectComponent for T {
 
     #[inline]
     fn schema<'a>(alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, AllocFailure> {
-        primitive_schema(T::TAG.as_str())
+        primitive_schema(T::TAG.as_str(), alloc)
     }
 }
 
@@ -358,7 +358,7 @@ impl Primitive for f64 {
 impl<T: ReflectComponent> ReflectComponent for Option<T> {
     fn reflect_to_value<'a>(&self, alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, ReflectError> {
         match self {
-            Some(v) => v.reflect_to_value(),
+            Some(v) => v.reflect_to_value(alloc),
             None => Ok(Value::Null),
         }
     }
@@ -374,7 +374,7 @@ impl<T: ReflectComponent> ReflectComponent for Option<T> {
     }
 
     fn schema<'a>(alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, AllocFailure> {
-        let mut map = schema_map(&[("kind", "option")])?;
+        let mut map = schema_map(&[("kind", "option")], alloc)?;
         let _: Option<_> = map.insert(OwnString::try_from_str_in("inner", alloc)?, T::schema()?);
         Ok(Value::Map(map))
     }
@@ -388,10 +388,10 @@ pub fn struct_schema<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Value<Alloc<'a>>, AllocFailure>
 {
-    let mut root = schema_map(&[("kind", "struct"), ("name", name)])?;
+    let mut root = schema_map(&[("kind", "struct"), ("name", name)], alloc)?;
     let mut list = blaze_own::Vec::try_with_capacity_in(fields.len(), alloc)?;
     for &(fname, ftype) in fields {
-        let fobj = schema_map(&[("name", fname), ("type", ftype)])?;
+        let fobj = schema_map(&[("name", fname), ("type", ftype)], alloc)?;
         list.try_push(Value::Map(fobj)).map_err(|r| r.why)?;
     }
     let _: Option<_> = root.insert(OwnString::try_from_str_in("fields", alloc)?, Value::List(list));
@@ -417,5 +417,5 @@ pub fn newtype_schema<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Value<Alloc<'a>>, AllocFailure>
 {
-    Ok(Value::Map(schema_map(&[("kind", "newtype"), ("name", name), ("type", inner_type)])?))
+    Ok(Value::Map(schema_map(&[("kind", "newtype"), ("name", name), ("type", inner_type)], alloc)?))
 }

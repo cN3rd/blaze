@@ -690,7 +690,7 @@ fn mounted(mount: DepMount<'_>, producer: &DepProducer, reader: &Tree, allow_sto
                 Tree::Mem { files, submodules, .. } => Served::Keyed { files: Arc::clone(files), submodules: Arc::clone(submodules) },
                 Tree::Dir(theirs) if matches!(reader, Tree::Dir(ours) if ours == theirs) => Served::ReaderTree,
                 Tree::Dir(theirs) => match producer.root.seen() {
-                    SeenRoot::Member { dir } if !dir.is_empty() => snapshot_member_dir(theirs, dir, links)?,
+                    SeenRoot::Member { dir } if !dir.is_empty() => snapshot_member_dir(theirs, dir, links, alloc)?,
                     SeenRoot::Member { .. } | SeenRoot::Package | SeenRoot::Git { .. } => return Err(DepViewError::OtherWorkspace { links: links.to_owned() }),
                 },
             };

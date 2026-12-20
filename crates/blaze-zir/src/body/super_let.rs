@@ -41,17 +41,17 @@ const BLOCK_TAG: u16 = 5;
 /// Every `super let` statement of `view`, in ascending order of its id (one pass over the
 /// column, so sorted by construction).
 pub fn super_lets(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
-    marked_lets(view, LET_SUPER)
+    marked_lets(view, LET_SUPER, alloc)
 }
 
 /// Every `region r = expr;` statement of `view`, in ascending order of its id.
 pub fn region_stmts(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
-    marked_lets(view, LET_REGION)
+    marked_lets(view, LET_REGION, alloc)
 }
 
 /// All ghost bindings in ascending statement order.
 pub fn ghost_lets(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
-    marked_lets(view, LET_GHOST)
+    marked_lets(view, LET_GHOST, alloc)
 }
 
 fn marked_lets(view: &ZirBodyView<'_>, flag: u16, alloc: Alloc<'_>) -> Vec<StmtId> {
@@ -66,7 +66,7 @@ fn marked_lets(view: &ZirBodyView<'_>, flag: u16, alloc: Alloc<'_>) -> Vec<StmtI
 
 /// Every synthetic `let` binding of a `with name = expr { ... }` block, in ascending order.
 pub fn with_stmts(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
-    marked_lets(view, LET_WITH)
+    marked_lets(view, LET_WITH, alloc)
 }
 
 /// Every `Expr::Block` synthesized for a `with name = expr { ... }` expression, in ascending order.

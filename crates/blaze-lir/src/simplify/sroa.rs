@@ -3176,12 +3176,12 @@ impl<'a, A: Allocator + Copy> Out<'a, A> {
             return at;
         }
         if is_native_vec128(ty) {
-            let lane_zero = self.zero_scalar(cache, ty.lane(), loc);
+            let lane_zero = self.zero_scalar(cache, ty.lane(), loc, alloc);
             let at = self.raw(Op::Splat, 0, ty.0, lane_zero, 0, loc);
             cache.push((ty.0, at));
             return at;
         }
-        self.zero_scalar(cache, ty, loc)
+        self.zero_scalar(cache, ty, loc, alloc)
     }
 
     /// A value word of input instruction `inst`, appended to `extra` and fixed up later.
@@ -3602,11 +3602,11 @@ fn emit<A: Allocator + Copy>(
                                         }
                                     }
                                     Def::Undef => {
-                                        let u = { let alloc = wave_alloc; out.undef(&mut cache, Ty(at_u16(view.tys, at)), loc) };
+                                        let u = { let alloc = wave_alloc; out.undef(&mut cache, Ty(at_u16(view.tys, at)), loc, alloc) };
                                         set_at(&mut map, at, u);
                                     }
                                     Def::Zero => {
-                                        let z = { let alloc = wave_alloc; out.zero(&mut zero_cache, Ty(at_u16(view.tys, at)), loc) };
+                                        let z = { let alloc = wave_alloc; out.zero(&mut zero_cache, Ty(at_u16(view.tys, at)), loc, alloc) };
                                         set_at(&mut map, at, z);
                                     }
                                 }
@@ -3650,11 +3650,11 @@ fn emit<A: Allocator + Copy>(
                             Def::Phi(param) => (to_u32(n) + param, true),
                             Def::Undef => {
                                 let ty = found.fields.get(to_idx(phis.field.get(to_idx(k)).copied().ok_or_else(|| layout_error(at))?)).ok_or_else(|| layout_error(at))?.ty;
-                                ({ let alloc = wave_alloc; out.undef(&mut cache, ty, loc) }, false)
+                                ({ let alloc = wave_alloc; out.undef(&mut cache, ty, loc, alloc) }, false)
                             }
                             Def::Zero => {
                                 let ty = found.fields.get(to_idx(phis.field.get(to_idx(k)).copied().ok_or_else(|| layout_error(at))?)).ok_or_else(|| layout_error(at))?.ty;
-                                ({ let alloc = wave_alloc; out.zero(&mut zero_cache, ty, loc) }, false)
+                                ({ let alloc = wave_alloc; out.zero(&mut zero_cache, ty, loc, alloc) }, false)
                             }
                         };
                         { let alloc = wave_alloc; extras.push(extra) };

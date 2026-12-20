@@ -271,8 +271,8 @@ pub(crate) fn lower_checked_direct<A: Allocator + Copy>(
         cx.owner_sig = source_entry.then_some(sig);
         #[cfg(test)]
         crate::lowering_counts::visit();
-        cx.function(exec, sig)?;
-        cx.finish_direct(source_entry)
+        cx.function(exec, sig, alloc)?;
+        cx.finish_direct(source_entry, alloc)
     }
 }
 
@@ -329,7 +329,7 @@ pub(crate) fn lower_closure_direct<A: Allocator + Copy>(
             None => closure::OwnerAlloc::CheckedParams,
         };
         cx.closure(closure, which, provider)?;
-        cx.finish_direct(false)
+        cx.finish_direct(false, alloc)
     }
 }
 
@@ -378,18 +378,18 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy>(
         cx.track_identities = true;
         let entry = cx.block(BlockKind::Normal)?;
         cx.begin(entry)?;
-        let unit = cx.new_type(PNode::Tuple(List::EMPTY))?;
+        let unit = cx.new_type(PNode::Tuple(List::EMPTY), alloc)?;
         cx.local(unit, NonParamLocalKind::Return, true)?;
         let unit_ground = cx.ground_row(unit)?;
-        let cx_pointer = cx.new_type(PNode::Ptr(Mutbl::Mut, unit_ground))?;
+        let cx_pointer = cx.new_type(PNode::Ptr(Mutbl::Mut, unit_ground), alloc)?;
 
         let mut stored = scratch(CapVec::new(), arena);
         let mut referents = scratch(CapVec::new(), arena);
         for field in checked.env_fields_by::<blaze_typeck::Places>(expr) {
             let ty =
                 field.place_ty(checked).ok_or(malformed("a coroutine's captured place type"))?;
-            let referent = cx.check_type(ty)?;
-            let wrapped = cx.capture_type(field, referent)?;
+            let referent = cx.check_type(ty, alloc)?;
+            let wrapped = cx.capture_type(field, referent, alloc)?;
             stored.push(cx.ground_row(wrapped)?);
             referents.push((field, wrapped, referent));
         }
@@ -398,23 +398,23 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy>(
             .ground
             .intern_list(&stored)
             .map_err(BuildError::Erasure)?;
-        let env_ty = cx.new_type(PNode::Tuple(env_list))?;
+        let env_ty = cx.new_type(PNode::Tuple(env_list), alloc)?;
         let env_ground = cx.ground_row(env_ty)?;
-        let state_pointer = cx.new_type(PNode::Ptr(Mutbl::Mut, env_ground))?;
+        let state_pointer = cx.new_type(PNode::Ptr(Mutbl::Mut, env_ground), alloc)?;
 
-        let output = cx.check_type(output)?;
+        let output = cx.check_type(output, alloc)?;
         let output_ground = cx.ground_row(output)?;
         let args = cx
             .subst
             .ground
             .intern_list(&[output_ground])
             .map_err(BuildError::Erasure)?;
-        let poll = cx.new_type(PNode::Adt(items.poll, args))?;
+        let poll = cx.new_type(PNode::Adt(items.poll, args), alloc)?;
         let poll_ground = cx.ground_row(poll)?;
-        let result_ptr = cx.new_type(PNode::Ptr(Mutbl::Mut, poll_ground))?;
-        let result = cx.declare_param(AbiParamTy::from_synthetic(result_ptr), 0, false)?;
-        let state = cx.declare_param(AbiParamTy::from_synthetic(state_pointer), 1, false)?;
-        let cx_param = cx.declare_param(AbiParamTy::from_synthetic(cx_pointer), 2, false)?;
+        let result_ptr = cx.new_type(PNode::Ptr(Mutbl::Mut, poll_ground), alloc)?;
+        let result = cx.declare_param(AbiParamTy::from_synthetic(result_ptr), 0, false, alloc)?;
+        let state = cx.declare_param(AbiParamTy::from_synthetic(state_pointer), 1, false, alloc)?;
+        let cx_param = cx.declare_param(AbiParamTy::from_synthetic(cx_pointer), 2, false, alloc)?;
         let dest = cx.project(result, Proj::Deref, poll)?;
         let env_place = cx.project(state, Proj::Deref, env_ty)?;
 
@@ -435,7 +435,7 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy>(
             cx.work.0.capture_fields.push(capture);
             cx.work.0.captures.push(closure::CapturePlace { field, referent });
         }
-        cx.prepare_captures(expr, closure::CaptureReceiver::Coroutine, closure::OwnerAlloc::CheckedParams)?;
+        cx.prepare_captures(expr, closure::CaptureReceiver::Coroutine, closure::OwnerAlloc::CheckedParams, alloc)?;
         let resume_entry = cx.current.take();
         let unresumed = cx.block(BlockKind::Normal)?;
         cx.begin(unresumed)?;
@@ -457,6 +457,7 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy>(
             true,
             None,
             Some(root),
+            alloc,
         )?;
         cx.ret = Some(ret);
         cx.ready = Some((dest, poll, items.ready));
@@ -471,18 +472,18 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy>(
         });
         #[cfg(test)]
         crate::lowering_counts::visit();
-        cx.lower_into(root, ret)?;
+        cx.lower_into(root, ret, alloc)?;
         if cx.current.is_some() {
-            cx.return_now(cx.span(root))?;
+            cx.return_now(cx.span(root), alloc)?;
         }
-        let panic_returned = cx.coroutine_panic_block("panic_const_async_fn_resumed", span)?;
-        let panic_panicked = cx.coroutine_panic_block("panic_const_async_fn_resumed_panic", span)?;
+        let panic_returned = cx.coroutine_panic_block("panic_const_async_fn_resumed", span, alloc)?;
+        let panic_panicked = cx.coroutine_panic_block("panic_const_async_fn_resumed_panic", span, alloc)?;
 
         let local_identities = scratch(blaze_own::replace_linear(&mut cx.work.0.local_identities, CapVec::new()), arena);
         let local_exprs = scratch(blaze_own::replace_linear(&mut cx.work.0.local_exprs, CapVec::new()), arena);
         let upvar_identities = scratch(blaze_own::replace_linear(&mut cx.work.0.upvar_identities, CapVec::new()), arena);
         Ok(ReadyCoroutine {
-            air: cx.finish_direct(false)?,
+            air: cx.finish_direct(false, alloc)?,
             state_pointer,
             env_ty: env_ground,
             unresumed,
@@ -1100,7 +1101,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         };
         let block = self.block(BlockKind::Normal)?;
         self.begin(block)?;
-        let callee = self.direct_callee(item, List::EMPTY, false)?;
+        let callee = self.direct_callee(item, List::EMPTY, false, alloc)?;
         let unwind = if self.adts.panic() == Panic::Unwind {
             Unwind::Continue
         } else {
@@ -1134,7 +1135,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             .map(|(i, p)| (i, p.mutbl));
         let entry = self.block(BlockKind::Normal)?;
         self.begin(entry)?;
-        let output = self.sig_type(sig, sig.output)?;
+        let output = self.sig_type(sig, sig.output, alloc)?;
         let ret = self.local(output, NonParamLocalKind::Return, true)?;
         self.ret = Some(ret);
         let naked = self.adts.fn_attrs(self.body.owner).0 & blaze_lir::func::FnAttrs::NAKED != 0;
@@ -1148,7 +1149,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         let mut tuple = None;
         let mut param = 0u32;
         for (i, ty) in sig.call_inputs().enumerate() {
-            let param_ty = self.sig_param_type(sig, ty)?;
+            let param_ty = self.sig_param_type(sig, ty, alloc)?;
             if spread == Some(i) {
                 let ty = param_ty.air_ty();
                 let PNode::Tuple(fields) = self.node(ty)? else {
@@ -1160,8 +1161,8 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
                 for index in 0..count {
                     let field = *self.subst.ground.view().list(fields).map_err(bad_tuple)?
                         .get(index).ok_or(malformed("a rust-call tuple field"))?;
-                    let field_ty = AbiParamTy::from_sig(self.air_type(field)?);
-                    let place = self.declare_param(field_ty, param, false)?;
+                    let field_ty = AbiParamTy::from_sig(self.air_type(field, alloc)?);
+                    let place = self.declare_param(field_ty, param, false, alloc)?;
                     param = param.checked_add(1).ok_or(malformed("an AIR parameter index past u32"))?;
                     if !naked {
                         let value = self.consume(place)?;
@@ -1169,21 +1170,21 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
                     }
                 }
                 if !naked {
-                    tuple = Some((i, ty, self.commit_operands(mark)?));
+                    tuple = Some((i, ty, self.commit_operands(mark, alloc)?));
                 }
                 parameters.push(None);
             } else {
-                parameters.push(Some(self.declare_param(param_ty, param, true)?));
+                parameters.push(Some(self.declare_param(param_ty, param, true, alloc)?));
                 param = param.checked_add(1).ok_or(malformed("an AIR parameter index past u32"))?;
             }
         }
         if let Some(&pat) = self.body.params.get(parameters.len()) {
             let ty = *self.checked.pat_ty.get(pat.ix()).ok_or(malformed("a variadic parameter type"))?;
-            let ty = AbiParamTy::from_variadic_pat(self.check_type(ty)?);
-            parameters.push(Some(self.declare_param(ty, param, true)?));
+            let ty = AbiParamTy::from_variadic_pat(self.check_type(ty, alloc)?);
+            parameters.push(Some(self.declare_param(ty, param, true, alloc)?));
         }
         if naked {
-            return self.lower_into(self.body.root, ret);
+            return self.lower_into(self.body.root, ret, alloc);
         }
         // Resolve the ABI slot before scheduling even the first value parameter.
         // call_inputs skips the hidden caller location, and a rust-call tuple
@@ -1205,7 +1206,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             self.schedule(place, false, self.pat_span(pat))?;
             self.seed_entry_origin(place)?;
             if matches!(self.pat(pat)?, Pat::Bind { ann, sub: None, .. } if ann.by_ref.is_none())
-                && self.binding_type(pat)?.air_ty() == self.place_row(place)?.ty
+                && self.binding_type(pat, alloc)?.air_ty() == self.place_row(place)?.ty
             {
                 self.bind(pat, place)?;
             } else {
@@ -1213,9 +1214,9 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             }
         }
         self.plan_outlines(exec, sig)?;
-        self.lower_into(self.body.root, ret)?;
+        self.lower_into(self.body.root, ret, alloc)?;
         if self.current.is_some() {
-            self.return_now(self.span(self.body.root))?;
+            self.return_now(self.span(self.body.root), alloc)?;
         }
         Ok(())
     }
@@ -1223,7 +1224,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
     fn finish_direct(mut self, source_entry: bool, alloc: Alloc<'a>) -> Result<DirectAirLowering<A>, BuildError>
     {
         self.finish_origin_flows()?;
-        self.finish_refs()?;
+        self.finish_refs(alloc)?;
         let entry = if source_entry {
             let args = self
                 .subst
@@ -1389,7 +1390,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             StmtKind::Assign { value, .. } => {
                 if let Value::Aggregate { kind: AggregateKind::Array, ty, .. } = value {
                     { let alloc = self.array_tys.1;
-                        mark_array_ty(&mut self.array_tys.0, ty);
+                        mark_array_ty(&mut self.array_tys.0, ty, alloc);
                     }
                 }
             }
@@ -1425,23 +1426,23 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             self.subst.scratch,
             self.adts.facts(),
         )?;
-        self.air_type(ground)
+        self.air_type(ground, alloc)
     }
 
     fn sig_param_type(&mut self, sig: &FnSig<'_>, ty: PTy, alloc: Alloc<'a>) -> Result<AbiParamTy, BuildError>
 {
-        self.sig_type(sig, ty).map(AbiParamTy::from_sig)
+        self.sig_type(sig, ty, alloc).map(AbiParamTy::from_sig)
     }
 
     pub(super) fn ground_param_type(&mut self, ty: PTy, alloc: Alloc<'a>) -> Result<AbiParamTy, BuildError>
 {
-        self.air_type(ty).map(AbiParamTy::from_sig)
+        self.air_type(ty, alloc).map(AbiParamTy::from_sig)
     }
 
     fn check_type(&mut self, ty: PTy, alloc: Alloc<'a>) -> Result<AirTy, BuildError>
     {
         let ty = self.ground_type(ty)?;
-        self.air_type(ty)
+        self.air_type(ty, alloc)
     }
 
     fn ground_type(&mut self, ty: PTy) -> Result<PTy, BuildError> {
@@ -1476,7 +1477,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
     {
         let ty =
             self.subst.ground.intern(node).map_err(BuildError::Erasure)?;
-        self.air_type(ty)
+        self.air_type(ty, alloc)
     }
 
     fn raw_ty(&self, expr: ExprId) -> Result<PTy, BuildError> {
@@ -1498,7 +1499,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
     fn binding_type(&mut self, pat: PatId, alloc: Alloc<'a>) -> Result<BindingTy, BuildError>
     {
         let ty = self.checked.local_ty.get(pat.ix()).copied().ok_or(malformed("a binding type"))?;
-        self.check_type(ty).map(BindingTy::from_checked)
+        self.check_type(ty, alloc).map(BindingTy::from_checked)
     }
 
     fn span(&self, expr: ExprId) -> Span {
@@ -1526,7 +1527,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         mutable: bool,
         alloc: Alloc<'a>,
     ) -> Result<PlaceId, BuildError> {
-        let place = local_gate::param(&mut self.air.0, &mut self.facts.0.root_places, ty, index, mutable)?;
+        let place = local_gate::param(&mut self.air.0, &mut self.facts.0.root_places, ty, index, mutable, alloc)?;
         self.work.0.provider_writes.push(Some(place));
         let region = self.active_alloc_region();
         self.work.0.local_decl_regions.push(region);
@@ -1569,7 +1570,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
                 (Some(Identity::Temp(ExprId(expr), Role::Value)), Some(ExprId(expr)))
             }
         };
-        self.local_with_identity(ty, kind, mutable, identity, expr_id)
+        self.local_with_identity(ty, kind, mutable, identity, expr_id, alloc)
     }
 
     pub(super) fn local_with_identity(
@@ -1581,7 +1582,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         expr_id: Option<ExprId>,
         alloc: Alloc<'a>,
     ) -> Result<PlaceId, BuildError> {
-        let place = local_gate::non_param(&mut self.air.0, &mut self.facts.0.root_places, ty, kind, mutable)?;
+        let place = local_gate::non_param(&mut self.air.0, &mut self.facts.0.root_places, ty, kind, mutable, alloc)?;
         self.work.0.provider_writes.push(None);
         let region = self.active_alloc_region();
         self.work.0.local_decl_regions.push(region);
@@ -1629,11 +1630,11 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
                 0
             };
             for index in 0..count {
-                let field_ty = self.field_type(base_ty, variant.unwrap_or(0), index)?;
-                self.intern_projection(base, Proj::Field(index), field_ty)?;
+                let field_ty = self.field_type(base_ty, variant.unwrap_or(0), index, alloc)?;
+                self.intern_projection(base, Proj::Field(index), field_ty, alloc)?;
             }
         }
-        self.intern_projection(base, projection, ty)
+        self.intern_projection(base, projection, ty, alloc)
     }
 
     #[inline]
@@ -2451,7 +2452,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
 
     fn exit_scope(&mut self, mark: usize, defer_mark: usize, span: Span, alloc: Alloc<'a>) -> Result<(), BuildError>
 {
-        self.run_defers(defer_mark, span)?;
+        self.run_defers(defer_mark, span, alloc)?;
         self.drop_entries(mark, span)
     }
 
@@ -2581,7 +2582,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             self.validate_return_origin(ret, entry)?;
             self.record_checked_return(ret, entry)?;
         }
-        self.exit_scope(0, 0, span)?;
+        self.exit_scope(0, 0, span, alloc)?;
         if let Some((dest, ty, ready)) = self.ready {
             let ret = self.ret.ok_or(malformed("missing coroutine return place"))?;
             let operands = self.ops(&[Operand::Move(ret)])?;
@@ -2651,7 +2652,7 @@ mod contract_erasure_tests {
         };
         assert!(checked.diags.is_empty(), "{:?}", checked.diags);
 
-        let projected = { blaze_typeck::project_exec(&view, &checked) };
+        let projected = { blaze_typeck::project_exec(&view, &checked, alloc) };
         let exec = match projected {
             Ok(Some(exec)) => exec,
             Ok(None) => panic!("runtime function"),

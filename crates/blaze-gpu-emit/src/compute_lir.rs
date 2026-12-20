@@ -1372,7 +1372,7 @@ pub fn lower_looplet_program_to_lir<A: Allocator + Copy>(
         consts: &consts,
     };
     let scratch = Erased::new(alloc);
-    let lowered = { let alloc = scratch.handle(); emit_looplet_iter(&mut b, &ctx, root, out_ptr) };
+    let lowered = { let alloc = scratch.handle(); emit_looplet_iter(&mut b, &ctx, root, out_ptr, alloc) };
     lowered?;
 
     b.ret(&[]);

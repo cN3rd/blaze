@@ -441,7 +441,7 @@ fn pinned_sysroot_resolves_verifies_sha256_and_refuses_missing_loudly() {
         assert_eq!(row.env_var, expected_env);
         assert_eq!(row.rel_dir, expected_rel);
         assert_eq!(row.format, expected_fmt);
-        assert_eq!(({ pinned_sysroot_env_var(triple) }).as_str(), expected_env);
+        assert_eq!(({ pinned_sysroot_env_var(triple, alloc) }).as_str(), expected_env);
         assert_eq!(
             default_pinned_sysroot_dir("/Users/dev/", triple, alloc).as_str(),
             std::format!("/Users/dev/{expected_rel}")
@@ -578,7 +578,7 @@ fn pinned_sysroot_resolves_verifies_sha256_and_refuses_missing_loudly() {
                 source: PinnedSysrootSource::HomeDefault,
             }
     );
-    let missing_msg = { missing_err.format_message() };
+    let missing_msg = { missing_err.format_message(alloc) };
     assert!(missing_msg.as_str().contains("x86_64-unknown-linux-gnu"), "{}", missing_msg.as_str());
     assert!(missing_msg.as_str().contains("/Users/dev/.blaze/sysroots/x86_64-unknown-linux-gnu"), "{}", missing_msg.as_str());
     assert!(missing_msg.as_str().contains("BLAZE_SYSROOT_X86_64_UNKNOWN_LINUX_GNU"), "{}", missing_msg.as_str());
@@ -603,7 +603,7 @@ fn pinned_sysroot_resolves_verifies_sha256_and_refuses_missing_loudly() {
                 got: tampered,
             }
     );
-    let mismatch_msg = { mismatch_err.format_message() };
+    let mismatch_msg = { mismatch_err.format_message(alloc) };
     assert!(mismatch_msg.as_str().contains(&digest_hex), "{}", mismatch_msg.as_str());
     assert!(mismatch_msg.as_str().contains(&hex(&tampered)), "{}", mismatch_msg.as_str());
 
@@ -612,6 +612,6 @@ fn pinned_sysroot_resolves_verifies_sha256_and_refuses_missing_loudly() {
         panic!("missing env and HOME must fail loudly");
     };
     assert!(no_loc == PinnedSysrootError::NoLocation { target: "aarch64-pc-windows-msvc" });
-    let no_loc_msg = { no_loc.format_message() };
+    let no_loc_msg = { no_loc.format_message(alloc) };
     assert!(no_loc_msg.as_str().contains("BLAZE_SYSROOT_AARCH64_PC_WINDOWS_MSVC"), "{}", no_loc_msg.as_str());
 }

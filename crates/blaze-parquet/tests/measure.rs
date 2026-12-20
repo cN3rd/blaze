@@ -46,9 +46,10 @@ fn columns_bytes(values: &Values<Global>, alloc: Alloc<'_>) -> Result<usize, Enc
         Values::I64(it) => integer_bytes(it.iter().map(|v| u64::from_ne_bytes(v.to_ne_bytes()))),
         Values::U64(it) => integer_bytes(it.iter().copied()),
         Values::F64(it) => integer_bytes(it.iter().map(|v| v.to_bits())),
-        Values::Text(it) => string_bytes(it.iter().map(str::as_bytes)),
+        Values::Text(it) => string_bytes(it.iter().map(str::as_bytes), alloc),
         Values::Dict { keys, values } => string_bytes(
             keys.iter().map(|k| values.get(k.widen_to::<usize>()).as_bytes()),
+            alloc,
         ),
     }
 }
@@ -71,7 +72,7 @@ fn string_bytes<'a>(strings: impl Iterator<Item = &'a [u8]>, alloc: Alloc<'_>) -
         return Err(EncError::Alloc(error));
     }
     let mut out = cap::Vec::new();
-    let encoded = encode_strs(strs.as_slice(), StrPolicy::RECORD, &mut out);
+    let encoded = encode_strs(strs.as_slice(), StrPolicy::RECORD, &mut out, alloc);
     let size = out.len();
     out.free();
     strs.free();
@@ -84,7 +85,7 @@ fn string_bytes<'a>(strings: impl Iterator<Item = &'a [u8]>, alloc: Alloc<'_>) -
 fn batch_columns_bytes(batch: &Batch<Global>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut total = 0;
     for column in batch.columns() {
-        total += columns_bytes(column.buffer())?;
+        total += columns_bytes(column.buffer(), alloc)?;
         if let Some(offsets) = column.list_offsets() {
             total += integer_bytes(offsets.iter().map(|v| u64::from(*v)))?;
         }
@@ -144,7 +145,7 @@ fn measure_the_profiles_tables() -> Result<(), Box<dyn std::error::Error>> {
         entry.4 += { let alloc = blaze_own::testing::heap().alloc();
             let mut bytes = 0;
             for batch in batches {
-                bytes += batch_columns_bytes(batch)?;
+                bytes += batch_columns_bytes(batch, alloc)?;
             }
             bytes
         };

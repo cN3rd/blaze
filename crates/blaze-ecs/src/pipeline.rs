@@ -260,7 +260,7 @@ impl Pipeline {
         let desc = guard(desc, alloc);
         desc.0.validate()?;
         let idx = self.systems.len();
-        push_linear(&mut self.systems, dismiss(desc))?;
+        push_linear(&mut self.systems, dismiss(desc), alloc)?;
         Ok(idx)
     }
 
@@ -278,9 +278,9 @@ impl Pipeline {
         let mut desc = guard(SystemDesc::new(name, phase, step), alloc);
         {
             let d = &mut desc.0;
-            Q::register_access(world, &mut d.reads, &mut d.writes)?;
+            Q::register_access(world, &mut d.reads, &mut d.writes, alloc)?;
         }
-        self.add_system(dismiss(desc))
+        self.add_system(dismiss(desc), alloc)
     }
 
     /// Partition every [`Phase`] into deterministic, order-preserving, pairwise conflict-free
@@ -291,7 +291,7 @@ impl Pipeline {
         let mut systems = guard(cap::Vec::<usize>::new(), alloc);
         let mut assigned = guard(cap::Vec::<(usize, usize)>::new(), alloc);
 
-        self.build_batches_into(&mut phases.0, &mut batches.0, &mut systems.0, &mut assigned.0)?;
+        self.build_batches_into(&mut phases.0, &mut batches.0, &mut systems.0, &mut assigned.0, alloc)?;
         Ok(Batches {
             phases: dismiss(phases),
             batches: dismiss(batches),
@@ -369,7 +369,7 @@ impl Pipeline {
     /// Execute one full tick across all canonical phases and batches in deterministic order.
     pub fn run_tick<'a>(&self, world: &mut World<'a>, alloc: Alloc<'a>) -> Result<(), EcsError>
 {
-        let schedule = guard(self.batches()?, alloc);
+        let schedule = guard(self.batches(alloc)?, alloc);
         for phase_sched in schedule.0.phases.as_slice() {
             for batch in schedule.0.phase_batches(phase_sched) {
                 for &sys_idx in schedule.0.batch_systems(batch) {

@@ -61,7 +61,7 @@ pub fn runner(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Runner
 /// [`NO_WASM_CLASS`] unit. The walk keeps its own stack (no recursion) and visits each unit once.
 pub fn closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Closure {
     {
-        classify_closure(graph, script)
+        classify_closure(graph, script, alloc)
     }
 }
 
@@ -113,7 +113,7 @@ fn classify_closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> 
 /// (e.g. `"cmake"`). Iterative walk with a visited set; sans-IO.
 pub fn closure_has_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str, alloc: Alloc<'_>) -> bool {
     {
-        contains_crate(graph, script, target_name)
+        contains_crate(graph, script, target_name, alloc)
     }
 }
 

@@ -187,7 +187,7 @@ mod offsets {
         let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
         // An unaligned section in a larger record, including the empty case.
         { out.push(0xa5); }
-        let written = { encode_u64_to(values, &mut out) }.unwrap();
+        let written = { encode_u64_to(values, &mut out, alloc) }.unwrap();
         assert_eq!(out[0], 0xa5);
         assert_eq!(out.len(), written + 1);
         check(&out[1..], values);
@@ -238,7 +238,7 @@ mod offsets {
     fn u32_offsets_have_exact_wire_sizes_and_round_trip_as_u64() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-        ({ encode_u32_to(&[0, u32::MAX, u32::MAX], &mut out) }).unwrap();
+        ({ encode_u32_to(&[0, u32::MAX, u32::MAX], &mut out, alloc) }).unwrap();
         check(&out, &[0, u64::from(u32::MAX), u64::from(u32::MAX)]);
         let mut values = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
         let mut widened = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
@@ -251,7 +251,7 @@ mod offsets {
                 values.extend_from_iter((0u32..100_000).map(|i| i * stride));
                 widened.extend_from_iter(values.iter().copied().map(u64::from));
             }
-            let written = { encode_u32_to(&values, &mut out) }.unwrap();
+            let written = { encode_u32_to(&values, &mut out, alloc) }.unwrap();
             assert_eq!(written, size);
             assert_eq!(out.len(), size);
             assert_eq!(EliasFanoView::from_bytes(&out).unwrap().low_bits(), width);
@@ -272,7 +272,7 @@ mod offsets {
             }
         }
         out.clear();
-        let size = { encode_u32_to(&values, &mut out) }.unwrap();
+        let size = { encode_u32_to(&values, &mut out, alloc) }.unwrap();
         assert!(size * 7 <= core::mem::size_of_val(values.as_slice()) * 2);
         check(&out, &widened);
     }
@@ -281,9 +281,9 @@ mod offsets {
     fn descending_offsets_are_refused_before_appending() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-        let result = { encode_u32_to(&[1, 1, 0], &mut out) };
+        let result = { encode_u32_to(&[1, 1, 0], &mut out, alloc) };
         assert!(matches!(result, Err(EliasFanoError::NotMonotone { index: 2, .. })));
-        let result = { encode_u64_to(&[u64::MAX, 0], &mut out) };
+        let result = { encode_u64_to(&[u64::MAX, 0], &mut out, alloc) };
         assert!(matches!(result, Err(EliasFanoError::NotMonotone { index: 1, .. })));
         assert!(out.is_empty());
     }

@@ -3458,7 +3458,7 @@ impl Listings {
         }
         // MADE: the walk (no text), then each file's part (parallelized when `walked.files.len() >= 8`).
         let before = Self::filed(records);
-        let walked = { let alloc = g; walk_crate(records, &over.expansions, k) };
+        let walked = { let alloc = g; walk_crate(records, &over.expansions, k, alloc) };
         let mut all = listing_record::Rows::new(g);
         { let alloc = g; all.unlisted.extend_from_slice(&walked.unlisted); }
         if cx.is_some() && walked.files.len() >= 8 {
@@ -3707,7 +3707,7 @@ impl Listings {
         let before = Self::filed(records);
         let mut rows: listing_record::Rows<'n, 'static> = listing_record::Rows::new(g);
         file_rows(records, k, subject, edition, heads, calls, self.plant, g, &mut |row| {
-            { let alloc = g; row.append_to(&mut rows); }
+            { let alloc = g; row.append_to(&mut rows, alloc); }
         });
         let mut bytes = Vec::new_in(self.heap.shared());
         listing_record::encode_part(&rows, &mut bytes);
@@ -4136,7 +4136,7 @@ fn encode_part_pure<'n>(
 ) -> Vec<u8, SharedAlloc<'static>> {
     let mut rows: listing_record::Rows<'n, 'static> = listing_record::Rows::new(g);
     file_rows_over(text, edition, subject, heads, module_paths, at_calls, plant, g, &mut |row| {
-        { let alloc = g; row.append_to(&mut rows); }
+        { let alloc = g; row.append_to(&mut rows, alloc); }
     });
     let mut bytes = Vec::new_in(shared);
     listing_record::encode_part(&rows, &mut bytes);

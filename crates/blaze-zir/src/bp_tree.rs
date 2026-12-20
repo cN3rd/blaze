@@ -290,7 +290,7 @@ impl<'a> BpTree<'a> {
     /// Malformed or unrepresentable directories yield an empty forest, so a
     /// nonempty directory cannot pass the topology length check.
     pub fn from_items(items: &[Item], alloc: Alloc<'a>) -> Self {
-        match Self::try_from_items(items) {
+        match Self::try_from_items(items, alloc) {
             Ok(tree) => tree,
             Err(BpTreeError::Unbalanced | BpTreeError::TooManyNodes | BpTreeError::InvalidEncoding) => {
                 Self { bytes: guard(Vec::from_slice(EMPTY_FOREST), alloc), layout: Layout::EMPTY }
@@ -728,7 +728,7 @@ mod tests {
     }
 
     fn verify(nodes: u32, shape: Shape, seed: u64) -> Result<BpTree<'static>, BpTreeError> {
-        { let alloc = blaze_own::testing::heap().alloc(); verify_tree(nodes, shape, seed) }
+        { let alloc = blaze_own::testing::heap().alloc(); verify_tree(nodes, shape, seed, alloc) }
     }
 
     fn verify_tree<'a>(nodes: u32, shape: Shape, mut seed: u64, alloc: Alloc<'a>) -> Result<BpTree<'a>, BpTreeError> {
@@ -860,7 +860,7 @@ mod tests {
         let tree = verify(1025, Shape::Forest, 2)?;
         let bytes = tree.as_bytes();
         let alloc = blaze_own::testing::heap().alloc();
-        let copied = { tree.copy_in().into_bytes() };
+        let copied = { tree.copy_in(alloc).into_bytes() };
         assert_eq!(copied.as_slice(), bytes);
         let mut unaligned = vector::<u8>(alloc);
         {

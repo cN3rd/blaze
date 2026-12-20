@@ -265,7 +265,7 @@ impl<'a> CryptoSend<'a> {
             .ok_or(TransportErrorCode::INTERNAL_ERROR)?;
         if offset < end {
             { let alloc = self.buf.grant();
-                queue_retransmit_range(&mut self.retransmit, (offset, end), (0, self.next_send))?;
+                queue_retransmit_range(&mut self.retransmit, (offset, end), (0, self.next_send), alloc)?;
             }
         }
         Ok(())
@@ -584,7 +584,7 @@ impl<'a> SendStreamState<'a> {
                 .ok_or(TransportErrorCode::INTERNAL_ERROR)?;
             if end > start {
                 { let alloc = self.buf.grant();
-                    queue_retransmit_range(&mut self.retransmit, (start, end), (self.buf_base, self.next_send))?;
+                    queue_retransmit_range(&mut self.retransmit, (start, end), (self.buf_base, self.next_send), alloc)?;
                 }
             }
         }
@@ -1667,7 +1667,7 @@ impl<'a> Connection<'a> {
         for space_idx in 0..self.spaces.len() {
             if self.spaces.get(space_idx).and_then(|sp| sp.loss_time).is_some_and(|t| now >= t) {
                 { let alloc = self.alloc.local();
-                    self.detect_losses(space_idx, now);
+                    self.detect_losses(space_idx, now, alloc);
                 }
             }
         }
@@ -2344,7 +2344,7 @@ impl<'a> Connection<'a> {
                     return consumed_nonce;
                 }
                 Frame::Ack(ack) => {
-                    let result = { let alloc = self.alloc.local(); self.on_ack(space.index(), now, &ack) };
+                    let result = { let alloc = self.alloc.local(); self.on_ack(space.index(), now, &ack, alloc) };
                     if let Err(code) = result {
                         self.close_transport(now, code, b"invalid ACK frame");
                         return consumed_nonce;
@@ -2854,7 +2854,7 @@ impl<'a> Connection<'a> {
         if newly_acked_pns.is_empty() {
             // An untracked ACK-only packet can still advance the loss threshold.
             if prev_largest != Some(new_largest) {
-                self.detect_losses(space_idx, now);
+                self.detect_losses(space_idx, now, alloc);
             }
             return Ok(());
         }
@@ -2941,7 +2941,7 @@ impl<'a> Connection<'a> {
 
         // Losses in this ACK enter recovery before any congestion window growth.
         let recovery_start = self.congestion_recovery_start;
-        self.detect_losses(space_idx, now);
+        self.detect_losses(space_idx, now, alloc);
         if acked_for_cc > 0 && self.congestion_recovery_start == recovery_start {
             let increment = if self.cwnd < self.ssthresh {
                 acked_for_cc

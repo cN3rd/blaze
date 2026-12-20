@@ -119,15 +119,15 @@ impl<'a> Encoder<'a> {
         let (dynamic_full, dynamic_name) = self.find_dynamic(field.name, field.value);
         let name_index = static_name.or(dynamic_name.and_then(|i| i.checked_add(STATIC_LEN)));
         if field.sensitive {
-            return self.literal(0x10, 4, name_index, field, out);
+            return self.literal(0x10, 4, name_index, field, out, alloc);
         }
         if let Some(index) = static_full.or(dynamic_full.and_then(|i| i.checked_add(STATIC_LEN))) {
             return put_int(out, 0x80, 7, index);
         }
         if entry_size(field.name, field.value) > u64::from(self.table.max()) {
-            return self.literal(0x00, 4, name_index, field, out);
+            return self.literal(0x00, 4, name_index, field, out, alloc);
         }
-        self.literal(0x40, 6, name_index, field, out)?;
+        self.literal(0x40, 6, name_index, field, out, alloc)?;
         self.table.insert(field.name, field.value)
     }
 

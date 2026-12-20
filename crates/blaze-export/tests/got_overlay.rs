@@ -261,6 +261,7 @@ fn activate_got_stubs_promotes_in_slot_functions_for_zero_disk_overlays() -> Tes
                 batch.updated_slots.binary_uuid(),
                 batch.updated_slots.generation(),
                 &[OverlayEntryIn::from_record(helper, v3_view)],
+                alloc,
             )?
         });
         assert!(executable_matches_slots_identity(&image, &batch.updated_slots));
@@ -293,7 +294,7 @@ fn bzov01_codec_rejects_corrupt_truncated_and_malformed_inputs() -> TestResult<(
         OverlayEntryIn::from_record(sym_b, read(rec_b.as_slice())?),
         OverlayEntryIn::from_record(sym_a, read(rec_a.as_slice())?),
     ];
-    let encoded = guard_bytes({ let alloc = alloc(); encode_overlay(platform, uuid, 7, &entries)? });
+    let encoded = guard_bytes({ let alloc = alloc(); encode_overlay(platform, uuid, 7, &entries, alloc)? });
     assert_eq!(encoded.get(..6), Some(OVERLAY_MAGIC.as_slice()));
 
     let decoded = OverlayManifest::decode(&encoded, alloc())?;
@@ -309,7 +310,7 @@ fn bzov01_codec_rejects_corrupt_truncated_and_malformed_inputs() -> TestResult<(
         OverlayEntryIn::from_record(sym_a, read(rec_a.as_slice())?),
     ];
     assert_eq!(
-        { let alloc = alloc(); encode_overlay(platform, uuid, 1, &dup) }.map(guard_bytes).err(),
+        { let alloc = alloc(); encode_overlay(platform, uuid, 1, &dup, alloc) }.map(guard_bytes).err(),
         Some(OverlayCodecError::UnsortedOrDuplicate { symbol: sym_a })
     );
 
@@ -322,6 +323,7 @@ fn bzov01_codec_rejects_corrupt_truncated_and_malformed_inputs() -> TestResult<(
                 uuid,
                 1,
                 &[OverlayEntryIn::from_record(sym_a, read(x64_rec.as_slice())?)],
+                alloc,
             )
         }.map(guard_bytes).err(),
         Some(OverlayCodecError::ArchMismatch { symbol: sym_a })
@@ -403,6 +405,7 @@ fn bzov01_overlay_refuses_abi_mismatch_uuid_mismatch_and_compact_release_baselin
                 compact_slots.binary_uuid(),
                 compact_slots.generation(),
                 &[OverlayEntryIn::from_record(helper, read(v2.as_slice())?)],
+                alloc,
             )?
         });
         let compact_manifest = OverlayManifest::decode(&compact_ov, alloc())?;
@@ -423,6 +426,7 @@ fn bzov01_overlay_refuses_abi_mismatch_uuid_mismatch_and_compact_release_baselin
                 wrong_uuid,
                 padded_slots.generation(),
                 &[OverlayEntryIn::from_record(helper, read(v2.as_slice())?)],
+                alloc,
             )?
         });
         let bad_uuid_manifest = OverlayManifest::decode(&bad_uuid_ov, alloc())?;
@@ -443,6 +447,7 @@ fn bzov01_overlay_refuses_abi_mismatch_uuid_mismatch_and_compact_release_baselin
                     expected_abi_hash: wrong_abi,
                     record: read(v2.as_slice())?,
                 }],
+                alloc,
             )?
         });
         let bad_abi_manifest = OverlayManifest::decode(&bad_abi_ov, alloc())?;
@@ -471,6 +476,7 @@ fn bzov01_overlay_synthesizes_abs64_veneers_for_far_exec_slabs() -> TestResult<(
                 slots.binary_uuid(),
                 slots.generation(),
                 &[OverlayEntryIn::from_record(helper, read(v2.as_slice())?)],
+                alloc,
             )?
         });
         let manifest = OverlayManifest::decode(&ov_bytes, alloc())?;
@@ -631,6 +637,7 @@ fn run_overlay_crash_dst(
                         disk_slots.binary_uuid(),
                         disk_slots.generation(),
                         &[OverlayEntryIn::from_record(helper, read(rec.as_slice())?)],
+                        alloc,
                     )?
                 });
                 let mut torn = ov.as_slice().to_vec();
@@ -667,6 +674,7 @@ fn run_overlay_crash_dst(
                         disk_slots.binary_uuid(),
                         disk_slots.generation(),
                         &[OverlayEntryIn { symbol: helper, expected_abi_hash: abi_checked, record: rec_view }],
+                        alloc,
                     )?
                 });
                 let manifest = OverlayManifest::decode(&ov, alloc())?;
@@ -684,6 +692,7 @@ fn run_overlay_crash_dst(
                         disk_slots.binary_uuid(),
                         disk_slots.generation(),
                         &[OverlayEntryIn::from_record(helper, read(rec.as_slice())?)],
+                        alloc,
                     )?
                 });
                 let manifest = OverlayManifest::decode(&ov, alloc())?;

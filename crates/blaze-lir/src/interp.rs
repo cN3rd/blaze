@@ -239,15 +239,15 @@ impl EvalMem {
             let Ok(_) = self.bufs.try_reserve(1) else {
                 return Err(EvalOutcome::EvalFailed("allocation table exhausted"));
             };
-            let Ok(bytes) = Vec::try_from_elem(0, len) else {
+            let Ok(bytes) = Vec::try_from_elem(0, len, alloc) else {
                 return Err(EvalOutcome::EvalFailed("allocation bytes exhausted"));
             };
             let bytes = guard_vec(bytes, alloc);
-            let Ok(states) = Vec::try_from_elem(state, len) else {
+            let Ok(states) = Vec::try_from_elem(state, len, alloc) else {
                 return Err(EvalOutcome::EvalFailed("byte states exhausted"));
             };
             let states = guard_vec(states, alloc);
-            let Ok(provenance) = Vec::try_from_elem(None, len) else {
+            let Ok(provenance) = Vec::try_from_elem(None, len, alloc) else {
                 return Err(EvalOutcome::EvalFailed("pointer provenance exhausted"));
             };
             self.bufs.push(Buffer {
@@ -1170,7 +1170,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
             }
         }
         let mut vals = guard_vec({
-            let Ok(values) = Vec::try_from_elem(SimVal::Uninit, view.len()) else {
+            let Ok(values) = Vec::try_from_elem(SimVal::Uninit, view.len(), alloc) else {
                 return Err(EvalOutcome::EvalFailed("frame allocation failed"));
             };
             values
@@ -1178,7 +1178,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         let second = guard_vec(Vec::<Option<SimVal>>::new(), alloc);
         // Mark freeze and ordinary uses separately so each load checks its users in O(1).
         let mut uses = guard_vec({
-            let Ok(values) = Vec::try_from_elem(0u8, view.len()) else {
+            let Ok(values) = Vec::try_from_elem(0u8, view.len(), alloc) else {
                 return Err(EvalOutcome::EvalFailed("frame allocation failed"));
             };
             values

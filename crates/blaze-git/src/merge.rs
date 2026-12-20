@@ -197,7 +197,7 @@ fn load_commit_meta<'a, S: ObjectStore<'a> + ?Sized>(
     }) {
         let mut parents = Scratch::new();
         let mut p_positions = Scratch::new();
-        g.parents_into(layer_idx, &c, &mut p_positions)?;
+        g.parents_into(layer_idx, &c, &mut p_positions, alloc)?;
         *remaining_edges = remaining_edges.checked_sub(p_positions.len()).ok_or(GitError {
             file: GitFile::Merge, at: crate::offset(discovered), kind: ErrorKind::BudgetExceeded,
         })?;
@@ -208,7 +208,7 @@ fn load_commit_meta<'a, S: ObjectStore<'a> + ?Sized>(
         }
         return Ok((c.generation, c.commit_time, parents));
     }
-    let parsed = read_commit(store, oid, scratch)?;
+    let parsed = read_commit(store, oid, scratch, alloc)?;
     let mut parents = Scratch::new();
     for p in parsed.parents() {
         *remaining_edges = remaining_edges.checked_sub(1).ok_or(GitError {
@@ -229,7 +229,7 @@ pub fn find_merge_bases<'a, S: ObjectStore<'a> + ?Sized>(
     limits: MergeLimits,
     alloc: Alloc<'a>,
 ) -> Result<Scratch<'a, Oid>, GitError> {
-    { find_merge_bases_in(store, graph, ours, theirs, limits) }
+    { find_merge_bases_in(store, graph, ours, theirs, limits, alloc) }
 }
 
 pub(crate) fn find_merge_bases_in<'a, S: ObjectStore<'a> + ?Sized>(
@@ -261,7 +261,8 @@ pub(crate) fn find_merge_bases_in<'a, S: ObjectStore<'a> + ?Sized>(
     for (seed, flag) in [(ours, FLAG_OURS), (theirs, FLAG_THEIRS)] {
         let (generation, time, parents) =
             load_commit_meta(store, graph, seed, nodes.0.len(), limits.most_commits,
-                &mut remaining_edges, &mut scratch)?;
+                &mut remaining_edges, &mut scratch,
+                alloc)?;
         nodes.0.insert(seed, AncNode {
             flags: flag, queued: true, generation, commit_time: time, parents,
         });
@@ -315,7 +316,8 @@ pub(crate) fn find_merge_bases_in<'a, S: ObjectStore<'a> + ?Sized>(
             } else {
                 let (generation, time, parents) =
                     load_commit_meta(store, graph, p_oid, nodes.0.len(), limits.most_commits,
-                        &mut remaining_edges, &mut scratch)?;
+                        &mut remaining_edges, &mut scratch,
+                        alloc)?;
                 nodes.0.insert(p_oid, AncNode {
                     flags: prop_flags, queued: false, generation, commit_time: time, parents,
                 });
@@ -574,7 +576,7 @@ pub fn merge_blobs_planted<'a, P: Planted<GitEnginePlant>>(
     alloc: Alloc<'a>,
     plant: P,
 ) -> BlobMerge<'a> {
-    { merge_blobs_in(base, ours, theirs, opts, plant) }
+    { merge_blobs_in(base, ours, theirs, opts, plant, alloc) }
 }
 
 fn merge_blobs_in<'a>(
@@ -608,23 +610,23 @@ fn merge_blobs_in<'a>(
 
     let most = opts.limits.most_lines.min(MergeLimits::SHIPPED.most_lines);
     let Some(base_lines) = split_lines(base, most) else {
-        return emit_whole_conflict(base, ours, theirs, opts);
+        return emit_whole_conflict(base, ours, theirs, opts, alloc);
     };
     let Some(ours_lines) = split_lines(ours, most) else {
-        return emit_whole_conflict(base, ours, theirs, opts);
+        return emit_whole_conflict(base, ours, theirs, opts, alloc);
     };
     let Some(theirs_lines) = split_lines(theirs, most) else {
-        return emit_whole_conflict(base, ours, theirs, opts);
+        return emit_whole_conflict(base, ours, theirs, opts, alloc);
     };
 
-    let Some(h_ours) = myers_diff_hunks(&base_lines, &ours_lines, opts.limits.most_diff_d)
+    let Some(h_ours) = myers_diff_hunks(&base_lines, &ours_lines, opts.limits.most_diff_d, alloc)
     else {
-        return emit_whole_conflict(base, ours, theirs, opts);
+        return emit_whole_conflict(base, ours, theirs, opts, alloc);
     };
     let Some(h_theirs) =
-        myers_diff_hunks(&base_lines, &theirs_lines, opts.limits.most_diff_d)
+        myers_diff_hunks(&base_lines, &theirs_lines, opts.limits.most_diff_d, alloc)
     else {
-        return emit_whole_conflict(base, ours, theirs, opts);
+        return emit_whole_conflict(base, ours, theirs, opts, alloc);
     };
 
     let mut out = Scratch::with_capacity(ours.len().max(theirs.len()) + 64);
@@ -640,7 +642,7 @@ fn merge_blobs_in<'a>(
 
         // Emit unchanged base lines before this region.
         let Some(unchanged) = base_lines.get(base_pos..region_start) else {
-            return emit_whole_conflict(base, ours, theirs, opts);
+            return emit_whole_conflict(base, ours, theirs, opts, alloc);
         };
         for line in unchanged {
             out.extend_from_slice(line);
@@ -656,7 +658,7 @@ fn merge_blobs_in<'a>(
         };
         if let Some((h, lines, index)) = single {
             let Some(changed) = lines.get(h.target_start..h.target_end) else {
-                return emit_whole_conflict(base, ours, theirs, opts);
+                return emit_whole_conflict(base, ours, theirs, opts, alloc);
             };
             for line in changed {
                 out.extend_from_slice(line);
@@ -691,13 +693,13 @@ fn merge_blobs_in<'a>(
         let (Some(base_region), Some(ours_hunks), Some(theirs_hunks)) = (
             base_lines.get(region.clone()), h_ours.get(oi_start..oi), h_theirs.get(ti_start..ti),
         ) else {
-            return emit_whole_conflict(base, ours, theirs, opts);
+            return emit_whole_conflict(base, ours, theirs, opts, alloc);
         };
-        let Some(ours_region) = apply_hunks(&base_lines, &ours_lines, ours_hunks, region.clone()) else {
-            return emit_whole_conflict(base, ours, theirs, opts);
+        let Some(ours_region) = apply_hunks(&base_lines, &ours_lines, ours_hunks, region.clone(), alloc) else {
+            return emit_whole_conflict(base, ours, theirs, opts, alloc);
         };
-        let Some(theirs_region) = apply_hunks(&base_lines, &theirs_lines, theirs_hunks, region) else {
-            return emit_whole_conflict(base, ours, theirs, opts);
+        let Some(theirs_region) = apply_hunks(&base_lines, &theirs_lines, theirs_hunks, region, alloc) else {
+            return emit_whole_conflict(base, ours, theirs, opts, alloc);
         };
 
         if ours_region.as_slice() == theirs_region.as_slice()
@@ -707,7 +709,7 @@ fn merge_blobs_in<'a>(
             out.extend_from_slice(&ours_region);
         } else {
             conflicted = true;
-            append_conflict(&mut out, base_region, &ours_region, &theirs_region, opts);
+            append_conflict(&mut out, base_region, &ours_region, &theirs_region, opts, alloc);
         }
         base_pos = region_end;
     }
@@ -763,20 +765,20 @@ fn append_conflict(
     opts: MergeOpts<'_>,
     alloc: Alloc<'_>,
 ) {
-    append_conflict_marker(b"<<<<<<< ", opts.ours_label, out);
+    append_conflict_marker(b"<<<<<<< ", opts.ours_label, out, alloc);
     out.extend_from_slice(ours);
-    ensure_newline(out);
+    ensure_newline(out, alloc);
     if opts.conflict_style == ConflictStyle::Diff3 {
-        append_conflict_marker(b"||||||| ", opts.base_label, out);
+        append_conflict_marker(b"||||||| ", opts.base_label, out, alloc);
         for line in base {
             out.extend_from_slice(line);
         }
-        ensure_newline(out);
+        ensure_newline(out, alloc);
     }
     out.extend_from_slice(b"=======\n");
     out.extend_from_slice(theirs);
-    ensure_newline(out);
-    append_conflict_marker(b">>>>>>> ", opts.theirs_label, out);
+    ensure_newline(out, alloc);
+    append_conflict_marker(b">>>>>>> ", opts.theirs_label, out, alloc);
 }
 
 fn emit_whole_conflict<'a>(
@@ -787,7 +789,7 @@ fn emit_whole_conflict<'a>(
     alloc: Alloc<'a>,
 ) -> BlobMerge<'a> {
     let mut out = Scratch::with_capacity(ours.len() + theirs.len() + 64);
-    append_conflict(&mut out, &[base], ours, theirs, opts);
+    append_conflict(&mut out, &[base], ours, theirs, opts, alloc);
     BlobMerge::Conflicted(out)
 }
 
@@ -825,7 +827,7 @@ fn read_tree_entries<'a, S: ObjectStore<'a> + ?Sized>(
     let Some(oid) = tree_oid else {
         return Ok(out);
     };
-    let buf = read_tree(store, oid)?;
+    let buf = read_tree(store, oid, alloc)?;
     let mut iter = TreeIter::new(oid, &buf);
     while let Some(e) = iter.next_entry()? {
         let path_len = prefix.len() + usize::from(!prefix.is_empty()) + e.name.len();
@@ -837,7 +839,7 @@ fn read_tree_entries<'a, S: ObjectStore<'a> + ?Sized>(
             file: GitFile::TreeObject(oid), at: crate::offset(out.len()), kind: ErrorKind::BudgetExceeded,
         })?;
         if e.mode == 0o120000 {
-            let target = read_blob(store, e.oid)?;
+            let target = read_blob(store, e.oid, alloc)?;
             if !crate::valid_symlink_target(&target, usize::from(depth)) {
                 return Err(GitError { file: GitFile::LooseObject(e.oid), at: 0, kind: ErrorKind::Malformed });
             }
@@ -916,6 +918,7 @@ pub fn merge_trees_planted<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEngine
             &mut stats,
             &mut remaining,
             plant,
+            alloc,
         )
     }?;
     let tree = match merged {
@@ -955,9 +958,9 @@ fn merge_tree_rec<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
     }
 
     stats.subtrees_merged = stats.subtrees_merged.saturating_add(1);
-    let b_entries = read_tree_entries(store, base, prefix, depth, remaining)?;
-    let o_entries = read_tree_entries(store, ours, prefix, depth, remaining)?;
-    let t_entries = read_tree_entries(store, theirs, prefix, depth, remaining)?;
+    let b_entries = read_tree_entries(store, base, prefix, depth, remaining, alloc)?;
+    let o_entries = read_tree_entries(store, ours, prefix, depth, remaining, alloc)?;
+    let t_entries = read_tree_entries(store, theirs, prefix, depth, remaining, alloc)?;
 
     // Optional exact-OID rename map within this directory:
     // If ours deleted `(oid -> name)` and added `(oid -> new_name)` while theirs modified `name`,
@@ -967,8 +970,8 @@ fn merge_tree_rec<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
     let mut skip_ours_idx = guard(Set::new(), alloc);
     let mut skip_theirs_idx = guard(Set::new(), alloc);
     if opts.detect_exact_renames {
-        index_exact_additions(&b_entries, &o_entries, &t_entries, &mut ours_renames.0);
-        index_exact_additions(&b_entries, &t_entries, &o_entries, &mut theirs_renames.0);
+        index_exact_additions(&b_entries, &o_entries, &t_entries, &mut ours_renames.0, alloc);
+        index_exact_additions(&b_entries, &t_entries, &o_entries, &mut theirs_renames.0, alloc);
         // A destination may sort before its source. Reserve it before emitting any entries.
         for (_, &idx) in ours_renames.0.iter() {
             skip_ours_idx.0.insert(idx);
@@ -1023,13 +1026,13 @@ fn merge_tree_rec<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
                 if entry.is_dir() {
                     stats.subtrees_skipped = stats.subtrees_skipped.saturating_add(1);
                 }
-                result_entries.push(clone_entry(entry));
+                result_entries.push(clone_entry(entry, alloc));
             }
             continue;
         }
 
         // Both sides diverged from base for `name_slice`!
-        let path = join_path(prefix, name_slice)?;
+        let path = join_path(prefix, name_slice, alloc)?;
 
         // Case 1: Both present and both are directories -> recurse!
         let any_dir = b_e.is_some_and(OwnedTreeEntry::is_dir)
@@ -1052,6 +1055,7 @@ fn merge_tree_rec<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
                 stats,
                 remaining,
                 plant,
+                alloc,
             )?;
             if let Some(sub_oid) = sub {
                 let name_copy = copy_bytes(name_slice);
@@ -1072,7 +1076,7 @@ fn merge_tree_rec<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
         if any_dir && any_non_dir {
             conflict_out(conflict(ConflictKind::DirectoryFile));
             if let Some(keep) = o_e.or(t_e) {
-                result_entries.push(clone_entry(keep));
+                result_entries.push(clone_entry(keep, alloc));
             }
             continue;
         }
@@ -1095,7 +1099,7 @@ fn merge_tree_rec<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
                     result_entries.push(OwnedTreeEntry { mode: modified.mode, name, oid: modified.oid });
                 } else {
                     conflict_out(conflict(ConflictKind::ModifyDelete));
-                    result_entries.push(clone_entry(modified));
+                    result_entries.push(clone_entry(modified, alloc));
                 }
             }
             (base_opt, Some(o), Some(t)) => {
@@ -1108,7 +1112,7 @@ fn merge_tree_rec<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
                     o.mode
                 } else {
                     conflict_out(conflict(ConflictKind::Mode));
-                    result_entries.push(clone_entry(o));
+                    result_entries.push(clone_entry(o, alloc));
                     continue;
                 };
 
@@ -1116,19 +1120,19 @@ fn merge_tree_rec<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
                 // Only regular files (`0o100644`/`0o100755`) get line-level 3-way merge.
                 if (mode & 0o170000) != 0o100000 {
                     conflict_out(conflict(content_kind));
-                    result_entries.push(clone_entry(o));
+                    result_entries.push(clone_entry(o, alloc));
                     continue;
                 }
 
                 let base_bytes = match base_opt {
-                    Some(b) => read_blob(store, b.oid)?,
+                    Some(b) => read_blob(store, b.oid, alloc)?,
                     None => Scratch::new(),
                 };
-                let ours_bytes = read_blob(store, o.oid)?;
-                let theirs_bytes = read_blob(store, t.oid)?;
+                let ours_bytes = read_blob(store, o.oid, alloc)?;
+                let theirs_bytes = read_blob(store, t.oid, alloc)?;
 
                 stats.blobs_merged = stats.blobs_merged.saturating_add(1);
-                match merge_blobs_in(&base_bytes, &ours_bytes, &theirs_bytes, opts, plant)
+                match merge_blobs_in(&base_bytes, &ours_bytes, &theirs_bytes, opts, plant, alloc)
                 {
                     BlobMerge::Clean(merged_bytes) => {
                         let new_oid = store.write_object(ObjectKind::Blob, &merged_bytes)?;
@@ -1143,7 +1147,7 @@ fn merge_tree_rec<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
                     }
                     BlobMerge::BinaryConflict => {
                         conflict_out(conflict(ConflictKind::Binary));
-                        result_entries.push(clone_entry(o));
+                        result_entries.push(clone_entry(o, alloc));
                     }
                 }
             }
@@ -1161,7 +1165,7 @@ fn merge_tree_rec<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
         build.push(TreeBuildEntry { mode: e.mode, name: e.name.as_slice(), oid: e.oid });
     }
     let mut tree_bytes = Scratch::new();
-    encode_tree_into(&build, &mut tree_bytes)?;
+    encode_tree_into(&build, &mut tree_bytes, alloc)?;
     let tree_oid = store.write_object(ObjectKind::Tree, &tree_bytes)?;
     Ok(Some(tree_oid))
 }
@@ -1221,7 +1225,7 @@ fn read_object<'a, S: ObjectStore<'a> + ?Sized>(
     out: &mut CapVec<u8>,
     alloc: Alloc<'a>,
 ) -> Result<(), GitError> {
-    match read_verified(store, &oid, out)? {
+    match read_verified(store, &oid, out, alloc)? {
         Some(got) if got == want => Ok(()),
         Some(got) => Err(GitError { file, at: 0, kind: ErrorKind::WrongObjectKind { want, got } }),
         None => Err(GitError { file, at: 0, kind: ErrorKind::ObjectMissing(oid) }),
@@ -1234,7 +1238,7 @@ pub(crate) fn read_blob<'a, S: ObjectStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<Scratch<'a, u8>, GitError> {
     let mut buf = Scratch::new();
-    read_object(store, oid, ObjectKind::Blob, GitFile::LooseObject(oid), &mut buf)?;
+    read_object(store, oid, ObjectKind::Blob, GitFile::LooseObject(oid), &mut buf, alloc)?;
     Ok(buf)
 }
 
@@ -1244,7 +1248,7 @@ pub(crate) fn read_tree<'a, S: ObjectStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<Scratch<'a, u8>, GitError> {
     let mut buf = Scratch::new();
-    read_object(store, oid, ObjectKind::Tree, GitFile::TreeObject(oid), &mut buf)?;
+    read_object(store, oid, ObjectKind::Tree, GitFile::TreeObject(oid), &mut buf, alloc)?;
     Ok(buf)
 }
 
@@ -1254,7 +1258,7 @@ fn read_commit<'a, 'b, S: ObjectStore<'a> + ?Sized>(
     buf: &'b mut CapVec<u8>,
     alloc: Alloc<'a>,
 ) -> Result<Commit<'b>, GitError> {
-    read_object(store, oid, ObjectKind::Commit, GitFile::CommitObject(oid), buf)?;
+    read_object(store, oid, ObjectKind::Commit, GitFile::CommitObject(oid), buf, alloc)?;
     crate::objects::parse_commit(oid, buf)
 }
 
@@ -1268,7 +1272,7 @@ pub(crate) fn commit_tree<'a, S: ObjectStore<'a> + ?Sized>(
         return Ok(c.tree);
     }
     let mut buf = Scratch::new();
-    Ok(read_commit(store, commit_oid, &mut buf)?.tree)
+    Ok(read_commit(store, commit_oid, &mut buf, alloc)?.tree)
 }
 
 /// Full ORT-style 3-way commit merge (`ours` + `theirs`), handling fast-forward, already-up-to-date,
@@ -1293,7 +1297,7 @@ pub fn merge_commits_planted<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEngi
     alloc: Alloc<'a>,
     plant: P,
 ) -> Result<MergeResult<'a>, GitError> {
-    { merge_commits_in(store, graph, ours, theirs, opts, plant) }
+    { merge_commits_in(store, graph, ours, theirs, opts, plant, alloc) }
 }
 
 fn merge_commits_in<'a, S: ObjectStore<'a> + ?Sized>(
@@ -1305,9 +1309,9 @@ fn merge_commits_in<'a, S: ObjectStore<'a> + ?Sized>(
     plant: impl Planted<GitEnginePlant>,
     alloc: Alloc<'a>,
 ) -> Result<MergeResult<'a>, GitError> {
-    let bases = find_merge_bases_in(store, graph, ours, theirs, opts.limits)?;
-    let ours_tree = commit_tree(store, graph, ours)?;
-    let theirs_tree = commit_tree(store, graph, theirs)?;
+    let bases = find_merge_bases_in(store, graph, ours, theirs, opts.limits, alloc)?;
+    let ours_tree = commit_tree(store, graph, ours, alloc)?;
+    let theirs_tree = commit_tree(store, graph, theirs, alloc)?;
 
     if ours == theirs || bases.as_slice() == [theirs] {
         return Ok(MergeResult {
@@ -1330,14 +1334,14 @@ fn merge_commits_in<'a, S: ObjectStore<'a> + ?Sized>(
 
     let base_tree = if let Some((&first, rest)) = bases.split_first() {
         // Criss-cross merge: fold multiple LCAs into a virtual merge base tree.
-        let mut virtual_tree = commit_tree(store, graph, first)?;
+        let mut virtual_tree = commit_tree(store, graph, first, alloc)?;
         if rest.len() > usize::from(opts.limits.most_virtual_depth) {
             return Err(GitError {
                 file: GitFile::Merge, at: crate::offset(bases.len()), kind: ErrorKind::BudgetExceeded,
             });
         }
         for &next_base in rest {
-            let next_tree = commit_tree(store, graph, next_base)?;
+            let next_tree = commit_tree(store, graph, next_base, alloc)?;
             let sub = merge_trees_planted(
                 store,
                 None,

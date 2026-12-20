@@ -153,7 +153,7 @@ fn a64_load_guard(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: Ca
     match source {
         CanarySource::Aarch64TpidrEl0 { offset } => {
             code.push(0xd53b_d050); // mrs x16, tpidr_el0
-            a64_access(code, true, X16, X16, X17, offset);
+            a64_access(code, true, X16, X16, X17, offset, alloc);
         }
         CanarySource::GotSymbol { name } => {
             relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::GotPage, symbol: name });
@@ -197,8 +197,8 @@ pub fn emit_aarch64_prologue_canary(
     code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, guard_offset: u32,
     alloc: Alloc<'_>,
 ) -> Option<()> {
-    a64_load_guard(code, relocs, source)?;
-    a64_access(code, false, X16, enc::SP, X17, guard_offset);
+    a64_load_guard(code, relocs, source, alloc)?;
+    a64_access(code, false, X16, enc::SP, X17, guard_offset, alloc);
     Some(())
 }
 
@@ -208,8 +208,8 @@ pub fn emit_aarch64_epilogue_check(
     code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, guard_offset: u32,
     alloc: Alloc<'_>,
 ) -> Option<usize> {
-    a64_load_guard(code, relocs, source)?;
-    a64_access(code, true, X17, enc::SP, X17, guard_offset);
+    a64_load_guard(code, relocs, source, alloc)?;
+    a64_access(code, true, X17, enc::SP, X17, guard_offset, alloc);
     code.push(enc::eor(X16, X16, X17));
     code.push(enc::cbz(X16, 2));
     let branch = code.len();
@@ -243,7 +243,7 @@ pub fn finish_aarch64_canary_branches(
     for &branch in branches {
         *code.get_mut(branch)? = enc::b(i32::try_from(cold.checked_sub(branch)?).ok()?);
     }
-    emit_aarch64_fail_block(code, relocs);
+    emit_aarch64_fail_block(code, relocs, alloc);
     Some(())
 }
 
@@ -349,19 +349,19 @@ mod tests {
 
     #[test]
     fn aarch64_tls_and_got_encodings() {
-        { let alloc = alloc(); check_aarch64_encodings() }
+        { let alloc = alloc(); check_aarch64_encodings(alloc) }
     }
 
     fn check_aarch64_encodings(alloc: Alloc<'_>) {
         let mut words = scratch_vec(Vec::new());
         let mut relocs = scratch_vec(Vec::new());
         let tls = CanarySource::Aarch64TpidrEl0 { offset: 0x28 };
-        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, tls, 40));
+        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, tls, 40, alloc));
         assert_eq!(words.as_slice(), &[0xd53b_d050, 0xf940_1610, 0xf900_17f0]);
         assert!(relocs.is_empty());
-        let at = must_some(emit_aarch64_epilogue_check(&mut words.0, &mut relocs.0, tls, 40));
+        let at = must_some(emit_aarch64_epilogue_check(&mut words.0, &mut relocs.0, tls, 40, alloc));
         words.0.push(enc::ret());
-        must_some(finish_aarch64_canary_branches(&mut words.0, &mut relocs.0, &[at]));
+        must_some(finish_aarch64_canary_branches(&mut words.0, &mut relocs.0, &[at], alloc));
         assert_eq!(&words.as_slice()[3..], &[
             0xd53b_d050, 0xf940_1610, 0xf940_17f1, 0xca11_0210, 0xb400_0050,
             0x1400_0002, 0xd65f_03c0, 0x9400_0000, 0xd43f_ffc0,
@@ -371,14 +371,14 @@ mod tests {
         words.0.clear();
         relocs.0.clear();
         let unscaled_tls = CanarySource::Aarch64TpidrEl0 { offset: 41 };
-        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, unscaled_tls, 43));
+        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, unscaled_tls, 43, alloc));
         assert_eq!(words.as_slice(), &[0xd53b_d050, 0xf842_9210, 0xf802_b3f0]);
 
         words.0.clear();
         relocs.0.clear();
         let mac = must_some(CanarySource::for_target(Arch::Arm64, true));
         assert_eq!(CanarySource::for_target(Arch::Arm64, false), Some(mac));
-        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, mac, 0x1_0008));
+        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, mac, 0x1_0008, alloc));
         assert_eq!(words.as_slice(), &[0x9000_0010, 0xf940_0210, 0xf940_0210, 0xd280_0111, 0xf2a0_0031, 0xf831_6bf0]);
         assert_eq!(relocs.as_slice(), &[
             CanaryReloc { byte_offset: 0, kind: CanaryRelocKind::GotPage, symbol: STACK_CHK_GUARD },

@@ -193,7 +193,7 @@ fn attribute(
         Plan::None
     } else if let Some((at, gap)) = effect_insertion(view, close + 1) {
         let effects = view.span(name + 2, close - 2).of(view.text);
-        buffered_text(fix_buf, &[" / { ", effects, " }", gap])?
+        buffered_text(fix_buf, &[" / { ", effects, " }", gap], alloc)?
             .map_or(Plan::None, |text| Plan::MoveEffects { delete, at, text })
     } else {
         Plan::None

@@ -1204,9 +1204,9 @@ mod tests {
         let helper_v1_bytes = make_a64_leaf_record(7);
         let helper_v2_bytes = make_a64_leaf_record(99);
 
-        let main_view = read_record(main_rec_bytes.as_slice()).unwrap_or_else(|err| panic!("read main record: {err:?}"));
-        let helper_v1_view = read_record(helper_v1_bytes.as_slice()).unwrap_or_else(|err| panic!("read helper v1 record: {err:?}"));
-        let helper_v2_view = read_record(helper_v2_bytes.as_slice()).unwrap_or_else(|err| panic!("read helper v2 record: {err:?}"));
+        let main_view = read_record(main_rec_bytes.as_slice(), alloc).unwrap_or_else(|err| panic!("read main record: {err:?}"));
+        let helper_v1_view = read_record(helper_v1_bytes.as_slice(), alloc).unwrap_or_else(|err| panic!("read helper v1 record: {err:?}"));
+        let helper_v2_view = read_record(helper_v2_bytes.as_slice(), alloc).unwrap_or_else(|err| panic!("read helper v2 record: {err:?}"));
 
         let fns = [
             RecordFunction { symbol: main_sym, record: main_view, tier: Tier::Fast },
@@ -1231,7 +1231,7 @@ mod tests {
 
         let mut image = { blaze_tool_rt::guarded::Scratch::new() };
         let (_, maybe_slots) = {
-            export_records_with_slots(&prog, Platform::MacosArm64, &mut image)
+            export_records_with_slots(&prog, Platform::MacosArm64, &mut image, alloc)
         }.unwrap_or_else(|err| panic!("baseline Mach-O export with BLZSLT01 slots: {err:?}"));
         let Some(baseline_slots) = maybe_slots else { panic!("expected a baseline SlotTable") };
         let encoded_slots = { baseline_slots.encode() }.unwrap_or_else(|err| panic!("encode BLZSLT01: {err:?}"));

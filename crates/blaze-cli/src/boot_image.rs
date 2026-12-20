@@ -844,7 +844,7 @@ fn build_image_with_cx(
         let record = match g.proof {
             Some(proof) if core::ptr::eq(proof.bytes(), g.code_bytes) => blaze_tier::record::read_preverified(proof),
             Some(_) => Err(FormError::Digest),
-            None => read_record(g.code_bytes),
+            None => read_record(g.code_bytes, alloc),
         };
         Ok(record.map(|view| {
             let tls = g.names_tls_desc || (0..view.targets()).any(|i| {
@@ -980,7 +980,7 @@ fn build_image_with_cx(
                 }
             });
         }
-        guard(order_functions(&lengths, &[], &edges), alloc)
+        guard(order_functions(&lengths, &[], &edges, alloc), alloc)
     };
     drop(bound_groups);
     // Only physical code order changes. Keep every offset table indexed by input group.
@@ -3341,7 +3341,7 @@ mod tests {
         opt_map.insert(
             hot_sym,
             OptOverride::new(
-                groups[0].code, &[], read_record(opt_hot_bytes.as_slice()).expect("hot code").verified_bytes(), &[],
+                groups[0].code, &[], read_record(opt_hot_bytes.as_slice(), alloc).expect("hot code").verified_bytes(), &[],
             ),
         );
 
@@ -3437,7 +3437,7 @@ mod tests {
             let promoted = make_test_code_record(alloc, callee, data, "getpid", lands, false);
             let mut overrides = ByHash::new_in(alloc);
             overrides.insert(live.symbol.0, OptOverride::new(
-                live, &[], read_record(promoted.as_slice()).expect("promoted code").verified_bytes(), &[],
+                live, &[], read_record(promoted.as_slice(), alloc).expect("promoted code").verified_bytes(), &[],
             ));
             let mut baseline = { Scratch::new() };
             let built = build_from_groups_with_opt(

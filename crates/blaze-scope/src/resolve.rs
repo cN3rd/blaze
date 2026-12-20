@@ -2000,7 +2000,7 @@ pub(crate) struct AlignedBuf<'a> {
 impl<'a> AlignedBuf<'a> {
     pub(crate) fn copy_from(bytes: &[u8], alloc: Alloc<'a>) -> AlignedBuf<'a> {
         {
-            Self::copy_in(bytes)
+            Self::copy_in(bytes, alloc)
         }
     }
 
@@ -2439,7 +2439,7 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
         in_made.extend(module.decls.0.macro_rules.iter().filter(|r| r.export).map(|r| (r.name, r.def, r.shapes)));
     }
     let duplicates = {
-        crate::task::publish_expanded_exports(&mut done, &in_made, root_key, &mut crate_root_record.0)
+        crate::task::publish_expanded_exports(&mut done, &in_made, root_key, &mut crate_root_record.0, alloc)
     };
     for name in duplicates {
         notes.push(NamesNote::Root(RootNote::MacroExportedTwice { name }));
@@ -3941,7 +3941,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
         let outside = lower_modules(input.key, input.implicit, graph.sysroot().bstd == Some(id), edition, cfg, &tools, &set, &tree, None, listed, &mut dropped, par, opts, Some(defining), sources.attr_order(), bump)
             .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
         let found = {
-            macros_by_module(&outside.tables.macros)
+            macros_by_module(&outside.tables.macros, alloc)
         };
         if outside.at.iter().any(|&i| tree.modules.get(i).zip(record.modules.get(i)).map_or(true, |(m, row)| {
             found.0.get(&m.key).copied().unwrap_or(0) != u32_to_usize(row.macros)
@@ -4035,7 +4035,7 @@ fn members_moved<'a>(krate: CrateItemKey, tree: &Tree<'a, 'a>, low: &Lowering<'a
         }
     }
     let defined = {
-        macros_by_module(&low.tables.macros)
+        macros_by_module(&low.tables.macros, alloc)
     };
     low.at.iter().any(|&i| tree.modules.get(i).zip(record.modules.get(i)).map_or(true, |(m, row)| {
         defined.0.get(&m.key).copied().unwrap_or(0) != u32_to_usize(row.macros)
@@ -4068,7 +4068,7 @@ fn tree_record_of<'a>(
 ) -> Result<GuardedVec<'a, u8>, crate::tree_record::TreeRecordError> {
     let alloc = bump.alloc();
     let defined = {
-        macros_by_module(macros)
+        macros_by_module(macros, alloc)
     };
     let mut modules = GuardedVec::with_capacity_in(tree.modules.len(), alloc);
     for m in tree.modules.iter() {
@@ -7255,6 +7255,7 @@ fn outline_expansion<'a>(
         ZirSlab::from_expansion(
             expansion, blaze_zir::parser_edition(edition), blaze_zir::Extensions::NONE, verification,
             RenderedItems { text, columns, places, scratch: &mut scratch },
+            alloc,
         )
     }?;
     Ok((guard(slab, alloc), scratch))
@@ -9026,7 +9027,7 @@ impl<'a, 'w> EagerDriver<'_, 'a, 'w> {
                 None => (outer, nested, root.len()),
             };
             let Some(call) = calls.get(done) else { return Ok(root) };
-            let path = { eager_path_text(input, call.path.start, call.path.end) }
+            let path = { eager_path_text(input, call.path.start, call.path.end, alloc) }
                 .ok_or_else(|| self.refused("", EagerRefusal::Stream))?;
             if call.kind != NestedKind::FnLike {
                 return Err(self.refused(&path, EagerRefusal::NotACall));

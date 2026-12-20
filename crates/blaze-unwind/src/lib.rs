@@ -892,11 +892,11 @@ mod tests {
         {
             let mut out = Vec::new();
             out.push(42);
-            assert!(eh_frame_hdr(&FRAME, 0, u64::MAX, &mut out).is_err());
-            assert!(eh_frame_hdr(&FRAME, 0, 1 << 32, &mut out).is_err());
-            assert!(eh_frame_hdr(&FRAME[..38], 0, 0, &mut out).is_err());
+            assert!(eh_frame_hdr(&FRAME, 0, u64::MAX, &mut out, alloc).is_err());
+            assert!(eh_frame_hdr(&FRAME, 0, 1 << 32, &mut out, alloc).is_err());
+            assert!(eh_frame_hdr(&FRAME[..38], 0, 0, &mut out, alloc).is_err());
             assert_eq!(out.as_slice(), &[42]);
-            assert_eq!(eh_frame_hdr(&FRAME, 0, 0, &mut out), Ok(()));
+            assert_eq!(eh_frame_hdr(&FRAME, 0, 0, &mut out, alloc), Ok(()));
             assert_eq!(out.len(), 21);
             assert_eq!(&out[13..], &[25, 0, 0, 0, 17, 0, 0, 0]);
             out.free();

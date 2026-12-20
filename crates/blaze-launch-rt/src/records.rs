@@ -481,9 +481,9 @@ impl Records for Loaded {
         for def in defs {
             let record = Loaded::held(held, &def.record)?;
             let alloc = scratch.alloc();
-            let bounds = { Loaded::bounds(&record, def.refs, place, statics, externs)? };
+            let bounds = { Loaded::bounds(&record, def.refs, place, statics, externs, alloc)? };
             let bounds = bounds.as_slice();
-            let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch)? };
+            let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch, alloc)? };
             // The decoder bounds fixups by the supplied bytes. An all-zero
             // static has none and its mapping or TLS copy is already zeroed.
             if !record.bytes.is_empty() {
@@ -553,9 +553,9 @@ impl Records for Loaded {
             ));
         }
         let alloc = scratch.alloc();
-        let bounds = { Loaded::bounds(&record, bind.refs, at, statics, externs)? };
+        let bounds = { Loaded::bounds(&record, bind.refs, at, statics, externs, alloc)? };
         let bounds = bounds.as_slice();
-        let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch)? };
+        let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch, alloc)? };
         let addresses = addresses.as_slice();
         place::place(&record, &pool, at.at, bounds, addresses, into)
             .map_err(|why| format!("`{}`: {why}", record.name))?;

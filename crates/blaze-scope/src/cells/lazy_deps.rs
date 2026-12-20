@@ -498,7 +498,7 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
                 self.take_tree(k, &mut h, c.tree_record).map_err(OnDemandError::Names)?;
                 h.solves.push(c);
             }
-            let modules = { let alloc = self.alloc; self.held[k].borrow().unsolved(&cur_want.modules) };
+            let modules = { let alloc = self.alloc; self.held[k].borrow().unsolved(&cur_want.modules, alloc) };
             if modules.is_empty() {
                 stack.pop();
                 continue;

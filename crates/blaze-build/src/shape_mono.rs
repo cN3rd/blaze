@@ -378,8 +378,8 @@ impl AbiClass<'_> {
         let mut left = scratch(Vec::new(), erased.handle());
         let mut right = scratch(Vec::new(), erased.handle());
         { let alloc = erased.handle();
-            layouts.field_types(ty, cx, &mut left).map_err(crate::shims::layout_error)?;
-            layouts.field_types(rep, cx, &mut right).map_err(crate::shims::layout_error)?;
+            layouts.field_types(ty, cx, &mut left, alloc).map_err(crate::shims::layout_error)?;
+            layouts.field_types(rep, cx, &mut right, alloc).map_err(crate::shims::layout_error)?;
         }
         if left.len() != right.len() || left.len() > 64 {
             return Ok(None);
@@ -630,7 +630,7 @@ fn same_pointer_wrapper<A: Allocator + Copy>(
         *slot = id;
         let before = fields.len();
         { let alloc = erased.handle();
-            layouts.field_types(ty, cx, &mut fields).map_err(crate::shims::layout_error)?;
+            layouts.field_types(ty, cx, &mut fields, alloc).map_err(crate::shims::layout_error)?;
         }
         if fields.len() != before + 1 {
             return Ok(false);

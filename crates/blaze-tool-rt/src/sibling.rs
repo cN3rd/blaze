@@ -299,7 +299,7 @@ pub fn candidate_paths<'a>(
         let mut paths: Scratch<'a, Guarded<'a, String>> = Scratch::with_capacity(2);
         for (dir, parts) in [local, home].into_iter().flatten() {
             let mut path = guard(String::new(), alloc);
-            join_path(&mut path.0, dir, parts, sep, exe_suffix);
+            join_path(&mut path.0, dir, parts, sep, exe_suffix, alloc);
             if !paths.as_slice().iter().any(|seen| seen.as_str() == path.as_str()) {
                 paths.push(path);
             }
@@ -312,7 +312,7 @@ pub fn candidate_paths<'a>(
             let normalized = dir.trim_end_matches(['/', sep]);
             if seen.0.insert(normalized) {
                 let mut path = guard(String::new(), alloc);
-                join_path(&mut path.0, dir, parts, sep, exe_suffix);
+                join_path(&mut path.0, dir, parts, sep, exe_suffix, alloc);
                 if !paths.as_slice().iter().take(preferred).any(|p| p.as_str() == path.as_str()) {
                     paths.push(path);
                 }
@@ -388,7 +388,7 @@ pub fn render_missing_tool_fix_box<'a>(
         code_lines: &[],
     }];
     {
-        fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps);
+        fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps, alloc);
     }
     rendered
 }

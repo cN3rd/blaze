@@ -339,7 +339,7 @@ impl<'u> Stream<'u> {
 
     pub(crate) fn candidate(&mut self, v: &View<'u, '_>, i: usize, alloc: Alloc<'_>) -> bool {
         if !self.indexed_root {
-            self.declarations(v, 0, v.len());
+            self.declarations(v, 0, v.len(), alloc);
             self.indexed_root = true;
         }
         let Some(tok) = v.tok(i) else { return false };
@@ -348,7 +348,7 @@ impl<'u> Stream<'u> {
         }
         if v.punct(i, b'{') {
             if let Some(end) = v.closing(i) {
-                self.declarations(v, i + 1, end);
+                self.declarations(v, i + 1, end, alloc);
             }
         }
         if v.punct(i, b'}') {

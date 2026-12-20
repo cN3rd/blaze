@@ -252,7 +252,7 @@ pub fn export_flat_pic(
     );
     if let Some(order) = function_order {
         let mut seen = LinearGuard::new(
-            Vec::<bool>::try_from_elem(false, canonical.len())
+            Vec::<bool>::try_from_elem(false, canonical.len(), alloc)
                 .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC visited flags", cause }))?,
             move |v| v.drop_with(alloc),
         );
@@ -293,6 +293,7 @@ pub fn export_flat_pic(
         arch.is_x86_64(),
         &SequentialExportRunner,
         &mut times,
+        alloc,
     )
     .map_err(|e| {
         if matches!(
@@ -364,7 +365,7 @@ pub fn export_flat_pic(
     out.extend_from_slice(&stub);
     out.extend_from_slice(laid.text.as_slice());
     if rodata_len > 0 {
-        crate::par::extend_zeros(out, rodata_pad).map_err(FlatPicError::Export)?;
+        crate::par::extend_zeros(out, rodata_pad, alloc).map_err(FlatPicError::Export)?;
         out.extend_from_slice(laid.konst.as_slice());
     }
 
@@ -537,16 +538,16 @@ mod tests {
             let s_h1 = test_sym(2);
             let s_h2 = test_sym(3);
             let s_h3 = test_sym(4);
-            let b_entry = seal_a64_fn(0, Some(s_h1), None, None)?;
-            let b_h1 = seal_a64_fn(11, None, None, None)?;
-            let b_h2 = seal_a64_fn(22, None, None, None)?;
-            let b_h3 = seal_a64_fn(33, None, None, None)?;
+            let b_entry = seal_a64_fn(0, Some(s_h1), None, None, alloc)?;
+            let b_h1 = seal_a64_fn(11, None, None, None, alloc)?;
+            let b_h2 = seal_a64_fn(22, None, None, None, alloc)?;
+            let b_h3 = seal_a64_fn(33, None, None, None, alloc)?;
 
             let fns = [
-                RecordFunction { symbol: s_h2, record: read_record(b_h2.as_slice())?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice())?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_h3, record: read_record(b_h3.as_slice())?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_h1, record: read_record(b_h1.as_slice())?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_h2, record: read_record(b_h2.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_h3, record: read_record(b_h3.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_h1, record: read_record(b_h1.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
             ];
 
             let order_a = [s_entry, s_h1, s_h2, s_h3];
@@ -555,9 +556,9 @@ mod tests {
             let mut out_a2 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut out_b = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
 
-            let meta_a1 = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_a), &mut out_a1)?;
-            let meta_a2 = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_a), &mut out_a2)?;
-            let meta_b = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_b), &mut out_b)?;
+            let meta_a1 = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_a), &mut out_a1, alloc)?;
+            let meta_a2 = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_a), &mut out_a2, alloc)?;
+            let meta_b = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_b), &mut out_b, alloc)?;
 
             assert_eq!(out_a1.as_slice(), out_a2.as_slice(), "same order must yield identical bytes");
             assert!(meta_a1 == meta_a2);
@@ -591,10 +592,10 @@ mod tests {
             let s_entry = test_sym(21);
             let s_ro = test_sym(22);
             let payload = b"flat-pic-aarch64-rodata-payload!";
-            let b_entry = seal_a64_fn(0, None, None, Some(s_ro))?;
+            let b_entry = seal_a64_fn(0, None, None, Some(s_ro), alloc)?;
             let fns = [RecordFunction {
                 symbol: s_entry,
-                record: read_record(b_entry.as_slice())?,
+                record: read_record(b_entry.as_slice(), alloc)?,
                 tier: crate::input::Tier::Optimized,
             }];
             let rodata = [Data {
@@ -607,7 +608,7 @@ mod tests {
             }];
 
             let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let meta = export_flat_pic(&fns, &rodata, s_entry, FlatPicArch::LinuxAarch64, None, &mut out)?;
+            let meta = export_flat_pic(&fns, &rodata, s_entry, FlatPicArch::LinuxAarch64, None, &mut out, alloc)?;
 
             assert_eq!(meta.rodata_at % FLAT_PIC_PAGE, 0);
             assert!(meta.rodata_at >= meta.code_len);
@@ -637,14 +638,14 @@ mod tests {
             let s_other = test_sym(33);
             let s_ro = test_sym(34);
             let payload = b"flat-pic-x86_64-rodata-bytes";
-            let b_entry = seal_x64_fn(0, Some(s_callee), Some(s_ro))?;
-            let b_callee = seal_x64_fn(42, None, None)?;
-            let b_other = seal_x64_fn(99, None, None)?;
+            let b_entry = seal_x64_fn(0, Some(s_callee), Some(s_ro), alloc)?;
+            let b_callee = seal_x64_fn(42, None, None, alloc)?;
+            let b_other = seal_x64_fn(99, None, None, alloc)?;
 
             let fns_a = [
-                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice())?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_callee, record: read_record(b_callee.as_slice())?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_other, record: read_record(b_other.as_slice())?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_callee, record: read_record(b_callee.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_other, record: read_record(b_other.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
             ];
             let fns_rev = [fns_a[2], fns_a[1], fns_a[0]];
             let rodata = [Data {
@@ -660,10 +661,10 @@ mod tests {
             let mut out2 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut out_reordered = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
 
-            let meta1 = export_flat_pic(&fns_a, &rodata, s_entry, FlatPicArch::LinuxX86_64, None, &mut out1)?;
-            let meta2 = export_flat_pic(&fns_rev, &rodata, s_entry, FlatPicArch::LinuxX86_64, None, &mut out2)?;
+            let meta1 = export_flat_pic(&fns_a, &rodata, s_entry, FlatPicArch::LinuxX86_64, None, &mut out1, alloc)?;
+            let meta2 = export_flat_pic(&fns_rev, &rodata, s_entry, FlatPicArch::LinuxX86_64, None, &mut out2, alloc)?;
             let order = [s_other, s_entry, s_callee];
-            let meta_reordered = export_flat_pic(&fns_a, &rodata, s_entry, FlatPicArch::LinuxX86_64, Some(&order), &mut out_reordered)?;
+            let meta_reordered = export_flat_pic(&fns_a, &rodata, s_entry, FlatPicArch::LinuxX86_64, Some(&order), &mut out_reordered, alloc)?;
 
             assert_eq!(out1.as_slice(), out2.as_slice(), "input slice order must not affect bytes");
             assert!(meta1 == meta2);
@@ -712,13 +713,13 @@ mod tests {
             let s_unknown_a = test_sym(0xAA);
             let s_unknown_b = test_sym(0xBB);
 
-            let b_entry = seal_a64_fn(1, None, None, None)?;
-            let b_h1 = seal_a64_fn(2, None, None, None)?;
-            let b_h2 = seal_a64_fn(3, None, None, None)?;
+            let b_entry = seal_a64_fn(1, None, None, None, alloc)?;
+            let b_h1 = seal_a64_fn(2, None, None, None, alloc)?;
+            let b_h2 = seal_a64_fn(3, None, None, None, alloc)?;
             let fns = [
-                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice())?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_h1, record: read_record(b_h1.as_slice())?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_h2, record: read_record(b_h2.as_slice())?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_h1, record: read_record(b_h1.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_h2, record: read_record(b_h2.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
             ];
 
             let noisy_order = [s_unknown_a, s_h2, s_h2, s_unknown_b, s_entry, s_h2];
@@ -726,8 +727,8 @@ mod tests {
             let mut out_noisy = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut out_clean = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
 
-            let meta_noisy = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&noisy_order), &mut out_noisy)?;
-            let meta_clean = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&clean_order), &mut out_clean)?;
+            let meta_noisy = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&noisy_order), &mut out_noisy, alloc)?;
+            let meta_clean = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&clean_order), &mut out_clean, alloc)?;
 
             assert!(meta_noisy == meta_clean);
             assert_eq!(out_noisy.as_slice(), out_clean.as_slice());
@@ -740,33 +741,33 @@ mod tests {
         let alloc = heap().alloc();
         {
             let s_ext = test_sym(10);
-            let b_ext = seal_a64_fn(0, None, Some("puts"), None)?;
-            let fns_ext = [RecordFunction { symbol: s_ext, record: read_record(b_ext.as_slice())?, tier: crate::input::Tier::Optimized }];
+            let b_ext = seal_a64_fn(0, None, Some("puts"), None, alloc)?;
+            let fns_ext = [RecordFunction { symbol: s_ext, record: read_record(b_ext.as_slice(), alloc)?, tier: crate::input::Tier::Optimized }];
             let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             out.extend_from_slice(b"sentinel");
 
             assert!(matches!(
-                export_flat_pic(&fns_ext, &[], test_sym(0x99), FlatPicArch::LinuxAarch64, None, &mut out),
+                export_flat_pic(&fns_ext, &[], test_sym(0x99), FlatPicArch::LinuxAarch64, None, &mut out, alloc),
                 Err(FlatPicError::MissingEntry { .. }),
             ));
             assert_eq!(out.as_slice(), b"sentinel");
 
             assert!(matches!(
-                export_flat_pic(&fns_ext, &[], s_ext, FlatPicArch::LinuxX86_64, None, &mut out),
+                export_flat_pic(&fns_ext, &[], s_ext, FlatPicArch::LinuxX86_64, None, &mut out, alloc),
                 Err(FlatPicError::ArchMismatch { symbol }) if symbol == s_ext,
             ));
             assert_eq!(out.as_slice(), b"sentinel");
 
             assert!(matches!(
-                export_flat_pic(&fns_ext, &[], s_ext, FlatPicArch::LinuxAarch64, None, &mut out),
+                export_flat_pic(&fns_ext, &[], s_ext, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
                 Err(FlatPicError::ExternalImports { count: 1 }),
             ));
             assert_eq!(out.as_slice(), b"sentinel");
 
 
             let s_ok = test_sym(11);
-            let b_ok = seal_a64_fn(7, None, None, None)?;
-            let fns_ok = [RecordFunction { symbol: s_ok, record: read_record(b_ok.as_slice())?, tier: crate::input::Tier::Optimized }];
+            let b_ok = seal_a64_fn(7, None, None, None, alloc)?;
+            let fns_ok = [RecordFunction { symbol: s_ok, record: read_record(b_ok.as_slice(), alloc)?, tier: crate::input::Tier::Optimized }];
 
             let wr_data = [Data {
                 target: Target { space: Space::Static, symbol: test_sym(99) },
@@ -777,7 +778,7 @@ mod tests {
                 place: DataPlace::Writable,
             }];
             assert!(matches!(
-                export_flat_pic(&fns_ok, &wr_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out),
+                export_flat_pic(&fns_ok, &wr_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
                 Err(FlatPicError::UnsupportedDataPlace { place: DataPlace::Writable }),
             ));
 
@@ -790,7 +791,7 @@ mod tests {
                 place: DataPlace::Zeroed { len: 64 },
             }];
             assert!(matches!(
-                export_flat_pic(&fns_ok, &zero_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out),
+                export_flat_pic(&fns_ok, &zero_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
                 Err(FlatPicError::UnsupportedDataPlace { place: DataPlace::Zeroed { len: 64 } }),
             ));
 
@@ -808,7 +809,7 @@ mod tests {
                 place: DataPlace::ReadOnly,
             }];
             assert!(matches!(
-                export_flat_pic(&fns_ok, &fixup_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out),
+                export_flat_pic(&fns_ok, &fixup_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
                 Err(FlatPicError::RuntimeFixups { count: 1 }),
             ));
 
@@ -821,14 +822,14 @@ mod tests {
                 place: DataPlace::ReadOnly,
             }];
             assert!(matches!(
-                export_flat_pic(&fns_ok, &tls_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out),
+                export_flat_pic(&fns_ok, &tls_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
                 Err(FlatPicError::TlsNotAllowed),
             ));
 
-            let b_x64 = seal_x64_fn(5, None, None)?;
-            let fns_x64 = [RecordFunction { symbol: s_ok, record: read_record(b_x64.as_slice())?, tier: crate::input::Tier::Optimized }];
+            let b_x64 = seal_x64_fn(5, None, None, alloc)?;
+            let fns_x64 = [RecordFunction { symbol: s_ok, record: read_record(b_x64.as_slice(), alloc)?, tier: crate::input::Tier::Optimized }];
             assert!(matches!(
-                export_flat_pic(&fns_x64, &[], s_ok, FlatPicArch::LinuxAarch64, None, &mut out),
+                export_flat_pic(&fns_x64, &[], s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
                 Err(FlatPicError::ArchMismatch { symbol }) if symbol == s_ok,
             ));
 

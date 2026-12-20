@@ -133,7 +133,7 @@ impl<'a> Tys<'a> {
 
     /// Translate local handles before storing roots alongside the image.
     pub fn snapshot_with_remap(&self) -> Result<(TySnapshot<'a>, crate::TyRemap<'a>), SnapshotError> {
-        { let alloc = self.allocator(); self.write_snapshot() }
+        { let alloc = self.allocator(); self.write_snapshot(alloc) }
     }
 
     fn write_snapshot(&self, alloc: Alloc<'a>) -> Result<(TySnapshot<'a>, crate::TyRemap<'a>), SnapshotError>

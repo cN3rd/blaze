@@ -57,15 +57,15 @@ pub const UNREADABLE: &str = "<unreadable unbuilt stub>";
 /// module docs) and exits [`NOT_RUN`]. Transient record building uses `alloc`.
 pub fn record<'a>(arch: Arch, message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
     match arch {
-        Arch::Arm64 => encode_arm64(message),
-        Arch::X86_64 => encode_x86_64(message),
+        Arch::Arm64 => encode_arm64(message, alloc),
+        Arch::X86_64 => encode_x86_64(message, alloc),
         Arch::Nvptx64 | Arch::Amdgpu => Err(StubError::UnsupportedArch(arch)),
     }
 }
 
 fn encode_arm64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
     let mut rec = Emitted::new_in(alloc);
-    push_message(&mut rec, message)?;
+    push_message(&mut rec, message, alloc)?;
     let len = u16::try_from(rec.relro.len())
         .map_err(|why| StubError::MessageLength { len: rec.relro.len(), why })?;
     let mov_w2_len = 0x5280_0002u32 | (u32::from(len) << 5);
@@ -103,7 +103,7 @@ fn encode_arm64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubE
 fn encode_x86_64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
     let mut e = Emitted::new_in(alloc);
     e.is_x86_64 = true;
-    push_message(&mut e, message)?;
+    push_message(&mut e, message, alloc)?;
     let len_u32 = u32::try_from(e.relro.len())
         .map_err(|why| StubError::MessageLength { len: e.relro.len(), why })?;
     let write_idx = e.outside("write");
@@ -142,7 +142,7 @@ pub enum ReadStubError {
 
 /// Read the stub's message without trailing whitespace, preserving decoding errors.
 pub fn read_reason(bytes: &[u8]) -> Result<&str, ReadStubError> {
-    let view = read_record(bytes).map_err(ReadStubError::Record)?;
+    let view = read_record(bytes, alloc).map_err(ReadStubError::Record)?;
     let message = core::str::from_utf8(view.relro()).map_err(ReadStubError::Utf8)?;
     Ok(message.trim_end())
 }
@@ -183,7 +183,7 @@ mod tests {
         let mut out = blaze_own::Vec::new_in(heap.alloc());
         let sealed = { let alloc = heap.alloc(); record(arch, message) }.unwrap_or_else(|e| panic!("stub record: {e:?}"));
         blaze_tier::record::encode(&sealed, &mut out);
-        let view = read_record(out.as_slice()).unwrap_or_else(|e| panic!("decode stub RecordView: {e:?}"));
+        let view = read_record(out.as_slice(), alloc).unwrap_or_else(|e| panic!("decode stub RecordView: {e:?}"));
         match arch {
             Arch::Arm64 => {
                 assert!(!view.is_x86_64());

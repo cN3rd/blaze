@@ -656,10 +656,10 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                 }
                 put(key_bytes, bin_exes.joined().as_bytes());
                 let parts = UnitKeyParts { cfg, deps, implicit_extern, member };
-                let key = unit_crate_key(c, unit, package, &parts, corrections, key_bytes);
+                let key = unit_crate_key(c, unit, package, &parts, corrections, key_bytes, alloc);
                 (key, script)
             }
-            ListOrigin::Toolchain { .. } => (side_toolchain_key(c, cfg, deps, key_bytes)?, Script::None),
+            ListOrigin::Toolchain { .. } => (side_toolchain_key(c, cfg, deps, key_bytes, alloc)?, Script::None),
         };
         let placed = match by_key.get(&key.0.0) {
             Some(&p) => {
@@ -707,7 +707,7 @@ pub fn world<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     alloc: Bump<'w>,
 ) -> Result<World<'w>, WorldError<'w>> {
     let bump = alloc;
-    { let alloc = bump.alloc(); world_inner(graph, lock, listed, None, packages, checkout, bump) }
+    { let alloc = bump.alloc(); world_inner(graph, lock, listed, None, packages, checkout, bump, alloc) }
 }
 
 /// Builds a [`World`] from `listed` (opened via [`open_list_light`] with zero pack opens) and an
@@ -726,7 +726,7 @@ pub fn world_from_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     alloc: Bump<'w>,
 ) -> Result<World<'w>, WorldError<'w>> {
     let bump = alloc;
-    { let alloc = bump.alloc(); world_inner(graph, lock, listed, Some(stored_list), packages, checkout, bump) }
+    { let alloc = bump.alloc(); world_inner(graph, lock, listed, Some(stored_list), packages, checkout, bump, alloc) }
 }
 
 struct WorldWork<'w> {
@@ -772,7 +772,7 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     let list = &listed.list;
     let toolchain = &listed.toolchain;
     let units = &graph.units;
-    let keyed = key_list(graph, lock, listed, packages, bump)?;
+    let keyed = key_list(graph, lock, listed, packages, bump, alloc)?;
     let Keyed { crate_of, pending, order, rank, early, corrections } = &keyed;
     let mut used: GuardedVec<'w, Corrected<'w>> = GuardedVec::new();
     let tc = toolchain.crates();
@@ -1088,7 +1088,7 @@ pub fn script_world<'w, B: AsRef<[u8]>>(
     alloc: Bump<'w>,
 ) -> Result<ScriptWorld<'w>, WorldError<'w>> {
     let bump = alloc;
-    { let alloc = bump.alloc(); script_world_inner(graph, listed, checkout, bump) }
+    { let alloc = bump.alloc(); script_world_inner(graph, listed, checkout, bump, alloc) }
 }
 
 struct ScriptWork<'w> {
@@ -1430,7 +1430,7 @@ fn unit_crate_key<'w>(
     put(bytes, unit.root.as_bytes());
     put(bytes, &implicit_bytes(&c.implicit));
     put(bytes, &[c.edition.byte()]);
-    put_cfg(bytes, parts.cfg);
+    put_cfg(bytes, parts.cfg, alloc);
     put(bytes, &crate::len_bytes(parts.deps.len()));
     for (name, key) in parts.deps.iter() {
         put(bytes, name.as_bytes());
@@ -1466,7 +1466,7 @@ fn side_toolchain_key<'w>(c: &'w UnitCrate<'w>, cfg: &[(&str, Option<&str>)], de
     let root = c.root.as_str().strip_prefix(c.shown_from.as_str()).ok_or(WorldError::ToolchainRoot { krate: c.name, root: c.root.as_str() })?;
     put(bytes, root.as_bytes());
     put(bytes, &implicit_bytes(&c.implicit));
-    put_cfg(bytes, cfg);
+    put_cfg(bytes, cfg, alloc);
     put(bytes, &crate::len_bytes(deps.len()));
     for (name, key) in deps.iter() {
         put(bytes, name.as_bytes());

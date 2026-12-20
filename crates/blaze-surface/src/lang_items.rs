@@ -169,7 +169,7 @@ pub fn build_lang_items<'a, 't>(
     alloc: Alloc<'a>,
 ) -> Result<RecordBytes<'a>, LangItemsError<'t>> {
     {
-        build_lang_items_record(krate, items)
+        build_lang_items_record(krate, items, alloc)
     }
 }
 

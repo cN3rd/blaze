@@ -874,7 +874,7 @@ impl<'n> Locals<'n> {
                             true => None,
                             false => {
                                 let unwritten = |_| bad(Why::Unsupported("a local item's copied text whose marks' column cannot be written", range));
-                                let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(copy, &marked).map_err(unwritten)?, alloc) };
+                                let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(copy, &marked, alloc).map_err(unwritten)?, alloc) };
                                 let bytes: &'n [u8] = self.copy_slice(&bytes);
                                 let (column, _) = blaze_expand::origin_column::OriginsRef::open(bytes).map_err(unwritten)?;
                                 Some(TextMarks { text: copy, column })

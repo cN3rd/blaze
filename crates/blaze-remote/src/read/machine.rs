@@ -577,7 +577,7 @@ impl<'a> Reader<'a> {
                     self.fail_all(error.into());
                     return Poll::Done;
                 }
-                let buf = match cap::Vec::try_from_elem(0, crate::index(len)) {
+                let buf = match cap::Vec::try_from_elem(0, crate::index(len), alloc) {
                     Ok(buf) => buf,
                     Err(error) => {
                         self.fail_all(error.into());
@@ -1004,7 +1004,7 @@ impl<'a> Reader<'a> {
         self.sort_pages();
         self.parts.clear();
         let alloc = self.alloc;
-        let mut seen = LinearGuard::new({ cap::Vec::try_from_elem(false, self.keys.len())? }, |v| v.drop_with(alloc));
+        let mut seen = LinearGuard::new({ cap::Vec::try_from_elem(false, self.keys.len(), alloc)? }, |v| v.drop_with(alloc));
         for p in 0..self.probes.len() {
             let probe = *self.probes.as_slice().get(p).ok_or_else(|| Self::invalid("missing probe", crate::wide(p)))?;
             let key = crate::index(probe.key);

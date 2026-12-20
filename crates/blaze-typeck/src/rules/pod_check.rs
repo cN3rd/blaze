@@ -1391,7 +1391,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let remaining = room.checked_sub(def.map_or(0, |d| d.fields.len()))
                         .ok_or(CheckError::Limit(crate::error::Limit::Steps))?;
                     ({
-                        types.collect_bounded(node, &mut queue, remaining, crate::error::Limit::Steps)
+                        types.collect_bounded(node, &mut queue, remaining, crate::error::Limit::Steps, alloc)
                     })?;
                     if let Some(def) = def {
                         // An ADT's portable children are exactly its arguments.

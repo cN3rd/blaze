@@ -315,7 +315,7 @@ pub fn rank_findings(
     alloc: Alloc<'_>,
 ) -> Vec<RankedFinding> {
     let mut out = Vec::with_capacity(findings.list.len());
-    let runs = function_runs(fn_spans);
+    let runs = function_runs(fn_spans, alloc);
     for (idx, f) in findings.list.iter().enumerate() {
         let rule = f.rule();
         let base = base_levels.of(rule);
@@ -641,7 +641,7 @@ pub fn suggest_from_pgo(
     alloc: Alloc<'_>,
 ) -> Vec<PgoAdvice> {
     let mut out = Vec::new();
-    let runs = function_runs(fn_spans);
+    let runs = function_runs(fn_spans, alloc);
     let mut pos = 0u32;
     let mut brace_depth = 0u32;
     let mut loop_depths = Vec::<u32>::new();
@@ -854,7 +854,8 @@ mod tests {
                 FnSpan { range: Span::new(6, 7), symbol_hash: 4 },
                 FnSpan { range: Span::new(3, 2), symbol_hash: 5 },
                 FnSpan { range: Span::new(12, 13), symbol_hash: 6 },
-            ]);
+            ],
+            alloc);
             for (pos, expected) in [
                 (11, None), (1, Some(3)), (5, Some(1)), (3, Some(2)),
                 (6, Some(4)), (7, Some(1)), (10, Some(3)), (12, Some(6)),
@@ -871,8 +872,8 @@ mod tests {
         let spans = [FnSpan::for_symbol(Span::new(0, crate::count(src.len())?), "f")];
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)]);
-            let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot);
+            let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)], alloc);
+            let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot, alloc);
             assert_eq!(advice.len(), 1);
             assert_eq!(advice.first().map(|a| a.kind), Some(super::AdviceKind::UseGenMapForHotClear));
             assert_eq!(advice.first().map(|a| crate::index(a.range.start)), src.rfind("clear"));
@@ -888,8 +889,8 @@ mod tests {
         let spans = [FnSpan::for_symbol(Span::new(0, crate::count(src.len())?), "f")];
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)]);
-            let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot);
+            let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)], alloc);
+            let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot, alloc);
             assert_eq!(advice.len(), 2);
             assert_eq!(advice[0].range.of(src), "binary_search/*é1234567890*/(");
             assert_eq!(advice[1].range.of(src), "r#new (");

@@ -434,21 +434,21 @@ impl<A: Allocator> MintermTable<A> {
             for (node_idx, &node) in ast.nodes.as_slice().iter().enumerate() {
                 match node {
                     Node::Literal { ch, case_insensitive } => {
-                        push_char_split(&mut splits, ch)?;
+                        push_char_split(&mut splits, ch, alloc)?;
                         if case_insensitive {
                             let lo = ch.to_ascii_lowercase();
                             let up = ch.to_ascii_uppercase();
                             if lo != ch {
-                                push_char_split(&mut splits, lo)?;
+                                push_char_split(&mut splits, lo, alloc)?;
                             }
                             if up != ch {
-                                push_char_split(&mut splits, up)?;
+                                push_char_split(&mut splits, up, alloc)?;
                             }
                         }
                     }
                     Node::AnyChar { dot_all } => {
                         if !dot_all {
-                            push_char_split(&mut splits, '\n')?;
+                            push_char_split(&mut splits, '\n', alloc)?;
                         }
                     }
                     Node::Class { range_start, range_len, .. } => {
@@ -620,6 +620,7 @@ fn compile_combined_minterm_nfa<A: Allocator + Copy>(
             limits.max_nfa_states,
             &mut states,
             &mut class_words,
+            alloc,
         )?;
         start = Some(match start {
             None => entry,
@@ -628,6 +629,7 @@ fn compile_combined_minterm_nfa<A: Allocator + Copy>(
                 NfaInst::Split { a: entry, b: tail },
                 None,
                 limits.max_nfa_states,
+                alloc,
             )?,
         });
     }
@@ -694,7 +696,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
 
     let arm_for_err = Some(arm);
     let error = nfa_limit(arm_for_err, max_states);
-    let accept = push_nfa_state(states, NfaInst::Accept { arm: arm_tag }, arm_for_err, max_states)?;
+    let accept = push_nfa_state(states, NfaInst::Accept { arm: arm_tag }, arm_for_err, max_states, alloc)?;
     frames
         .try_push(NfaBuildFrame::Emit { node: ast.root, next: accept })
         .map_err(|r| RegexDfaError::alloc(r.why))?;
@@ -713,7 +715,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                         results.try_push(next).map_err(|r| RegexDfaError::alloc(r.why))?;
                     }
                     Node::Literal { ch, case_insensitive } => {
-                        let (start_w, row) = push_zero_bitset(class_words, words_per_class)?;
+                        let (start_w, row) = push_zero_bitset(class_words, words_per_class, alloc)?;
                         set_minterm_bit(row, minterms.classify(ch), error)?;
                         if case_insensitive {
                             set_minterm_bit(row, minterms.classify(ch.to_ascii_lowercase()), error)?;
@@ -724,11 +726,12 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                             NfaInst::Step { bitset_word_start: start_w, next },
                             arm_for_err,
                             max_states,
+                            alloc,
                         )?;
                         results.try_push(s).map_err(|r| RegexDfaError::alloc(r.why))?;
                     }
                     Node::AnyChar { dot_all } => {
-                        let (start_w, row) = push_zero_bitset(class_words, words_per_class)?;
+                        let (start_w, row) = push_zero_bitset(class_words, words_per_class, alloc)?;
                         let nl_class = minterms.classify('\n');
                         for c in 0..minterms.len() {
                             if dot_all || c != nl_class {
@@ -740,11 +743,12 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                             NfaInst::Step { bitset_word_start: start_w, next },
                             arm_for_err,
                             max_states,
+                            alloc,
                         )?;
                         results.try_push(s).map_err(|r| RegexDfaError::alloc(r.why))?;
                     }
                     Node::Class { range_start, range_len, negated } => {
-                        let (start_w, row) = push_zero_bitset(class_words, words_per_class)?;
+                        let (start_w, row) = push_zero_bitset(class_words, words_per_class, alloc)?;
                         let r_slice = class_ranges(ast, range_start, range_len, arm, max_states)?;
                         for (c_idx, dr) in minterms.ranges.as_slice().iter().enumerate() {
                             let rep = dr.rep;
@@ -758,6 +762,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                             NfaInst::Step { bitset_word_start: start_w, next },
                             arm_for_err,
                             max_states,
+                            alloc,
                         )?;
                         results.try_push(s).map_err(|r| RegexDfaError::alloc(r.why))?;
                     }
@@ -823,6 +828,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                                 NfaInst::Split { a: next, b: next },
                                 arm_for_err,
                                 max_states,
+                                alloc,
                             )?;
                             let (remaining_min, return_split) = if min == 0 {
                                 (0, true)
@@ -901,6 +907,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                         NfaInst::Split { a: head, b: tail },
                         arm_for_err,
                         max_states,
+                        alloc,
                     )?;
                 }
                 results.try_push(tail).map_err(|r| RegexDfaError::alloc(r.why))?;
@@ -912,6 +919,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                     NfaInst::Split { a: copy_entry, b: exit },
                     arm_for_err,
                     max_states,
+                    alloc,
                 )?;
                 if remaining_opt > 0 {
                     frames
@@ -1201,7 +1209,7 @@ impl Subsets {
         // the mask, and reserve u32::MAX exclusively for vacant entries.
         if count >= self.slots.len() / 2 {
             let capacity = self.slots.len().checked_mul(2).ok_or(error)?;
-            let mut slots = scratch(CapVec::try_from_elem(u32::MAX, capacity).map_err(RegexDfaError::alloc)?, alloc);
+            let mut slots = scratch(CapVec::try_from_elem(u32::MAX, capacity, alloc).map_err(RegexDfaError::alloc)?, alloc);
             for (id, row) in self.words.as_slice().chunks_exact(bits.len()).enumerate() {
                 let mut slot = hash_slot(row, capacity)?;
                 while *slots.get(slot).ok_or(error)? != u32::MAX {
@@ -1269,9 +1277,9 @@ fn subset_construct<A: Allocator + Copy>(
     // Reserve only for discovered rows, but reject before interning a row
     // that could never fit in the complete transition rectangle.
     let limit = limit.min(MAX_DFA_STATES).min(MAX_TRANSITIONS / k);
-    let slots = CapVec::try_from_elem(u32::MAX, 64).map_err(RegexDfaError::alloc)?;
+    let slots = CapVec::try_from_elem(u32::MAX, 64, alloc).map_err(RegexDfaError::alloc)?;
     let mut subsets = scratch(Subsets { words: CapVec::new(), slots, limit }, alloc);
-    let mut bits = scratch(CapVec::try_from_elem(0u64, width).map_err(RegexDfaError::alloc)?, alloc);
+    let mut bits = scratch(CapVec::try_from_elem(0u64, width, alloc).map_err(RegexDfaError::alloc)?, alloc);
     let mut stack = scratch(CapVec::new(), alloc);
     let mut steps = scratch(CapVec::new(), alloc);
     let mut parents = scratch(CapVec::new(), alloc);
@@ -1288,7 +1296,7 @@ fn subset_construct<A: Allocator + Copy>(
     if !nfa.states.is_empty() {
         enqueue(nfa.start, bits.as_mut_slice(), &mut stack, error)?;
     }
-    eps_closure(nfa, bits.as_mut_slice(), &mut stack, &mut fuel, error)?;
+    eps_closure(nfa, bits.as_mut_slice(), &mut stack, &mut fuel, error, alloc)?;
     let start = subsets.intern(bits.as_slice(), &mut fuel)?;
     parents.try_push((0usize, '\0')).map_err(|r| RegexDfaError::alloc(r.why))?;
 
@@ -1337,7 +1345,7 @@ fn subset_construct<A: Allocator + Copy>(
                     enqueue(next, bits.as_mut_slice(), &mut stack, error)?;
                 }
             }
-            eps_closure(nfa, bits.as_mut_slice(), &mut stack, &mut fuel, error)?;
+            eps_closure(nfa, bits.as_mut_slice(), &mut stack, &mut fuel, error, alloc)?;
             let target = subsets.intern(bits.as_slice(), &mut fuel)?;
             if error.index(usize::try_from(target))? == parents.len() {
                 parents.try_push((state, minterms.rep_char(class)))
@@ -1434,8 +1442,8 @@ fn minimize_dfa<A: Allocator + Copy>(
         order.try_push(state).map_err(|r| RegexDfaError::alloc(r.why))?;
     }
     order.as_mut_slice().sort_unstable_by_key(|&state| (dfa.accept_arm(state), state));
-    let mut position = scratch(CapVec::try_from_elem(0usize, n).map_err(RegexDfaError::alloc)?, alloc);
-    let mut owner = scratch(CapVec::try_from_elem(0usize, n).map_err(RegexDfaError::alloc)?, alloc);
+    let mut position = scratch(CapVec::try_from_elem(0usize, n, alloc).map_err(RegexDfaError::alloc)?, alloc);
+    let mut owner = scratch(CapVec::try_from_elem(0usize, n, alloc).map_err(RegexDfaError::alloc)?, alloc);
     let mut blocks = scratch(CapVec::<Block>::new(), alloc);
     let mut previous = None;
     for (pos, &state) in order.as_slice().iter().enumerate() {
@@ -1460,8 +1468,8 @@ fn minimize_dfa<A: Allocator + Copy>(
 
     // For each class, link all sources with the same target. The checked
     // rectangle above bounds both source and destination indices.
-    let mut heads = scratch(CapVec::try_from_elem(u32::MAX, cells).map_err(RegexDfaError::alloc)?, alloc);
-    let mut links = scratch(CapVec::try_from_elem(u32::MAX, cells).map_err(RegexDfaError::alloc)?, alloc);
+    let mut heads = scratch(CapVec::try_from_elem(u32::MAX, cells, alloc).map_err(RegexDfaError::alloc)?, alloc);
+    let mut links = scratch(CapVec::try_from_elem(u32::MAX, cells, alloc).map_err(RegexDfaError::alloc)?, alloc);
     for (cell, &target) in dfa.transitions.as_slice().iter().enumerate() {
         let dest = error.index(usize::try_from(target))?;
         if dest >= n {
@@ -1658,11 +1666,11 @@ fn try_build_reverse_suffix_trie<A: Allocator + Copy>(
         rows.drop_with_alloc_elems(alloc);
     });
     best_arms.try_push(NO_ARM).map_err(|r| RegexDfaError::alloc(r.why))?;
-    push_edge_list(&mut adj)?;
+    push_edge_list(&mut adj, alloc)?;
 
     let mut suffix = scratch(CapString::new(), alloc);
     for (arm_idx, ast) in asts.iter().enumerate() {
-        if !extract_pure_suffix_literal(ast, &mut suffix)? {
+        if !extract_pure_suffix_literal(ast, &mut suffix, alloc)? {
             return Ok(None);
         }
         let arm_u16 = error.index(u16::try_from(arm_idx))?;
@@ -1681,7 +1689,7 @@ fn try_build_reverse_suffix_trie<A: Allocator + Copy>(
                 }
                 let new_id = error.index(u32::try_from(best_arms.len()))?;
                 best_arms.try_push(NO_ARM).map_err(|r| RegexDfaError::alloc(r.why))?;
-                push_edge_list(&mut adj)?;
+                push_edge_list(&mut adj, alloc)?;
                 adj.get_mut(cur).ok_or(error)?.try_push(TrieEdge { byte: b, next: new_id })
                     .map_err(|r| RegexDfaError::alloc(r.why))?;
                 cur = error.index(usize::try_from(new_id))?;
@@ -1894,9 +1902,9 @@ fn check_in<A: Allocator + Copy>(
 
     let minterms = MintermTable::build(asts.as_slice(), limits, output)?;
     let discovery = {
-        let nfa = compile_combined_minterm_nfa(asts.as_slice(), &minterms, limits)?;
+        let nfa = compile_combined_minterm_nfa(asts.as_slice(), &minterms, limits, alloc)?;
         let nfa = scratch(nfa, alloc);
-        subset_construct(&nfa, minterms, arms.len(), limits.max_dfa_states, output)?
+        subset_construct(&nfa, minterms, arms.len(), limits.max_dfa_states, output, alloc)?
     };
 
     let discovery = LinearGuard::new(discovery, move |d| drop(d.into_dfa(alloc)));
@@ -1914,7 +1922,7 @@ fn check_in<A: Allocator + Copy>(
                     if winner >= arm_index {
                         return Err(dfa_limit(limits.max_dfa_states));
                     }
-                    (Some(winner), Some(discovery.witness(state, &mut witness_chars, output)?))
+                    (Some(winner), Some(discovery.witness(state, &mut witness_chars, output, alloc)?))
                 }
             };
             dead_arms.rows.try_push(DeadArm { arm_index, shadowed_by, witness })
@@ -1925,11 +1933,11 @@ fn check_in<A: Allocator + Copy>(
         None
     } else {
         discovery.dfa.accept.as_slice().iter().position(|&tag| tag == NO_ARM)
-            .map(|state| discovery.witness(state, &mut witness_chars, output)).transpose()?
+            .map(|state| discovery.witness(state, &mut witness_chars, output, alloc)).transpose()?
     };
     let exhaustive = missing_witness.is_none();
-    let combined_dfa = minimize_dfa(LinearGuard::dismiss(discovery).into_dfa(alloc), output)?;
-    let suffix_fast_path = try_build_reverse_suffix_trie(asts.as_slice(), limits, output)?;
+    let combined_dfa = minimize_dfa(LinearGuard::dismiss(discovery).into_dfa(alloc), output, alloc)?;
+    let suffix_fast_path = try_build_reverse_suffix_trie(asts.as_slice(), limits, output, alloc)?;
 
     // Only build capture extractors after the combined automaton fits.
     let mut arm_captures = DfaTable::with_capacity(arms.len(), output)?;
@@ -2183,7 +2191,7 @@ mod tests {
         assert_eq!(bindings[1].name.as_str(), "rest");
         assert!(captures[1].bindings.is_empty());
 
-        let matched = { let alloc = a; report.compiled.match_and_capture("/v2/users/42") }
+        let matched = { let alloc = a; report.compiled.match_and_capture("/v2/users/42", alloc) }
             .expect("match_and_capture")
             .expect("matched arm 0");
         let matched = scratch(matched, a);
@@ -2193,7 +2201,7 @@ mod tests {
             &[("ver", Some("2")), ("rest", Some("users/42"))]
         );
 
-        let health = { let alloc = a; report.compiled.match_and_capture("/health") }
+        let health = { let alloc = a; report.compiled.match_and_capture("/health", alloc) }
             .expect("health")
             .expect("matched arm 1");
         let health = scratch(health, a);
@@ -2206,11 +2214,11 @@ mod tests {
             RegexArm { pattern: r"(?<y>a*)c" },
         ];
         let opt_rep = check_regex_match(&opt_arms, true, RegexDfaLimits::SHIPPED, a).expect("opt");
-        let m_absent = { let alloc = a; opt_rep.compiled.match_and_capture("b") }
+        let m_absent = { let alloc = a; opt_rep.compiled.match_and_capture("b", alloc) }
             .expect("b").expect("arm 0");
         let m_absent = scratch(m_absent, a);
         assert_eq!(m_absent.captures.as_slice(), &[("x", None)]);
-        let m_empty = { let alloc = a; opt_rep.compiled.match_and_capture("c") }
+        let m_empty = { let alloc = a; opt_rep.compiled.match_and_capture("c", alloc) }
             .expect("c").expect("arm 1");
         let m_empty = scratch(m_empty, a);
         assert_eq!(m_empty.captures.as_slice(), &[("y", Some(""))]);
@@ -2226,7 +2234,7 @@ mod tests {
         let events = every_failure(&TestHeap, |provider| {
             let erased = Erased::new(provider);
             let alloc = erased.handle();
-            let matched = { report.compiled.match_and_capture("abcde") }?
+            let matched = { report.compiled.match_and_capture("abcde", alloc) }?
                 .expect("the pattern matches the entire input");
             let matched = scratch(matched, alloc);
             assert_eq!(matched.captures.len(), 5);

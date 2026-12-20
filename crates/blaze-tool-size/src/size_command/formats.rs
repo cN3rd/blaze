@@ -22,7 +22,7 @@ pub(super) fn analyze<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<Guarded<'a, 
         } else if bytes.starts_with(b"\x7fELF") {
             elf(bytes, total)
         } else if bytes.starts_with(b"MZ") {
-            pe(bytes, total)
+            pe(bytes, total, alloc)
         } else {
             None
         }
@@ -127,7 +127,7 @@ fn rows<'a>(
             for symbol in group {
                 let name = match core::str::from_utf8(symbol.name) {
                     Ok(name) => demangle(name, alloc),
-                    Err(_) => display_name(symbol.name),
+                    Err(_) => display_name(symbol.name, alloc),
                 };
                 name_bytes = name_bytes.checked_sub(name.as_str().len())?;
                 report.0.symbols.push(Row {
@@ -187,9 +187,9 @@ fn macho<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, S
                     return None;
                 }
                 for entry in entries.chunks_exact(80) {
-                    let mut name = display_name(fixed_name(span(entry, 16, 16)?));
+                    let mut name = display_name(fixed_name(span(entry, 16, 16)?), alloc);
                     name.0.push(',');
-                    name.0.push_str(display_name(fixed_name(span(entry, 0, 16)?)).0.as_str());
+                    name.0.push_str(display_name(fixed_name(span(entry, 0, 16)?), alloc).0.as_str());
                     let address = le64(entry, 32)?;
                     let size = le64(entry, 40)?;
                     address.checked_add(size)?;
@@ -243,7 +243,7 @@ fn macho<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, S
             }
         }
     }
-    rows(total, Format::MachO, sections, symbols, materialized)
+    rows(total, Format::MachO, sections, symbols, materialized, alloc)
 }
 
 fn elf<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, SizeReport>> {
@@ -337,7 +337,7 @@ fn elf<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Siz
             Some(names) => string_at(names, index(le32(header, 0)?)?, &mut name_bytes)?,
             None => b"",
         };
-        let mut name = display_name(name);
+        let mut name = display_name(name, alloc);
         if name.0.is_empty() {
             format_into(&mut name.0, format_args!("section #{number}"));
         }
@@ -412,7 +412,7 @@ fn elf<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Siz
             }
         }
     }
-    rows(total, Format::Elf, sections, symbols, materialized)
+    rows(total, Format::Elf, sections, symbols, materialized, alloc)
 }
 
 fn pe<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, SizeReport>> {
@@ -468,7 +468,7 @@ fn pe<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Size
         }
         let address = u64::from(le32(entry, 12)?);
         let size = u64::from(if virtual_size == 0 { raw_size } else { virtual_size });
-        let mut name = display_name(name);
+        let mut name = display_name(name, alloc);
         if name.0.is_empty() {
             format_into(&mut name.0, format_args!("section #{}", number + 1));
         }
@@ -521,7 +521,7 @@ fn pe<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Size
         }
         symbols.push(Symbol { name, section, address, size: explicit });
     }
-    rows(total, format, sections, symbols, materialized)
+    rows(total, format, sections, symbols, materialized, alloc)
 }
 
 fn coff_string<'b>(strings: &'b [u8], offset: usize, remaining: &mut usize) -> Option<&'b [u8]> {

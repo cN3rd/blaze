@@ -85,7 +85,7 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
                     let sub_old = old.get(old_start..old_end).unwrap_or(&[]);
                     let sub_new = new.get(new_start..new_end).unwrap_or(&[]);
                     let anchors = LinearGuard::new(
-                        unique_lis_anchors(sub_old, sub_new, &mut remaining, budget, storage)?,
+                        unique_lis_anchors(sub_old, sub_new, &mut remaining, budget, storage, alloc)?,
                         move |v| v.drop_with(alloc),
                     );
 
@@ -205,7 +205,7 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
     let mut tails = LinearGuard::new(cap::Vec::<usize>::new(), move |v| v.drop_with(alloc));
     tails.try_reserve(k).map_err(DiffError::Alloc)?;
     let mut prev = LinearGuard::new(
-        cap::Vec::try_from_elem(usize::MAX, k).map_err(DiffError::Alloc)?,
+        cap::Vec::try_from_elem(usize::MAX, k, alloc).map_err(DiffError::Alloc)?,
         move |v| v.drop_with(alloc),
     );
 

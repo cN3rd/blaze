@@ -60,7 +60,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 AsmKind::InLateOut => AsmOperandKind::InLateOut,
                 AsmKind::Sym => AsmOperandKind::Sym,
                 AsmKind::Const => {
-                    template_operands.push(Err(self.asm_const(operand.expr)?));
+                    template_operands.push(Err(self.asm_const(operand.expr, alloc)?));
                     continue;
                 }
                 AsmKind::Label => return Err(self.unsupported(expr, "AIR assembly label operands")),
@@ -78,7 +78,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     None
                 } else {
                     let place = self.place(output)?;
-                    Some(self.asm_output_place(place, output)?)
+                    Some(self.asm_output_place(place, output, alloc)?)
                 };
                 if kind.takes() && operand.out_expr.is_none() {
                     let place = place.ok_or(malformed("an AIR inout operand without a place"))?;
@@ -87,7 +87,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 }
                 outputs.push(place);
             }
-            let aux = if kind == AsmOperandKind::Sym { self.asm_sym(input)? } else { 0 };
+            let aux = if kind == AsmOperandKind::Sym { self.asm_sym(input, alloc)? } else { 0 };
             let (class, first, len) = match operand.reg {
                 Some(AsmReg::Class { first, len }) => (1, first, len),
                 Some(AsmReg::Explicit { first, len }) => (0, first, len),
@@ -156,7 +156,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             clobbers_first,
             clobbers_len,
         });
-        let operands = self.commit_operands(mark)?;
+        let operands = self.commit_operands(mark, alloc)?;
         let next = if options & AsmRec::NORETURN == 0 {
             Some(self.block(BlockKind::Normal)?)
         } else {
@@ -199,7 +199,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             match projection {
                 Proj::DerefBox => {
                     let pointee = self.ground_row(row.ty)?;
-                    let ptr = self.new_type(PNode::Ptr(blaze_typeck::Mutbl::Mut, pointee))?;
+                    let ptr = self.new_type(PNode::Ptr(blaze_typeck::Mutbl::Mut, pointee), alloc)?;
                     let saved = self.temp(ptr, expr)?;
                     self.assign(saved, Value::RawAddress { place: base, mutable: true }, self.span(expr))?;
                     base = self.project(saved, Proj::Deref, row.ty)?;
@@ -230,10 +230,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     }
 
     fn asm_sym(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<u32, BuildError> {
-        let ty = self.check_type(self.raw_ty(expr)?)?;
+        let ty = self.check_type(self.raw_ty(expr)?, alloc)?;
         let (kind, place) = if let PNode::FnDef(item, args) = self.node(ty)? {
             let id = self.item(item, ref_kind::FN)?;
-            let row = Callee::FnItem { item: id, args: self.type_list(args, 0)? };
+            let row = Callee::FnItem { item: id, args: self.type_list(args, 0, alloc)? };
             (RefKind::Func, self.callee(row, super::CalleeTarget::Direct(Instance { item, args }))?.0)
         } else if let Some(Def::Static(key, _)) = self.expr_def(expr) {
             let static_ = self.adts.static_item(key).ok_or(BuildError::NoStatic { expr, item: key })?;
@@ -255,7 +255,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         while let Expr::Paren(inner) = self.expr(expr)? {
             expr = inner;
         }
-        let ty = self.check_type(self.raw_ty(expr)?)?;
+        let ty = self.check_type(self.raw_ty(expr)?, alloc)?;
         let (width, signed) = self.int_shape(ty)?
             .ok_or_else(|| self.unsupported(expr, "a non-integer assembly const operand"))?;
         let owner = self.body.owner;
@@ -274,7 +274,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         } else if matches!(form, Expr::ConstBlock { .. }) {
             ConstKind::Anon(self.body.source_expr(expr).0)
         } else if matches!(form, Expr::Path(_)) {
-            self.const_path_kind(expr)?
+            self.const_path_kind(expr, alloc)?
         } else {
             return Err(self.unsupported(expr, "an assembly const operand without an evaluated constant"));
         };

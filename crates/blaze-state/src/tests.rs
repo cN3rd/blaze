@@ -482,7 +482,7 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
     assert_eq!(all_items.as_list().map(|l| l.len()), Some(3));
 
     // Compact `blaze-tab` query rendering.
-    let tab = { root.query_tab(StateQuery::Root) }.expect("query_tab");
+    let tab = { root.query_tab(StateQuery::Root, alloc) }.expect("query_tab");
     assert!(tab.as_str().contains("blaze-node"));
     assert!(tab.as_str().contains("hp:85"));
     tab.drop_with(alloc);
@@ -534,10 +534,10 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
     let val_a = root.query(StateQuery::Root).expect("root a");
     let val_b = StateRoot::new(v1_b, 2, alloc).query(StateQuery::Root).expect("root b");
     {
-        let empty = diff_state_values(&val_a, &val_a, 0, alloc).expect("equal");
+        let empty = diff_state_values(&val_a, &val_a, 0, alloc, alloc).expect("equal");
         assert!(empty.is_empty());
         empty.drop_with_alloc_elems(alloc);
-        let limited = diff_state_values(&val_a, &val_b, 0, alloc);
+        let limited = diff_state_values(&val_a, &val_b, 0, alloc, alloc);
         match limited {
             Ok(unexpected) => {
                 unexpected.drop_with_alloc_elems(alloc);
@@ -545,12 +545,12 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
             }
             Err(error) => assert_eq!(error, StateError::DiffLimitExceeded { limit: 0 }),
         }
-        let entries = diff_state_values(&val_a, &val_b, 64, alloc).expect("diff");
+        let entries = diff_state_values(&val_a, &val_b, 64, alloc, alloc).expect("diff");
         assert_eq!(entries.len(), 1);
         let entry = entries.as_slice().first().expect("score difference");
         assert_eq!(entry.path.as_str(), "/score");
         assert_eq!(entry.kind, ValueDiffKind::Changed);
-        let diff_tab = diff_state_values_tab(entries.as_slice(), alloc).expect("diff tab");
+        let diff_tab = diff_state_values_tab(entries.as_slice(), alloc, alloc).expect("diff tab");
         assert!(diff_tab.as_str().contains("/score"));
         diff_tab.free();
         entries.drop_with_alloc_elems(alloc);
@@ -771,7 +771,7 @@ fn prompt_tab_and_synthesized_migration_verification() {
     let root_v1 = StateRoot::new(SimpleV1 { counter: 21, legacy: 9 }, 1, alloc);
     let sample = root_v1.query(StateQuery::Root).expect("sample");
     let prompt_tab = {
-        build_migration_prompt_tab(&prompt_spec, &sample, 4, alloc)
+        build_migration_prompt_tab(&prompt_spec, &sample, 4, alloc, alloc)
     }.expect("prompt tab");
     assert!(prompt_tab.as_str().contains("SimpleV1"));
     assert!(prompt_tab.as_str().contains("SimpleV2"));

@@ -1139,7 +1139,7 @@ mod tests {
         let clean_ranges = [Range { start: 0, end: 2 }];
         let clean_body = body_with(&clean_exprs, &clean_ranges, &[]);
         let mut out = crate::scratch_vec(alloc);
-        assert!({ check_body_unsafe_policy(&clean_body, false, UnsafePolicy::ForbidNonBlessed, false, &mut out) }.is_ok());
+        assert!({ check_body_unsafe_policy(&clean_body, false, UnsafePolicy::ForbidNonBlessed, false, &mut out, alloc) }.is_ok());
         assert!(out.is_empty());
         assert_eq!(
             first_body_unsafe_violation(&clean_body, false, UnsafePolicy::ForbidNonBlessed, false),
@@ -1156,7 +1156,7 @@ mod tests {
         let unsafe_blocks = [ExprId(0)];
         let mixed_body = body_with(&mixed_exprs, &mixed_ranges, &unsafe_blocks);
 
-        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, false, &mut out) }.is_ok());
+        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, false, &mut out, alloc) }.is_ok());
         assert_eq!(
             out.as_slice(),
             &[
@@ -1186,8 +1186,8 @@ mod tests {
 
         // 4. Blessed crate or UnsafePolicy::Allow produces zero diagnostics.
         out.clear();
-        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, true, &mut out) }.is_ok());
-        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::Allow, false, &mut out) }.is_ok());
+        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, true, &mut out, alloc) }.is_ok());
+        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::Allow, false, &mut out, alloc) }.is_ok());
         assert!(out.is_empty());
         assert_eq!(
             first_body_unsafe_violation(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, true),

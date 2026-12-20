@@ -425,6 +425,7 @@ pub fn prove_constant_disjoint_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessR
         b"crates/blaze-flow/src/loans.rs::constant_disjoint(all_5_arms)",
         &bv,
         "all 5 arms of blaze-flow loans::constant_disjoint are sound over concrete u16 memory cells",
+        alloc,
     )
 }
 
@@ -499,6 +500,7 @@ pub fn prove_move_overlap_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport
         b"crates/blaze-flow/src/moves.rs::maybe_uninit+loans::overlap",
         &b,
         "moves::maybe_uninit overlap check never misses a concrete cell collision across Whole/ConstantIndex/Subslice/Index",
+        alloc,
     )
 }
 
@@ -660,6 +662,7 @@ pub fn prove_nested_index_eval_order_soundness<'a>(alloc: Alloc<'a>) -> FlowSoun
         b"crates/blaze-flow/src/moves.rs::maybe_uninit+loans.rs::overlap(step4_post_inner_block)",
         &b,
         "4-step nested-index evaluation trace &mut arr[idx1][{act; idx2}] guarantees initialized, unaliased target cell",
+        alloc,
     )
 }
 
@@ -1063,7 +1066,7 @@ pub fn verify_planted_moves_prefix_only_uaf<'a>(alloc: Alloc<'a>) -> FlowSoundne
 
     match prove_bv(&b, BvOpts::default_fast(), alloc) {
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             let len_v = lookup_bv(&ce, "len");
             let cell_v = lookup_bv(&ce, "cell");
             let off_v = lookup_bv(&ce, "offset");
@@ -1098,6 +1101,7 @@ pub fn verify_planted_moves_prefix_only_uaf<'a>(alloc: Alloc<'a>) -> FlowSoundne
                         ),
                     ),
                     Some(ce_str),
+                    alloc,
                 ),
             }
         }
@@ -1109,6 +1113,7 @@ pub fn verify_planted_moves_prefix_only_uaf<'a>(alloc: Alloc<'a>) -> FlowSoundne
                 format_args!("SOUNDNESS ERROR: legacy is_prefix-only moves check was erroneously proved"),
             ),
             None,
+            alloc,
         ),
         BvVerdict::BudgetExceeded { conflicts } => failed_report(
             NAME,
@@ -1118,12 +1123,14 @@ pub fn verify_planted_moves_prefix_only_uaf<'a>(alloc: Alloc<'a>) -> FlowSoundne
                 format_args!("planted moves_prefix_only control exceeded budget ({conflicts} conflicts)"),
             ),
             None,
+            alloc,
         ),
         BvVerdict::Refused { reason } => failed_report(
             NAME,
             FlowSoundnessKind::PlantedSoundnessRegressionControl,
             reason,
             None,
+            alloc,
         ),
     }
 }
@@ -1140,7 +1147,7 @@ pub fn verify_planted_constant_disjoint_off_by_one<'a>(alloc: Alloc<'a>) -> Flow
 
     match prove_bv(&bv, BvOpts::default_fast(), alloc) {
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             let len_v = lookup_bv(&ce, "len");
             let cell_v = lookup_bv(&ce, "cell");
             let p1_sub = lookup_bool(&ce, "p1_is_sub");
@@ -1191,6 +1198,7 @@ pub fn verify_planted_constant_disjoint_off_by_one<'a>(alloc: Alloc<'a>) -> Flow
                         ),
                     ),
                     Some(ce_str),
+                    alloc,
                 ),
             }
         }
@@ -1202,6 +1210,7 @@ pub fn verify_planted_constant_disjoint_off_by_one<'a>(alloc: Alloc<'a>) -> Flow
                 format_args!("SOUNDNESS ERROR: planted Arm-3 off-by-one constant_disjoint bug was erroneously proved"),
             ),
             None,
+            alloc,
         ),
         BvVerdict::BudgetExceeded { conflicts } => failed_report(
             NAME,
@@ -1211,12 +1220,14 @@ pub fn verify_planted_constant_disjoint_off_by_one<'a>(alloc: Alloc<'a>) -> Flow
                 format_args!("planted constant_disjoint off-by-one control exceeded budget ({conflicts} conflicts)"),
             ),
             None,
+            alloc,
         ),
         BvVerdict::Refused { reason } => failed_report(
             NAME,
             FlowSoundnessKind::PlantedSoundnessRegressionControl,
             reason,
             None,
+            alloc,
         ),
     }
 }
@@ -1231,7 +1242,7 @@ pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> Fl
 
     match prove_coinductive_invariant(&sys, BvOpts::default_fast(), alloc) {
         CoindVerdict::StepViolated(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             let phase_v = lookup_bv(&ce, "phase");
             let shared_v = lookup_bv(&ce, "shared_count");
             let op_v = lookup_bv(&ce, "ev::op");
@@ -1264,6 +1275,7 @@ pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> Fl
                         ),
                     ),
                     Some(ce_str),
+                    alloc,
                 ),
             }
         }
@@ -1278,6 +1290,7 @@ pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> Fl
                 format_args!("planted two-phase control expected CoindVerdict::StepViolated, got {other:?}"),
             ),
             None,
+            alloc,
         ),
     }
 }
@@ -1292,13 +1305,13 @@ pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> Fl
 pub fn verify_flow_soundness_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<FlowSoundnessReport<'a>>>
 {
     let mut reports = guard(Vec::with_capacity(7), alloc);
-    reports.get_mut().push(prove_constant_disjoint_soundness());
-    reports.get_mut().push(prove_move_overlap_soundness());
-    reports.get_mut().push(prove_nested_index_eval_order_soundness());
-    reports.get_mut().push(prove_two_phase_borrow_soundness());
-    reports.get_mut().push(verify_planted_moves_prefix_only_uaf());
-    reports.get_mut().push(verify_planted_constant_disjoint_off_by_one());
-    reports.get_mut().push(verify_planted_two_phase_write_while_reserved());
+    reports.get_mut().push(prove_constant_disjoint_soundness(alloc));
+    reports.get_mut().push(prove_move_overlap_soundness(alloc));
+    reports.get_mut().push(prove_nested_index_eval_order_soundness(alloc));
+    reports.get_mut().push(prove_two_phase_borrow_soundness(alloc));
+    reports.get_mut().push(verify_planted_moves_prefix_only_uaf(alloc));
+    reports.get_mut().push(verify_planted_constant_disjoint_off_by_one(alloc));
+    reports.get_mut().push(verify_planted_two_phase_write_while_reserved(alloc));
     reports
 }
 
@@ -1320,7 +1333,7 @@ mod tests {
     #[test]
     fn flow_soundness_suite_proves_real_blaze_flow_rules_and_catches_dave_plummer_bug() {
         let alloc = test_alloc();
-        let reports = { verify_flow_soundness_suite() };
+        let reports = { verify_flow_soundness_suite(alloc) };
         assert_eq!(
             reports.len(),
             7,

@@ -179,7 +179,7 @@ pub fn class_of<A: Allocator + Copy>(ls: &mut Layouts<A>, ty: PTy, cx: &mut Layo
             continue;
         }
         parts.clear();
-        ({ let alloc = arena; ls.field_types(t, cx, &mut parts) })?;
+        ({ let alloc = arena; ls.field_types(t, cx, &mut parts, alloc) })?;
         match (node, parts.first().copied()) {
             (Some(PNode::Array(_, n)), Some(e)) => {
                 let n = cx.ground.view().value_u64(n).ok_or(refused("an array whose length is not a value"))?;

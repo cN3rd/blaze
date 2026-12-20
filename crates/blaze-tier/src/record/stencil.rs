@@ -450,7 +450,7 @@ mod tests {
         let code = [ADRP_X16, LDR_X16, BLR_X16, BL, MOV_W0_1, RET];
         let record = build_record_calling(&code, "outside", "helper", 10, alloc);
         let view = must_ok(read(record.as_slice()));
-        let (stencil, params) = { must_ok(extract_stencil(view)) };
+        let (stencil, params) = { must_ok(extract_stencil(view, alloc)) };
         drop(record);
         assert_eq!(params.get().targets[0].name.as_deref(), Some("outside"));
         drop(params);
@@ -464,7 +464,7 @@ mod tests {
         let code = [ADRP_X16, LDR_X16, BLR_X16, BL, RET];
         let bytes = build_record_calling(&code, "same", "same", 1, alloc);
         let view = must_ok(read(bytes.as_slice()));
-        let (_stencil, params) = { must_ok(extract_stencil(view)) };
+        let (_stencil, params) = { must_ok(extract_stencil(view, alloc)) };
         assert_eq!(params.get().targets[0].name.as_deref(), Some("same"));
         assert!(params.get().targets[1].name.is_none());
     }
@@ -492,12 +492,12 @@ mod tests {
             must_ok(declare(&mut e, &BasicDeclares));
             let bytes = encoded(&must_ok(seal(e)), alloc);
             let view = must_ok(read(bytes.as_slice()));
-            let digest = stencil_digest(view);
+            let digest = stencil_digest(view, alloc);
             if reuse_last {
-                let (stencil, _params) = must_ok(extract_stencil(view));
+                let (stencil, _params) = must_ok(extract_stencil(view, alloc));
                 assert_eq!(digest, stencil.get().digest());
             } else {
-                assert!(matches!(extract_stencil(view), Err(FormError::TooLarge { .. })));
+                assert!(matches!(extract_stencil(view, alloc), Err(FormError::TooLarge { .. })));
             }
             digest
         };
@@ -522,10 +522,10 @@ mod tests {
             let bytes = encoded(&must_ok(seal(e)), alloc);
             let view = must_ok(read(bytes.as_slice()));
             assert_eq!(view.targets(), 1025);
-            let (stencil, params) = must_ok(extract_stencil(view));
+            let (stencil, params) = must_ok(extract_stencil(view, alloc));
             assert_eq!(params.get().targets.len(), 1025);
             assert_eq!(stencil.get().relocs[1025].local_target_idx, 1024);
-            assert_eq!(stencil_digest(view), stencil.get().digest());
+            assert_eq!(stencil_digest(view, alloc), stencil.get().digest());
         };
         counting.assert_empty();
     }
@@ -544,15 +544,15 @@ mod tests {
         let view_b = must_ok(read(rec_b.as_slice()));
         let view_diff = must_ok(read(rec_diff.as_slice()));
 
-        let digest_a = { stencil_digest(view_a) };
-        let digest_b = { stencil_digest(view_b) };
-        let digest_diff = { stencil_digest(view_diff) };
+        let digest_a = { stencil_digest(view_a, alloc) };
+        let digest_b = { stencil_digest(view_b, alloc) };
+        let digest_diff = { stencil_digest(view_diff, alloc) };
 
         assert_eq!(digest_a, digest_b, "identical code with distinct callees must share StencilDigest");
         assert_ne!(digest_a, digest_diff, "different machine code must produce distinct StencilDigest");
 
-        let (stencil_a, params_a) = { must_ok(extract_stencil(view_a)) };
-        let (stencil_b, params_b) = { must_ok(extract_stencil(view_b)) };
+        let (stencil_a, params_a) = { must_ok(extract_stencil(view_a, alloc)) };
+        let (stencil_b, params_b) = { must_ok(extract_stencil(view_b, alloc)) };
 
         assert_eq!(stencil_a.get(), stencil_b.get(), "extracted FunctionStencils must be byte-for-byte identical");
         assert_eq!(stencil_a.get().digest(), digest_a, "FunctionStencil::digest must match stencil_digest");

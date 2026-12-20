@@ -748,8 +748,8 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(view: &View<'_>, alloc: &A, wa
                 }
                 let across = producer(a) != producer(b);
                 let safe = { let alloc = wave_alloc;
-                    fusion_independent(a.bytes, b.bytes, last_iv)
-                        && (across || fusion_independent(b.bytes, a.bytes, last_iv))
+                    fusion_independent(a.bytes, b.bytes, last_iv, alloc)
+                        && (across || fusion_independent(b.bytes, a.bytes, last_iv, alloc))
                 };
                 if !safe || (!across && a.store_val != NONE && b.store_val != NONE) {
                     legal = false;

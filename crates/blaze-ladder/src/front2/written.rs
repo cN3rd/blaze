@@ -159,7 +159,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
         let scratch = tys.alloc();
         let mut bounds = guard(CapVec::new(), scratch);
         { let alloc = scratch;
-            written_bounds(v, subject, &mut bounds.0)?;
+            written_bounds(v, subject, &mut bounds.0, alloc)?;
         }
         let mut found = guard(CapVec::new(), scratch);
         let found = &mut found.0;
@@ -173,7 +173,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
                 Bounded::Alias(alias) => {
                     let head = self.heads.trait_alias(alias).ok_or(Why::Need(alias))?;
                     for &(t, _) in &head.traits {
-                        let declares = { let alloc = scratch; self.declares(t, name, r)? };
+                        let declares = { let alloc = scratch; self.declares(t, name, r, alloc)? };
                         if declares {
                             return Err(Why::Unsupported("a type-relative path (`T::X`, `Self::X`) declared through a trait alias bound, read while that header's bounds are lowered", r));
                         }
@@ -181,7 +181,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
                     continue;
                 }
             };
-            let declares = { let alloc = scratch; self.declares(key, name, r)? };
+            let declares = { let alloc = scratch; self.declares(key, name, r, alloc)? };
             if !declares {
                 continue;
             }

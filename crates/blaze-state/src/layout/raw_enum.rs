@@ -176,6 +176,7 @@ impl RawEnumLayout {
             &mut variants,
             &mut variant_names,
             &mut variant_fields,
+            alloc,
         );
         if let Err(err) = build_res {
             own_name.free();

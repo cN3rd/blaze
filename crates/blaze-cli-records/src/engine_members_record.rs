@@ -344,7 +344,7 @@ impl<'w> Writer<'w> {
     pub fn member(&mut self, m: &Member<'_>) {
         let alloc = self.alloc;
         {
-            self.write_member(m);
+            self.write_member(m, alloc);
         }
     }
 
@@ -416,7 +416,7 @@ impl<'w> Writer<'w> {
             let len = u32::try_from(rel_len).unwrap_or(u32::MAX);
             self.dir.push(DirEntry { at: m.at, rel_offset, len });
 
-            index_member(&mut self.offsets, m, (rel_offset, len));
+            index_member(&mut self.offsets, m, (rel_offset, len), alloc);
         }
     }
 
@@ -787,7 +787,7 @@ impl<'r> IndexedView<'r> {
         }
         let slice = self.bytes.get(start..end).ok_or(MembersRefused::IndexBounds { at: self.index_start })?;
         let mut c = Cursor { bytes: slice, at: 0, base: start };
-        let member = { decode_one_member(&mut c)? };
+        let member = { decode_one_member(&mut c, alloc)? };
         if member.at != expected_at {
             return Err(MembersRefused::IndexBounds { at: start });
         }
@@ -934,7 +934,7 @@ impl<'r> View<'r> {
             }
             let member = indexed.decode_slice(offset, len, at, alloc)?;
             {
-                index_member(&mut expected, &member, (offset, len));
+                index_member(&mut expected, &member, (offset, len), alloc);
                 members.push(member);
             }
         }

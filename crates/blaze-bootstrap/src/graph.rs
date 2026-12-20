@@ -231,7 +231,7 @@ pub fn topo_sort<'a>(
     let mut sched = match builder.build_scheduler(PriorityMode::Lpt) {
         Ok(sched) => sched,
         Err(err) => return Err(match err {
-            SchedulerError::CycleDetected => { cycle_error(graph) },
+            SchedulerError::CycleDetected => { cycle_error(graph, alloc) },
             SchedulerError::UnknownNode(_) | SchedulerError::NodeLimit
             | SchedulerError::NotInFlight(_) | SchedulerError::CriticalPathOverflow(_) => refused(err),
         }),

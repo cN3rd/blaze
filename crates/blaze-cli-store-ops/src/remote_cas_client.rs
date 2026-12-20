@@ -284,6 +284,7 @@ pub(crate) fn acquire_github_oidc_jwt_over<'id, T: RemoteCasTransport, A: Alloca
             Some(bearer.as_str()),
             MAX_OIDC_RESPONSE_BYTES,
             &mut body,
+            alloc,
         )?
     };
     if !found {
@@ -332,7 +333,7 @@ pub trait RemoteCasTransport {
         let erased = Erased::new(alloc.alloc());
         for request in requests {
             let wire = LinearGuard::new(
-                { let alloc = erased.handle(); encode_pull_batch_req(request.keys.as_slice()) }
+                { let alloc = erased.handle(); encode_pull_batch_req(request.keys.as_slice(), alloc) }
                     .map_err(RemoteCasClientError::Cas)?,
                 |v| v.drop_with(erased.handle()),
             );
@@ -341,6 +342,7 @@ pub trait RemoteCasTransport {
                 self.post_batch(
                     request.url.as_str(), request.auth(), wire.as_slice(),
                     u64::try_from(MAX_PULL_WIRE_BYTES).unwrap_or(u64::MAX), &mut answer,
+                    alloc,
                 )?;
             }
             receive(request, answer.as_slice())?;
@@ -528,7 +530,7 @@ impl RemoteCasTransport for HttpRemoteCasTransport {
             let erased = Erased::new(alloc.alloc());
             for (index, request) in requests.iter().enumerate() {
                 let wire = LinearGuard::new(
-                    { let alloc = erased.handle(); encode_pull_batch_req(request.keys.as_slice()) }
+                    { let alloc = erased.handle(); encode_pull_batch_req(request.keys.as_slice(), alloc) }
                         .map_err(RemoteCasClientError::Cas)?,
                     |v| v.drop_with(erased.handle()),
                 );
@@ -690,6 +692,7 @@ fn sync_peer_seed_pack<'id, A: Allocator>(
         guard(
             CrossWorktreeSync::reconcile_worktree_stores(
                 local_keys, peer_keys.0.as_slice(), shared_keys.as_slice(), 0, limits,
+                alloc,
             )
             .map_err(|why| RemoteCasClientError::Cas(why.into()))?,
             erased.handle(),
@@ -1181,17 +1184,17 @@ impl RemoteCasClient {
                 let auth = if *requires_oidc { auth_header } else { None };
                 let mut raw = { let alloc = erased.handle(); Scratch::new() };
                 let found = { let alloc = erased.handle();
-                    transport.get_bytes(resolved_url.as_str(), auth, MAX_RIBBON_WIRE_BYTES, &mut raw)?
+                    transport.get_bytes(resolved_url.as_str(), auth, MAX_RIBBON_WIRE_BYTES, &mut raw, alloc)?
                 };
                 if found {
                     { let alloc = erased.handle();
-                        self.sync.on_boot_ribbon_received(raw.as_slice())
+                        self.sync.on_boot_ribbon_received(raw.as_slice(), alloc)
                             .map_err(RemoteCasClientError::Cas)?;
                     }
                     fetched_any = true;
                 } else {
                     { let alloc = erased.handle();
-                        self.sync.on_boot_ribbon_absent().map_err(RemoteCasClientError::Cas)?;
+                        self.sync.on_boot_ribbon_absent(alloc).map_err(RemoteCasClientError::Cas)?;
                     }
                 }
             }
@@ -1213,9 +1216,9 @@ impl RemoteCasClient {
                 return Err(RemoteCasClientError::ReconciliationUnavailable);
             }
             match raw_ribbon_bytes {
-                Some(bytes) => self.sync.on_boot_ribbon_received(bytes)
+                Some(bytes) => self.sync.on_boot_ribbon_received(bytes, alloc)
                     .map_err(RemoteCasClientError::Cas),
-                None => self.sync.on_boot_ribbon_absent().map_err(RemoteCasClientError::Cas),
+                None => self.sync.on_boot_ribbon_absent(alloc).map_err(RemoteCasClientError::Cas),
             }
         }
     }
@@ -1259,7 +1262,7 @@ impl RemoteCasClient {
         let auth = self.endpoint.batch_auth(namespace, url.as_str(), auth_header)?;
         let erased = Erased::new(alloc.alloc());
         let mut frame_id = { let alloc = erased.handle();
-            self.sync.begin_iblt_reconcile(local_keys, seed, initial_symbols)
+            self.sync.begin_iblt_reconcile(local_keys, seed, initial_symbols, alloc)
                 .map_err(RemoteCasClientError::Cas)?
         };
         for _ in 0..limits.max_reconcile_rounds {
@@ -1273,10 +1276,11 @@ impl RemoteCasClient {
                 transport.post_batch(
                     url.as_str(), auth, request,
                     u64::try_from(limits.max_frame_bytes).unwrap_or(u64::MAX), &mut answer,
+                    alloc,
                 )?;
             }
             let step = { let alloc = erased.handle();
-                self.sync.on_iblt_reconcile_response(answer.as_slice(), local_keys, namespace, now_ms)
+                self.sync.on_iblt_reconcile_response(answer.as_slice(), local_keys, namespace, now_ms, alloc)
                     .map_err(RemoteCasClientError::Cas)?
             };
             match step {
@@ -1425,7 +1429,7 @@ impl RemoteCasClient {
     ) -> Result<PushEnqueueOutcome, RemoteCasClientError> {
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.sync.on_record_produced(record, auth, now_ms).map_err(RemoteCasClientError::Cas)
+            self.sync.on_record_produced(record, auth, now_ms, alloc).map_err(RemoteCasClientError::Cas)
         }
     }
 
@@ -1450,7 +1454,7 @@ impl RemoteCasClient {
 
         let erased = Erased::new(alloc.alloc());
         let actions = { let alloc = erased.handle();
-            self.sync.finish_build().map_err(RemoteCasClientError::Cas)?;
+            self.sync.finish_build(alloc).map_err(RemoteCasClientError::Cas)?;
             guard(self.sync.drain_actions().map_err(RemoteCasClientError::Cas)?, erased.handle())
         };
 
@@ -1514,7 +1518,7 @@ impl RemoteCasClient {
                     }
                 }
                 LinearGuard::new(
-                    { let alloc = scratch; encode_push_batch_req(items.0.as_slice(), MAX_BATCH_PAYLOAD_BYTES) }
+                    { let alloc = scratch; encode_push_batch_req(items.0.as_slice(), MAX_BATCH_PAYLOAD_BYTES, alloc) }
                         .map_err(RemoteCasClientError::Cas)?,
                     |v| v.drop_with(scratch),
                 )
@@ -1530,6 +1534,7 @@ impl RemoteCasClient {
                     req_wire.as_slice(),
                     1024,
                     &mut resp_wire,
+                    alloc,
                 )?;
             }
             self.sync.record_batch_rtt();
@@ -1630,7 +1635,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
     }
     // Keep the fetch codec's output local and lend its bytes without a second copy.
     let wire = LinearGuard::new(
-        { let alloc = scratch; encode_pull_batch_resp(items.0.as_slice(), MAX_BATCH_PAYLOAD_BYTES) }
+        { let alloc = scratch; encode_pull_batch_resp(items.0.as_slice(), MAX_BATCH_PAYLOAD_BYTES, alloc) }
             .map_err(RemoteCasClientError::Cas)?,
         |v| v.drop_with(scratch),
     );
@@ -2475,7 +2480,7 @@ mod tests {
     }
 
     fn encode_test_ribbon(keys: &[[u8; 32]], alloc: blaze_own::Alloc<'_>) -> Vec<u8> {
-        let ribbon = guard(must_ok(RibbonFilter::from_keys(keys), "build Ribbon"), alloc);
+        let ribbon = guard(must_ok(RibbonFilter::from_keys(keys, alloc), "build Ribbon"), alloc);
         must_ok(ribbon.0.encode(), "encode Ribbon")
     }
 
@@ -2598,7 +2603,7 @@ mod tests {
                     RemoteCasClientError::Cas(WireError::DeltaSync(error))
                 };
                 let request = LinearGuard::new(
-                    decode_iblt_message(req_body, DeltaSyncLimits::SHIPPED)
+                    decode_iblt_message(req_body, DeltaSyncLimits::SHIPPED, alloc)
                         .map_err(delta_error)?,
                     |message: IbltMessage| message.drop_with(alloc),
                 );
@@ -2617,6 +2622,7 @@ mod tests {
                         u32::try_from(client.symbols().len())
                             .map_err(|_| RemoteCasClientError::AllocFailure)?,
                         client.seed(),
+                        alloc,
                     ).map_err(delta_error)?,
                     |sketch: RatelessSketch| sketch.drop_with(alloc),
                 );
@@ -2632,7 +2638,7 @@ mod tests {
                     |message: IbltMessage| message.drop_with(alloc),
                 );
                 let wire = LinearGuard::new(
-                    encode_iblt_message(&response).map_err(delta_error)?,
+                    encode_iblt_message(&response, alloc).map_err(delta_error)?,
                     |bytes: Vec<u8>| bytes.drop_with(alloc),
                 );
                 return out_buf.try_extend_from_slice(wire.as_slice())
@@ -2678,7 +2684,7 @@ mod tests {
                     }
                 }
                 let encoded = LinearGuard::new(
-                    encode_pull_batch_resp(resp_items.as_slice(), MAX_BATCH_PAYLOAD_BYTES)
+                    encode_pull_batch_resp(resp_items.as_slice(), MAX_BATCH_PAYLOAD_BYTES, alloc)
                         .map_err(RemoteCasClientError::Cas)?,
                     |v| v.drop_with(alloc),
                 );
@@ -2772,7 +2778,7 @@ mod tests {
             let erased = Erased::new(alloc.alloc());
             let ribbon_wire = { let alloc = erased.handle();
                 LinearGuard::new(
-                    encode_test_ribbon(&[remote_a.key, remote_b.key]),
+                    encode_test_ribbon(&[remote_a.key, remote_b.key], alloc),
                     |v| v.drop_with(erased.handle()),
                 )
             };
@@ -2852,7 +2858,7 @@ mod tests {
             let erased = Erased::new(alloc.alloc());
             let ribbon_wire = { let alloc = erased.handle();
                 LinearGuard::new(
-                    encode_test_ribbon(&[local.key, remote_a.key, remote_b.key]),
+                    encode_test_ribbon(&[local.key, remote_a.key, remote_b.key], alloc),
                     |v| v.drop_with(erased.handle()),
                 )
             };
@@ -2928,7 +2934,7 @@ mod tests {
             let erased = Erased::new(alloc.alloc());
             let ribbon_wire = { let alloc = erased.handle();
                 LinearGuard::new(
-                    encode_test_ribbon(&[rec.key]),
+                    encode_test_ribbon(&[rec.key], alloc),
                     |v| v.drop_with(erased.handle()),
                 )
             };
@@ -3052,7 +3058,7 @@ mod tests {
             let erased = Erased::new(alloc.alloc());
             let ribbon_wire = { let alloc = erased.handle();
                 LinearGuard::new(
-                    encode_test_ribbon(cached_keys.as_slice()),
+                    encode_test_ribbon(cached_keys.as_slice(), alloc),
                     |v| v.drop_with(erased.handle()),
                 )
             };
@@ -3194,7 +3200,7 @@ mod tests {
             let grant = erased.handle();
             let seed_wire = LinearGuard::new(
                 must_ok(
-                    { let alloc = grant; encode_pull_batch_resp(&items, MAX_BATCH_PAYLOAD_BYTES) },
+                    { let alloc = grant; encode_pull_batch_resp(&items, MAX_BATCH_PAYLOAD_BYTES, alloc) },
                     "encode seed",
                 ),
                 |v| v.drop_with(grant),
@@ -3224,7 +3230,7 @@ mod tests {
             }];
             let bad_wire = LinearGuard::new(
                 must_ok(
-                    { let alloc = grant; encode_pull_batch_resp(&bad_items, MAX_BATCH_PAYLOAD_BYTES) },
+                    { let alloc = grant; encode_pull_batch_resp(&bad_items, MAX_BATCH_PAYLOAD_BYTES, alloc) },
                     "encode bad seed",
                 ),
                 |v| v.drop_with(grant),
@@ -3299,7 +3305,7 @@ mod tests {
             let erased = Erased::new(alloc.alloc());
             let ribbon_wire = { let alloc = erased.handle();
                 LinearGuard::new(
-                    encode_test_ribbon(&[]),
+                    encode_test_ribbon(&[], alloc),
                     |v| v.drop_with(erased.handle()),
                 )
             };
@@ -3393,7 +3399,7 @@ mod tests {
             let grant = erased.handle();
             let wire = LinearGuard::new(
                 must_ok(
-                    { let alloc = grant; encode_pull_batch_resp(&items, MAX_BATCH_PAYLOAD_BYTES) },
+                    { let alloc = grant; encode_pull_batch_resp(&items, MAX_BATCH_PAYLOAD_BYTES, alloc) },
                     "peer seed",
                 ),
                 |v| v.drop_with(grant),
@@ -3416,7 +3422,7 @@ mod tests {
             items[2].payload = b"tampered payload";
             let tampered_wire = LinearGuard::new(
                 must_ok(
-                    { let alloc = grant; encode_pull_batch_resp(&items[2..], MAX_BATCH_PAYLOAD_BYTES) },
+                    { let alloc = grant; encode_pull_batch_resp(&items[2..], MAX_BATCH_PAYLOAD_BYTES, alloc) },
                     "tampered record in valid frame",
                 ),
                 |v| v.drop_with(grant),

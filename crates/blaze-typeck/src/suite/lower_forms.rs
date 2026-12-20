@@ -652,7 +652,7 @@ fn check_result_question(
         use crate::tests::{present, success};
         let alloc = blaze_own::testing::heap().alloc();
         let body = crate::BodyView { ghost_lets: &[ghost], ..b.view(owner, root) };
-        let projected = { crate::project_exec(&body, &c) };
+        let projected = { crate::project_exec(&body, &c, alloc) };
         let exec = present(success(projected));
         let runtime = present(exec.expr(site));
         assert_ne!(runtime, site);

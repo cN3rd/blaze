@@ -151,7 +151,7 @@ impl<'a> Decoder<'a> {
         self.name.vec_mut().clear();
         { let alloc = self.name.alloc();
             let name_len = if index == 0 {
-                read_string(block, at, self.name.vec_mut(), budget)?
+                read_string(block, at, self.name.vec_mut(), budget, alloc)?
             } else {
                 let (name, _) = lookup(&self.table, index)?;
                 let len = u64::try_from(name.len()).map_err(HpackFault::Conversion)?;
@@ -161,7 +161,7 @@ impl<'a> Decoder<'a> {
                 len
             };
             self.value.vec_mut().clear();
-            let value_len = read_string(block, at, self.value.vec_mut(), budget.saturating_sub(name_len))?;
+            let value_len = read_string(block, at, self.value.vec_mut(), budget.saturating_sub(name_len), alloc)?;
             Ok(overhead.saturating_add(name_len).saturating_add(value_len))
         }
     }
@@ -195,7 +195,7 @@ fn read_string(block: &[u8], at: &mut usize, into: &mut Vec<u8>, budget: u64, al
     };
     *at = end;
     if huffman {
-        huffman::decode_bounded(bytes, into, budget)
+        huffman::decode_bounded(bytes, into, budget, alloc)
     } else {
         if u64::from(length) <= budget {
             into.try_extend_from_slice(bytes)?;

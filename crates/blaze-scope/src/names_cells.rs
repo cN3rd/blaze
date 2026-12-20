@@ -2707,7 +2707,7 @@ pub fn mod_impl_rows_all<'b>(
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> {
     {
-        mod_impl_rows_all_in(items)
+        mod_impl_rows_all_in(items, alloc)
     }
 }
 
@@ -2811,7 +2811,7 @@ pub fn interface_table<'a, 'b>(
     items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>,
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, CellsError> {
-    { interface_table_inner(record, items.map(|(it, r)| (it, Some(r))), None) }
+    { interface_table_inner(record, items.map(|(it, r)| (it, Some(r))), None, alloc) }
 }
 
 /// Builds a sorted 32-byte-row interface-grain cell table using an opened [`ItemsRecord`] and a
@@ -2824,7 +2824,7 @@ pub fn interface_table_with_cells<'a, 'b>(
     cell_table: &[u8],
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, CellsError> {
-    { interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table)) }
+    { interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table), alloc) }
 }
 
 fn interface_table_inner<'a, 'b>(
@@ -2853,7 +2853,7 @@ fn interface_table_inner<'a, 'b>(
             rows.push((InterfaceCell::ModImplRows { module: *module }.key(), cell_digest(*d)));
         }
     }
-    encode_rows(&mut rows)
+    encode_rows(&mut rows, alloc)
 }
 
 // Both the module table and each scope's bindings have unique, ordered keys.

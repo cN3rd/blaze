@@ -236,7 +236,7 @@ impl BuchiAutomaton {
         resp_bit: u8,
         alloc: Alloc<'_>,
     ) -> Result<BuchiAutomaton, BuchiError> {
-        Self::negate_weakly_fair_response(req_bit, resp_bit, &[])
+        Self::negate_weakly_fair_response(req_bit, resp_bit, &[], alloc)
     }
 
     /// Builds a 2-state Generalized Büchi Automaton (TGBA) for the negation of weakly-fair
@@ -271,18 +271,19 @@ impl BuchiAutomaton {
             BuchiAutomaton::new(total_sets)?,
             move |a: BuchiAutomaton| a.drop_with(alloc),
         );
-        let q_wait = aut.add_state(0, true)?;
+        let q_wait = aut.add_state(0, true, alloc)?;
         // `q_starved` satisfies acceptance set `0` (`F_0`: permanently unanswered request).
-        let q_starved = aut.add_state(1u64 << 0, false)?;
+        let q_starved = aut.add_state(1u64 << 0, false, alloc)?;
 
-        aut.add_transition(q_wait, PropGuard::TRUE, q_wait, 0)?;
-        aut.add_transition(q_wait, PropGuard::new(req, resp), q_starved, 0)?;
+        aut.add_transition(q_wait, PropGuard::TRUE, q_wait, 0, alloc)?;
+        aut.add_transition(q_wait, PropGuard::new(req, resp), q_starved, 0, alloc)?;
         // Base self-loop in `q_starved` when `!resp` holds (satisfies `F_0`).
         aut.add_transition(
             q_starved,
             PropGuard::new(PropMask::EMPTY, resp),
             q_starved,
             1u64 << 0,
+            alloc,
         )?;
 
         // Each fairness bit gets a self-loop marking its own acceptance set.
@@ -297,6 +298,7 @@ impl BuchiAutomaton {
                 PropGuard::new(fair_mask, resp),
                 q_starved,
                 (1u64 << 0) | (1u64 << set_idx),
+                alloc,
             )?;
         }
 
@@ -313,11 +315,11 @@ impl BuchiAutomaton {
             BuchiAutomaton::new(1)?,
             move |a: BuchiAutomaton| a.drop_with(alloc),
         );
-        let q0 = aut.add_state(0, true)?;
-        let q1 = aut.add_state(1u64 << 0, false)?;
-        aut.add_transition(q0, PropGuard::TRUE, q0, 0)?;
-        aut.add_transition(q0, PropGuard::new(PropMask::EMPTY, prop), q1, 0)?;
-        aut.add_transition(q1, PropGuard::new(PropMask::EMPTY, prop), q1, 1u64 << 0)?;
+        let q0 = aut.add_state(0, true, alloc)?;
+        let q1 = aut.add_state(1u64 << 0, false, alloc)?;
+        aut.add_transition(q0, PropGuard::TRUE, q0, 0, alloc)?;
+        aut.add_transition(q0, PropGuard::new(PropMask::EMPTY, prop), q1, 0, alloc)?;
+        aut.add_transition(q1, PropGuard::new(PropMask::EMPTY, prop), q1, 1u64 << 0, alloc)?;
         Ok(LinearGuard::dismiss(aut))
     }
 
@@ -617,7 +619,7 @@ impl<S> ProductGraph<S> {
             })?;
 
         self.sys_succ_scratch.clear();
-        system.successors(&sys_state, &mut self.sys_succ_scratch)?;
+        system.successors(&sys_state, &mut self.sys_succ_scratch, alloc)?;
 
         let edge_start = self.edges.len();
         for tr in automaton.transitions.as_slice() {
@@ -719,7 +721,7 @@ pub fn check_liveness<T: TransitionSystem>(
             continue;
         }
 
-        if !graph.ensure_expanded(root_id, system, neg_property, config)? {
+        if !graph.ensure_expanded(root_id, system, neg_property, config, alloc)? {
             return Ok(LivenessOutcome::BoundExceeded {
                 product_states: graph.states.len(),
                 transitions: graph.edges.len(),
@@ -744,7 +746,7 @@ pub fn check_liveness<T: TransitionSystem>(
                 let v = *graph.edges.as_slice().get(cursor).ok_or(bounds)?;
                 graph.blue_stack.as_mut_slice().last_mut().ok_or(bounds)?.edge_cursor = cursor + 1;
                 if *graph.blue_visited.as_slice().get(v).ok_or(bounds)? == 0 {
-                    if !graph.ensure_expanded(v, system, neg_property, config)? {
+                    if !graph.ensure_expanded(v, system, neg_property, config, alloc)? {
                         return Ok(LivenessOutcome::BoundExceeded {
                             product_states: graph.states.len(),
                             transitions: graph.edges.len(),
@@ -786,7 +788,7 @@ pub fn check_liveness<T: TransitionSystem>(
                         // currently on the Blue stack closes an accepting cycle passing through `u`!
                         if *graph.on_blue_stack.as_slice().get(rv).ok_or(bounds)? != 0 {
                             let lasso = LinearGuard::new(
-                                graph.build_lasso(rv)?,
+                                graph.build_lasso(rv, alloc)?,
                                 move |l: LassoCounterexample<T::State>| l.drop_with(alloc),
                             );
                             // Dropping user-defined states may unwind before ownership transfers.
@@ -795,7 +797,7 @@ pub fn check_liveness<T: TransitionSystem>(
                             return Ok(LivenessOutcome::Violated(LinearGuard::dismiss(lasso)));
                         }
                         if *graph.red_visited.as_slice().get(rv).ok_or(bounds)? == 0 {
-                            if !graph.ensure_expanded(rv, system, neg_property, config)? {
+                            if !graph.ensure_expanded(rv, system, neg_property, config, alloc)? {
                                 return Ok(LivenessOutcome::BoundExceeded {
                                     product_states: graph.states.len(),
                                     transitions: graph.edges.len(),
@@ -880,7 +882,7 @@ pub fn check_trace_lasso(
         return Err(BuchiError::InvalidLoopStart { loop_start, trace_len: props.len() });
     };
     let sys = TraceLassoSystem { props, initial, cycle_entry: (loop_start, mask) };
-    let outcome = check_liveness(&sys, neg_property, config)?;
+    let outcome = check_liveness(&sys, neg_property, config, alloc)?;
     let result = match &outcome {
         LivenessOutcome::Violated(_) => Ok(true),
         LivenessOutcome::Holds { .. } => Ok(false),

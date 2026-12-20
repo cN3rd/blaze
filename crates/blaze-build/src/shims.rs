@@ -182,7 +182,7 @@ pub(crate) fn box_pointer_offset<A: Allocator + Copy>(
         let field_offset = layouts.field_offset(id, 0).ok_or_else(bad)?;
         offset = offset.checked_add(field_offset).ok_or_else(bad)?;
         fields.clear();
-        layouts.field_types(ty, cx, fields).map_err(layout_error)?;
+        layouts.field_types(ty, cx, fields, alloc).map_err(layout_error)?;
         ty = *fields.first().ok_or_else(bad)?;
     }
     Err(bad())
@@ -1761,7 +1761,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 scratch: self.subst.scratch,
             };
             let offset = { let alloc = self.subst.scratch;
-                box_pointer_offset(g, &mut self.layouts, &mut cx, &mut fields)?
+                box_pointer_offset(g, &mut self.layouts, &mut cx, &mut fields, alloc)?
             };
             let pointer_offset = i32::try_from(offset)
                 .map_err(|_| self.malformed("a `Box` pointer offset past i32"))?;

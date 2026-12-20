@@ -30,15 +30,15 @@ fn join_equals_split_on_library() -> Result<(), String> {
                     .map_err(|e| format!("{}: {e}", path.display()))?;
                 let end = u32::try_from(text.len())
                     .map_err(|e| format!("{}: source length exceeds u32: {e}", path.display()))?;
-                let want = { split_top_level(&text) };
+                let want = { split_top_level(&text, alloc) };
                 for count in [2, 7, 18] {
-                    let starts = { chunk_starts(&text, count) };
+                    let starts = { chunk_starts(&text, count, alloc) };
                     let mut chunks = guarded(Vec::<Speculated<'_>>::new(), alloc);
                     {
                         chunks.reserve(starts.len());
                         for (i, &start) in starts.iter().enumerate() {
                             let until = starts.get(i + 1).copied().unwrap_or(end);
-                            chunks.push(speculate(&text, start, until));
+                            chunks.push(speculate(&text, start, until, alloc));
                         }
                         assert_eq!(join(&text, &chunks).0[..], want[..], "{}", path.display());
                     }

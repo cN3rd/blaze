@@ -473,7 +473,7 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
         let mut steps = LinearGuard::new(Vec::<Step<'_>>::new(), |v| v.drop_with(scratch));
         let mut stack = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
         let root = Path { depth: 0 };
-        plain(map, root, out, options, &mut steps)?;
+        plain(map, root, out, options, &mut steps, alloc)?;
         stack.push(Table { map, next: 0, element: 0 });
         while let Some((top, parents)) = stack.as_mut_slice().split_last_mut() {
             let table = *top;
@@ -520,7 +520,7 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
             if array {
                 steps.push(Step::Index(table.element));
             }
-            plain(child, path, out, options, &mut steps)?;
+            plain(child, path, out, options, &mut steps, alloc)?;
             stack.push(Table { map: child, next: 0, element: 0 });
         }
         Ok(())

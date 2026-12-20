@@ -271,7 +271,7 @@ pub fn detect_remote_context<'a>(
         "brew" => (detect_brew(rest)?, active_text, replace_start),
         "blaze" => {
             let (provider, query, offset) = {
-                detect_blaze(command, active_text)?
+                detect_blaze(command, active_text, alloc)?
             };
             (provider, query, replace_start.checked_add(offset)?)
         }
@@ -783,13 +783,13 @@ fn endpoint<'a>(provider: RemoteProvider, q: &str, alloc: Alloc<'a>) -> Option<R
             let mut path = String::from_str("search/repositories?q=");
             if let Some((owner, rest)) = split {
                 if !rest.is_empty() {
-                    push_percent_encoded(&mut path, rest);
+                    push_percent_encoded(&mut path, rest, alloc);
                     path.push('+');
                 }
                 path.push_str("user:");
-                push_percent_encoded(&mut path, owner);
+                push_percent_encoded(&mut path, owner, alloc);
             } else {
-                push_percent_encoded(&mut path, q);
+                push_percent_encoded(&mut path, q, alloc);
             }
             path.push_str("&sort=stars&per_page=10");
 
@@ -804,7 +804,7 @@ fn endpoint<'a>(provider: RemoteProvider, q: &str, alloc: Alloc<'a>) -> Option<R
         RemoteProvider::Homebrew => ("https://formulae.brew.sh/api/formula/", ".json", "brew:"),
     };
     let mut url = String::from_str(prefix);
-    push_percent_encoded(&mut url, q);
+    push_percent_encoded(&mut url, q, alloc);
     url.push_str(suffix);
     let mut cache_key = String::from_str(namespace);
     cache_key.push_str(q);
@@ -884,15 +884,15 @@ pub fn parse_response<'a>(
         let mut emit = |row| out.push(row);
         match provider {
             RemoteProvider::GitHubRepo { insert_git_url } => {
-                scanner.visit_items("items", |sc| parse_github_item(sc, insert_git_url, &mut emit))
+                scanner.visit_items("items", |sc| parse_github_item(sc, insert_git_url, &mut emit, alloc), alloc)
             }
             RemoteProvider::CratesIo => {
-                scanner.visit_items("crates", |sc| parse_crate(sc, &mut emit))
+                scanner.visit_items("crates", |sc| parse_crate(sc, &mut emit, alloc), alloc)
             }
             RemoteProvider::NpmRegistry => {
-                scanner.visit_items("objects", |sc| parse_npm_item(sc, &mut emit))
+                scanner.visit_items("objects", |sc| parse_npm_item(sc, &mut emit, alloc), alloc)
             }
-            RemoteProvider::Homebrew => parse_formula(&mut scanner, &mut emit),
+            RemoteProvider::Homebrew => parse_formula(&mut scanner, &mut emit, alloc),
         }
     };
     if !parsed || scanner.peek_non_ws().is_some() || out.iter().any(|row| {
@@ -928,8 +928,8 @@ fn parse_github_item<'a>(
             take_option(&mut row.owner_login).drop_with(alloc);
             take_option(&mut row.avatar_url).drop_with(alloc);
             sc.visit_optional_object(|key, sc| match key {
-                "login" => sc.read_optional_text(&mut row.owner_login),
-                "avatar_url" => sc.read_optional_text(&mut row.avatar_url),
+                "login" => sc.read_optional_text(&mut row.owner_login, alloc),
+                "avatar_url" => sc.read_optional_text(&mut row.avatar_url, alloc),
                 _ => sc.skip_value(),
             })
         }
@@ -1136,7 +1136,7 @@ impl<'b> JsonScanner<'b> {
         alloc: Alloc<'_>,
     ) -> bool {
         if self.peek_non_ws() == Some(b'{') {
-            self.visit_object(on_entry)
+            self.visit_object(on_entry, alloc)
         } else {
             self.skip_value()
         }
@@ -1265,7 +1265,7 @@ impl<'b> JsonScanner<'b> {
             }
             if b == b'\\' {
                 escaped.clear();
-                self.decode_string(escaped)?;
+                self.decode_string(escaped, alloc)?;
                 return Some(escaped.as_str());
             }
             if b < 0x20 {

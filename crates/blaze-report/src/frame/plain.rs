@@ -344,7 +344,7 @@ fn agent_edit(out: &mut impl Put, fix: CheckedFix<'_>) {
 /// Append the agent finding, its witness steps and its additional patches.
 pub fn agent_report(out: &mut String, report: &PlainReport<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
     let mut patches = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-    let checked = report.check_patches(&mut patches)?;
+    let checked = report.check_patches(&mut patches, alloc)?;
     let out = &mut Sink(out, alloc);
     agent_fields(out, &report.plain, checked);
     for step in report.witness {
@@ -446,7 +446,7 @@ fn json_edit(out: &mut impl Put, fix: CheckedFix<'_>) {
 /// Append one JSON object with ordered evidence and source-checked patches.
 pub fn json_report(out: &mut String, report: &PlainReport<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
     let mut patches = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-    let checked = report.check_patches(&mut patches)?;
+    let checked = report.check_patches(&mut patches, alloc)?;
     let out = &mut Sink(out, alloc);
     json_fields(out, &report.plain, checked);
     out.str(",\"witness\":[");

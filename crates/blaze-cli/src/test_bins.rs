@@ -2864,7 +2864,7 @@ fn place_self_describing_stub<'a>(
         BinStubError::StubSlot { path: owned_text(stub_abs, tables), why }
     })?;
     #[cfg(target_os = "macos")]
-    { resign_macho_after_patch(&mut template.bytes, template.slot_offset, STUB_SLOT_SIZE) }.map_err(|why| {
+    { resign_macho_after_patch(&mut template.bytes, template.slot_offset, STUB_SLOT_SIZE, alloc) }.map_err(|why| {
         BinStubError::MachoSignature { path: owned_text(stub_abs, tables), why }
     })?;
     pkg_dir
@@ -3159,7 +3159,7 @@ mod dst_tests {
     }
 
     fn encode_handshake(bin_id: u32, owner: Option<(u32, u32)>, out: &mut Vec<u8>, alloc: Alloc<'_>) {
-        encode_handshake_with_image(bin_id, owner, 0, out);
+        encode_handshake_with_image(bin_id, owner, 0, out, alloc);
     }
 
     fn encode_handshake_with_image(bin_id: u32, owner: Option<(u32, u32)>, image_gen: u32, out: &mut Vec<u8>, alloc: Alloc<'_>) {
@@ -3252,7 +3252,7 @@ mod dst_tests {
                 };
                 let mut to_send = { Scratch::new() };
                 {
-                    encode_handshake(u32::try_from(bin_id).unwrap_or(0), owner, &mut to_send);
+                    encode_handshake(u32::try_from(bin_id).unwrap_or(0), owner, &mut to_send, alloc);
                 }
                 let mut frame_ends = { Scratch::new() };
                 let frames = 1 + rng.range(4);
@@ -3675,7 +3675,7 @@ mod dst_tests {
                     let today = *cert_today.bytes();
                     let stale = *cert_stale.bytes();
                     {
-                        encode_verified(today, today, pairs.as_slice(), &[], &mut bytes);
+                        encode_verified(today, today, pairs.as_slice(), &[], &mut bytes, alloc);
                     }
                     let mut reloaded_closed: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
                         Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None });
@@ -3874,7 +3874,7 @@ mod dst_tests {
             proto.accept(true, ()).expect("a slot");
             let mut hello = { Scratch::new() };
             {
-                encode_handshake(0, Some((0, row)), &mut hello);
+                encode_handshake(0, Some((0, row)), &mut hello, alloc);
             }
             let err = proto.feed_bytes(idx, hello.as_slice(), &mut backend).expect_err("the binary's code is refused");
             assert!(err.is_tests(), "row {row}: one test's failure, not the suite's: {err}");
@@ -3995,7 +3995,7 @@ mod dst_tests {
 
         // 1. Fast path: patch slot and re-hash overlapping pages in place.
         patch_stub_slot(macho.as_mut_slice(), slot_off, b"mode=run\nowner=3:7\n").expect("patch fast");
-        ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE) }).expect("fast resign");
+        ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE, alloc) }).expect("fast resign");
         verify_all_pages(macho.as_slice());
 
         // 2. General path: simulate a larger 2-blob (e.g. CMS-signed) signature (+256 bytes so
@@ -4009,7 +4009,7 @@ mod dst_tests {
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&blaze_mem::align::align_up_u64(bstd::int::Cast::<usize, u64>::widen(cms_sig_len), 16 * 1024).to_le_bytes());
         patch_stub_slot(macho.as_mut_slice(), slot_off, b"mode=run\nowner=9:11\n").expect("patch general");
-        ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE) }).expect("general resign");
+        ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE, alloc) }).expect("general resign");
         verify_all_pages(macho.as_slice());
     }
 
@@ -4193,7 +4193,7 @@ mod dst_tests {
             } else {
                 let mut hs = { Scratch::new() };
                 {
-                    encode_handshake(0, Some((0, peer_num)), &mut hs);
+                    encode_handshake(0, Some((0, peer_num)), &mut hs, alloc);
                     hs.push(peer_num.to_le_bytes()[0]);
                 }
                 proto
@@ -4729,7 +4729,7 @@ mod dst_tests {
         // 2. Verify 16-byte handshake layout (`[bin_id, suite, row, image_gen]`).
         let mut hs = { Scratch::new() };
         {
-            encode_handshake_with_image(3, Some((7, 19)), 2, &mut hs);
+            encode_handshake_with_image(3, Some((7, 19)), 2, &mut hs, alloc);
         }
         assert_eq!(hs.len(), HANDSHAKE_LEN);
         assert_eq!(u32::from_le_bytes([hs[0], hs[1], hs[2], hs[3]]), 3);
@@ -4806,7 +4806,7 @@ mod dst_tests {
         proto.accept(true, ()).expect("accept cold");
         let mut hs0 = { Scratch::new() };
         {
-            encode_handshake_with_image(0, Some((0, 0)), 0, &mut hs0);
+            encode_handshake_with_image(0, Some((0, 0)), 0, &mut hs0, alloc);
         }
         proto.feed_bytes(0, hs0.as_slice(), &mut backend).expect("cold handshake");
         assert!(!proto.pending_out(0).is_empty(), "cold peer emits initial frames");
@@ -4817,7 +4817,7 @@ mod dst_tests {
         proto.accept(true, ()).expect("accept warm");
         let mut hs1 = { Scratch::new() };
         {
-            encode_handshake_with_image(0, Some((0, 1)), 1, &mut hs1);
+            encode_handshake_with_image(0, Some((0, 1)), 1, &mut hs1, alloc);
         }
         proto.feed_bytes(1, hs1.as_slice(), &mut backend).expect("warm handshake");
         assert!(proto.pending_out(1).is_empty(), "BZEX01 warm-boot handshake must emit 0 wire bytes");
@@ -4833,7 +4833,7 @@ mod dst_tests {
         proto.accept(true, ()).expect("accept bad gen");
         let mut hs_bad = { Scratch::new() };
         {
-            encode_handshake_with_image(0, Some((0, 2)), 99, &mut hs_bad);
+            encode_handshake_with_image(0, Some((0, 2)), 99, &mut hs_bad, alloc);
         }
         let bad_err = proto.feed_bytes(2, hs_bad.as_slice(), &mut backend).expect_err("unknown gen must fail");
         assert!(matches!(bad_err.why, BinServeWhy::Protocol(_)), "unknown gen must fail with BinServeWhy::Protocol");

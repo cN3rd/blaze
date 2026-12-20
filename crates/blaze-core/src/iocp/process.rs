@@ -259,7 +259,7 @@ pub(super) fn create(
     let encoded = blaze_mem::Frame::new(blaze_mem::Tag::Frames).map_err(io::Error::other)?;
     let (mut line, env) = { let alloc = blaze_own::Alloc::of(&encoded);
         (
-            crate::create_process::command_line(launch.program, launch.args)?,
+            crate::create_process::command_line(launch.program, launch.args, alloc)?,
             crate::create_process::environment(launch.env)?,
         )
     };

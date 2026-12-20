@@ -548,7 +548,7 @@ pub(super) fn load_opt_cas<'m, D: Driver>(
         }
         Err(why) => return Err(why),
     };
-    let Ok(view) = read_record(held.bytes) else { return Ok(OptLookup::Malformed) };
+    let Ok(view) = read_record(held.bytes, alloc) else { return Ok(OptLookup::Malformed) };
     if held.tag != ReservedTag::Code.tag() || !opt_target_matches(isa, view.is_x86_64()) {
         return Ok(OptLookup::Malformed);
     }
@@ -628,7 +628,7 @@ fn save_local_opt_record<D: Driver>(
     if previous.is_none() && !matches!(kind, OptPointer::Dependencies)
         && bstd::int::Cast::<usize, u64>::widen(bytes.len()) >= STORE_EXTENT_ALIGNMENT
     {
-        read_record(bytes).map_err(|_| LentError::Store {
+        read_record(bytes, alloc).map_err(|_| LentError::Store {
             doing: "validating optimized code before extent admission",
             why: blaze_keyed::store::StoreError::Checksum { tag, key: ptr.0 },
         })?;

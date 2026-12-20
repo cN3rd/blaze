@@ -40,8 +40,8 @@ pub fn eval_intervals<A: Allocator + Copy>(
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<Option<Interval>>, AlgebraError> {
     g.node(root)?;
-    let mut memo = filled_table(g.len(), None)?;
-    eval_interval_iter(g, root, var_bounds, &mut memo)?;
+    let mut memo = filled_table(g.len(), None, alloc)?;
+    eval_interval_iter(g, root, var_bounds, &mut memo, alloc)?;
     Ok(memo)
 }
 
@@ -53,8 +53,8 @@ pub fn eval_interval<A: Allocator + Copy>(
 ) -> Result<Interval, AlgebraError> {
     let storage = Erased::new(g.alloc());
     { let alloc = storage.handle();
-        let mut memo = filled_table(g.root_len(root)?, None)?;
-        eval_interval_iter(g, root, var_bounds, &mut memo)?;
+        let mut memo = filled_table(g.root_len(root)?, None, alloc)?;
+        eval_interval_iter(g, root, var_bounds, &mut memo, alloc)?;
         Ok(memo.get(u32_to_usize(root.0)).copied().flatten().unwrap_or(Interval::ENTIRE))
     }
 }
@@ -270,10 +270,10 @@ pub fn prune_branches<A: Allocator + Copy>(
     let n = g.root_len(root)?;
     let storage = Erased::new(g.alloc());
     { let alloc = storage.handle();
-        let mut intervals = filled_table(n, None)?;
-        eval_interval_iter(g, root, var_bounds, &mut intervals)?;
-        let mut memo = filled_table(n, None)?;
-        prune_iter(g, root, &intervals, &mut memo)
+        let mut intervals = filled_table(n, None, alloc)?;
+        eval_interval_iter(g, root, var_bounds, &mut intervals, alloc)?;
+        let mut memo = filled_table(n, None, alloc)?;
+        prune_iter(g, root, &intervals, &mut memo, alloc)
     }
 }
 

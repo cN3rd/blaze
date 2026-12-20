@@ -588,7 +588,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
             }
             it.make()?;
             if it.plant.has(BottomPlant::FreeMapTrusted) {
-                { let alloc = owner.handle(); it.snapshot_free().free(); }
+                { let alloc = owner.handle(); it.snapshot_free(alloc).free(); }
             }
             return Ok(it);
         }
@@ -609,7 +609,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         it.next = head.generation.next();
         it.rows = head.rows;
         if it.plant.has(BottomPlant::FreeMapTrusted) {
-            { let alloc = owner.handle(); it.snapshot_free().free(); }
+            { let alloc = owner.handle(); it.snapshot_free(alloc).free(); }
         }
         it.mark();
         Ok(it)
@@ -833,14 +833,14 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     fn first_fit(&self, cap: u64) -> Option<Run> {
         let owner = Erased::new(self.rows.alloc);
         { let alloc = owner.handle();
-            let free = self.free_runs();
+            let free = self.free_runs(alloc);
             free.iter().find(|it| it.cap >= cap).map(|it| Run { at: it.at, cap })
         }
     }
 
     /// The plant writes the preceding snapshot, retaining this one for the next flip.
     fn snapshot_free(&mut self, alloc: Alloc<'_>) -> cap::Vec<Run> {
-        let now = self.free_runs();
+        let now = self.free_runs(alloc);
         replace_linear(&mut self.rows.stale_free, now)
     }
 
@@ -854,7 +854,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     fn encode(&mut self, generation: Generation, alloc: Alloc<'_>) -> Result<Vec<u8>, BottomError> {
         let size = self.limits.super_bytes.widen_to::<usize>();
         let free = match self.plant.has(BottomPlant::FreeMapTrusted) {
-            true => self.snapshot_free(),
+            true => self.snapshot_free(alloc),
             false => cap::Vec::new(),
         };
         // Bound the complete table before any append can grow past the slot.

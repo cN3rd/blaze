@@ -736,7 +736,7 @@ pub fn format_pinned_cross_clang_cfg<'a>(
     shelf: Shelf<'_>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    { pinned_cross_clang_cfg(verified, shown, shelf) }
+    { pinned_cross_clang_cfg(verified, shown, shelf, alloc) }
 }
 
 fn pinned_cross_clang_cfg<'a>(
@@ -794,13 +794,13 @@ pub struct Shelf<'s> {
 impl<'s> Shelf<'s> {
     /// The programs a native script may start: `clang` (also as `clang++`) and `llvm-ar`.
     pub fn programs<'a>(&self, alloc: Alloc<'a>) -> [GuardedString<'a>; 3] {
-        ["bin/clang", "bin/clang++", "bin/llvm-ar"].map(|program| { join_output(&[self.dir, "/", program]) })
+        ["bin/clang", "bin/clang++", "bin/llvm-ar"].map(|program| { join_output(&[self.dir, "/", program], alloc) })
     }
     /// clang's resource dir (builtin headers such as `stdarg.h`): `<dir>/lib/clang/<major>`,
     /// what the shelf's `clang -print-resource-dir` prints. The shelf's clang binary finds it
     /// itself; libclang loaded in a script's process (bindgen) does not, so it is named.
     pub fn resource_dir<'a>(&self, alloc: Alloc<'a>) -> GuardedString<'a> {
-        { join_output(&[self.dir, "/lib/clang/", self.clang_major]) }
+        { join_output(&[self.dir, "/lib/clang/", self.clang_major], alloc) }
     }
 }
 
@@ -906,7 +906,7 @@ pub fn format_linux_clang_cfg<'a>(
     shelf: Shelf<'_>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    { linux_clang_cfg(sdk, link, shown, shelf) }
+    { linux_clang_cfg(sdk, link, shown, shelf, alloc) }
 }
 
 fn linux_clang_cfg<'a>(
@@ -1029,7 +1029,7 @@ pub const DETERMINISTIC_SCRIPT_ENV: [(&str, &str); 5] = [
 /// package are mapped, the debug folder is `.`; `-MD` leaves each object's header list beside
 /// it ([`depfile_reads`]), which the runner reads into the read list and removes. Sorted by name.
 pub fn c_env<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> {
-    let text = |parts: &[&str]| { join_output(parts) };
+    let text = |parts: &[&str]| { join_output(parts, alloc) };
     // bindgen reads shlex words. cc reads them only with CC_SHELL_ESCAPED_FLAGS.
     // Leave ordinary paths verbatim, including for consumers of the raw env.
     let word = |path: &str| {

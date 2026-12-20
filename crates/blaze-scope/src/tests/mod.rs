@@ -205,7 +205,7 @@ pub(crate) fn path(text: &'static str) -> Path<'static, N> {
     } else {
         PathKind::Plain
     };
-    { let alloc = Alloc::global(); Path::from_segments(kind, segments) }
+    { let alloc = Alloc::global(); Path::from_segments(kind, segments, alloc) }
 }
 
 /// The records of a few crates, written by the tests.

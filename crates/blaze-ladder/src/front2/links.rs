@@ -334,7 +334,7 @@ where
         let at = At::File(u32::try_from(n).map_err(|_| gather.attr_err(ItemIndex(0), "file index exceeds u32"))?);
         gather.text(TextOf::File(file.shown), file.text, &file.outline, &|item| entry_of(c, &by_place, &inputs, at, &file.outline, item))?;
         gather.met.reverse();
-        ({ expand_met(c, &by_place, &inputs, &mut gather, &mut walked) })?;
+        ({ expand_met(c, &by_place, &inputs, &mut gather, &mut walked, alloc) })?;
     }
     // An extern block written by an item macro (ring's `prefixed_extern!`) declares roots too,
     // wherever the call is. Only the expansions no walked text holds as an entry start a walk
@@ -366,7 +366,7 @@ where
         gather.top_foreign = false;
         walk?;
         gather.met.reverse();
-        ({ expand_met(c, &by_place, &inputs, &mut gather, &mut walked) })?;
+        ({ expand_met(c, &by_place, &inputs, &mut gather, &mut walked, alloc) })?;
     }
     gather.finish()
 }

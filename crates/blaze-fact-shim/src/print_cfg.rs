@@ -23,7 +23,7 @@ pub(super) fn answer<'a>(
             .map_err(|e| format!("{}: {e}", path.display()))?;
         // Rows are opaque try-compile hashes and verdicts. Only the host is
         // attested here. Neither TARGET nor the unit's cfg can be recovered.
-        let (host, rows) = ({ fact_shim::decode_probes(bytes.as_slice()) })
+        let (host, rows) = ({ fact_shim::decode_probes(bytes.as_slice(), alloc) })
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let entries = rows.as_slice();
         for (left, right) in entries.iter().zip(entries.iter().skip(1)) {

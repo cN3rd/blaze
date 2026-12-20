@@ -21,5 +21,5 @@ pub fn encode_debug_line_for_layout(
     let ranges = placed.iter().map(|item| FunctionRange {
         symbol: item.symbol, at: item.at, len: item.len, folded: item.folded,
     });
-    encode_placed(info, ranges, min_inst_len, image_base)
+    encode_placed(info, ranges, min_inst_len, image_base, alloc)
 }

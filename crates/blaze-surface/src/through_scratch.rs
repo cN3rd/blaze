@@ -241,7 +241,7 @@ pub fn through_in<'w, W: Sources<'w>>(
     scratch: &mut ThroughScratch<'_>,
 ) -> Result<Option<Passed>, Through<W::Stop>> {
     { let alloc = scratch.alloc;
-        walk_sources(sources, source, scratch)
+        walk_sources(sources, source, scratch, alloc)
     }
 }
 

@@ -476,9 +476,9 @@ impl<A: Allocator + Copy> ZstdEncoder<A> {
                     db.len()
                 } else {
                     if fast_mode {
-                        ensure_zeroed(&mut self.hash_table, LZ77_FAST_HASH_SIZE, 0u32)?;
+                        ensure_zeroed(&mut self.hash_table, LZ77_FAST_HASH_SIZE, 0u32, alloc)?;
                     } else {
-                        ensure_zeroed(&mut self.hash_table_dfast, LZ77_DEF_BUCKETS, 0u64)?;
+                        ensure_zeroed(&mut self.hash_table_dfast, LZ77_DEF_BUCKETS, 0u64, alloc)?;
                     }
                     0
                 }

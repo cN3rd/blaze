@@ -1397,7 +1397,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
         return Ok(IncrementalPatchAttempt::NeedFullLink { reason: DeltaSkipNote::FunctionSetChanged });
     }
 
-    let scan = { scan_delta_changed_functions(program_in.functions, &prev_slots) };
+    let scan = { scan_delta_changed_functions(program_in.functions, &prev_slots, alloc) };
     let changed = match scan {
         Ok(changed) => changed,
         Err(reason) => return Ok(IncrementalPatchAttempt::NeedFullLink { reason }),
@@ -1926,7 +1926,7 @@ pub(super) fn emit_bzov01_overlay_for_program(
 
     let total_fns = program_in.functions.len();
     let changed = {
-        scan_delta_changed_functions(program_in.functions, &slots)
+        scan_delta_changed_functions(program_in.functions, &slots, alloc)
     }
     .map_err(|note| decode_err("BZOV01 dirty function scan", format_args!("{note}")))?;
 
@@ -2106,7 +2106,7 @@ pub(super) fn emit_bzov01_overlay_for_program(
     }
 
     let overlay_bytes = {
-        blaze_export::encode_overlay(platform, slots.binary_uuid(), slots.generation(), overlay_entries.as_slice())
+        blaze_export::encode_overlay(platform, slots.binary_uuid(), slots.generation(), overlay_entries.as_slice(), alloc)
     }
     .map_err(|err| decode_err("BZOV01 overlay encode", format_args!("{err}")))?;
     let overlay_bytes = blaze_ladder::Covariant::new(overlay_bytes, alloc);

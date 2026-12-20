@@ -1569,7 +1569,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     /// those, is [`DiagKind::PatternShadows`] at the name (E0530). Run once, at the end, when
     /// every block's items are known; one pass over the patterns, one over what names a binding.
     fn settle_patterns(&mut self) {
-        { let alloc = self.scratch; self.settle_patterns_in() }
+        { let alloc = self.scratch; self.settle_patterns_in(alloc) }
     }
 
     fn settle_patterns_in(&mut self, alloc: Alloc<'_>) {
@@ -2630,7 +2630,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     // Handlers
 
     fn lower(&mut self, f: &Frame, r: Range) {
-        { let alloc = self.scratch; self.lower_in(f, r) }
+        { let alloc = self.scratch; self.lower_in(f, r, alloc) }
     }
 
     fn lower_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) {
@@ -4815,7 +4815,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     fn generic_args(&mut self, f: &Frame, r: Range) {
-        { let alloc = self.scratch; self.generic_args_in(f, r) }
+        { let alloc = self.scratch; self.generic_args_in(f, r, alloc) }
     }
 
     fn generic_args_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) {
@@ -4926,7 +4926,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     /// `&mut {pos} self`, `&{vel} Body`, `&{vel} other: &Body`) from frame `f`'s child values,
     /// writing `ViewField` rows and one `ViewClause` row.
     fn extract_view(&mut self, f: &Frame) -> Option<RowIdx> {
-        { let alloc = self.scratch; self.extract_view_in(f) }
+        { let alloc = self.scratch; self.extract_view_in(f, alloc) }
     }
 
     fn extract_view_in(&mut self, f: &Frame, alloc: Alloc<'_>) -> Option<RowIdx> {
@@ -5448,7 +5448,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     fn stmt_list(&mut self, f: &Frame, r: Range) {
-        { let alloc = self.scratch; self.stmt_list_in(f, r) }
+        { let alloc = self.scratch; self.stmt_list_in(f, r, alloc) }
     }
 
     fn stmt_list_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) {
@@ -5538,7 +5538,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                     tail = Some(self.errdefer_wrap_tail(t, local_errdefers.as_slice(), return_boundary, r));
                 }
                 None => {
-                    self.errdefer_disarm_stmts(local_errdefers.as_slice(), r, &mut *ids);
+                    self.errdefer_disarm_stmts(local_errdefers.as_slice(), r, &mut *ids, alloc);
                 }
             }
         }
@@ -5899,7 +5899,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     fn signature_root(&mut self, f: &Frame, item: ItemKind) {
-        { let alloc = self.scratch; self.signature_root_in(f, item) }
+        { let alloc = self.scratch; self.signature_root_in(f, item, alloc) }
     }
 
     fn signature_root_in(&mut self, f: &Frame, item: ItemKind, alloc: Alloc<'_>) {
@@ -6152,7 +6152,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     fn body_root(&mut self, f: &Frame, r: Range, item: ItemKind) {
-        { let alloc = self.scratch; self.body_root_in(f, r, item) }
+        { let alloc = self.scratch; self.body_root_in(f, r, item, alloc) }
     }
 
     fn body_root_in(&mut self, f: &Frame, r: Range, item: ItemKind, alloc: Alloc<'_>) {
@@ -6521,7 +6521,7 @@ mod verification_tests {
             ("unsafe(bad) proof fn f() {}", PROOF_KW, IDENT),
         ] {
             let mut file = guard({
-                lower_file(source.as_bytes(), parser::Edition::CURRENT, parser::Extensions::BLAZE_2027)
+                lower_file(source.as_bytes(), parser::Edition::CURRENT, parser::Extensions::BLAZE_2027, alloc)
             }.map_err(|_| "parse")?, alloc);
             let row = file.data.iter().position(|&data| data == u64::from(u16::from(original)))
                 .ok_or("missing header token")?;
@@ -6663,7 +6663,7 @@ mod verification_tests {
             }));
         }
         {
-            let lets = crate::scratch::guard(ghost_lets(&v), alloc);
+            let lets = crate::scratch::guard(ghost_lets(&v, alloc), alloc);
             assert_eq!(&lets[..], &[StmtId(0)]);
         }
         Ok(())

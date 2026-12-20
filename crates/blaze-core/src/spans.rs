@@ -734,7 +734,7 @@ mod tests {
         crate::ok(memory.write(6, &[3, 4]));
         let alloc = heap().alloc();
         let copied = {
-            crate::ok(written_from(&memory.span(6, 2), &name("pool/file"), 0, Cache::Kept))
+            crate::ok(written_from(&memory.span(6, 2), &name("pool/file"), 0, Cache::Kept, alloc))
         };
         let actual = <[u8; 2]>::try_from(copied.as_slice());
         copied.drop_with(alloc);

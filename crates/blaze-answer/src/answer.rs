@@ -511,14 +511,14 @@ impl<'a> AnswerView<'a> {
     /// The tasks `file`'s plan lists, ascending: every plans run's entries for the file, summed.
     pub fn file_tasks<'m>(&self, file: TaskId, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        { summed(SegmentKind::Plans, &self.tables.plans, file.0, |task| tasks.push(task))?; }
+        { summed(SegmentKind::Plans, &self.tables.plans, file.0, |task| tasks.push(task), alloc)?; }
         Ok(tasks)
     }
 
     /// The tasks whose row made findings or failed, ascending: every findings run, summed.
     pub fn with_findings<'m>(&self, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        { summed(SegmentKind::Findings, &self.tables.findings, 0, |task| tasks.push(task))?; }
+        { summed(SegmentKind::Findings, &self.tables.findings, 0, |task| tasks.push(task), alloc)?; }
         Ok(tasks)
     }
 
@@ -597,7 +597,7 @@ impl<'a> AnswerView<'a> {
     /// 0 or 1 is [`AnswerError::ReadersSum`].
     pub fn readers<'m>(&self, cell: CellNo, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        { summed(SegmentKind::Run, &self.tables.runs, cell.0, |task| tasks.push(task))?; }
+        { summed(SegmentKind::Run, &self.tables.runs, cell.0, |task| tasks.push(task), alloc)?; }
         Ok(tasks)
     }
 
@@ -792,13 +792,13 @@ fn a_disordered_posting_slice_names_its_segment() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut entries = [(7, 1, 1), (7, 3, 1)];
-        let bytes = encode_run(SegmentKind::Run, &mut entries, RunSums::Request, Plant::None, Serial(1));
+        let bytes = encode_run(SegmentKind::Run, &mut entries, RunSums::Request, Plant::None, Serial(1), alloc);
         let mut bytes = must_some(must_ok(bytes, "encode postings"), "nonempty run");
         let last = bytes.len() - 4;
         bytes[last..].copy_from_slice(&0u32.to_le_bytes());
         let run = must_ok(RunView::open(&bytes, SegmentKind::Run, 5), "open run");
         assert_eq!(
-            summed(SegmentKind::Run, &[(5, run)], 7, |_| {}),
+            summed(SegmentKind::Run, &[(5, run)], 7, |_| {}, alloc),
             Err(AnswerError::Unsorted { segment: 5, section: "matched run slice", at: 1 })
         );
     }
@@ -810,9 +810,9 @@ fn parsed_directory_still_authenticates_and_checks_child_ids() {
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
     {
-        let mut child = must_ok(crate::segment::encode_owed(&[0], Serial(1)), "encode child");
+        let mut child = must_ok(crate::segment::encode_owed(&[0], Serial(1), alloc), "encode child");
         let one = SegmentRef::of(SegmentKind::Owed, &child);
-        let root = encode_root(Serial(1), &TreeDigest::default(), &LinesKey::default(), &[], &[one]);
+        let root = encode_root(Serial(1), &TreeDigest::default(), &LinesKey::default(), &[], &[one], alloc);
         let parsed = must_ok(RootView::parse(&root), "parse root");
         let error = AnswerView::from_root(parsed, |_| Some(&child), Plant::None, heap.shared()).err();
         assert_eq!(error, Some(AnswerError::Bounds { segment: 0, section: "owed task", at: 0 }));
@@ -830,14 +830,14 @@ fn owed_tasks_must_exist_at_their_request_serial() {
     let alloc = heap.alloc();
     {
         let mut dict = DictBuilder::new(0, 0);
-        dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([9; 32]) });
+        dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([9; 32]) }, alloc);
         let names = dict.encode(Serial(2));
         let dictionary = SegmentRef::of(SegmentKind::Dict, &names);
         for (serial, dict_first) in [(Serial(1), true), (Serial(2), true), (Serial(2), false)] {
-            let owed = must_ok(encode_owed(&[0], serial), "encode owed tasks");
+            let owed = must_ok(encode_owed(&[0], serial, alloc), "encode owed tasks");
             let tasks = SegmentRef::of(SegmentKind::Owed, &owed);
             let refs = if dict_first { [dictionary, tasks] } else { [tasks, dictionary] };
-            let root = encode_root(Serial(2), &TreeDigest::default(), &LinesKey::default(), &[], &refs);
+            let root = encode_root(Serial(2), &TreeDigest::default(), &LinesKey::default(), &[], &refs, alloc);
             let result = AnswerView::open(&root, |child| {
                 if child == &dictionary { Some(names.as_slice()) } else { Some(owed.as_slice()) }
             }, Plant::None, heap.shared());
@@ -861,9 +861,9 @@ fn dictionary_extensions_cannot_reassign_names_or_cells() {
         {
             let mut dict = DictBuilder::new(first, first);
             if add_name {
-                dict.push_task(name);
+                dict.push_task(name, alloc);
             }
-            dict.push_cell(TaskId(0), Cell([1; 16]));
+            dict.push_cell(TaskId(0), Cell([1; 16]), alloc);
             dict.encode(Serial(1 + u64::from(first)))
         }
     };
@@ -888,7 +888,7 @@ fn later_addition_cannot_hide_an_initial_removal() {
     let kind = SegmentKind::Run;
     let make = |sign, serial| {
         {
-            let bytes = encode_run(kind, &mut [(0, 0, sign)], RunSums::Request, Plant::None, Serial(serial));
+            let bytes = encode_run(kind, &mut [(0, 0, sign)], RunSums::Request, Plant::None, Serial(serial), alloc);
             must_some(must_ok(bytes, "encode postings"), "nonempty run")
         }
     };
@@ -928,9 +928,9 @@ fn a_row_cannot_define_another_tasks_cell() {
             flags: 0, wave: 0, source: [0; 32], findings: 0, record: [0; 32],
         };
         for id in 0..2 {
-            dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([id; 32]) });
+            dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([id; 32]) }, alloc);
         }
-        dict.push_cell(TaskId(0), Cell([1; 16]));
+        dict.push_cell(TaskId(0), Cell([1; 16]), alloc);
         let names = dict.encode(Serial(1));
         rows.push(head, 0, &[0; 4], core::iter::once((0, [1; 32])));
         let bytes = must_ok(rows.encode(Serial(1)), "encode rows");

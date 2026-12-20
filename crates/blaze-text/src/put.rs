@@ -202,7 +202,7 @@ pub fn frame_text_in(
     write: impl for<'o, 's, 'a> FnOnce(&'o mut TextSink<'s, 'a>) -> &'o mut TextSink<'s, 'a>,
     alloc: Alloc<'_>,
 ) -> cap::String {
-    write_cap(0, write)
+    write_cap(0, write, alloc)
 }
 
 #[inline]
@@ -235,7 +235,7 @@ fn arena_text<'a>(
     capacity: usize,
     write: impl for<'o, 's, 'b> FnOnce(&'o mut TextSink<'s, 'b>) -> &'o mut TextSink<'s, 'b>,
 ) -> &'a str {
-    let text = { let alloc = arena.alloc(); write_cap(capacity, write) };
+    let text = { let alloc = arena.alloc(); write_cap(capacity, write, alloc) };
     let result: *const str = text.as_str();
     text.drop_in_bump();
     // SAFETY: TextSink can only append valid UTF-8 in this arena. Its scoped borrow

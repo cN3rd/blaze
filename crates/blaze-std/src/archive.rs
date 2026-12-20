@@ -332,7 +332,7 @@ impl ArchiveWrite for u16 {
         pos: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), ArchiveError> {
-        LeU16::from_native(*self).write_archive(writer, pos)
+        LeU16::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -372,7 +372,7 @@ impl ArchiveWrite for u32 {
         pos: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), ArchiveError> {
-        LeU32::from_native(*self).write_archive(writer, pos)
+        LeU32::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -412,7 +412,7 @@ impl ArchiveWrite for u64 {
         pos: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), ArchiveError> {
-        LeU64::from_native(*self).write_archive(writer, pos)
+        LeU64::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -452,7 +452,7 @@ impl ArchiveWrite for i16 {
         pos: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), ArchiveError> {
-        LeI16::from_native(*self).write_archive(writer, pos)
+        LeI16::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -492,7 +492,7 @@ impl ArchiveWrite for i32 {
         pos: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), ArchiveError> {
-        LeI32::from_native(*self).write_archive(writer, pos)
+        LeI32::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -532,7 +532,7 @@ impl ArchiveWrite for i64 {
         pos: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), ArchiveError> {
-        LeI64::from_native(*self).write_archive(writer, pos)
+        LeI64::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -572,7 +572,7 @@ impl ArchiveWrite for f32 {
         pos: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), ArchiveError> {
-        LeF32::from_native(*self).write_archive(writer, pos)
+        LeF32::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -612,7 +612,7 @@ impl ArchiveWrite for f64 {
         pos: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), ArchiveError> {
-        LeF64::from_native(*self).write_archive(writer, pos)
+        LeF64::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -1560,7 +1560,7 @@ impl<T: ArchiveDecode> VerifiedArchive<'_, T> {
     /// Opts into materializing an owned copy of the verified archive using explicit `alloc`.
     #[inline]
     pub fn materialize(&self, alloc: Alloc<'_>) -> Result<T::Owned, ArchiveError> {
-        T::decode_at(self.bytes, self.root_offset)
+        T::decode_at(self.bytes, self.root_offset, alloc)
     }
 }
 
@@ -2018,13 +2018,13 @@ impl ArchiveWriter {
             .len()
             .checked_mul(elem_size)
             .ok_or(ArchiveError::OffsetOverflow)?;
-        let target = self.reserve_aligned(total_bytes, elem_align)?;
+        let target = self.reserve_aligned(total_bytes, elem_align, alloc)?;
         for (i, item) in items.iter().enumerate() {
             let elem_pos = i
                 .checked_mul(elem_size)
                 .and_then(|off| target.checked_add(off))
                 .ok_or(ArchiveError::OffsetOverflow)?;
-            item.write_archive(self, elem_pos)?;
+            item.write_archive(self, elem_pos, alloc)?;
         }
         let rel = checked_forward_rel(field_pos, target)?;
         let len = u32::try_from(items.len())?;
@@ -2039,8 +2039,8 @@ impl ArchiveWriter {
         value: &T,
         alloc: Alloc<'_>,
     ) -> Result<RelPtr<T::Archived>, ArchiveError> {
-        let target = self.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN)?;
-        value.write_archive(self, target)?;
+        let target = self.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN, alloc)?;
+        value.write_archive(self, target, alloc)?;
         let rel = checked_forward_rel(field_pos, target)?;
         Ok(RelPtr::new(rel))
     }
@@ -2114,8 +2114,8 @@ pub fn to_archive<T: ArchiveWrite>(
         ArchiveWriter::begin(with_digest)?,
         move |w: ArchiveWriter| w.drop_with(alloc),
     );
-    let root_pos = writer.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN)?;
-    value.write_archive(&mut writer, root_pos)?;
+    let root_pos = writer.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN, alloc)?;
+    value.write_archive(&mut writer, root_pos, alloc)?;
     LinearGuard::dismiss(writer).finish(root_pos)
 }
 
@@ -2494,10 +2494,10 @@ mod tests {
             pos: usize,
             alloc: Alloc<'_>,
         ) -> Result<(), ArchiveError> {
-            let host_rel = writer.write_str_rel(pos + HOST_OFF, self.host)?;
-            let path_rel = writer.write_str_rel(pos + PATH_OFF, self.path)?;
-            let ids_rel = writer.write_slice_rel(pos + IDS_OFF, self.ids)?;
-            let meta_rel = writer.write_ptr_rel(pos + META_OFF, &self.meta)?;
+            let host_rel = writer.write_str_rel(pos + HOST_OFF, self.host, alloc)?;
+            let path_rel = writer.write_str_rel(pos + PATH_OFF, self.path, alloc)?;
+            let ids_rel = writer.write_slice_rel(pos + IDS_OFF, self.ids, alloc)?;
+            let meta_rel = writer.write_ptr_rel(pos + META_OFF, &self.meta, alloc)?;
 
             let mut inline = [0u8; 32];
             inline[0..8].copy_from_slice(&host_rel.to_le_bytes());
@@ -2538,7 +2538,7 @@ mod tests {
             for item in ids_view.iter() {
                 ids.try_push(item.to_native()).map_err(|r| ArchiveError::from(r.why))?;
             }
-            let meta = ArchivedMeta::decode_at(bytes, meta_ref.pos())?;
+            let meta = ArchivedMeta::decode_at(bytes, meta_ref.pos(), alloc)?;
             Ok(OwnedPacket {
                 host: LinearGuard::dismiss(host),
                 path: LinearGuard::dismiss(path),
@@ -2567,7 +2567,7 @@ mod tests {
 
         {
             let buf = LinearGuard::new(
-                to_archive(&packet, true).expect("serialize Packet"),
+                to_archive(&packet, true, alloc).expect("serialize Packet"),
                 move |b| b.drop_with(alloc),
             );
 
@@ -2623,7 +2623,7 @@ mod tests {
             // Build WITHOUT digest so structural validation rules are directly exercised
             // (not short-circuited by digest mismatch).
             let clean = LinearGuard::new(
-                to_archive(&packet, false).expect("serialize no-digest"),
+                to_archive(&packet, false, alloc).expect("serialize no-digest"),
                 move |b| b.drop_with(alloc),
             );
             assert!(access::<ArchivedPacket>(clean.as_bytes()).is_ok());
@@ -2718,7 +2718,7 @@ mod tests {
 
             // 8. With digest enabled, flipping any payload bit is caught immediately.
             let mut signed = LinearGuard::new(
-                to_archive(&packet, true).expect("serialize with digest"),
+                to_archive(&packet, true, alloc).expect("serialize with digest"),
                 move |b| b.drop_with(alloc),
             );
             signed.as_mut_bytes()[ARCHIVE_HEADER_LEN + METHOD_OFF] ^= 1;
@@ -2742,7 +2742,7 @@ mod tests {
 
         {
             let buf = LinearGuard::new(
-                to_archive(&meta, true).expect("serialize POD"),
+                to_archive(&meta, true, alloc).expect("serialize POD"),
                 move |b| b.drop_with(alloc),
             );
             let verified = access::<ArchivedMeta>(buf.as_bytes()).expect("POD fast path");

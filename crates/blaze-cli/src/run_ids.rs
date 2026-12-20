@@ -1458,7 +1458,7 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
     }
     while !frontier.is_empty() {
         {
-            prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name));
+            prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name), alloc);
         }
         if visited.0.len() > MOST_WALKED {
             return Err(RunIdsError::TooManyWalked { most: MOST_WALKED });
@@ -1643,7 +1643,7 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
 
     while !frontier.is_empty() {
         {
-            prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name));
+            prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name), alloc);
         }
         if visited.0.len() > MOST_WALKED {
             return Err(RunIdsError::TooManyWalked { most: MOST_WALKED });
@@ -1998,7 +1998,7 @@ pub(crate) fn workspace_of_delta<'a>(
     }
     while !frontier.is_empty() {
         {
-            prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name));
+            prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name), alloc);
         }
         if visited.0.len() > MOST_WALKED {
             return Err(RunIdsError::TooManyWalked { most: MOST_WALKED });

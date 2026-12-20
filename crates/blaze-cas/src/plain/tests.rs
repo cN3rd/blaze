@@ -3821,7 +3821,7 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
     assert!(matches!(why, StoreError::Other { .. }), "{why}");
     let owner = Erased::new(&root);
     { let alloc = owner.handle();
-        let mut found = must_ok(cap::Vec::<Option<Located>>::try_from_elem(None, keys.len()), "allocate lookup results");
+        let mut found = must_ok(cap::Vec::<Option<Located>>::try_from_elem(None, keys.len(), alloc), "allocate lookup results");
         must_ok(source.find(Namespace::LOCAL, &keys, &mut found), "find local records");
         assert!(found.iter().all(Option::is_none), "a public segment answered for another namespace");
     }
@@ -4667,7 +4667,7 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
             Err(ImageError::Manifest { found, wanted }) => assert_eq!((found, wanted), (manifest, other), "the refusal names both manifests"),
             got => panic!("another program's image was not refused by its manifest: {got:?}"),
         }
-        let mut old = must_ok(bytes.try_clone_in(), "copy image to change format");
+        let mut old = must_ok(bytes.try_clone_in(alloc), "copy image to change format");
         old[4..8].copy_from_slice(&2u32.to_le_bytes());
         match StartupImage::decode_in(&old, &manifest) {
             Err(ImageError::Format { found, wanted }) => assert_eq!((found, wanted), (2, 1), "the refusal names both formats"),
@@ -4692,7 +4692,7 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
             got => panic!("an impossible startup row count was not refused: {got:?}"),
         }
         let mut reads = cap::Vec::new();
-        must_ok(image.read_order(|k| w[0].store.locate(k), &mut reads), "order startup reads");
+        must_ok(image.read_order(|k| w[0].store.locate(k), &mut reads, alloc), "order startup reads");
         assert_eq!(reads.len(), 5, "the key the store does not hold is left out");
         for pair in reads.windows(2) {
             let (a, b) = (&pair[0].1, &pair[1].1);

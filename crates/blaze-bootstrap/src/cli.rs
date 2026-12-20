@@ -243,7 +243,7 @@ impl<'a> CheckItem<'a> {
 
 /// Parses `argv` (excluding argv[0]) into a typed [`CliAction`].
 pub fn parse_args<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<CliAction<'a>, BootstrapError<'a>> {
-    { parse_action(args) }
+    { parse_action(args, alloc) }
 }
 
 fn parse_action<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<CliAction<'a>, BootstrapError<'a>> {
@@ -291,58 +291,58 @@ fn parse_action<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<CliAction<'a>, Bo
                 i += 1;
             }
             "--check-item" if !run => {
-                let val = take_value(rest, &mut i, arg)?;
-                parsed.set_check_item(val)?;
+                let val = take_value(rest, &mut i, arg, alloc)?;
+                parsed.set_check_item(val, alloc)?;
             }
             "--check-changes" if !run => {
-                let val = take_value(rest, &mut i, arg)?;
-                parsed.set_check_changes(val)?;
+                let val = take_value(rest, &mut i, arg, alloc)?;
+                parsed.set_check_changes(val, alloc)?;
             }
             "--manifest-path" => {
-                let val = take_value(rest, &mut i, "--manifest-path")?;
+                let val = take_value(rest, &mut i, "--manifest-path", alloc)?;
                 parsed.manifest_path = Some(val);
             }
             "-p" | "--package" => {
-                let val = take_value(rest, &mut i, arg)?;
+                let val = take_value(rest, &mut i, arg, alloc)?;
                 parsed.package = Some(val);
             }
             "--bin" => {
-                let val = take_value(rest, &mut i, "--bin")?;
+                let val = take_value(rest, &mut i, "--bin", alloc)?;
                 parsed.bin = Some(val);
             }
             "--target" => {
-                let val = take_value(rest, &mut i, "--target")?;
+                let val = take_value(rest, &mut i, "--target", alloc)?;
                 parsed.target = Some(val);
             }
             "-o" | "--out" if !run => {
-                let val = take_value(rest, &mut i, arg)?;
+                let val = take_value(rest, &mut i, arg, alloc)?;
                 parsed.out = Some(val);
             }
             "--out-dir" if !run => {
-                let val = take_value(rest, &mut i, "--out-dir")?;
+                let val = take_value(rest, &mut i, "--out-dir", alloc)?;
                 parsed.out_dir = Some(val);
             }
             "--cache-dir" => {
-                let val = take_value(rest, &mut i, arg)?;
-                parsed.set_cache_dir(val)?;
+                let val = take_value(rest, &mut i, arg, alloc)?;
+                parsed.set_cache_dir(val, alloc)?;
             }
             "--sysroot" => {
-                let val = take_value(rest, &mut i, "--sysroot")?;
+                let val = take_value(rest, &mut i, "--sysroot", alloc)?;
                 parsed.sysroot = Some(val);
             }
             other => {
                 if let Some((flag, val)) = other.split_once('=') {
                     let s = Text::from_str_in(val, alloc);
                     match flag {
-                        "--check-item" if !run => parsed.set_check_item(s)?,
-                        "--check-changes" if !run => parsed.set_check_changes(s)?,
+                        "--check-item" if !run => parsed.set_check_item(s, alloc)?,
+                        "--check-changes" if !run => parsed.set_check_changes(s, alloc)?,
                         "--manifest-path" => parsed.manifest_path = Some(s),
                         "--package" => parsed.package = Some(s),
                         "--bin" => parsed.bin = Some(s),
                         "--target" => parsed.target = Some(s),
                         "--out" if !run => parsed.out = Some(s),
                         "--out-dir" if !run => parsed.out_dir = Some(s),
-                        "--cache-dir" => parsed.set_cache_dir(s)?,
+                        "--cache-dir" => parsed.set_cache_dir(s, alloc)?,
                         "--sysroot" => parsed.sysroot = Some(s),
                         unknown => {
                             return Err(BootstrapError::Cli(fmt_msg(

@@ -70,7 +70,8 @@ pub(crate) fn fold_records_fixed_point_par<R: ExportRunner>(
 ) -> Result<IcfPlan, ExportError> {
     let records = Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
     fold_records(&records, pinned_symbols, is_x86_64, &Jobs(runner),
-        !plant.has(Plant::MergeNonIdenticalIcf), &mut RefinementWork::default())
+        !plant.has(Plant::MergeNonIdenticalIcf), &mut RefinementWork::default(),
+        alloc)
 }
 
 impl Datum for Data<'_> {
@@ -208,7 +209,7 @@ mod tests {
             };
             let mut work = RefinementWork::default();
             let plan = LinearGuard::new(
-                fold_records(&records, &[], false, &Jobs(&SequentialExportRunner), true, &mut work)?,
+                fold_records(&records, &[], false, &Jobs(&SequentialExportRunner), true, &mut work, alloc)?,
                 move |v| { v.free() },
             );
             assert_eq!(verify_icf_soundness(

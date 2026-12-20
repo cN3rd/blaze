@@ -269,7 +269,7 @@ impl<I: Id, A: AllocatorClone> ChunkedBitSet<I, A> {
         let domain = blaze_int::idx(domain);
         let n = domain / CHUNK_BITS + usize::from(domain % CHUNK_BITS != 0);
         let erased = Erased::new(&alloc);
-        let chunks = { let alloc = erased.handle(); Vec::try_from_elem(word, n) }?;
+        let chunks = { let alloc = erased.handle(); Vec::try_from_elem(word, n, alloc) }?;
         Ok(ChunkedBitSet { chunks, alloc, domain, _id: PhantomData })
     }
 

@@ -214,7 +214,7 @@ pub fn encode_instance_into(item: ItemKey, args: List, ground: PTys<'_>, out: &m
 {
     out.extend_from_slice(&item.0.to_le_bytes());
     let top = ground.list(args).map_err(|_| SymbolError::NotGround { what: "an argument list past the ground table" })?;
-    encode_forest(top, ground, out)
+    encode_forest(top, ground, out, alloc)
 }
 
 /// Appends the forest of `top` (the module doc's form): its count, and when it is not empty,
@@ -239,7 +239,7 @@ fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>, alloc: All
     let mut forest = Forest::new_in(alloc);
     let mut refs = guard(CapVec::with_capacity(top.len()), alloc);
     for &t in top {
-        refs.0.push(forest.node_of(t, ground, out, base)?);
+        refs.0.push(forest.node_of(t, ground, out, base, alloc)?);
     }
     let count = u32::try_from(forest.spans.len()).map_err(|_| SymbolError::TableFull)?;
     let bytes = overhead + (out.len() - base);
@@ -404,7 +404,7 @@ impl<'s> Forest<'s> {
                 self.node.extend_from_slice(&r.to_le_bytes());
             }
             let node = self.write(out, base)?;
-            self.memo_put(f.ty, node)?;
+            self.memo_put(f.ty, node, alloc)?;
             self.kids.truncate(blaze_own::blaze_int::idx(f.kids_at));
             self.done.truncate(blaze_own::blaze_int::idx(f.done_at));
             self.frames.pop();
@@ -610,7 +610,7 @@ pub fn decode_instance(name: &[u8], ground: &mut PortableTys<'_>, scratch: Alloc
     let name = instance_without_context(name);
     let mut r = Reader { bytes: name, at: 0 };
     let item = ItemKey(r.u128()?);
-    let list = { let alloc = scratch; decode_forest(&mut r, ground) }?;
+    let list = { let alloc = scratch; decode_forest(&mut r, ground, alloc) }?;
     if r.at != name.len() {
         return Err(SymbolError::Trailing { at: r.at });
     }
@@ -756,7 +756,7 @@ pub fn fn_symbol_of_name(name: &[u8]) -> Symbol {
 pub fn fn_symbol(item: ItemKey, args: List, ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Symbol, SymbolError> {
     let mut name = guard(CapVec::new(), scratch);
     { let alloc = scratch;
-        encode_instance_into(item, args, ground, &mut name.0)?;
+        encode_instance_into(item, args, ground, &mut name.0, alloc)?;
     }
     Ok(fn_symbol_of_name(&name.0))
 }
@@ -776,7 +776,7 @@ pub fn tls_symbol(item: ItemKey) -> Symbol {
 pub fn vtable_symbol(table: VtableRef, ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Symbol, SymbolError> {
     let mut trees = guard(CapVec::new(), scratch);
     { let alloc = scratch;
-        vtable_trees(table, ground, &mut trees.0)?;
+        vtable_trees(table, ground, &mut trees.0, alloc)?;
     }
     Ok(vtable_symbol_of_parts(table.principal, &trees.0, scratch))
 }
@@ -786,9 +786,9 @@ pub fn vtable_symbol(table: VtableRef, ground: PTys<'_>, scratch: Alloc<'_>) -> 
 /// each forest on its own; nobody decodes them: they are hashed and stored).
 pub fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError>
 {
-    encode_forest(&[table.concrete], ground, out)?;
+    encode_forest(&[table.concrete], ground, out, alloc)?;
     let args = ground.list(table.args).map_err(|_| SymbolError::NotGround { what: "a vtable's argument list past the ground table" })?;
-    encode_forest(args, ground, out)?;
+    encode_forest(args, ground, out, alloc)?;
     if let Some(mask) = table.slot_mask {
         let words = u8::try_from(blaze_build::vtable::WITNESS_HEADER_WORDS)
             .map_err(|_| SymbolError::BadByte { what: "witness header size" })?;
@@ -888,7 +888,7 @@ mod tests {
             let args = crate::must_ok(a.intern_list(&[t]), "args");
             name_a.0.clear();
             {
-                crate::must_ok(encode_instance_into(F, args, a.view(), &mut name_a.0), "a linear name");
+                crate::must_ok(encode_instance_into(F, args, a.view(), &mut name_a.0, alloc), "a linear name");
             }
             assert_eq!(nodes_of(&name_a.0), depth + 1, "one node a level and the u8");
             *len = name_a.0.len();
@@ -900,7 +900,7 @@ mod tests {
         let args = crate::must_ok(b.intern_list(&[t]), "args");
         let mut name_b = guard(CapVec::new(), alloc);
         {
-            crate::must_ok(encode_instance_into(F, args, b.view(), &mut name_b.0), "a linear name");
+            crate::must_ok(encode_instance_into(F, args, b.view(), &mut name_b.0, alloc), "a linear name");
         }
         assert_eq!(name_a.0.as_slice(), name_b.0.as_slice(), "canonical: the bytes are the structure's, not the table's ids");
         assert_eq!(fn_symbol_of_name(&name_a.0), fn_symbol_of_name(&name_b.0));
@@ -936,7 +936,7 @@ mod tests {
             name.0.clear();
             let mut items = guard(CapVec::new(), alloc);
             {
-                crate::must_ok(encode_instance_into(F, args, g.view(), &mut name.0), "a name");
+                crate::must_ok(encode_instance_into(F, args, g.view(), &mut name.0, alloc), "a name");
                 crate::must_ok(crate::body_ids::each_item(&name.0, |k| items.0.push(k)), "it lists");
             }
             assert_eq!(nodes_of(&name.0), distinct, "T once, the closure once");
@@ -952,7 +952,7 @@ mod tests {
         let args = crate::must_ok(g.intern_list(&[outer, inner, pair]), "args");
         name.0.clear();
         {
-            crate::must_ok(encode_instance_into(F, args, g.view(), &mut name.0), "a name");
+            crate::must_ok(encode_instance_into(F, args, g.view(), &mut name.0, alloc), "a name");
         }
         assert_eq!(nodes_of(&name.0), 5, "u8, u16, the pair, inner, outer: each once (and nothing else)");
     }
@@ -976,7 +976,7 @@ mod tests {
         let args = crate::must_ok(g.intern_list(&[r, t, u8_, i56, u17]), "args");
         let mut name = Covariant::new(CapVec::new(), alloc);
         {
-            crate::must_ok(encode_instance_into(F, args, g.view(), &mut name), "a name");
+            crate::must_ok(encode_instance_into(F, args, g.view(), &mut name, alloc), "a name");
         }
         let mut fresh = PortableTys::new_in(alloc);
         let _ = crate::must_ok(fresh.intern(PNode::Bool), "noise first, so ids differ");
@@ -984,7 +984,7 @@ mod tests {
         assert_eq!(item, F);
         let mut again = guard(CapVec::new(), alloc);
         {
-            crate::must_ok(encode_instance_into(item, back, fresh.view(), &mut again.0), "it encodes again");
+            crate::must_ok(encode_instance_into(item, back, fresh.view(), &mut again.0, alloc), "it encodes again");
         }
         assert_eq!(name.as_slice(), again.0.as_slice(), "equal bytes");
         assert_eq!(fn_symbol_of_name(&name), fn_symbol_of_name(&again.0));
@@ -1002,7 +1002,7 @@ mod tests {
         // At no argument: 20 bytes, and back.
         let mut bare = guard(CapVec::new(), alloc);
         {
-            crate::must_ok(encode_instance_into(F, List::EMPTY, g.view(), &mut bare.0), "a bare name");
+            crate::must_ok(encode_instance_into(F, List::EMPTY, g.view(), &mut bare.0, alloc), "a bare name");
         }
         assert_eq!(bare.0.len(), 20);
         assert_eq!(decode_instance(&bare.0, &mut fresh, alloc).map(|(k, _)| k), Ok(F));

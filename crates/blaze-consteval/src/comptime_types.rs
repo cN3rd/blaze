@@ -551,15 +551,15 @@ impl ComptimeTypeEvaluator {
             }
         }
         let ty = match op {
-            StructTransform::Partial => synthesize_partial(&mut self.arena, target)?,
-            StructTransform::Diff => synthesize_diff(&mut self.arena, target)?,
-            StructTransform::SoaColumns => synthesize_soa_columns(&mut self.arena, target)?,
+            StructTransform::Partial => synthesize_partial(&mut self.arena, target, alloc)?,
+            StructTransform::Diff => synthesize_diff(&mut self.arena, target, alloc)?,
+            StructTransform::SoaColumns => synthesize_soa_columns(&mut self.arena, target, alloc)?,
             StructTransform::Required => self.arena.required(target)?,
-            StructTransform::Archived => self.arena.archived(target)?,
-            StructTransform::Borrowed(lifetime) => self.arena.borrowed(target, lifetime)?,
-            StructTransform::BorrowedExcept(lifetime, keys) => self.arena.borrowed_except(target, lifetime, keys)?,
+            StructTransform::Archived => self.arena.archived(target, alloc)?,
+            StructTransform::Borrowed(lifetime) => self.arena.borrowed(target, lifetime, alloc)?,
+            StructTransform::BorrowedExcept(lifetime, keys) => self.arena.borrowed_except(target, lifetime, keys, alloc)?,
             StructTransform::Pick(keys) => self.arena.pick(target, keys)?,
-            StructTransform::Omit(keys) => self.arena.omit(target, keys)?,
+            StructTransform::Omit(keys) => self.arena.omit(target, keys, alloc)?,
         };
         if recursive {
             if let Some(mut hit) = self.get_record(record_key) {
@@ -571,42 +571,42 @@ impl ComptimeTypeEvaluator {
                 return Ok(hit);
             }
         }
-        self.record_synthesized(record_key, ty)
+        self.record_synthesized(record_key, ty, alloc)
     }
 
     pub fn eval_struct_builder(
         &mut self, function: TypeKey, args: &[ComptimeType], builder: &ComptimeStructBuilder<'_>,
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.eval_struct_from(function, args, builder.desc())
+        self.eval_struct_from(function, args, builder.desc(), alloc)
     }
 
     pub fn eval_struct_desc(
         &mut self, desc: StructDesc<'_>,
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.eval_struct_from(TypeKey::of_named("blaze::comptime::struct_from"), &[], desc)
+        self.eval_struct_from(TypeKey::of_named("blaze::comptime::struct_from"), &[], desc, alloc)
     }
 
     pub fn eval_struct_desc_with_key(
         &mut self, function: TypeKey, args: &[ComptimeType], desc: StructDesc<'_>,
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.eval_struct_from(function, args, desc)
+        self.eval_struct_from(function, args, desc, alloc)
     }
 
     pub fn eval_enum_builder(
         &mut self, function: TypeKey, args: &[ComptimeType], builder: &ComptimeEnumBuilder<'_>,
         alloc: Alloc<'_>,
     ) -> Result<ConstEnumEvalResult, TypeSynthesisError> {
-        self.eval_enum_desc_with_key(function, args, builder.desc())
+        self.eval_enum_desc_with_key(function, args, builder.desc(), alloc)
     }
 
     pub fn eval_enum_desc(
         &mut self, desc: EnumDesc<'_>,
         alloc: Alloc<'_>,
     ) -> Result<ConstEnumEvalResult, TypeSynthesisError> {
-        self.eval_enum_desc_with_key(TypeKey::of_named("blaze::comptime::enum_from"), &[], desc)
+        self.eval_enum_desc_with_key(TypeKey::of_named("blaze::comptime::enum_from"), &[], desc, alloc)
     }
 
     pub fn eval_enum_desc_with_key(
@@ -615,8 +615,8 @@ impl ComptimeTypeEvaluator {
     ) -> Result<ConstEnumEvalResult, TypeSynthesisError> {
         check_variants(desc.repr, desc.variants.len())?;
         let h = self.descriptor_prefix(function, args)?;
-        let ty = self.arena.enum_from(function, args, desc)?;
-        self.record_enum(h, ty, true)
+        let ty = self.arena.enum_from(function, args, desc, alloc)?;
+        self.record_enum(h, ty, true, alloc)
     }
 
     pub fn eval_key_of(
@@ -625,8 +625,8 @@ impl ComptimeTypeEvaluator {
     ) -> Result<ConstEnumEvalResult, TypeSynthesisError> {
         let h = self.descriptor_prefix(key_of_fn_key(), &[target])?;
         // Revalidate offsets even on hits. Named field types can gain layout information.
-        let ty = self.arena.synthesize_key_of(target)?;
-        self.record_enum(h, ty, false)
+        let ty = self.arena.synthesize_key_of(target, alloc)?;
+        self.record_enum(h, ty, false, alloc)
     }
 
     pub fn get_enum_record(&self, key: RecordKey) -> Option<ConstEnumEvalResult> {
@@ -703,7 +703,7 @@ impl ComptimeTypeEvaluator {
             };
             values.try_push(value).map_err(|err| UnifiedEvalError::Alloc(err.why))?;
         }
-        self.eval_type_fn(function, values.as_slice(), body, limits).map_err(UnifiedEvalError::Evaluation)
+        self.eval_type_fn(function, values.as_slice(), body, limits, alloc).map_err(UnifiedEvalError::Evaluation)
     }
 
     /// Evaluate a lowered function with a shared budget. Specialize descriptor identities
@@ -736,7 +736,7 @@ impl ComptimeTypeEvaluator {
             }
             ancestor = frame.parent;
         }
-        self.eval_expr(&Invocation { key, parent }, args, body, limits, depth)
+        self.eval_expr(&Invocation { key, parent }, args, body, limits, depth, alloc)
     }
 
     fn eval_expr(
@@ -768,24 +768,24 @@ impl ComptimeTypeEvaluator {
                 let ConstVal::Bool(test) = arg(condition_arg)? else {
                     return Err(ComptimeTypeError::ExpectedBool { index: condition_arg });
                 };
-                self.eval_expr(frame, args, if test { *yes } else { *no }, limits, depth + 1)
+                self.eval_expr(frame, args, if test { *yes } else { *no }, limits, depth + 1, alloc)
             }
             ComptimeTypeExpr::Struct(desc) => {
                 limits.spend(desc.fields.len())?;
-                Ok(self.eval_struct_from(instance, &[], desc)?.ty)
+                Ok(self.eval_struct_from(instance, &[], desc, alloc)?.ty)
             }
             ComptimeTypeExpr::Enum(desc) => {
                 limits.spend(desc.variants.len())?;
-                Ok(self.eval_enum_desc_with_key(instance, &[], desc)?.ty)
+                Ok(self.eval_enum_desc_with_key(instance, &[], desc, alloc)?.ty)
             }
             ComptimeTypeExpr::BuildStruct { repr, fields } => {
                 check_fields(fields.len())?;
                 let mut builder = LinearGuard::new(ComptimeStructBuilder::new(repr), move |b| b.drop_with(alloc));
                 for &(name, vis, field) in fields {
-                    let ty = self.eval_expr(frame, args, field, limits, depth + 1)?;
-                    builder.push_field(FieldDesc::new(name, ty, vis))?;
+                    let ty = self.eval_expr(frame, args, field, limits, depth + 1, alloc)?;
+                    builder.push_field(FieldDesc::new(name, ty, vis), alloc)?;
                 }
-                Ok(self.eval_struct_builder(instance, &[], &builder)?.ty)
+                Ok(self.eval_struct_builder(instance, &[], &builder, alloc)?.ty)
             }
             ComptimeTypeExpr::BuildEnum { name, repr, variants } => {
                 check_variants(repr, variants.len())?;
@@ -806,10 +806,10 @@ impl ComptimeTypeEvaluator {
                     }
                     builder.push_variant(EnumVariantDesc::unit(name, tag))?;
                 }
-                Ok(self.eval_enum_builder(instance, &[], &builder)?.ty)
+                Ok(self.eval_enum_builder(instance, &[], &builder, alloc)?.ty)
             }
             ComptimeTypeExpr::Transform(op, inner) => {
-                let ty = self.eval_expr(frame, args, *inner, limits, depth + 1)?;
+                let ty = self.eval_expr(frame, args, *inner, limits, depth + 1, alloc)?;
                 limits.spend(self.arena.fields_of(ty).map_or(0, |fields| fields.len()))?;
                 if let StructTransform::Pick(keys) | StructTransform::Omit(keys)
                     | StructTransform::BorrowedExcept(_, keys) = op
@@ -819,12 +819,12 @@ impl ComptimeTypeEvaluator {
                 Ok(self.transform(ty, op)?.ty)
             }
             ComptimeTypeExpr::KeyOf(inner) => {
-                let ty = self.eval_expr(frame, args, *inner, limits, depth + 1)?;
+                let ty = self.eval_expr(frame, args, *inner, limits, depth + 1, alloc)?;
                 limits.spend(self.arena.fields_of(ty).map_or(0, |fields| fields.len()))?;
-                Ok(self.eval_key_of(ty)?.ty)
+                Ok(self.eval_key_of(ty, alloc)?.ty)
             }
             ComptimeTypeExpr::Field(inner, name) => {
-                let ty = self.eval_expr(frame, args, *inner, limits, depth + 1)?;
+                let ty = self.eval_expr(frame, args, *inner, limits, depth + 1, alloc)?;
                 limits.spend(self.arena.fields_of(ty).map_or(0, |fields| fields.len()))?;
                 Ok(self.arena.field_type(ty, name)?)
             }
@@ -844,7 +844,7 @@ impl ComptimeTypeEvaluator {
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         let mut h = self.descriptor_prefix(fn_key, arg_types)?;
         let hits_before = self.arena.cache_hits();
-        let synth_ty = self.arena.struct_from(fn_key, arg_types, desc)?;
+        let synth_ty = self.arena.struct_from(fn_key, arg_types, desc, alloc)?;
         let cache_hit = self.arena.cache_hits() > hits_before;
 
         let Some(TypeExprKind::Synthesized(key)) = self.arena.kind_of(synth_ty) else {
@@ -855,7 +855,7 @@ impl ComptimeTypeEvaluator {
         if let Some(hit) = self.cached(rec_key, cache_hit) {
             return Ok(hit);
         }
-        self.record_synthesized(rec_key, synth_ty)
+        self.record_synthesized(rec_key, synth_ty, alloc)
     }
 
     fn record_synthesized(
@@ -992,6 +992,7 @@ mod tests {
             let limits = ComptimeTypeLimits::default();
             let mut call = |callee, layout| eval.eval_unified_type_fn(
                 &world, caller, callee, function, &args, &[i128::from(u32::MAX)], layout, |_| None, body, limits,
+                alloc,
             );
             assert_eq!(call(plain, wide), Err(UnifiedEvalError::Ineligible { callee: plain }));
             assert_eq!(call(marked, narrow), Err(UnifiedEvalError::Length(
@@ -999,7 +1000,7 @@ mod tests {
             )));
             let result = call(marked, wide);
             assert!(matches!(result, Ok(ConstVal::Type(_))));
-            assert_eq!(result, eval.eval_type_fn(function, &[ConstVal::Int(value)], body, limits)
+            assert_eq!(result, eval.eval_type_fn(function, &[ConstVal::Int(value)], body, limits, alloc)
                 .map_err(UnifiedEvalError::Evaluation));
         }
         Ok(())
@@ -1050,15 +1051,16 @@ mod tests {
         let mut host = HostBodyAdapter::new(&bodies);
         let mut hook = ConstevalTypeHook { host: &mut host };
         {
-            let mut resolver = LinearGuard::new(tc::ComptimeTypeResolver::with_builtins()?,
+            let mut resolver = LinearGuard::new(tc::ComptimeTypeResolver::with_builtins(alloc)?,
                 move |r: tc::ComptimeTypeResolver| r.drop_with(alloc));
-            let byte = resolver.arena.prim(PrimType::U8)?;
-            let word = resolver.arena.prim(PrimType::U32)?;
+            let byte = resolver.arena.prim(PrimType::U8, alloc)?;
+            let word = resolver.arena.prim(PrimType::U32, alloc)?;
             let args = [ConstVal::Type(byte), ConstVal::Type(word)];
             let key = comptime_invocation_key(function, &resolver.arena, &args);
             for (alias, hit) in [("Pair", false), ("PairAgain", true)] {
                 let result = LinearGuard::new(resolver.eval_comptime_fn_call(
                     &mut hook, function, &args, Default::default(), Edition::Edition2024, Extensions::ALL_BLAZE, alias,
+                    alloc,
                 )?, move |r: tc::ResolvedNominalComptimeType| r.drop_with(alloc));
                 assert_eq!(result.cache_hit, hit);
                 assert_eq!(resolver.nominal_types().lookup(key), Some(result.synth_id));
@@ -1176,20 +1178,20 @@ mod tests {
         let body = ComptimeTypeExpr::BuildStruct { repr: StructRepr::C, fields: &local_fields };
         {
             let mut eval = LinearGuard::new(ComptimeTypeEvaluator::new(), move |e: ComptimeTypeEvaluator| e.drop_with(alloc));
-            let byte = eval.arena.prim(PrimType::U8)?;
+            let byte = eval.arena.prim(PrimType::U8, alloc)?;
             let args = [ConstVal::Type(byte)];
             // One caller argument, one struct expression and one field expression.
             let exact = ComptimeEvalLimits { fuel: 3, max_depth: 2 };
             let short = ComptimeEvalLimits { fuel: 2, ..exact };
             let local = ComptimeTypeLimits { fuel: exact.fuel, max_depth: exact.max_depth };
-            assert_eq!(eval.eval_type_fn(function, &args, body, ComptimeTypeLimits { fuel: 2, ..local }),
+            assert_eq!(eval.eval_type_fn(function, &args, body, ComptimeTypeLimits { fuel: 2, ..local }, alloc),
                 Err(ComptimeTypeError::FuelExhausted));
             let mut hook = ConstevalTypeHook { host: &mut host };
             assert_eq!(hook.eval_type_fn(&mut eval.arena, function, &args, short, alloc), Err(Failure::FuelExhausted));
             let Ok(wrapped) = hook.eval_type_fn(&mut eval.arena, function, &args, exact, alloc) else {
                 panic!("expected a struct at the exact fuel limit");
             };
-            assert_eq!(eval.eval_type_fn(function, &args, body, local)?, ConstVal::Type(wrapped));
+            assert_eq!(eval.eval_type_fn(function, &args, body, local, alloc)?, ConstVal::Type(wrapped));
             assert_eq!(hook.eval_type_fn(&mut eval.arena, function, &args, short, alloc), Err(Failure::FuelExhausted));
             let hits = eval.arena.cache_hits();
             assert_eq!(hook.eval_type_fn(&mut eval.arena, function, &args, exact, alloc), Ok(wrapped));
@@ -1204,8 +1206,8 @@ mod tests {
             assert_eq!(entry.depth_cost(), 2);
 
             let mut other = LinearGuard::new(ComptimeTypeArena::new(), move |a: ComptimeTypeArena| a.drop_with(alloc));
-            let other_byte = other.prim(PrimType::U8)?;
-            assert_eq!(other.prim(PrimType::U32)?, wrapped);
+            let other_byte = other.prim(PrimType::U8, alloc)?;
+            assert_eq!(other.prim(PrimType::U32, alloc)?, wrapped);
             let other_args = [ConstVal::Type(other_byte)];
             let mut hook = ConstevalTypeHook { host: &mut host };
             let Ok(fresh) = hook.eval_type_fn(&mut other, function, &other_args, exact, alloc) else {
@@ -1232,9 +1234,9 @@ mod tests {
         {
             let mut eval = LinearGuard::new(ComptimeTypeEvaluator::new(), move |e: ComptimeTypeEvaluator| e.drop_with(alloc));
             let mut other = LinearGuard::new(ComptimeTypeArena::new(), move |a: ComptimeTypeArena| a.drop_with(alloc));
-            let byte = eval.arena.prim(PrimType::U8)?;
-            let _word = other.prim(PrimType::U32)?;
-            let other_byte = other.prim(PrimType::U8)?;
+            let byte = eval.arena.prim(PrimType::U8, alloc)?;
+            let _word = other.prim(PrimType::U32, alloc)?;
+            let other_byte = other.prim(PrimType::U8, alloc)?;
             assert_ne!(byte, other_byte);
             let args_for = |ty| [ConstVal::Type(ty), ConstVal::Int(-7), ConstVal::Bool(true), ConstVal::Str("λ")];
             let args = args_for(byte);
@@ -1245,10 +1247,10 @@ mod tests {
                 blaze_air::consteval_host::hash_comptime_type_args(&other, &other_args));
             let leaf = ComptimeTypeExpr::Arg(0);
             let cycle = ComptimeTypeExpr::Call { function, args: &args, body: &leaf };
-            assert_eq!(eval.eval_type_fn(function, &args, cycle, Default::default()),
+            assert_eq!(eval.eval_type_fn(function, &args, cycle, Default::default(), alloc),
                 Err(ComptimeTypeError::Cycle { function, args_digest: key.comptime_args_digest }));
             let distinct = ComptimeTypeExpr::Call { function, args: &[ConstVal::Type(byte)], body: &leaf };
-            assert_eq!(eval.eval_type_fn(function, &args, distinct, Default::default())?, ConstVal::Type(byte));
+            assert_eq!(eval.eval_type_fn(function, &args, distinct, Default::default(), alloc)?, ConstVal::Type(byte));
             Ok(())
         }
     }
@@ -1258,13 +1260,13 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut eval = ComptimeTypeEvaluator::new();
-            let a = eval.arena.prim(PrimType::U64)?;
-            let b = eval.arena.prim(PrimType::F32)?;
+            let a = eval.arena.prim(PrimType::U64, alloc)?;
+            let b = eval.arena.prim(PrimType::F32, alloc)?;
             let keys = [eval.type_key(a, 0)?, eval.type_key(b, 1)?];
             let fields = [FieldDesc::pub_field("value", a)];
             let desc = StructDesc::rust(&fields);
             // An arena hit alone (e.g. after a failed record allocation) is a record miss.
-            let seeded = eval.arena.struct_from(TypeKey([0; 32]), &[a, b], desc)?;
+            let seeded = eval.arena.struct_from(TypeKey([0; 32]), &[a, b], desc, alloc)?;
             for i in 0..32_u8 {
                 let f = TypeKey([i; 32]);
                 let mut expected = Hasher::new("blaze-consteval comptime-type 1");
@@ -1273,7 +1275,7 @@ mod tests {
                 expected.update(&keys[0].0);
                 expected.update(&keys[1].0);
                 assert_eq!(comptime_type_record_key(f, &keys), RecordKey(expected.finish()));
-                let first = eval.eval_struct_from(f, &[a, b], desc)?;
+                let first = eval.eval_struct_from(f, &[a, b], desc, alloc)?;
                 expected.update(&first.struct_key.0);
                 assert_eq!(first.record_key, RecordKey(expected.finish()));
                 assert!(!first.cache_hit);
@@ -1285,7 +1287,7 @@ mod tests {
             assert_eq!(eval.arena.cache_hits(), 1);
             assert_eq!(eval.arena.cache_misses(), 32);
             for i in 0..32_u8 {
-                let hit = eval.eval_struct_from(TypeKey([i; 32]), &[a, b], desc)?;
+                let hit = eval.eval_struct_from(TypeKey([i; 32]), &[a, b], desc, alloc)?;
                 assert!(hit.cache_hit);
                 assert_eq!(
                     eval.get_record(hit.record_key),
@@ -1294,7 +1296,7 @@ mod tests {
             }
             let bad = ComptimeType(u32::MAX);
             assert_eq!(
-                eval.eval_struct_from(TypeKey([0; 32]), &[a, bad], desc),
+                eval.eval_struct_from(TypeKey([0; 32]), &[a, bad], desc, alloc),
                 Err(TypeSynthesisError::UnknownTypeHandle { field_index: 1, handle: bad }),
             );
             assert_eq!(eval.record_count(), 32);
@@ -1311,8 +1313,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut eval = ComptimeTypeEvaluator::new();
-            let u64_ty = eval.arena.prim(PrimType::U64)?;
-            let f32_ty = eval.arena.prim(PrimType::F32)?;
+            let u64_ty = eval.arena.prim(PrimType::U64, alloc)?;
+            let f32_ty = eval.arena.prim(PrimType::F32, alloc)?;
             let user_ty = eval
                 .arena
                 .register_source_struct(
@@ -1323,15 +1325,16 @@ mod tests {
                         FieldDesc::pub_field("id", u64_ty),
                         FieldDesc::pub_field("score", f32_ty),
                     ],
+                    alloc,
                 )?;
 
-            let first = eval.eval_partial(user_ty)?;
+            let first = eval.eval_partial(user_ty, alloc)?;
             assert!(!first.cache_hit);
             assert_eq!(first.field_count, 2);
             assert_eq!(eval.record_cache_hits(), 0);
 
             // Second call hits RecordKey cache directly (Rule 23).
-            let second = eval.eval_partial(user_ty)?;
+            let second = eval.eval_partial(user_ty, alloc)?;
             assert!(second.cache_hit);
             assert_eq!(second.record_key, first.record_key);
             assert_eq!(second.struct_key, first.struct_key);
@@ -1339,7 +1342,7 @@ mod tests {
             assert_eq!(eval.record_cache_hits(), 1);
 
             // SoaColumns(User) produces a distinct RecordKey & SynthesizedStructKey.
-            let soa = eval.eval_soa_columns(user_ty)?;
+            let soa = eval.eval_soa_columns(user_ty, alloc)?;
             assert!(!soa.cache_hit);
             assert_ne!(soa.record_key, first.record_key);
             assert_ne!(soa.struct_key, first.struct_key);
@@ -1352,12 +1355,14 @@ mod tests {
                     custom_fn,
                     &[],
                     StructDesc::rust(&[FieldDesc::pub_field("a", u64_ty)]),
+                    alloc,
                 )?;
             let s2 = eval
                 .eval_struct_from(
                     custom_fn,
                     &[],
                     StructDesc::rust(&[FieldDesc::pub_field("b", f32_ty)]),
+                    alloc,
                 )?;
             assert_ne!(s1.record_key, s2.record_key);
             assert_ne!(s1.struct_key, s2.struct_key);
@@ -1375,22 +1380,22 @@ mod tests {
         {
             let mut eval = ComptimeTypeEvaluator::new();
             let f = TypeKey::of_named("app::Build");
-            let byte = eval.arena_mut().prim(PrimType::U8)?;
+            let byte = eval.arena_mut().prim(PrimType::U8, alloc)?;
             let mut fields = ComptimeStructBuilder::new(StructRepr::C);
-            fields.push_field(FieldDesc::pub_field("tag", byte))?;
-            let s = eval.eval_struct_builder(f, &[byte], &fields)?;
-            let hit = eval.eval_struct_desc_with_key(f, &[byte], fields.desc())?;
+            fields.push_field(FieldDesc::pub_field("tag", byte), alloc)?;
+            let s = eval.eval_struct_builder(f, &[byte], &fields, alloc)?;
+            let hit = eval.eval_struct_desc_with_key(f, &[byte], fields.desc(), alloc)?;
             assert_eq!(hit, ConstTypeEvalResult { cache_hit: true, ..s });
 
             let mut variants = ComptimeEnumBuilder::new("Tag", EnumRepr::U8);
             variants.push_variant(EnumVariantDesc::unit("Start", 3))?;
             variants.push_variant(EnumVariantDesc::unit("Stop", 7))?;
-            let e = eval.eval_enum_builder(f, &[byte], &variants)?;
+            let e = eval.eval_enum_builder(f, &[byte], &variants, alloc)?;
             assert!(!e.cache_hit);
             assert_eq!(e.variant_count, 2);
             assert_ne!(e.record_key, s.record_key);
             assert_eq!(eval.get_enum_record(e.record_key), Some(e));
-            let again = eval.eval_enum_desc_with_key(f, &[byte], variants.desc())?;
+            let again = eval.eval_enum_desc_with_key(f, &[byte], variants.desc(), alloc)?;
             assert_eq!(again, ConstEnumEvalResult { cache_hit: true, ..e });
             let Some(entry) = eval.arena().get_synthesized_enum(e.enum_key) else {
                 panic!("missing synthesized enum");
@@ -1412,18 +1417,18 @@ mod tests {
             let mut left = ComptimeTypeEvaluator::new();
             let mut right = ComptimeTypeEvaluator::new();
             let f = TypeKey::of_named("app::State");
-            let a = left.arena.prim(PrimType::U8)?;
-            right.arena.prim(PrimType::Bool)?;
-            let b = right.arena.prim(PrimType::U8)?;
+            let a = left.arena.prim(PrimType::U8, alloc)?;
+            right.arena.prim(PrimType::Bool, alloc)?;
+            let b = right.arena.prim(PrimType::U8, alloc)?;
             assert_ne!(a, b);
             let variants = [EnumVariantDesc::unit("Ready", 3)];
             let desc = EnumDesc::repr_u8("State", &variants);
-            let first = left.eval_enum_desc_with_key(f, &[a], desc)?;
-            let second = right.eval_enum_desc_with_key(f, &[b], desc)?;
+            let first = left.eval_enum_desc_with_key(f, &[a], desc, alloc)?;
+            let second = right.eval_enum_desc_with_key(f, &[b], desc, alloc)?;
             assert_eq!(first.record_key, second.record_key);
             assert_eq!(first.enum_key, second.enum_key);
             let changed = [EnumVariantDesc::unit("Ready", 4)];
-            let third = right.eval_enum_desc_with_key(f, &[b], EnumDesc::repr_u8("State", &changed))?;
+            let third = right.eval_enum_desc_with_key(f, &[b], EnumDesc::repr_u8("State", &changed), alloc)?;
             assert_ne!(first.record_key, third.record_key);
             left.drop_with(alloc);
             right.drop_with(alloc);
@@ -1438,13 +1443,14 @@ mod tests {
             let mut eval = ComptimeTypeEvaluator::new();
             let key = TypeKey::of_named("app::Inner");
             let inner = eval.arena.named(key, "Inner")?;
-            let byte = eval.arena.prim(PrimType::U8)?;
+            let byte = eval.arena.prim(PrimType::U8, alloc)?;
             let fields = [FieldDesc::pub_field("inner", inner), FieldDesc::pub_field("tail", byte)];
-            let outer = eval.eval_struct_desc(StructDesc::with_repr(&fields, StructRepr::C))?.ty;
-            let keys = eval.eval_key_of(outer)?;
+            let outer = eval.eval_struct_desc(StructDesc::with_repr(&fields, StructRepr::C), alloc)?.ty;
+            let keys = eval.eval_key_of(outer, alloc)?;
             eval.arena.register_source_struct("Inner", key, StructRepr::C,
-                &[FieldDesc::pub_field("value", byte)])?;
-            assert_eq!(eval.eval_key_of(outer),
+                &[FieldDesc::pub_field("value", byte)],
+                alloc)?;
+            assert_eq!(eval.eval_key_of(outer, alloc),
                 Err(TypeSynthesisError::ConflictingTypeKey { key: keys.enum_key.as_type_key() }));
             assert_eq!(eval.record_cache_hits(), 0);
             eval.drop_with(alloc);
@@ -1457,28 +1463,28 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut eval = ComptimeTypeEvaluator::new();
-            let byte = eval.arena.prim(PrimType::U8)?;
+            let byte = eval.arena.prim(PrimType::U8, alloc)?;
             let field = FieldDesc::pub_field("tag", byte);
-            assert!(matches!(eval.eval_struct_desc(StructDesc::rust(&[field, field])),
+            assert!(matches!(eval.eval_struct_desc(StructDesc::rust(&[field, field]), alloc),
                 Err(TypeSynthesisError::DuplicateField { first_index: 0, duplicate_index: 1, .. })));
-            assert!(matches!(eval.eval_struct_desc(StructDesc::rust(&[FieldDesc::pub_field("fn", byte)])),
+            assert!(matches!(eval.eval_struct_desc(StructDesc::rust(&[FieldDesc::pub_field("fn", byte)]), alloc),
                 Err(TypeSynthesisError::InvalidFieldName { .. })));
             let a = EnumVariantDesc::unit("Start", 1);
             let b = EnumVariantDesc::unit("Start", 2);
-            assert!(matches!(eval.eval_enum_desc(EnumDesc::repr_u8("Tag", &[a, b])),
+            assert!(matches!(eval.eval_enum_desc(EnumDesc::repr_u8("Tag", &[a, b]), alloc),
                 Err(TypeSynthesisError::DuplicateVariant { first_index: 0, duplicate_index: 1, .. })));
-            assert!(matches!(eval.eval_enum_desc(EnumDesc::repr_u8("Tag", &[a, EnumVariantDesc::unit("End", 1)])),
+            assert!(matches!(eval.eval_enum_desc(EnumDesc::repr_u8("Tag", &[a, EnumVariantDesc::unit("End", 1)]), alloc),
                 Err(TypeSynthesisError::DuplicateDiscriminant { .. })));
-            assert!(matches!(eval.eval_enum_desc(EnumDesc::repr_u8("Tag", &[EnumVariantDesc::unit("bad!", 0)])),
+            assert!(matches!(eval.eval_enum_desc(EnumDesc::repr_u8("Tag", &[EnumVariantDesc::unit("bad!", 0)]), alloc),
                 Err(TypeSynthesisError::InvalidVariantName { .. })));
-            assert!(matches!(eval.eval_struct_desc(StructDesc::rust(&[field; MAX_SYNTHESIZED_FIELDS + 1])),
+            assert!(matches!(eval.eval_struct_desc(StructDesc::rust(&[field; MAX_SYNTHESIZED_FIELDS + 1]), alloc),
                 Err(TypeSynthesisError::TooManyFields { .. })));
             let variants = [a; EnumRepr::U8.max_variants() + 1];
-            assert!(matches!(eval.eval_enum_desc(EnumDesc::repr_u8("Tag", &variants)),
+            assert!(matches!(eval.eval_enum_desc(EnumDesc::repr_u8("Tag", &variants), alloc),
                 Err(TypeSynthesisError::TooManyVariants { count: 257, max: 256 })));
             // Wider representations reach name validation with the same 257 variants.
             for repr in [EnumRepr::U16, EnumRepr::U32, EnumRepr::Rust] {
-                assert!(matches!(eval.eval_enum_desc(EnumDesc::with_repr("Tag", repr, &variants)),
+                assert!(matches!(eval.eval_enum_desc(EnumDesc::with_repr("Tag", repr, &variants), alloc),
                     Err(TypeSynthesisError::DuplicateVariant { .. })));
             }
             assert_eq!(eval.record_count(), 0);
@@ -1493,19 +1499,19 @@ mod tests {
         {
             let mut eval = ComptimeTypeEvaluator::new();
             let f = TypeKey::of_named("app::Patch");
-            let byte = eval.arena.prim(PrimType::U8)?;
+            let byte = eval.arena.prim(PrimType::U8, alloc)?;
             let fields = [FieldDesc::pub_field("id", byte)];
-            let source = eval.eval_struct_desc(StructDesc::rust(&fields))?.ty;
+            let source = eval.eval_struct_desc(StructDesc::rust(&fields), alloc)?.ty;
             let args = [ConstVal::Type(source)];
             let body = ComptimeTypeExpr::Transform(StructTransform::Partial, &ComptimeTypeExpr::Arg(0));
             let mut limits = ComptimeTypeLimits { fuel: 4, max_depth: 2 };
-            let result = eval.eval_type_fn(f, &args, body, limits)?;
-            assert_eq!(result, ConstVal::Type(eval.eval_partial(source)?.ty));
+            let result = eval.eval_type_fn(f, &args, body, limits, alloc)?;
+            assert_eq!(result, ConstVal::Type(eval.eval_partial(source, alloc)?.ty));
             limits.fuel = 3;
-            assert_eq!(eval.eval_type_fn(f, &args, body, limits), Err(ComptimeTypeError::FuelExhausted));
+            assert_eq!(eval.eval_type_fn(f, &args, body, limits, alloc), Err(ComptimeTypeError::FuelExhausted));
             limits.fuel = 4;
             limits.max_depth = 1;
-            assert_eq!(eval.eval_type_fn(f, &args, body, limits),
+            assert_eq!(eval.eval_type_fn(f, &args, body, limits, alloc),
                 Err(ComptimeTypeError::DepthExceeded { max_depth: 1 }));
             eval.drop_with(alloc);
         }
@@ -1524,14 +1530,14 @@ mod tests {
             let body = ComptimeTypeExpr::If { condition_arg: 0, yes: &yes, no: &no };
             let mut args = [ConstVal::Bool(true), ConstVal::Int(1), ConstVal::Str("a")];
             let limits = ComptimeTypeLimits::default();
-            let first = eval.eval_type_fn(f, &args, body, limits)?;
+            let first = eval.eval_type_fn(f, &args, body, limits, alloc)?;
             assert_eq!(eval.record_count(), 1);
-            assert_eq!(eval.eval_type_fn(f, &args, body, limits), Ok(first));
+            assert_eq!(eval.eval_type_fn(f, &args, body, limits, alloc), Ok(first));
             assert_eq!(eval.record_cache_hits(), 1);
             args[1] = ConstVal::Int(2);
-            assert_ne!(eval.eval_type_fn(f, &args, body, limits)?, first);
+            assert_ne!(eval.eval_type_fn(f, &args, body, limits, alloc)?, first);
             args[0] = ConstVal::Bool(false);
-            assert_ne!(eval.eval_type_fn(f, &args, body, limits)?, first);
+            assert_ne!(eval.eval_type_fn(f, &args, body, limits, alloc)?, first);
             assert_eq!(eval.arena.synthesized_enum_count(), 2);
             assert_eq!(eval.arena.synthesized_count(), 1);
             eval.drop_with(alloc);
@@ -1545,7 +1551,7 @@ mod tests {
         {
             let mut eval = ComptimeTypeEvaluator::new();
             let f = TypeKey::of_named("app::Message");
-            let byte = eval.arena.prim(PrimType::U8)?;
+            let byte = eval.arena.prim(PrimType::U8, alloc)?;
             let args = [ConstVal::Type(byte), ConstVal::Str("Data"), ConstVal::Int(255)];
             let tag = ComptimeTypeExpr::BuildEnum {
                 name: "Tag", repr: EnumRepr::U8, variants: &[(1, 2)],
@@ -1556,7 +1562,7 @@ mod tests {
             ];
             let body = ComptimeTypeExpr::BuildStruct { repr: StructRepr::Rust, fields: &fields };
             let limits = ComptimeTypeLimits::default();
-            let ConstVal::Type(message) = eval.eval_type_fn(f, &args, body, limits)? else {
+            let ConstVal::Type(message) = eval.eval_type_fn(f, &args, body, limits, alloc)? else {
                 panic!("expected a type");
             };
             assert_eq!(eval.arena.field_type(message, "payload"), Ok(byte));
@@ -1571,7 +1577,7 @@ mod tests {
             assert_eq!(variant.discriminant, 255);
             for value in [-1, 256] {
                 let invalid = [ConstVal::Type(byte), ConstVal::Str("Data"), ConstVal::Int(value)];
-                assert_eq!(eval.eval_type_fn(f, &invalid, body, limits),
+                assert_eq!(eval.eval_type_fn(f, &invalid, body, limits, alloc),
                     Err(ComptimeTypeError::InvalidDiscriminant { index: 2, value }));
             }
             assert_eq!(eval.record_count(), 2);
@@ -1585,29 +1591,29 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut eval = ComptimeTypeEvaluator::new();
-            let byte = eval.arena.prim(PrimType::U8)?;
+            let byte = eval.arena.prim(PrimType::U8, alloc)?;
             let fields = [FieldDesc::pub_field("id", byte), FieldDesc::pub_field("tag", byte)];
-            let ty = eval.eval_struct_desc(StructDesc::rust(&fields))?.ty;
-            let pick = eval.eval_pick(ty, &["id", "tag"])?;
-            assert_ne!(pick.record_key, eval.eval_pick(ty, &["tag", "id"])?.record_key);
-            assert!(eval.eval_pick(ty, &["id", "tag"])?.cache_hit);
-            assert_eq!(eval.eval_omit(ty, &["id"])?.field_count, 1);
-            assert!(eval.eval_omit(ty, &["id"])?.cache_hit);
-            let borrowed = eval.eval_borrowed(ty, "'a")?;
-            assert_ne!(borrowed.record_key, eval.eval_borrowed(ty, "'b")?.record_key);
-            assert!(eval.eval_borrowed(ty, "'a")?.cache_hit);
-            assert!(!eval.eval_borrowed_except(ty, "'a", &["tag"])?.cache_hit);
-            assert!(eval.eval_borrowed_except(ty, "'a", &["tag"])?.cache_hit);
-            assert!(!eval.eval_archived(ty)?.cache_hit);
-            assert!(eval.eval_archived(ty)?.cache_hit);
-            let partial = eval.eval_partial(ty)?;
-            let required = eval.eval_required(partial.ty)?;
+            let ty = eval.eval_struct_desc(StructDesc::rust(&fields), alloc)?.ty;
+            let pick = eval.eval_pick(ty, &["id", "tag"], alloc)?;
+            assert_ne!(pick.record_key, eval.eval_pick(ty, &["tag", "id"], alloc)?.record_key);
+            assert!(eval.eval_pick(ty, &["id", "tag"], alloc)?.cache_hit);
+            assert_eq!(eval.eval_omit(ty, &["id"], alloc)?.field_count, 1);
+            assert!(eval.eval_omit(ty, &["id"], alloc)?.cache_hit);
+            let borrowed = eval.eval_borrowed(ty, "'a", alloc)?;
+            assert_ne!(borrowed.record_key, eval.eval_borrowed(ty, "'b", alloc)?.record_key);
+            assert!(eval.eval_borrowed(ty, "'a", alloc)?.cache_hit);
+            assert!(!eval.eval_borrowed_except(ty, "'a", &["tag"], alloc)?.cache_hit);
+            assert!(eval.eval_borrowed_except(ty, "'a", &["tag"], alloc)?.cache_hit);
+            assert!(!eval.eval_archived(ty, alloc)?.cache_hit);
+            assert!(eval.eval_archived(ty, alloc)?.cache_hit);
+            let partial = eval.eval_partial(ty, alloc)?;
+            let required = eval.eval_required(partial.ty, alloc)?;
             assert!(eval.arena.structurally_equal_fields(ty, required.ty));
-            assert!(eval.eval_required(partial.ty)?.cache_hit);
-            let keys = eval.eval_key_of(ty)?;
+            assert!(eval.eval_required(partial.ty, alloc)?.cache_hit);
+            let keys = eval.eval_key_of(ty, alloc)?;
             assert_eq!(keys.variant_count, 2);
             assert_eq!(keys.record_key, comptime_type_record_key(key_of_fn_key(), &[eval.type_key(ty, 0)?]));
-            assert!(eval.eval_key_of(ty)?.cache_hit);
+            assert!(eval.eval_key_of(ty, alloc)?.cache_hit);
             eval.drop_with(alloc);
         }
         Ok(())

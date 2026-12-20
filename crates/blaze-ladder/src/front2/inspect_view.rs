@@ -317,7 +317,7 @@ pub fn inspect_file_view<A: Allocator + Copy>(
     let outline = outline_for_edition(source, edition, parse_alloc);
 
     let module_doc = { let alloc = parse_alloc;
-        extract_doc_from_slice(source, None, outline.file_attrs(), MAX_APPENDIX_DOC_CHARS)
+        extract_doc_from_slice(source, None, outline.file_attrs(), MAX_APPENDIX_DOC_CHARS, alloc)
     }.map(|doc| OwnString::from_str_in(doc.as_str(), alloc));
 
     // 1. Collect all outline items & local symbols from the target file.
@@ -868,8 +868,8 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
 
             let (sig, doc_opt) = { let alloc = scratch;
                 (
-                    extract_clean_signature(source, &item, outline.attrs(&item)),
-                    extract_doc_from_slice(source, Some(&item), outline.attrs(&item), MAX_APPENDIX_DOC_CHARS),
+                    extract_clean_signature(source, &item, outline.attrs(&item), alloc),
+                    extract_doc_from_slice(source, Some(&item), outline.attrs(&item), MAX_APPENDIX_DOC_CHARS, alloc),
                 )
             };
             let summary_opt = doc_opt.as_ref().map(|d| first_summary_line(d.as_str(), max_inline_doc_chars));
@@ -1073,7 +1073,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
             .checked_sub(2)
             .and_then(|i| imp.path.as_slice().get(i))
             .and_then(|prev| { let alloc = scratch;
-                qualified_index(&by_qualified.0, prev, last)
+                qualified_index(&by_qualified.0, prev, last, alloc)
             })
             .or_else(|| by_short.0.get(last).copied());
         if let Some(def_idx) = candidate {
@@ -1180,6 +1180,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                         &by_qualified.0,
                         &by_short.0,
                         &method_by_name.0,
+                        alloc,
                     )
                 };
                 if let Some(def_idx) = resolved {
@@ -1278,7 +1279,7 @@ fn resolve_token_path(
     }
     if let Some(prev_pair) = segs.len().checked_sub(2).and_then(|k| segs.get(k)) {
         if let Some(prev) = source.get(prev_pair.0..prev_pair.1) {
-            if let Some(idx) = qualified_index(by_qualified, prev, last) {
+            if let Some(idx) = qualified_index(by_qualified, prev, last, alloc) {
                 return Some(idx);
             }
         }
@@ -1406,7 +1407,7 @@ fn extract_doc_from_slice<'mem>(
             None => attr.range.of(source),
         }
         .trim();
-        append_cleaned_doc_attr(raw, &mut out, &mut chars, max_chars, &mut truncated);
+        append_cleaned_doc_attr(raw, &mut out, &mut chars, max_chars, &mut truncated, alloc);
         if truncated {
             break;
         }
@@ -1434,7 +1435,7 @@ fn append_cleaned_doc_attr(
 ) {
     if let Some(rest) = raw.strip_prefix("///").or_else(|| raw.strip_prefix("//!")) {
         let line = rest.strip_prefix(' ').unwrap_or(rest).trim_end();
-        push_doc_line(line, out, chars, max_chars, truncated);
+        push_doc_line(line, out, chars, max_chars, truncated, alloc);
         return;
     }
     if let Some(rest) = raw.strip_prefix("/**").or_else(|| raw.strip_prefix("/*!")) {
@@ -1442,7 +1443,7 @@ fn append_cleaned_doc_attr(
         for raw_line in inner.lines() {
             let t = raw_line.trim_start();
             let stripped = t.strip_prefix('*').map_or(t, |s| s.strip_prefix(' ').unwrap_or(s)).trim_end();
-            push_doc_line(stripped, out, chars, max_chars, truncated);
+            push_doc_line(stripped, out, chars, max_chars, truncated, alloc);
             if *truncated {
                 return;
             }
@@ -1454,7 +1455,7 @@ fn append_cleaned_doc_attr(
         let rhs = rhs.trim().trim_end_matches(']').trim();
         let unquoted = unquote_basic_str(rhs);
         for line in unquoted.lines() {
-            push_doc_line(line.trim_end(), out, chars, max_chars, truncated);
+            push_doc_line(line.trim_end(), out, chars, max_chars, truncated, alloc);
             if *truncated {
                 return;
             }

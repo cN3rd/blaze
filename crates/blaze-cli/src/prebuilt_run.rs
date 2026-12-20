@@ -1506,7 +1506,7 @@ mod tests {
             let erased = blaze_own::Erased::new(&frame);
             let alloc = erased.handle();
             let encoded = {
-                encode_prebuilt_envelope(&hdr, wire_payload.as_slice()).unwrap_or_else(|_e| panic!("encode bzpa"))
+                encode_prebuilt_envelope(&hdr, wire_payload.as_slice(), alloc).unwrap_or_else(|_e| panic!("encode bzpa"))
             };
             encoded.0.as_slice().to_vec()
         };
@@ -1824,7 +1824,7 @@ mod tests {
 
         let erased_p = blaze_own::Erased::new(&frame);
         let peers_vec = { let alloc = erased_p.handle();
-            collect_configured_peers(&[origin_url.as_str()], None).unwrap_or_else(|_e| panic!("parse loopback peer"))
+            collect_configured_peers(&[origin_url.as_str()], None, alloc).unwrap_or_else(|_e| panic!("parse loopback peer"))
         };
         assert_eq!(peers_vec.len(), 1);
         assert!(peers_vec.as_slice()[0].is_lan);

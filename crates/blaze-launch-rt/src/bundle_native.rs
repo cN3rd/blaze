@@ -873,7 +873,7 @@ mod tests {
 
         // Tamper test + planted-bug control (Rule 23):
         // Flip 1 bit in the embedded native payload inside the archive.
-        let mut tampered = { guard(wire.get().0.clone_in(), alloc) };
+        let mut tampered = { guard(wire.get().0.clone_in(alloc), alloc) };
         let pos = tampered.as_slice()
             .windows(payload.len())
             .position(|w| w == payload)

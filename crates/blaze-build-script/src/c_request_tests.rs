@@ -79,7 +79,7 @@ fn joined(argv: &[&str]) -> std::string::String {
 
 fn request(argv: &str, at: &CContext<'_>) -> impl Deref<Target = SpawnRequest> {
     let alloc = blaze_own::testing::heap().alloc();
-    let result = { to_spawn(argv, at) };
+    let result = { to_spawn(argv, at, alloc) };
     match result {
         Ok(request) => LinearGuard::new(request, move |request| request.drop_with(alloc)),
         Err(error) => panic!("{}", error.show(argv)),
@@ -88,7 +88,7 @@ fn request(argv: &str, at: &CContext<'_>) -> impl Deref<Target = SpawnRequest> {
 
 fn refused(argv: &str, at: &CContext<'_>) -> CRequestError {
     let alloc = blaze_own::testing::heap().alloc();
-    let result = { to_spawn(argv, at) };
+    let result = { to_spawn(argv, at, alloc) };
     match result {
         Err(error) => error,
         Ok(request) => {

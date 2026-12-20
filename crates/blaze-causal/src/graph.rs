@@ -81,7 +81,7 @@ impl<A: Allocator + Clone> Clone for CausalGraph<A> {
     fn clone(&self) -> Self {
         let alloc = self.alloc.clone();
         let arena = Erased::new(&alloc);
-        let rows = { let alloc = arena.handle(); self.rows.clone_in() };
+        let rows = { let alloc = arena.handle(); self.rows.clone_in(alloc) };
         CausalGraph { rows, alloc, valid: self.valid }
     }
 }
@@ -288,7 +288,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
     /// Returns up to `limit` causal roots ranked deterministically by
     /// `(subtree_dur_ns DESC, fanout_total DESC, root_idx ASC)`.
     pub fn top_roots(&self, limit: usize, alloc: Alloc<'_>) -> Result<cap::Vec<RootAttribution<A>>, AllocFailure> {
-        self.top_roots_planted(limit, NoPlant)
+        self.top_roots_planted(limit, NoPlant, alloc)
     }
 
     /// [`CausalGraph::top_roots`] with an explicit [`CausalPlant`] seam for DST controls.
@@ -472,8 +472,8 @@ impl<A: Allocator + Copy> CausalGraph<A> {
         // Prepend in reverse index order so each depth bucket is already sorted.
         // Processing shallower buckets first resolves every parent before its children.
         let Some(root) = self.rows.get(target) else { return Ok(cap::Vec::new()) };
-        let mut heads = LinearGuard::new(cap::Vec::try_from_elem(n, n)?, |v| v.drop_with(alloc));
-        let mut next = LinearGuard::new(cap::Vec::try_from_elem(n, n)?, |v| v.drop_with(alloc));
+        let mut heads = LinearGuard::new(cap::Vec::try_from_elem(n, n, alloc)?, |v| v.drop_with(alloc));
+        let mut next = LinearGuard::new(cap::Vec::try_from_elem(n, n, alloc)?, |v| v.drop_with(alloc));
         for (i, (row, link)) in self.rows.iter().zip(next.iter_mut()).enumerate().rev() {
             if row.depth > root.depth {
                 if let Some(head) = heads.get_mut(row.depth.widen_to::<usize>()) {

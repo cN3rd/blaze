@@ -5091,7 +5091,7 @@ mod tests {
         assert!(out.stats.cost_after < out.stats.cost_before);
 
         // Reject corrupted magic.
-        let mut bad_magic = crate::guard_vec({ let alloc = scratch; bytes1.clone_in() }, scratch);
+        let mut bad_magic = crate::guard_vec({ let alloc = scratch; bytes1.clone_in(alloc) }, scratch);
         bad_magic.as_mut_slice()[0] = b'X';
         assert_eq!(
             must_err(SuperoptCache::decode_bytes(bad_magic.as_slice(), alloc)),
@@ -5099,7 +5099,7 @@ mod tests {
         );
 
         // Reject corrupted payload (BLAKE3 integrity seal mismatch).
-        let mut bad_payload = crate::guard_vec({ let alloc = scratch; bytes1.clone_in() }, scratch);
+        let mut bad_payload = crate::guard_vec({ let alloc = scratch; bytes1.clone_in(alloc) }, scratch);
         let mid = bad_payload.len() / 2;
         bad_payload.as_mut_slice()[mid] ^= 0x01;
         assert_eq!(
@@ -5108,7 +5108,7 @@ mod tests {
         );
 
         // Reject corrupted digest byte.
-        let mut bad_digest = crate::guard_vec({ let alloc = scratch; bytes1.clone_in() }, scratch);
+        let mut bad_digest = crate::guard_vec({ let alloc = scratch; bytes1.clone_in(alloc) }, scratch);
         let last = bad_digest.len() - 1;
         bad_digest.as_mut_slice()[last] ^= 0x80;
         assert_eq!(

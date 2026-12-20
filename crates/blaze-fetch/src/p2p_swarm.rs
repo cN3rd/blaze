@@ -674,7 +674,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         let chunk_count = machine_guard.header().chunks().len();
         let in_flight = { let alloc = grant;
             LinearGuard::new(
-                CapVec::try_from_elem(InFlightChunk::EMPTY, chunk_count)
+                CapVec::try_from_elem(InFlightChunk::EMPTY, chunk_count, alloc)
                     .map_err(StreamExecError::allocation)?,
                 move |v: CapVec<InFlightChunk>| v.drop_with(grant),
             )
@@ -727,7 +727,7 @@ impl<'id> SwarmPeerScheduler<'id> {
     ) -> Result<(), StreamExecError> {
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.register_peer_span(id, is_lan, endpoint, stats, AvailabilitySpan::All)
+            self.register_peer_span(id, is_lan, endpoint, stats, AvailabilitySpan::All, alloc)
         }
     }
 
@@ -765,6 +765,7 @@ impl<'id> SwarmPeerScheduler<'id> {
                 endpoint,
                 stats,
                 AvailabilitySpan::Bitset { word_offset, word_len, chunk_count },
+                alloc,
             )?;
             self.bitset_words.extend_from_slice(words);
             Ok(())
@@ -800,6 +801,7 @@ impl<'id> SwarmPeerScheduler<'id> {
                 endpoint,
                 stats,
                 AvailabilitySpan::Bloom { block_offset, block_count },
+                alloc,
             )?;
             self.bloom_blocks.extend_from_slice(blocks);
             Ok(())
@@ -2018,7 +2020,7 @@ impl SpeculativeRaceCoordinator {
             if existing.active_legs != 0 {
                 return Ok(RaceStartStatus::CoalescedInFlight);
             }
-            let legs = self.dispatch_race_legs(existing_idx, spec.now_us)?;
+            let legs = self.dispatch_race_legs(existing_idx, spec.now_us, alloc)?;
             return Ok(RaceStartStatus::Dispatched { legs });
         }
 
@@ -2040,7 +2042,7 @@ impl SpeculativeRaceCoordinator {
             })
             .map_err(RaceError::push_refused)?;
         self.stats.races_started = self.stats.races_started.saturating_add(1);
-        let legs = match self.dispatch_race_legs(target_idx, spec.now_us) {
+        let legs = match self.dispatch_race_legs(target_idx, spec.now_us, alloc) {
             Ok(legs) => legs,
             Err(err) => {
                 let _ = self.targets.pop();
@@ -2063,7 +2065,7 @@ impl SpeculativeRaceCoordinator {
         while idx < target_count {
             let target = self.target_at(idx)?;
             if !target.verified && target.active_legs == 0 {
-                match self.dispatch_race_legs(idx, now_us) {
+                match self.dispatch_race_legs(idx, now_us, alloc) {
                     Ok(legs) if legs > 0 => dispatched = dispatched.saturating_add(1),
                     Ok(_) | Err(RaceError::NoHealthySource) => {}
                     Err(err) => return Err(err),
@@ -2128,7 +2130,7 @@ impl SpeculativeRaceCoordinator {
                 let rejected = u64::try_from(delivery.payload.len()).unwrap_or(u64::MAX);
                 self.stats.unverified_bytes_rejected =
                     self.stats.unverified_bytes_rejected.saturating_add(rejected);
-                return self.handle_tampered_leg(leg, reason, delivery.now_us);
+                return self.handle_tampered_leg(leg, reason, delivery.now_us, alloc);
             }
             if let RaceTargetKind::CodeRecord { namespace } = target.kind {
                 // Enforce strict tenant trust: PublicOss requires Ed25519 (when required) and
@@ -2154,6 +2156,7 @@ impl SpeculativeRaceCoordinator {
                             leg,
                             BanReason::ChunkDigestMismatch,
                             delivery.now_us,
+                            alloc,
                         ),
                         RaceTransport::CloudflareR2Http3 => match err {
                             DeltaSyncError::InvalidNamespace => Err(RaceError::InvalidNamespace),
@@ -2185,7 +2188,7 @@ impl SpeculativeRaceCoordinator {
             }
         }
 
-        self.commit_winner(leg, target, delivery.now_us)
+        self.commit_winner(leg, target, delivery.now_us, alloc)
     }
 
     /// Verifies a BZEX01 wire delivery with the canonical segment decoder. The decoder compares
@@ -2224,7 +2227,7 @@ impl SpeculativeRaceCoordinator {
                         self.stats.verified_bytes_wasted_after_win.saturating_add(byte_count);
                     return Ok(None);
                 }
-                self.commit_winner(leg, target, now_us)?;
+                self.commit_winner(leg, target, now_us, alloc)?;
                 Ok(Some(segment))
             }
             Err(StoreBundleVerificationError::AllocFailure) => Err(RaceError::AllocFailure),
@@ -2235,7 +2238,7 @@ impl SpeculativeRaceCoordinator {
                     && (leg.transport != RaceTransport::CloudflareR2Http3
                         || target.active_legs == 0)
                 {
-                    self.handle_tampered_leg(leg, reason, now_us)?;
+                    self.handle_tampered_leg(leg, reason, now_us, alloc)?;
                 }
                 Ok(None)
             }
@@ -2283,7 +2286,7 @@ impl SpeculativeRaceCoordinator {
         } else {
             usize::from(target.active_legs)
         };
-        self.reserve_actions(losers_count.saturating_add(1))?;
+        self.reserve_actions(losers_count.saturating_add(1), alloc)?;
 
         // First verified winner! Update stats, immediately cancel & prune ALL losers, and commit!
         let elapsed_us = now_us.saturating_sub(leg.dispatched_us).max(1);
@@ -2359,7 +2362,7 @@ impl SpeculativeRaceCoordinator {
             }
         }
         if !target.verified && target.active_legs == 0 {
-            match self.dispatch_race_legs(leg.target_idx, now_us) {
+            match self.dispatch_race_legs(leg.target_idx, now_us, alloc) {
                 Ok(_) | Err(RaceError::NoHealthySource) => {}
                 Err(err) => return Err(err),
             }
@@ -2380,7 +2383,7 @@ impl SpeculativeRaceCoordinator {
                 let cancellations = self.in_flight.as_slice().iter()
                     .filter(|other| other.source_id == leg.source_id)
                     .count();
-                self.reserve_actions(cancellations.saturating_add(1))?;
+                self.reserve_actions(cancellations.saturating_add(1), alloc)?;
                 for src in self.sources.as_mut_slice() {
                     if src.source_id == leg.source_id {
                         if src.stats.state != PeerState::BannedTamper {
@@ -2418,7 +2421,7 @@ impl SpeculativeRaceCoordinator {
                 while ti < target_count {
                     let target = self.target_at(ti)?;
                     if !target.verified && target.active_legs == 0 {
-                        match self.dispatch_race_legs(ti, now_us) {
+                        match self.dispatch_race_legs(ti, now_us, alloc) {
                             Ok(_) | Err(RaceError::NoHealthySource) => {}
                             Err(err) => return Err(err),
                         }
@@ -2457,12 +2460,12 @@ impl SpeculativeRaceCoordinator {
         // Reserve both legs before publishing either. A failed start can then remove its target
         // without leaving a dispatched leg pointing into the removed slot.
         self.in_flight.try_reserve(usize::from(legs)).map_err(RaceError::allocation)?;
-        self.reserve_actions(usize::from(legs))?;
+        self.reserve_actions(usize::from(legs), alloc)?;
         if let Some(lan_id) = best_lan {
-            self.emit_leg(target_idx, lan_id, RaceTransport::LanIxtp01UdpFec, now_us)?;
+            self.emit_leg(target_idx, lan_id, RaceTransport::LanIxtp01UdpFec, now_us, alloc)?;
         }
         if let Some(r2_id) = best_r2 {
-            self.emit_leg(target_idx, r2_id, RaceTransport::CloudflareR2Http3, now_us)?;
+            self.emit_leg(target_idx, r2_id, RaceTransport::CloudflareR2Http3, now_us, alloc)?;
         }
         Ok(legs)
     }
@@ -3238,7 +3241,7 @@ mod tests {
 
             // Peer 5 holds ONLY chunk 0 in its BLZBLM01 BloomHaveIndex.
             let mut peer_bloom = LinearGuard::new(
-                { let alloc = grant; must_ok(BloomHaveIndex::try_default_64k(), "bloom") },
+                { let alloc = grant; must_ok(BloomHaveIndex::try_default_64k(alloc), "bloom") },
                 move |b| b.drop_with(grant),
             );
             peer_bloom.insert(&bundle.chunks()[0].digest);
@@ -3730,6 +3733,7 @@ mod tests {
                     lan_src,
                     RaceTransport::LanIxtp01UdpFec,
                     PeerStats::new(1_000_000_000, 400, 16),
+                    alloc,
                 )
                 .map_err(|cause| Broke::Oracle(format!("register lan because {}", blaze_text::Shown(cause))))?;
             coord
@@ -3737,6 +3741,7 @@ mod tests {
                     r2_src,
                     RaceTransport::CloudflareR2Http3,
                     PeerStats::new(100_000_000, 20_000, 16),
+                    alloc,
                 )
                 .map_err(|cause| Broke::Oracle(format!("register r2 because {}", blaze_text::Shown(cause))))?;
 
@@ -3749,6 +3754,7 @@ mod tests {
                         evil_lan_src,
                         RaceTransport::LanIxtp01UdpFec,
                         PeerStats::new(2_000_000_000, 100, 16),
+                        alloc,
                     )
                     .map_err(|cause| Broke::Oracle(format!("register evil lan because {}", blaze_text::Shown(cause))))?;
             }
@@ -3802,7 +3808,8 @@ mod tests {
                         byte_offset: u64::try_from(fi * 64).unwrap_or(0),
                         byte_len: 64,
                         now_us: base_t,
-                    })
+                    },
+                    alloc)
                     .map_err(|cause| Broke::Oracle(format!("race_fetch failed because {}", blaze_text::Shown(cause))))?;
                 if !matches!(status, RaceStartStatus::Dispatched { .. }) {
                     return Err(oracle("expected dispatched race"));
@@ -3910,7 +3917,7 @@ mod tests {
                     if ev.dropped {
                         tape.reached("asymmetric_packet_loss");
                         coord
-                            .on_leg_failed(ev.source_id, ev.req_id, ev.arrive_us, false)
+                            .on_leg_failed(ev.source_id, ev.req_id, ev.arrive_us, false, alloc)
                             .map_err(|cause| Broke::Oracle(format!("on_leg_failed failed because {}", blaze_text::Shown(cause))))?;
                     } else {
                         let mut bytes = slot.buf;
@@ -3927,7 +3934,8 @@ mod tests {
                                 trusted_pubkeys: &[],
                                 require_signed_public: false,
                                 now_us: ev.arrive_us,
-                            })
+                            },
+                            alloc)
                             .map_err(|cause| Broke::Oracle(format!("on_payload_received failed because {}", blaze_text::Shown(cause))))?;
                         if ev.tampered && committed {
                             unverified_bytes_mapped = unverified_bytes_mapped.saturating_add(64);

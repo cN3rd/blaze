@@ -294,7 +294,7 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                         continue;
                     }
                     payload.0.clear();
-                    if !col_entry.col.encode_row(table.id(), row, col_entry.id, &mut payload.0)? {
+                    if !col_entry.col.encode_row(table.id(), row, col_entry.id, &mut payload.0, alloc)? {
                         return Err(EcsError::InvalidSnapshot { reason: "component lacks a snapshot codec or reflection" });
                     }
                     let start = dense_blob.0.len();
@@ -330,7 +330,7 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                 }
                 let ent_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
                 payload.0.clear();
-                if !col.encode_entity(ent, cid, &mut payload.0)? {
+                if !col.encode_entity(ent, cid, &mut payload.0, alloc)? {
                     return Err(EcsError::InvalidSnapshot { reason: "component lacks a snapshot codec or reflection" });
                 }
                 let start = sparse_blob.0.len();
@@ -466,7 +466,7 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                 }
                 let ent_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
                 payload.0.clear();
-                if !col.encode_entity(ent, cid, &mut payload.0)? {
+                if !col.encode_entity(ent, cid, &mut payload.0, alloc)? {
                     return Err(EcsError::InvalidSnapshot { reason: "component lacks a snapshot codec or reflection" });
                 }
                 let start = dp_blob.0.len();
@@ -673,13 +673,13 @@ pub(crate) fn restore_world_snapshot<'a>(
                 world.mark_component_sparse_by_id(id)?;
             }
             if toggle {
-                world.mark_component_toggleable_by_id(id)?;
+                world.mark_component_toggleable_by_id(id, alloc)?;
             }
         }
     }
     for &name in names.0.as_slice() {
         let ent = match name {
-            Some(s) => world.spawn_named(s)?,
+            Some(s) => world.spawn_named(s, alloc)?,
             None => world.spawn()?,
         };
         user_entities.0.try_push(ent).map_err(|e| EcsError::Alloc(e.why))?;
@@ -690,15 +690,15 @@ pub(crate) fn restore_world_snapshot<'a>(
         if let Record::Component(e, cid, sparse, target, tick, enabled, payload) = *record {
             let ent = decode(e)?;
             if let Some(t) = target {
-                world.restore_pair_data_bytes(ent, cid, decode(t)?, payload, tick, enabled)?;
+                world.restore_pair_data_bytes(ent, cid, decode(t)?, payload, tick, enabled, alloc)?;
             } else if sparse {
-                world.restore_sparse_component_bytes(ent, cid, payload, tick, enabled)?;
+                world.restore_sparse_component_bytes(ent, cid, payload, tick, enabled, alloc)?;
             } else {
-                world.restore_dense_component_bytes(ent, cid, payload, tick, enabled)?;
+                world.restore_dense_component_bytes(ent, cid, payload, tick, enabled, alloc)?;
             }
         }
     }
-    replay_relations(world, user_entities.0.as_slice(), records.0.as_slice(), &scopes.0)
+    replay_relations(world, user_entities.0.as_slice(), records.0.as_slice(), &scopes.0, alloc)
 }
 
 enum Record<'b> {
@@ -722,11 +722,11 @@ fn replay_relations<'a>(
     let decode = |code| decode_entity_ref(code, &ids, users);
     for record in records {
         if let Record::Tag(e, tag) = *record {
-            dst.add_tag(decode(e)?, decode(tag)?)?;
+            dst.add_tag(decode(e)?, decode(tag)?, alloc)?;
         }
     }
     for (&rel, &scope) in scopes.iter() {
-        dst.set_one_of(decode(rel)?, decode(scope)?)?;
+        dst.set_one_of(decode(rel)?, decode(scope)?, alloc)?;
     }
     for record in records {
         if let Record::ParentLink(e, p) = *record {
@@ -744,7 +744,7 @@ fn replay_relations<'a>(
                     {
                         return Err(EcsError::InvalidSnapshot { reason: "duplicate exclusive relation" });
                     }
-                    dst.add_pair(decode(e)?, relation, decode(t)?)?;
+                    dst.add_pair(decode(e)?, relation, decode(t)?, alloc)?;
                 }
             }
         }

@@ -908,7 +908,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
         len: usize,
     ) -> Result<Self, AllocFailure> {
         let erased = Erased::new(alloc.alloc());
-        { let alloc = erased.handle(); Self::try_from_elem(row, len) }
+        { let alloc = erased.handle(); Self::try_from_elem(row, len, alloc) }
     }
 
     #[track_caller]

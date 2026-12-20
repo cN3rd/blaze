@@ -271,7 +271,7 @@ impl<'a> CliSpec<'a> {
                 } else {
                     let i = self.flags.len();
                     { let alloc = self.alloc;
-                        self.flags.push(flag.clone_in());
+                        self.flags.push(flag.clone_in(alloc));
                     }
                     if let Some(slot) = slot {
                         *slot = Some(i);
@@ -310,7 +310,7 @@ impl<'a> CliSpec<'a> {
                 } else {
                     let _previous = names.insert(key, Some(self.subcommands.len()));
                     { let alloc = self.alloc;
-                        self.subcommands.push(sub.clone_in());
+                        self.subcommands.push(sub.clone_in(alloc));
                     }
                 }
             }

@@ -799,7 +799,7 @@ impl<'id> CodeDb<'id> {
 
         let scratch = *alloc.alloc();
         let mut visited = LinearGuard::new(
-            { let alloc = scratch; CompactVec::try_from_elem(false, self.items.len()) }
+            { let alloc = scratch; CompactVec::try_from_elem(false, self.items.len(), alloc) }
                 .map_err(|_| CodeDbError::AllocFailure)?,
             move |v: CompactVec<bool>| v.drop_with(scratch),
         );

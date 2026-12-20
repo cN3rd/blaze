@@ -413,7 +413,7 @@ fn clean_inst(func: &MFunc<'_>, i: usize, saved: u64, entry: Option<&mut EntryCo
 }
 
 pub fn shrink_wrap_mfunc<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> ShrinkWrapStats {
-    { try_shrink_wrap(func).unwrap_or_default() }
+    { try_shrink_wrap(func, alloc).unwrap_or_default() }
 }
 
 fn try_shrink_wrap<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> Option<ShrinkWrapStats> {
@@ -443,9 +443,9 @@ fn try_shrink_wrap<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> Option<ShrinkW
     if !func.block_preds(entry).is_empty() {
         return None;
     }
-    let (save, restore, saved) = prologue(func, entry)?;
+    let (save, restore, saved) = prologue(func, entry, alloc)?;
     let restore = restore.as_slice();
-    let mut blocks = vec_filled(n_blocks, BlockState::default());
+    let mut blocks = vec_filled(n_blocks, BlockState::default(), alloc);
     let blocks = blocks.as_mut_slice();
     let mut reachable = scratch_vec(Vec::with_capacity(n_blocks));
     reachable.0.push(entry);

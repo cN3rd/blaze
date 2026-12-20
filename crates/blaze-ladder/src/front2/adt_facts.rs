@@ -345,7 +345,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     pub(super) fn solve_asserted(&mut self) -> AdtFactsTable<'a> {
         let alloc = self.alloc;
         {
-            self.solve_inner()
+            self.solve_inner(alloc)
         }
     }
 
@@ -363,7 +363,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
             out.0.resize(table.variances(key)?.len(), Solving::Bi);
             for (index, field) in fields.iter().enumerate() {
                 let laid = self.laid.as_slice().get(field.laid.0..field.laid.1)?;
-                constrain_field(laid, field.col, row.lifetimes, row.generics, &look, &mut ctx.0, &mut out.0).ok()?;
+                constrain_field(laid, field.col, row.lifetimes, row.generics, &look, &mut ctx.0, &mut out.0, alloc).ok()?;
                 if matches!(*out.0.as_slice().get(slot)?, Solving::In | Solving::Contra) {
                     return Some(index);
                 }
@@ -388,7 +388,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
             table.rows.push(FactsRow { key: row.key, input, state: RowState::Pending, at: (0, 0), ostate: RowState::Pending, oat: ((0, 0), (0, 0)), result: 0 });
         }
         // An unrepresentable graph or a missing slot invalidates the whole fixed point.
-        if self.solve_groups(&mut table).is_none() {
+        if self.solve_groups(&mut table, alloc).is_none() {
             // All refusals depend on the entire input when grouping fails.
             let mut group = StableHasher::new(GROUP_DOMAIN);
             group.u32(ADT_FACTS_VERSION);
@@ -443,14 +443,14 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
             edges.0.truncate(lo + w);
             edge_at.0.push((u32::try_from(lo).ok()?, u32::try_from(edges.0.len()).ok()?));
         }
-        let groups = tarjan(&edge_at.0, &edges.0)?;
+        let groups = tarjan(&edge_at.0, &edges.0, alloc)?;
         let mut ctx = guard(Vec::new(), alloc);
         let mut next = guard(Vec::new(), alloc);
         for g in groups.groups.iter() {
             let members = groups.members.as_slice().get(usize::try_from(g.0).ok()?..usize::try_from(g.1).ok()?)?;
             let group_key = self.group_key(members, &edge_at.0, &edges.0, table)?;
-            self.solve_variances(members, table, &mut ctx.0, &mut next.0)?;
-            self.solve_outlives(members, table)?;
+            self.solve_variances(members, table, &mut ctx.0, &mut next.0, alloc)?;
+            self.solve_outlives(members, table, alloc)?;
             for &m in members.iter() {
                 let result = table.result_digest(usize::try_from(m).ok()?, group_key)?;
                 table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?.result = result;
@@ -558,7 +558,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                     types.get_mut(..declared.len())?.copy_from_slice(declared);
                     for f in self.fields.as_slice().get(row.fields.0..row.fields.1)? {
                         let laid = self.laid.as_slice().get(f.laid.0..f.laid.1)?;
-                        if let Err(why) = constrain_field(laid, f.col, row.lifetimes, row.generics, &look, ctx, output) {
+                        if let Err(why) = constrain_field(laid, f.col, row.lifetimes, row.generics, &look, ctx, output, alloc) {
                             failed = Some((m, why));
                             break;
                         }

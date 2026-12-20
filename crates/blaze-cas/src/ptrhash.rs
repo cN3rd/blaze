@@ -74,7 +74,7 @@ fn slot(hash: u64, salt: u64, slots: usize) -> usize {
 }
 
 fn scratch<T: Clone>(len: usize, value: T, alloc: Alloc<'_>) -> Option<Vec<T>> {
-    match Vec::try_from_elem(value, len) {
+    match Vec::try_from_elem(value, len, alloc) {
         Ok(out) => Some(out),
         Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => None,
     }
@@ -118,7 +118,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
             let seed = if n == 0 {
                 0
             } else {
-                Self::place(&mut bytes, &hashes, buckets, slots, remap_width)?
+                Self::place(&mut bytes, &hashes, buckets, slots, remap_width, alloc)?
             };
             bytes.get_mut(4..8)?.copy_from_slice(&(MIXER_TAG | seed).to_le_bytes());
             (bytes, hashes, seed)

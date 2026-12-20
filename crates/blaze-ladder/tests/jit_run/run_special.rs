@@ -128,7 +128,7 @@ fn row_of(key: u128, name: &mut Vec<u8>) -> (ItemKey, Symbol) {
     let mut out = blaze_ladder::body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), a);
     let item = ItemKey(key);
     { let alloc = a;
-        encode_instance_into(item, List::EMPTY, tys.view(), &mut out).unwrap_or_else(|e| panic!("the name: {e}"));
+        encode_instance_into(item, List::EMPTY, tys.view(), &mut out, alloc).unwrap_or_else(|e| panic!("the name: {e}"));
     }
     name.extend_from_slice(&out);
     (item, fn_symbol_of_name(&out))

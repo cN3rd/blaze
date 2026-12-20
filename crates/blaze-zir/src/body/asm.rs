@@ -615,7 +615,7 @@ impl Machine<'_, '_, '_, '_> {
     /// for its `ASM_EXPR`. A part refused here writes its diagnostic and leaves a value marked
     /// [`BROKEN`], so the `asm!` gives no form and says nothing twice.
     pub(crate) fn asm_part(&mut self, f: &Frame, r: Range, part: AsmPart) {
-        { let alloc = self.scratch_allocator(); self.asm_part_in(f, r, part) }
+        { let alloc = self.scratch_allocator(); self.asm_part_in(f, r, part, alloc) }
     }
 
     fn asm_part_in(&mut self, f: &Frame, r: Range, part: AsmPart, alloc: Alloc<'_>) {
@@ -799,7 +799,7 @@ impl Machine<'_, '_, '_, '_> {
     /// `builtin # asm(..)`: its templates, then its parts as [`Machine::asm_part`] packed them.
     /// Reads and clears the frame's values; the caller places the expression returned.
     pub(crate) fn asm_expr(&mut self, f: &Frame, r: Range) -> Expr {
-        { let alloc = self.scratch_allocator(); self.asm_expr_in(f, r) }
+        { let alloc = self.scratch_allocator(); self.asm_expr_in(f, r, alloc) }
     }
 
     fn asm_expr_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) -> Expr {
@@ -875,7 +875,7 @@ impl Machine<'_, '_, '_, '_> {
             self.diag(DiagKind::Asm(AsmRule::Malformed), r);
             return Expr::Missing;
         }
-        match self.asm_form(&templates, &kinds, &operands, options, &clobbers, arch, naked, r) {
+        match self.asm_form(&templates, &kinds, &operands, options, &clobbers, arch, naked, r, alloc) {
             Ok(row) => Expr::Asm { row },
             Err(Refusal::Rule(rule, at)) => {
                 self.diag(DiagKind::Asm(rule), at);
@@ -1016,7 +1016,7 @@ impl Machine<'_, '_, '_, '_> {
             }
             let cooked = !is_raw;
             let raw = has(AsmForm::RAW);
-            template_pieces(contents, at, cooked, raw, &named, npos, &mut next, &mut used, &mut pieces)?;
+            template_pieces(contents, at, cooked, raw, &named, npos, &mut next, &mut used, &mut pieces, alloc)?;
         }
         if let Some(i) = used.iter().position(|u| !*u) {
             let (_, range) = operands.get(i).ok_or(Refusal::Rule(AsmRule::Malformed, r))?;
@@ -1083,7 +1083,7 @@ mod tests {
             let named = crate::scratch::guard(Map::<u64, u32>::new(), alloc);
             let mut pieces = crate::scratch::vector(alloc);
             let s = "{0}\\\n  \\x7b\\\n  {\\u{7d}\\\n  }";
-            template_pieces(s, 0, true, false, &named, 1, &mut 0, &mut [false], &mut pieces)
+            template_pieces(s, 0, true, false, &named, 1, &mut 0, &mut [false], &mut pieces, alloc)
                 .map_err(|_| "failed to parse template with continuations")?;
             assert_eq!(pieces.len(), 3);
             assert_eq!(pieces[0].1.of(s), "{0}");
@@ -1100,13 +1100,13 @@ mod tests {
             let named = crate::scratch::guard(Map::<u64, u32>::new(), alloc);
             let mut pieces = crate::scratch::vector(alloc);
             let s = r"\x7b{\u{7d}}";
-            template_pieces(s, 0, true, false, &named, 0, &mut 0, &mut [], &mut pieces)
+            template_pieces(s, 0, true, false, &named, 0, &mut 0, &mut [], &mut pieces, alloc)
                 .map_err(|_| "failed to parse doubled braces")?;
             assert_eq!(pieces.len(), 2);
             assert_eq!(pieces[0].1.of(s), r"\x7b");
             assert_eq!(pieces[1].1.of(s), r"\u{7d}");
             pieces.clear();
-            template_pieces(s, 0, true, true, &named, 0, &mut 0, &mut [], &mut pieces)
+            template_pieces(s, 0, true, true, &named, 0, &mut 0, &mut [], &mut pieces, alloc)
                 .map_err(|_| "failed to parse raw template")?;
             assert_eq!(pieces.len(), 1);
             assert_eq!(pieces[0].1.of(s), s);

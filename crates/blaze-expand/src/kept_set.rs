@@ -318,7 +318,7 @@ impl<'k> SetEntry<'k> {
     /// was kept. A byte this crate does not write is a [`RecordError`] naming the column.
     pub fn expansion<'a>(&self, alloc: Alloc<'a>) -> Result<Expansion<'a>, RecordError> {
         {
-            self.expansion_in()
+            self.expansion_in(alloc)
         }
     }
 
@@ -665,7 +665,7 @@ fn put_leb(out: &mut CapVec<u8>, value: u64, alloc: Alloc<'_>) -> Result<(), Kep
 /// [`KeptError::TwoValues`].
 pub fn write_set<'b>(entries: &mut [(CallKey, SetSource<'_>)], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, KeptError> {
     {
-        write_set_planted(entries, SetPlant::None)
+        write_set_planted(entries, SetPlant::None, alloc)
     }
 }
 
@@ -707,7 +707,7 @@ pub fn write_set_planted<'b>(
     // function of the entries (rule 25).
     let Uses { atoms, tokens: interned, nodes: node_uses, ids: id_uses } = uses;
     let built = atoms.finish_first_use();
-    let (key_ids, key_first) = intern(&id_uses.0)?;
+    let (key_ids, key_first) = intern(&id_uses.0, alloc)?;
     let (key_ids, key_first) = (&key_ids.0, &key_first.0);
     // Pre-size every output column in one exact pass to prevent 12-way interleaved bump-arena doubling.
     let mut col_caps = [0u32; COLS];
@@ -768,11 +768,11 @@ pub fn write_set_planted<'b>(
         let contexts = &mut columns.get_mut(SetColumn::Contexts.idx()).ok_or(KeptError::TooLarge)?.0;
         for _ in 0..shape.nodes {
             let &(parent, flags) = nodes.next().ok_or(KeptError::Short { what: "context nodes" })?;
-            put_leb(contexts, parent)?;
+            put_leb(contexts, parent, alloc)?;
             contexts.try_push(flags).map_err(|failure| oom(failure.why))?;
             for _ in 0..keys_of(flags) {
                 let id = *context_ids.next().ok_or(KeptError::Short { what: "context key ids" })?;
-                put_leb(contexts, u64::from(id))?;
+                put_leb(contexts, u64::from(id), alloc)?;
             }
         }
         for (bytes, (set_column, _)) in shape.verbatim.iter().zip(VERBATIM) {

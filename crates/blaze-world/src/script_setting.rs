@@ -55,9 +55,9 @@ pub fn pinned_table<'a, 's>(triple: &str, shipped: impl Iterator<Item = &'s str>
                     known.push(*row);
                 }
             }
-            blaze_build_script::probe::pinned_rows(triple, &known)
+            blaze_build_script::probe::pinned_rows(triple, &known, alloc)
         };
-        let ships = ships_rows(triple, shipped);
+        let ships = ships_rows(triple, shipped, alloc);
         let mut rows = GuardedVec::with_capacity(pinned.len() + ships.len());
         rows.extend_from_slice(&pinned);
         rows.extend_from_slice(&ships);
@@ -160,7 +160,7 @@ pub(crate) fn feature_table_by<'w, 'a, S: FeatureRecords>(
     if let Some(bytes) = records.get(key).map_err(|why| FeatureTableError::Store { key, why })? {
         let listed = lib_features_record::decode(key, bytes, alloc).map_err(FeatureTableError::Record)?;
         validate(&listed).map_err(FeatureTableError::Record)?;
-        return ({ rows_of(key, triple, &listed) }).map_err(FeatureTableError::Record);
+        return ({ rows_of(key, triple, &listed, alloc) }).map_err(FeatureTableError::Record);
     }
     let listed = match scan(&phases, alloc) {
         Ok(listed) => listed,
@@ -172,7 +172,7 @@ pub(crate) fn feature_table_by<'w, 'a, S: FeatureRecords>(
     };
     validate(&listed).map_err(FeatureTableError::Record)?;
     let bytes = lib_features_record::encode(key, &listed, alloc).map_err(FeatureTableError::Record)?;
-    let rows = ({ rows_of(key, triple, &listed) }).map_err(FeatureTableError::Record)?;
+    let rows = ({ rows_of(key, triple, &listed, alloc) }).map_err(FeatureTableError::Record)?;
     drop(listed);
     records.put(key, &bytes).map_err(|why| FeatureTableError::Store { key, why })?;
     Ok(rows)
@@ -233,7 +233,7 @@ fn rows_of<'a>(key: ContentId, triple: &str, listed: &[PhaseListing<'_, '_>], al
     core::alloc::Layout::array::<Row>(count).map_err(|_| FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;
     let mut rows = GuardedVec::with_capacity(count);
     for phase in listed {
-        rows.extend_from_slice(&feature_rows(triple, phase.needs, &phase.declared, &phase.mentioned));
+        rows.extend_from_slice(&feature_rows(triple, phase.needs, &phase.declared, &phase.mentioned, alloc));
     }
     Ok(rows)
 }

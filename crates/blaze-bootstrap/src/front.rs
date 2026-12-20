@@ -404,9 +404,9 @@ struct ParamLabels<'a> {
 
 impl<'a> ParamLabels<'a> {
     fn from_signature(view: &ZirBodyView<'_>, alloc: Alloc<'a>) -> Result<Self, Refused> {
-        let names = { blaze_typeck::extract_param_names_from_zir(view) }?;
+        let names = { blaze_typeck::extract_param_names_from_zir(view, alloc) }?;
         let names = Buffer::from_cap(names, alloc);
-        let flags = { blaze_typeck::extract_param_positional_opt_out_from_zir(view) }?;
+        let flags = { blaze_typeck::extract_param_positional_opt_out_from_zir(view, alloc) }?;
         Ok(Self { names, positional_opt_out: Buffer::from_cap(flags, alloc) })
     }
 }
@@ -5645,7 +5645,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         }
         rendered.push_str(source.get(from..).ok_or_else(|| invalid("mark end"))?);
         let text: &'n str = self.bump.alloc_str(rendered.as_str());
-        let bytes = { column_of_copy(text, &marks) }.map_err(|why| BootstrapError::Front(fmt_msg(
+        let bytes = { column_of_copy(text, &marks, alloc) }.map_err(|why| BootstrapError::Front(fmt_msg(
             format_args!("expansion in {:?} at {range:?} (column): {why:?}", owner.name), alloc,
         )))?;
         let stored = self.bump.alloc_slice_copy(&bytes);
@@ -6227,7 +6227,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
                 alloc: self.alloc,
             };
             let result = { let alloc = conversion_arena.alloc();
-                to_typeck(&zir_view, item, &mut body_tys, &mut adapter)
+                to_typeck(&zir_view, item, &mut body_tys, &mut adapter, alloc)
             };
             // A bare const argument parses as a type. Its dependency comes
             // from the type lowerer rather than the repeat-expression adapter.
@@ -6452,7 +6452,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
                 )));
             };
             if let Some((checked, arguments)) = settled {
-                let retained = { let alloc = self.alloc; tc_body.copy_in() };
+                let retained = { let alloc = self.alloc; tc_body.copy_in(alloc) };
                 break (retained, checked, arguments);
             }
         };
@@ -9233,7 +9233,8 @@ fn report_reachability<'a>(
         "blaze-bootstrap: {processed}/{} reachable instances, {} items, {} checked bodies, bump_used_mb={} bump_held_mb={}, top",
         seen.queue.len(), seen.counts.len(), world.checked_bodies.len(),
         persistent.used() >> 20, persistent.held() >> 20,
-    ), alloc);
+    ), alloc,
+    alloc);
     for &(item, most) in seen.top.iter().take(seen.top_len) {
         let name = world.items.get(&item).and_then(|info| info.name).unwrap_or("<anonymous>");
         append_msg(&mut line, format_args!(" {name}[{:032x}]={most}", item.0));

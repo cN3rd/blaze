@@ -2425,10 +2425,10 @@ fn write_workspace_index(
     let mut bin_cursor: u32 = 0;
 
     for member in snapshot.members.iter() {
-        let Some((name_off, name_len)) = ({ push_interned(&mut strings, member.name) }) else { return Ok(()) };
-        let Some((dir_off, dir_len)) = ({ push_interned(&mut strings, member.dir) }) else { return Ok(()) };
-        let Some((manifest_off, manifest_len)) = ({ push_interned(&mut strings, member.manifest) }) else { return Ok(()) };
-        let Some((edition_off, edition_len)) = ({ push_interned(&mut strings, member.edition) }) else { return Ok(()) };
+        let Some((name_off, name_len)) = ({ push_interned(&mut strings, member.name, alloc) }) else { return Ok(()) };
+        let Some((dir_off, dir_len)) = ({ push_interned(&mut strings, member.dir, alloc) }) else { return Ok(()) };
+        let Some((manifest_off, manifest_len)) = ({ push_interned(&mut strings, member.manifest, alloc) }) else { return Ok(()) };
+        let Some((edition_off, edition_len)) = ({ push_interned(&mut strings, member.edition, alloc) }) else { return Ok(()) };
         let bins_start = bin_cursor;
         let Ok(bcount) = u32::try_from(member.bins.len()) else { return Ok(()) };
         if bcount >= MEMBER_IS_ROOT_BIT {
@@ -2441,8 +2441,8 @@ fn write_workspace_index(
             { member_rows.0.extend_from_slice(&word.to_le_bytes()); }
         }
         for bin in member.bins.iter() {
-            let Some((bname_off, bname_len)) = ({ push_interned(&mut strings, bin.name) }) else { return Ok(()) };
-            let Some((broot_off, broot_len)) = ({ push_interned(&mut strings, bin.root) }) else { return Ok(()) };
+            let Some((bname_off, bname_len)) = ({ push_interned(&mut strings, bin.name, alloc) }) else { return Ok(()) };
+            let Some((broot_off, broot_len)) = ({ push_interned(&mut strings, bin.root, alloc) }) else { return Ok(()) };
             for word in [bname_off, bname_len, broot_off, broot_len] {
                 { bin_rows.0.extend_from_slice(&word.to_le_bytes()); }
             }
@@ -2458,12 +2458,12 @@ fn write_workspace_index(
 
     let mut guard_rows = { crate::guarded::guard(CapVec::with_capacity(recorded.guards.len() * PKG_INDEX_GUARD_ROW), alloc) };
     for (&(kind, path_str), &stamp) in recorded.guards.iter().zip(guard_stamps.iter()) {
-        let Some((path_off, path_len)) = ({ push_interned(&mut strings, path_str) }) else { return Ok(()) };
+        let Some((path_off, path_len)) = ({ push_interned(&mut strings, path_str, alloc) }) else { return Ok(()) };
         {
             guard_rows.0.extend_from_slice(&[kind, 0, 0, 0]);
             guard_rows.0.extend_from_slice(&path_off.to_le_bytes());
             guard_rows.0.extend_from_slice(&path_len.to_le_bytes());
-            push_stamp(&mut guard_rows.0, stamp);
+            push_stamp(&mut guard_rows.0, stamp, alloc);
         }
     }
 

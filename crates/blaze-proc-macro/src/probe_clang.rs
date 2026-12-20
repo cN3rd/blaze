@@ -1414,7 +1414,7 @@ impl HermeticClangProbe {
 
         let (stage_cx, _) = self.make_cx(bound, &clock, probe_began, "before staging", alloc)?;
         let (dir_name, task_rel, task_dir) = {
-            make_unique_task_dir(&work_root, &clock, &stage_cx)
+            make_unique_task_dir(&work_root, &clock, &stage_cx, alloc)
         }?;
         let task_real = format_scratch(alloc, format_args!("{}/{}", self.work_root.as_str(), dir_name.0.as_str()));
         let guard = TaskDirGuard { io: &self.io, work_root: &work_root, task_rel, cleaned: false };
@@ -1430,6 +1430,7 @@ impl HermeticClangProbe {
                 &stage_cx,
                 &task_dir,
                 task_real.0.as_str(),
+                alloc,
             )
         };
         // Cleanup runs on a short uncancelled context so already-created temporary task folders
@@ -1512,7 +1513,7 @@ impl HermeticClangProbe {
             let Some(bytes) = input_bytes(rel.as_str()) else {
                 return Err(own_fmt(format_args!("c-probe input `{}` missing from OUT_DIR", rel.as_str()), alloc));
             };
-            let local_name = placeholder_filename(spelled.as_str());
+            let local_name = placeholder_filename(spelled.as_str(), alloc);
             let file_rel = bstd::path::Path::new(local_name.0.as_str())
                 .map_err(|e| own_fmt(format_args!("invalid probe input `{}`: {e}", local_name.0.as_str()), alloc))?;
             let host_file = format_scratch(alloc, format_args!("{task_real}/{}", local_name.0.as_str()));
@@ -1529,7 +1530,7 @@ impl HermeticClangProbe {
                 let Segment::Placeholder(spelled) = seg else { continue };
                 if spelled.as_str().starts_with(c_tasks_probe::OUTPUT)
                     && !placeholders.iter().any(|(k, _)| *k == spelled.as_str()) {
-                    let local_name = placeholder_filename(spelled.as_str());
+                    let local_name = placeholder_filename(spelled.as_str(), alloc);
                     let host_file = format_scratch(alloc, format_args!("{task_real}/{}", local_name.0.as_str()));
                     placeholders.push((spelled.as_str(), host_file));
                 }
@@ -1545,7 +1546,7 @@ impl HermeticClangProbe {
 
         let sdk_str = self.sdk_dir.as_ref().map(OwnString::as_str);
         for segs in probe.exec_args.iter() {
-            let rendered = render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice())?;
+            let rendered = render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice(), alloc)?;
             owned_args.push(rendered);
         }
         let mut arg_refs = Scratch::with_capacity(owned_args.len() + 7);
@@ -1564,7 +1565,7 @@ impl HermeticClangProbe {
         // Build strictly ascending environment (`CLANG_ENV` + synchronized `SOURCE_DATE_EPOCH`).
         let mut owned_env = Scratch::with_capacity(probe.exec_env.len());
         for (k, segs) in probe.exec_env.iter() {
-            let value = render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice())?;
+            let value = render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice(), alloc)?;
             owned_env.push((k.as_str(), value));
         }
         // Always give Clang its own confined output directory as `TMPDIR` (ambient host `TMPDIR`
@@ -1572,7 +1573,7 @@ impl HermeticClangProbe {
         let mut env_refs = Scratch::with_capacity(owned_env.len() + 2);
         env_refs.extend_from_iter(owned_env.iter().map(|(key, value)| (*key, value.0.as_str())));
         env_refs.push(("TMPDIR", task_real));
-        let epoch_clock = resolve_source_date_epoch(&mut env_refs);
+        let epoch_clock = resolve_source_date_epoch(&mut env_refs, alloc);
         env_refs.sort_unstable_by(|a, b| a.0.cmp(b.0));
         let mut previous = None;
         env_refs.retain_mut(|entry| previous.replace(entry.0) != Some(entry.0));
@@ -1668,8 +1669,8 @@ impl HermeticClangProbe {
         // so user-produced preprocessor output (e.g. `clang-23: marker`) is never rewritten.
         let requested = probe.row.program.as_str();
         let placeholder_pairs = || placeholders.iter().map(|(key, path)| (*key, path.0.as_str()));
-        let stdout = normalize_reply(raw_out, requested, self.clang_path.as_str(), self.shelf_dir.as_str(), task_real, sdk_str, placeholder_pairs());
-        let stderr = normalize_reply(raw_err, requested, self.clang_path.as_str(), self.shelf_dir.as_str(), task_real, sdk_str, placeholder_pairs());
+        let stdout = normalize_reply(raw_out, requested, self.clang_path.as_str(), self.shelf_dir.as_str(), task_real, sdk_str, placeholder_pairs(), alloc);
+        let stderr = normalize_reply(raw_err, requested, self.clang_path.as_str(), self.shelf_dir.as_str(), task_real, sdk_str, placeholder_pairs(), alloc);
         Ok(ProbeAnswer { code, stdout, stderr })
     }
 }
@@ -1700,7 +1701,7 @@ fn normalize_reply<'a, 'p>(
         rev_pairs.push((sdk, SDKROOT));
     }
     rev_pairs.sort_unstable_by(|a, b| b.0.len().cmp(&a.0.len()));
-    replace_pairs_escape_dollar(raw, rev_pairs.as_slice())
+    replace_pairs_escape_dollar(raw, rev_pairs.as_slice(), alloc)
 }
 
 #[cfg(target_os = "linux")]
@@ -1917,14 +1918,14 @@ mod tests {
                         panic!("unknown source sha {sha_hex}");
                     };
                     let rel = {
-                        super::placeholder_filename(s).0.as_str().to_owned()
+                        super::placeholder_filename(s, alloc).0.as_str().to_owned()
                     };
                     let sha = blaze_sha256::digest(bytes);
                     spawned_args.push(format!("{out_dir}/{rel}"));
                     file_map.push((rel, sha, bytes));
                 } else if s.starts_with(c_tasks_probe::OUTPUT) {
                     {
-                        let rel = super::placeholder_filename(s);
+                        let rel = super::placeholder_filename(s, alloc);
                         spawned_args.push(format!("{out_dir}/{}", rel.0.as_str()));
                     }
                 } else {
@@ -1975,7 +1976,7 @@ mod tests {
 
             let empty_sdk = blaze_build_script::facts::sdk_id_digest("");
             let aid = answerer.id(alloc).required("answerer id");
-            let subject = { cc_probe_subject(&aid, &pin.sha256, &empty_sdk, &resolved.key) };
+            let subject = { cc_probe_subject(&aid, &pin.sha256, &empty_sdk, &resolved.key, alloc) };
             assert_eq!(
                 parse_cc_probe_subject(subject.as_str()),
                 Some(CcProbeSubject { answerer: aid, clang: pin.sha256, sdk: empty_sdk, key: resolved.key })
@@ -2065,7 +2066,7 @@ mod tests {
     #[test]
     fn selective_c_probe_invalidation_and_active_identity_checks() {
         let alloc = blaze_own::testing::heap().alloc();
-        { selective_c_probe_invalidation_and_active_identity_checks_inner(); }
+        { selective_c_probe_invalidation_and_active_identity_checks_inner(alloc); }
     }
 
     fn selective_c_probe_invalidation_and_active_identity_checks_inner(alloc: blaze_own::Alloc<'_>) {
@@ -2107,8 +2108,8 @@ mod tests {
         let res_b = resolve(&StubAnswerer, &cache, &pin, &sp_b, dig, &mut bytes, alloc).required("probe B");
         let sdk_a = blaze_build_script::facts::sdk_id_digest("macos-sdk-15.2");
         let stub_id = StubAnswerer.id(alloc).required("stub id");
-        let subj_a = cc_probe_subject(&stub_id, &pin, &sdk_a, &res_a.key);
-        let subj_b = cc_probe_subject(&stub_id, &pin, &sdk_a, &res_b.key);
+        let subj_a = cc_probe_subject(&stub_id, &pin, &sdk_a, &res_a.key, alloc);
+        let subj_b = cc_probe_subject(&stub_id, &pin, &sdk_a, &res_b.key, alloc);
 
         assert_eq!(c_probe_reply_now(subj_a.as_str(), &stub_id, &pin, &sdk_a, Some(&store), alloc), Ok(Some(Some(res_a.canonical_digest))));
         assert_eq!(c_probe_reply_now(subj_b.as_str(), &stub_id, &pin, &sdk_a, Some(&store), alloc), Ok(Some(Some(res_b.canonical_digest))));
@@ -2294,13 +2295,13 @@ mod tests {
         let bad_clock = {
             let mut env_nz = super::Scratch::new();
             env_nz.push(("SOURCE_DATE_EPOCH", "1700000000"));
-            assert_eq!(resolve_source_date_epoch(&mut env_nz), super::ClockSpec::Fixed { unix_secs: 1_700_000_000 });
+            assert_eq!(resolve_source_date_epoch(&mut env_nz, alloc), super::ClockSpec::Fixed { unix_secs: 1_700_000_000 });
             let mut env_default = super::Scratch::new();
-            assert_eq!(resolve_source_date_epoch(&mut env_default), super::ClockSpec::Fixed { unix_secs: 0 });
+            assert_eq!(resolve_source_date_epoch(&mut env_default, alloc), super::ClockSpec::Fixed { unix_secs: 0 });
             assert_eq!(env_default.len(), 1);
             let mut env_bad = super::Scratch::new();
             env_bad.push(("SOURCE_DATE_EPOCH", "not-a-num"));
-            let clock = resolve_source_date_epoch(&mut env_bad);
+            let clock = resolve_source_date_epoch(&mut env_bad, alloc);
             assert_eq!(clock, super::ClockSpec::InvalidEnv);
             assert_eq!(env_bad[0].1, "not-a-num", "invalid SOURCE_DATE_EPOCH must be preserved for Clang");
             clock
@@ -2339,7 +2340,7 @@ mod tests {
         let lz_clock = {
             let mut env_lz = super::Scratch::new();
             env_lz.push(("SOURCE_DATE_EPOCH", "01"));
-            resolve_source_date_epoch(&mut env_lz)
+            resolve_source_date_epoch(&mut env_lz, alloc)
         };
         assert_eq!(lz_clock, super::ClockSpec::InvalidEnv);
         assert!(
@@ -2530,12 +2531,12 @@ mod tests {
             ];
             let unbound_sdk_segs = [super::Segment::SdkRoot];
             {
-                let rendered_lit = super::render_segments(&lit_segs, "/tmp/task-1", None, &[]).required("lit");
+                let rendered_lit = super::render_segments(&lit_segs, "/tmp/task-1", None, &[], alloc).required("lit");
                 assert_eq!(rendered_lit.0.as_str(), "-DROOT=\"$OUT_DIR\"");
-                let rendered_real = super::render_segments(&real_segs, "/tmp/task-1", None, &[]).required("real");
+                let rendered_real = super::render_segments(&real_segs, "/tmp/task-1", None, &[], alloc).required("real");
                 assert_eq!(rendered_real.0.as_str(), "-DROOT=\"/tmp/task-1\"");
                 assert!(
-                    super::render_segments(&unbound_sdk_segs, "/tmp/task-1", None, &[]).is_err(),
+                    super::render_segments(&unbound_sdk_segs, "/tmp/task-1", None, &[], alloc).is_err(),
                     "Segment::SdkRoot without sdk_dir must be refused"
                 );
             }
@@ -2550,7 +2551,7 @@ mod tests {
         let raw_reply = format!(
             "clang: {clang_bin}\nclang-23: user-produced-stdout\nInstalledDir: {shelf_dir}/bin\nreal=/tmp/task-1/in0.c dir=/tmp/task-1 lit=$OUT_DIR lit2=$IN0.c\n"
         );
-        let norm = super::normalize_reply(&raw_reply, "cc", &clang_bin, &shelf_dir, "/tmp/task-1", None, placeholders.into_iter());
+        let norm = super::normalize_reply(&raw_reply, "cc", &clang_bin, &shelf_dir, "/tmp/task-1", None, placeholders.into_iter(), alloc);
         // Cleanup failures on early probe errors must be combined and reported, never discarded,
         // and a combined (stream-overflow + cleanup-error) MUST NOT trigger overflow rerouting.
         let combined = super::finish_with_cleanup::<()>(
@@ -2657,8 +2658,8 @@ mod tests {
         let (col_io, col_dir) = crate::record::native_world(&col_root).required("col world");
         let col_clock = col_io.need_clock().required("col clock");
         let col_cx = col_io.cx(super::Duration::from_secs(5), bstd::mem::TASK_FRAME).required("col cx");
-        let (n1, rel1, d1) = super::make_unique_task_dir(&col_dir, &col_clock, &col_cx).required("dir 1");
-        let (n2, rel2, _) = super::make_unique_task_dir(&col_dir, &col_clock, &col_cx).required("dir 2");
+        let (n1, rel1, d1) = super::make_unique_task_dir(&col_dir, &col_clock, &col_cx, alloc).required("dir 1");
+        let (n2, rel2, _) = super::make_unique_task_dir(&col_dir, &col_clock, &col_cx, alloc).required("dir 2");
         assert_ne!(n1.0.as_str(), n2.0.as_str());
         let f_rel = bstd::path::Path::new("tmp.c").required("tmp.c");
         d1.publish(&col_cx, &f_rel, bstd::fs::Content::bytes(b"int x;"), bstd::fs::Durable::No).required("write tmp.c");
@@ -3676,7 +3677,7 @@ mod tests {
         };
         let key = c_tasks_probe::ProbeKey(ContentId::of("test", b"k"));
         let subj = {
-            blaze_build_script::facts::cc_probe_subject(&ContentId::of("test", b"a"), &[1u8; 32], &[0u8; 32], &key)
+            blaze_build_script::facts::cc_probe_subject(&ContentId::of("test", b"a"), &[1u8; 32], &[0u8; 32], &key, alloc)
         };
         let err = crate::fact_pins::fact_now_with_probes(subj.as_str(), None, Some(&probes), alloc)
             .expect_err("identity failure must propagate as Err, never downgrade to Answer(None)");

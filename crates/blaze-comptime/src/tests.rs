@@ -495,7 +495,7 @@ fn run(case: &Case, plant: impl Planted<HostPlant>, t0: u64) -> Result<Log, Brok
     // Check teardown after both successful transfer to Done and aborted runs.
     let counting = blaze_own::testing::Counting::new(heap());
     let erased = blaze_own::Erased::new(&counting);
-    let log = { let alloc = erased.handle(); run_protocol(case, plant, t0) };
+    let log = { let alloc = erased.handle(); run_protocol(case, plant, t0, alloc) };
     counting.assert_empty();
     log
 }
@@ -874,7 +874,7 @@ fn every_call_and_answer_round_trips_the_wire() {
     ];
     for answer in answers {
         out.clear();
-        { let alloc = heap(); write_answer(&answer, &mut out, limits).unwrap(); }
+        { let alloc = heap(); write_answer(&answer, &mut out, limits, alloc).unwrap(); }
         let (body, _) = split_frame(&out, limits).unwrap().unwrap();
         assert_eq!(read_answer(body, limits), Ok(answer));
     }
@@ -928,7 +928,7 @@ fn guest_fits_accepts_too_large_on_bulk_calls_and_wire_caps_random() {
     let big = crate::WireLimits::SHIPPED;
     let small_rand = crate::WireLimits { most_random: 4, ..big };
     let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap()));
-    { let alloc = heap(); write_answer(&Answer::Random { bytes: b"12345" }, &mut out, big).unwrap(); }
+    { let alloc = heap(); write_answer(&Answer::Random { bytes: b"12345" }, &mut out, big, alloc).unwrap(); }
     let (body, _) = split_frame(&out, big).unwrap().unwrap();
     assert!(matches!(read_answer(body, small_rand), Err(crate::WireError::Cbor(_))));
     assert_eq!(read_answer(body, big), Ok(Answer::Random { bytes: b"12345" }));

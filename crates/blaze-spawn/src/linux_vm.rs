@@ -147,7 +147,7 @@ impl<'a> ResidentPages<'a> {
 impl Clone for ResidentPages<'_> {
     fn clone(&self) -> Self {
         let alloc = self.0.1;
-        let pages = { self.0.0.clone_in() };
+        let pages = { self.0.0.clone_in(alloc) };
         Self(guard(pages, alloc))
     }
 }
@@ -755,7 +755,7 @@ impl<'a> CowVfs<'a> {
         for (path, ro) in dirs {
             base_map.insert(
                 GuardedString::from_str_in(path, alloc),
-                { VfsEntry::dir(next_inode, 0o755, 0, ro) },
+                { VfsEntry::dir(next_inode, 0o755, 0, ro, alloc) },
             );
             next_inode += 1;
         }
@@ -769,7 +769,7 @@ impl<'a> CowVfs<'a> {
 
     /// Seeds a file, directory, or symlink into the immutable base layer before execution.
     pub fn seed_base_file(&mut self, path: &str, bytes: &[u8], mode: u32, readonly: bool) {
-        let norm = { let alloc = self.alloc; normalize_abs_path("", path) };
+        let norm = { let alloc = self.alloc; normalize_abs_path("", path, alloc) };
         self.ensure_base_parents(norm.as_str(), readonly);
         let ino = self.alloc_inode();
         let map = ARc::make_mut(&mut self.base);
@@ -782,7 +782,7 @@ impl<'a> CowVfs<'a> {
     }
 
     pub fn seed_base_dir(&mut self, path: &str, readonly: bool) {
-        let norm = { let alloc = self.alloc; normalize_abs_path("", path) };
+        let norm = { let alloc = self.alloc; normalize_abs_path("", path, alloc) };
         self.ensure_base_parents(norm.as_str(), readonly);
         if self.base.contains_key(norm.as_str()) {
             return;
@@ -791,12 +791,12 @@ impl<'a> CowVfs<'a> {
         let map = ARc::make_mut(&mut self.base);
         map.insert(
             norm,
-            { let alloc = self.alloc; VfsEntry::dir(ino, 0o755, 0, readonly) },
+            { let alloc = self.alloc; VfsEntry::dir(ino, 0o755, 0, readonly, alloc) },
         );
     }
 
     pub fn seed_base_symlink(&mut self, path: &str, target: &str) {
-        let norm = { let alloc = self.alloc; normalize_abs_path("", path) };
+        let norm = { let alloc = self.alloc; normalize_abs_path("", path, alloc) };
         self.ensure_base_parents(norm.as_str(), false);
         let ino = self.alloc_inode();
         let map = ARc::make_mut(&mut self.base);
@@ -815,7 +815,7 @@ impl<'a> CowVfs<'a> {
                 let map = ARc::make_mut(&mut self.base);
                 map.insert(
                     GuardedString::from_str_in(parent, self.alloc),
-                    { let alloc = self.alloc; VfsEntry::dir(ino, 0o755, 0, readonly) },
+                    { let alloc = self.alloc; VfsEntry::dir(ino, 0o755, 0, readonly, alloc) },
                 );
             }
             if prefix.is_empty() {
@@ -1059,7 +1059,7 @@ impl<'a> CowVfs<'a> {
         let ino = self.alloc_inode();
         self.overlay.insert(
             GuardedString::from_str_in(canonical, self.alloc),
-            OverlaySlot::Present({ let alloc = self.alloc; VfsEntry::dir(ino, mode & 0o7777, mtime_ns, false) }),
+            OverlaySlot::Present({ let alloc = self.alloc; VfsEntry::dir(ino, mode & 0o7777, mtime_ns, false, alloc) }),
         );
         Ok(ino)
     }

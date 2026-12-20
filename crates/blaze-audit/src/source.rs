@@ -206,8 +206,8 @@ pub fn check(
     trees: &mut dyn Trees,
     alloc: Alloc<'_>,
 ) -> (Vec<PinRefused>, Vec<Pinned>) {
-    let packages = LinearGuard::new(ordered_packages(lock), |v: Vec<_>| v.drop_with(alloc));
-    check_packages(&packages, outside, pins, settings, trees)
+    let packages = LinearGuard::new(ordered_packages(lock, alloc), |v: Vec<_>| v.drop_with(alloc));
+    check_packages(&packages, outside, pins, settings, trees, alloc)
 }
 
 pub(crate) fn check_packages(

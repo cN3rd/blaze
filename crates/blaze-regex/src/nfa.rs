@@ -802,16 +802,16 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
     let mut results = LinearGuard::new(Vec::<StateId>::new(), move |v| v.drop_with_fn(&storage, drop));
     let invalid = RegexError::new(0, RegexErrorKind::InvalidQuantifier);
     let mut plan = LinearGuard::new(Vec::<NodePlan>::new(), move |v| v.drop_with_fn(&storage, drop));
-    plan_nodes(ast, &mut plan, plant)?;
+    plan_nodes(ast, &mut plan, plant, alloc)?;
     let root = index_of(ast.root.0, invalid)?;
     let size = plan.get(root).ok_or(invalid)?.states.checked_add(3);
     if size.map_or(true, |n| n > limits.most_states || u32::try_from(n).is_err()) {
         return Err(RegexError::new(0, RegexErrorKind::TooManyStates { limit: limits.most_states }));
     }
 
-    let match_state = push_state(&mut states, Inst::Match, limits.most_states)?;
+    let match_state = push_state(&mut states, Inst::Match, limits.most_states, alloc)?;
     let save_end =
-        push_state(&mut states, Inst::Save { slot: 1, next: match_state }, limits.most_states)?;
+        push_state(&mut states, Inst::Save { slot: 1, next: match_state }, limits.most_states, alloc)?;
 
     frames
         .try_push(CompileFrame::Emit { node: ast.root, next: save_end })
@@ -830,6 +830,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             &mut states,
                             Inst::Char { ch, case_insensitive, next },
                             limits.most_states,
+                            alloc,
                         )?;
                         results.try_push(s).map_err(|r| RegexError::alloc(r.why))?;
                     }
@@ -838,6 +839,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             &mut states,
                             Inst::AnyChar { dot_all, next },
                             limits.most_states,
+                            alloc,
                         )?;
                         results.try_push(s).map_err(|r| RegexError::alloc(r.why))?;
                     }
@@ -846,6 +848,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             &mut states,
                             Inst::Class { range_start, range_len, negated, next },
                             limits.most_states,
+                            alloc,
                         )?;
                         results.try_push(s).map_err(|r| RegexError::alloc(r.why))?;
                     }
@@ -854,6 +857,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             &mut states,
                             Inst::Anchor { kind, next },
                             limits.most_states,
+                            alloc,
                         )?;
                         results.try_push(s).map_err(|r| RegexError::alloc(r.why))?;
                     }
@@ -874,6 +878,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                             &mut states,
                             Inst::Save { slot: slot_end, next },
                             limits.most_states,
+                            alloc,
                         )?;
                         frames
                             .try_push(CompileFrame::CaptureStart { slot_start })
@@ -931,6 +936,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                                     &mut states,
                                     Inst::Split { primary: next, secondary: next },
                                     limits.most_states,
+                                    alloc,
                                 )?;
                                 let (remaining_min, return_split) = if min == 0 {
                                     (0, true)
@@ -992,6 +998,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                     &mut states,
                     Inst::Save { slot: slot_start, next: inner_entry },
                     limits.most_states,
+                    alloc,
                 )?;
                 results.try_push(s_start).map_err(|r| RegexError::alloc(r.why))?;
             }
@@ -1016,6 +1023,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                         &mut states,
                         Inst::Split { primary: head, secondary: tail },
                         limits.most_states,
+                        alloc,
                     )?;
                 }
                 results.try_push(tail).map_err(|r| RegexError::alloc(r.why))?;
@@ -1034,6 +1042,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                     &mut states,
                     Inst::Split { primary, secondary },
                     limits.most_states,
+                    alloc,
                 )?;
                 if remaining_opt > 0 {
                     frames
@@ -1110,7 +1119,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
                     )
                     && plan.get(index_of(inner.0, invalid)?).ok_or(invalid)?.nullable
                 {
-                    push_state(&mut states, Inst::Split { primary, secondary }, limits.most_states)?
+                    push_state(&mut states, Inst::Split { primary, secondary }, limits.most_states, alloc)?
                 } else {
                     split
                 };
@@ -1133,7 +1142,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
 
     let root_entry = results.pop().ok_or(invalid)?;
     let start =
-        push_state(&mut states, Inst::Save { slot: 0, next: root_entry }, limits.most_states)?;
+        push_state(&mut states, Inst::Save { slot: 0, next: root_entry }, limits.most_states, alloc)?;
 
     drop(plan);
     drop(results);

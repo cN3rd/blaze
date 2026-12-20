@@ -269,7 +269,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
             Self::Struct(s) => {
                 *dst = Self::Struct(Self::clone_schema(s));
                 if let Self::Struct(target) = dst {
-                    queue_fields(s.fields.as_slice(), target.fields.as_mut_slice(), slots);
+                    queue_fields(s.fields.as_slice(), target.fields.as_mut_slice(), slots, alloc);
                 }
             }
             Self::Enum(e) => {
@@ -291,7 +291,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
                 });
                 if let Self::Enum(target) = dst {
                     for (x, y) in e.variants.as_slice().iter().zip(target.variants.as_mut_slice()) {
-                        queue_fields(x.fields.as_slice(), y.fields.as_mut_slice(), slots);
+                        queue_fields(x.fields.as_slice(), y.fields.as_mut_slice(), slots, alloc);
                     }
                 }
             }
@@ -307,7 +307,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
                 *dst = Self::EcsWorld { components: ComponentSchemas { entries, alloc: owner } };
                 if let Self::EcsWorld { components: target } = dst {
                     for (x, y) in components.as_slice().iter().zip(target.entries.as_mut_slice()) {
-                        queue_fields(x.fields.as_slice(), y.fields.as_mut_slice(), slots);
+                        queue_fields(x.fields.as_slice(), y.fields.as_mut_slice(), slots, alloc);
                     }
                 }
             }
@@ -341,7 +341,7 @@ impl<A: Allocator + Clone> Clone for TypeDesc<A> {
             let mut slots = scratch(storage);
             slots.push((self, &mut out));
             while let Some((src, dst)) = slots.pop() {
-                src.clone_level(dst, &mut slots);
+                src.clone_level(dst, &mut slots, alloc);
             }
         }
         out
@@ -381,7 +381,7 @@ fn compare_schema<'a, A: Allocator>(
     alloc: Alloc<'_>,
 ) -> bool {
     a.name.as_str() == b.name.as_str() && a.version == b.version && a.hash == b.hash
-        && compare_fields(a.fields.as_slice(), b.fields.as_slice(), depth, pairs)
+        && compare_fields(a.fields.as_slice(), b.fields.as_slice(), depth, pairs, alloc)
 }
 
 impl<A: Allocator> TypeDesc<A> {
@@ -412,14 +412,14 @@ impl<A: Allocator> TypeDesc<A> {
                         pairs.push((a, b, next));
                         ka == kb
                     }
-                    (Self::Struct(a), Self::Struct(b)) => compare_schema(a, b, next, &mut pairs),
+                    (Self::Struct(a), Self::Struct(b)) => compare_schema(a, b, next, &mut pairs, alloc),
                     (Self::Enum(a), Self::Enum(b)) => {
                         if a.name.as_str() != b.name.as_str() || a.variants.len() != b.variants.len() {
                             return false;
                         }
                         for (x, y) in a.variants.as_slice().iter().zip(b.variants.as_slice()) {
                             if x.name.as_str() != y.name.as_str() || x.discriminant != y.discriminant
-                                || !compare_fields(x.fields.as_slice(), y.fields.as_slice(), next, &mut pairs)
+                                || !compare_fields(x.fields.as_slice(), y.fields.as_slice(), next, &mut pairs, alloc)
                             {
                                 return false;
                             }
@@ -432,7 +432,7 @@ impl<A: Allocator> TypeDesc<A> {
                             return false;
                         }
                         for (x, y) in a.iter().zip(b) {
-                            if !compare_schema(x, y, next, &mut pairs) {
+                            if !compare_schema(x, y, next, &mut pairs, alloc) {
                                 return false;
                             }
                         }
@@ -640,7 +640,7 @@ impl<A: Allocator + Clone> Clone for EnumVariantDesc<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
-        let fields = { let alloc = erased.handle(); self.fields.clone_in() };
+        let fields = { let alloc = erased.handle(); self.fields.clone_in(alloc) };
         self.clone_with_fields(fields, owner)
     }
 }
@@ -715,7 +715,7 @@ impl<A: Allocator + Clone> Clone for EnumDesc<A> {
         let storage = erased.handle();
         let name = { let alloc = storage; CapString::from_str(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
-        let variants = { let alloc = storage; self.variants.clone_in() };
+        let variants = { let alloc = storage; self.variants.clone_in(alloc) };
         Self { name: LinearGuard::dismiss(name), variants, alloc: owner }
     }
 }
@@ -773,7 +773,7 @@ impl<A: Allocator + Clone> Clone for SchemaDesc<A> {
         let storage = erased.handle();
         let name = { let alloc = storage; CapString::from_str(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
-        let fields = { let alloc = storage; self.fields.clone_in() };
+        let fields = { let alloc = storage; self.fields.clone_in(alloc) };
         Self { name: LinearGuard::dismiss(name), version: self.version, hash: self.hash, fields, alloc: owner }
     }
 }

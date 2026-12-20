@@ -257,7 +257,8 @@ fn message(
                 whole |=
                     crate::nested::digest_body_blocks(source, &mut |bytes| {
                         sink.part(bytes);
-                    });
+                    },
+                    alloc);
             }
         }
         ItemDetail::Struct => {

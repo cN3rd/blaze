@@ -108,7 +108,7 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
     }
     disjoint(extents.as_mut_slice(), "overlapping Mach-O sections")?;
     if let Some(command) = symbol_command {
-        symtab(file, command, image, &mut budget)?;
+        symtab(file, command, image, &mut budget, alloc)?;
     }
     sort_symbols_by(&mut image.symbols, |a, b| {
         (a.name.as_str(), a.kind, a.addr).cmp(&(b.name.as_str(), b.kind, b.addr))
@@ -116,12 +116,12 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
     let symtab_len = image.symbols.len();
     let base = text.map_or(0, |seg| seg.vaddr);
     if let Some(trie) = exports.filter(|trie| !trie.is_empty()) {
-        export_trie(trie, base, symtab_len, image, &mut budget)?;
+        export_trie(trie, base, symtab_len, image, &mut budget, alloc)?;
     }
     if let Some(blob) = fixups.filter(|blob| !blob.is_empty()) {
         chained_fixups(file, blob, &segments, symtab_len, image, &mut budget)?;
     }
-    size_symbols(image)?;
+    size_symbols(image, alloc)?;
     if let Some(command) = signature {
         let result = verify_signature(file, command, text, segments.iter().find(|seg| seg.linkedit), signed_end);
         image.integrity.code_signature_valid = result == Some(None);
@@ -377,7 +377,7 @@ fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImag
     }
     sections.as_mut_slice().sort_unstable();
     let mut active = LinearGuard::new(Vec::from_elem(false, trie.len()), move |v| v.drop_with(alloc));
-    stack.push(export_node(trie, 0, base, &[], symtab_len, image, &sections, names)?);
+    stack.push(export_node(trie, 0, base, &[], symtab_len, image, &sections, names, alloc)?);
     *active.first_mut().ok_or(DiffError::Malformed("Mach-O export trie root"))? = true;
     // An export is a path. Limit node visits even if malformed data branches back into shared nodes.
     let mut budget = trie.len();
@@ -410,7 +410,7 @@ fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImag
             return Err(DiffError::Malformed("Mach-O export trie cycle"));
         }
         *visiting = true;
-        stack.push(export_node(trie, index, base, &name, symtab_len, image, &sections, names)?);
+        stack.push(export_node(trie, index, base, &name, symtab_len, image, &sections, names, alloc)?);
     }
     Ok(())
 }
@@ -506,7 +506,7 @@ fn chained_fixups(
             }
             let page_start = usize_to_u64(page) * page_size;
             if start & 0x8000 == 0 {
-                walk_chain(file, segment, &imports, page_start, page_size, start, kind, &mut occupied, image, budget)?;
+                walk_chain(file, segment, &imports, page_start, page_size, start, kind, &mut occupied, image, budget, alloc)?;
             } else {
                 let mut index = u64::from(start & 0x7fff);
                 if index < pages {
@@ -515,7 +515,7 @@ fn chained_fixups(
                 loop {
                     let row = range(starts_table, index * 2, 2, "Mach-O chained overflow starts")?;
                     let entry = rd_u16(row, 0).ok_or(DiffError::Malformed("Mach-O overflow start"))?;
-                    walk_chain(file, segment, &imports, page_start, page_size, entry & 0x7fff, kind, &mut occupied, image, budget)?;
+                    walk_chain(file, segment, &imports, page_start, page_size, entry & 0x7fff, kind, &mut occupied, image, budget, alloc)?;
                     if entry & 0x8000 != 0 {
                         break;
                     }

@@ -559,7 +559,8 @@ pub(crate) fn outline<C: Compress, F: Feed>(
         let out = &mut scratch.out;
         { let alloc = out.errors.alloc();
             push_error(&mut out.errors, &mut out.messages, Range::new(0, 0), ErrorOrigin::Lexer,
-                "source exceeds the u32 byte range");
+                "source exceeds the u32 byte range",
+                alloc);
         }
     }
 }
@@ -634,7 +635,7 @@ fn finish<C: Compress, F: Feed>(
             let at = lexed.text_range(token);
             let range = Range::new(narrow(at.start), narrow(at.end));
             { let alloc = out.errors.alloc();
-                push_error(&mut out.errors, &mut out.messages, range, ErrorOrigin::Lexer, message);
+                push_error(&mut out.errors, &mut out.messages, range, ErrorOrigin::Lexer, message, alloc);
             }
         }
     }
@@ -662,7 +663,8 @@ pub(crate) fn project<'s, 'a, C: Compress, F: Feed>(
             let out = &mut scratch.out;
             { let alloc = out.errors.alloc();
                 push_error(&mut out.errors, &mut out.messages, Range::new(0, 0), ErrorOrigin::Parser,
-                    "invalid source bytes, token words or token ranges in ZIR");
+                    "invalid source bytes, token words or token ranges in ZIR",
+                    alloc);
             }
             return (Output::default(), out);
         }
@@ -716,7 +718,8 @@ fn sink_rows<'a, R>(
         };
         { let alloc = rows.out.errors.alloc();
             push_error(&mut rows.out.errors, &mut rows.out.messages, Range::new(0, 0),
-                ErrorOrigin::Parser, reason);
+                ErrorOrigin::Parser, reason,
+                alloc);
         }
         return result;
     }
@@ -1482,7 +1485,7 @@ impl Sink for Rows<'_, '_, '_> {
         let at = self.offset_before(at);
         let range = Range::new(at, at);
         { let alloc = self.out.errors.alloc();
-            push_error(&mut self.out.errors, &mut self.out.messages, range, ErrorOrigin::Parser, &message);
+            push_error(&mut self.out.errors, &mut self.out.messages, range, ErrorOrigin::Parser, &message, alloc);
         }
     }
 

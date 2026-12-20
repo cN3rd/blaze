@@ -1667,7 +1667,7 @@ fn edge_at<'l, R>(
     let target = flags.target_triple()?;
     let target_given = flags.target.is_some();
     let darwin_sysroot_env = var("BLAZE_SYSROOT_AARCH64_APPLE_DARWIN")?;
-    let target_sysroot_var = { let alloc = heap.alloc(); blaze_build_script::toolchain::pinned_sysroot_env_var(target.as_str()) };
+    let target_sysroot_var = { let alloc = heap.alloc(); blaze_build_script::toolchain::pinned_sysroot_env_var(target.as_str(), alloc) };
     let target_sysroot_env = var(target_sysroot_var.as_str())?;
     // Keep an explicitly set empty flag variable distinct too. The graph only hashes the cfgs
     // the flags changed, while their presence alone disables declarative build scripts.
@@ -10997,7 +10997,7 @@ fn entry_tasks<'f>(
             };
             let cut = crate::engine_plan_cfg::part_cut(cuts.as_ref(), part);
             // This file has an eager rank. Like plan_views, emit no row when all views cut it.
-            { let alloc = heap.alloc(); reach_ref.views_into(one.name, cut, &mut views); }
+            { let alloc = heap.alloc(); reach_ref.views_into(one.name, cut, &mut views, alloc); }
             for at in 0..views.len() {
                 let view = <blaze_drive::view::Production as blaze_drive::view::ViewPlan>::view_of(&views, at);
                 names.push(blaze_drive::view::at_view(part.name, view));
@@ -14639,7 +14639,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
                     let wave_closed = { let alloc = g;
                         let mut roots = Scratch::new();
                         if let Some(reach) = bodies.reach() {
-                            reach.roots_reaching(wave_sig_files.as_slice(), &mut roots);
+                            reach.roots_reaching(wave_sig_files.as_slice(), &mut roots, alloc);
                         }
                         roots
                     };
@@ -15960,6 +15960,7 @@ fn write_causal_provenance(
                 world,
                 bodies,
                 heads,
+                alloc,
             );
             labels.push(label);
             crate_names.push(krate);
@@ -15979,6 +15980,7 @@ fn write_causal_provenance(
                         world,
                         bodies,
                         heads,
+                        alloc,
                     );
                     definer_labels.push(def_label);
                     cell_kinds.push(crate::engine_scope_reads::CellKind::of(&read).words());
@@ -18341,7 +18343,7 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
         // Keep the cold grouping canonical. The lexer cuts only after a
         // complete top-level brace or semicolon with compatible lookahead.
         // Preserve the lookahead token at a noninitial leaf.
-        let cuts = { let alloc = erased.handle(); blaze_zir::split_top_level(new_changed_text) };
+        let cuts = { let alloc = erased.handle(); blaze_zir::split_top_level(new_changed_text, alloc) };
         if !top_trivia_equal
             || old_changed_text.as_bytes().last() != new_changed_text.as_bytes().last()
             || cuts.len() > REGION_PARTS
@@ -18526,7 +18528,7 @@ fn tail() {}";
     );
     let whole = parse(before);
     assert!(whole.errors().is_empty());
-    let ranges = { let alloc = erased.handle(); blaze_zir::split_top_level(before) };
+    let ranges = { let alloc = erased.handle(); blaze_zir::split_top_level(before, alloc) };
     let tree = outline_regions(edition.byte(), 0, before, &ranges, &whole, &scratch, alloc).expect("cold tree");
     assert_eq!(tree.pages.len(), 3);
     let record = |text: &str| {
@@ -18645,6 +18647,7 @@ fn outline_source_regions<'h>(
     let (whole, ranges) = { let alloc = erased.handle();
         blaze_zir::file_items::outline_parallel_with_ranges(
             text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), chunks, &par,
+            alloc,
         )
     };
     if let Some(&what) = par.refusal.get() {

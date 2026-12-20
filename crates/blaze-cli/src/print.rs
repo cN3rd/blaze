@@ -953,7 +953,7 @@ fn finding_about<'f>(cx: &Cx, l: &Listed<'f>, text: &[u8], file: Option<&str>, s
         }
         h.finish()
     }, || { let alloc = erased.handle();
-        drawing(shown, severity, l.area, l.rule, message, path, text, Some(l.item), (l.start, l.end), None, fix, l.id.as_str())
+        drawing(shown, severity, l.area, l.rule, message, path, text, Some(l.item), (l.start, l.end), None, fix, l.id.as_str(), alloc)
     })?;
     shown.counts.add(severity, fix.is_some());
     // `draw` counted it as an error: a task that failed on its own is a failure instead.
@@ -1020,7 +1020,7 @@ fn drawing<'a>(
     let (name, message) = match crate::lints::rule_of(rule) {
         Some(lint) => (lint.name(), message),
         None => {
-            let name = words::say(area, rule, &args[..count], &mut headline.0, &mut label.0).map_err(|error| match error {
+            let name = words::say(area, rule, &args[..count], &mut headline.0, &mut label.0, alloc).map_err(|error| match error {
                 WordsError::NoWording { .. } => CliError::Text { what: "a finding's rule has no words in blaze_report::frame::words::WORDINGS" },
                 WordsError::Arguments { .. } => CliError::Text { what: "a finding's arguments do not match its rule's words" },
             })?;
@@ -1030,7 +1030,7 @@ fn drawing<'a>(
     // Why the fix is the fix: a help's words (blaze-report `HELPS`).
     let mut reason = guard(String::new(), alloc);
     if let Some((_, change)) = fix {
-        words::help_words(&mut reason.0, change.reason, change.args()).map_err(|_| CliError::Text { what: "a fix's arguments do not match its help's words" })?;
+        words::help_words(&mut reason.0, change.reason, change.args(), alloc).map_err(|_| CliError::Text { what: "a fix's arguments do not match its help's words" })?;
     }
     if shown.view != View::Person {
         let plain = Plain { id, severity, code: name, path, text: Some(text), start, end, message, fix: fix.map(|(edit, _)| (edit, reason.as_str())) };
@@ -1064,7 +1064,7 @@ fn drawing<'a>(
         .map_err(|_| CliError::Text { what: "a finding's range is outside its file" })?;
     // The reason under the frame, for a fix (the frame's preview shows the edit).
     if fix.is_some() {
-        blaze_report::frame::help(&mut drawn.0, reason.as_str(), text, None, shown.caps).map_err(|_| CliError::Text { what: "a fix's range is outside its file" })?;
+        blaze_report::frame::help(&mut drawn.0, reason.as_str(), text, None, shown.caps, alloc).map_err(|_| CliError::Text { what: "a fix's range is outside its file" })?;
     }
     Ok(drawn)
 }
@@ -1097,7 +1097,7 @@ pub(crate) fn note_from<W: AsRef<str>>(
         let mut line = guard(String::new(), erased.handle());
         { let alloc = erased.handle();
             match shown.view {
-                View::Json => plain::json_note(&mut line.0, words.as_ref()),
+                View::Json => plain::json_note(&mut line.0, words.as_ref(), alloc),
                 View::Person | View::Agent => blaze_report::frame::note(&mut line.0, words.as_ref(), shown.caps),
             }
         }
@@ -1145,7 +1145,7 @@ pub fn refused(cx: &Cx, words: &str, shown: &Shown<'_>, frame: &Frame, out: &Out
     let mut line = guard(String::new(), erased.handle());
     { let alloc = erased.handle();
         match shown.view {
-            View::Json => plain::json_refused(&mut line.0, words),
+            View::Json => plain::json_refused(&mut line.0, words, alloc),
             View::Person | View::Agent => {
                 line.0.push_str("refused: ");
                 line.0.push_str(words);
@@ -1205,8 +1205,8 @@ pub fn closing(
             // The plain views' end: no time, so the same tree gives the same bytes.
             let closing = PlainClosing { counts: shown.counts, fixes: ids, coverage, command: "blaze check" };
             match shown.view {
-                View::Json => plain::json_closing(&mut line.0, &closing),
-                View::Agent | View::Person => plain::agent_closing(&mut line.0, &closing),
+                View::Json => plain::json_closing(&mut line.0, &closing, alloc),
+                View::Agent | View::Person => plain::agent_closing(&mut line.0, &closing, alloc),
             }
             out.write_all(cx, line.as_bytes())?;
             return Ok(());

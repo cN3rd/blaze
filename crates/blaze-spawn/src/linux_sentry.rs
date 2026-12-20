@@ -546,7 +546,7 @@ impl<'a> LinuxSentry<'a> {
         }
         let (random, next_counter) = self.next_random_16().map_err(LinuxSentryError::VfsError)?;
         let probe = { let alloc = self.alloc;
-            crate::elf64::load_elf64(elf_bytes, crate::elf64::DEFAULT_PIE_BASE, LINUX_PAGE_SIZE)
+            crate::elf64::load_elf64(elf_bytes, crate::elf64::DEFAULT_PIE_BASE, LINUX_PAGE_SIZE, alloc)
         }
         .map_err(LinuxSentryError::Elf)?;
 
@@ -582,6 +582,7 @@ impl<'a> LinuxSentry<'a> {
                 random,
                 u64::from(GUEST_UID),
                 u64::from(GUEST_GID),
+                alloc,
             )
         }
         .map_err(LinuxSentryError::Elf)?;
@@ -804,7 +805,7 @@ impl<'a> LinuxSentry<'a> {
         match *input {
             TrapInput::El1Exception { regs, esr_el1, far_el1 } => {
                 match decode_esr_el1(esr_el1, far_el1) {
-                    GuestTrapCause::Syscall { .. } => { let alloc = self.alloc; self.handle_syscall(&regs) },
+                    GuestTrapCause::Syscall { .. } => { let alloc = self.alloc; self.handle_syscall(&regs, alloc) },
                     GuestTrapCause::DataAbort { far, is_write, .. } => {
                         self.handle_abort(&regs, far, is_write, false)
                     }
@@ -886,7 +887,7 @@ impl<'a> LinuxSentry<'a> {
                 self.handle_abort(&regs, far, is_write, false)
             }
             TrapInput::InstructionAbort { regs, far } => self.handle_abort(&regs, far, false, true),
-            TrapInput::Syscall { regs } => { let alloc = self.alloc; self.handle_syscall(&regs) },
+            TrapInput::Syscall { regs } => { let alloc = self.alloc; self.handle_syscall(&regs, alloc) },
         }
     }
 
@@ -1156,7 +1157,7 @@ impl<'a> LinuxSentry<'a> {
         thread.regs = *regs;
         self.syscall_count = self.syscall_count.saturating_add(1);
         self.advance_timers();
-        self.dispatch_syscall(tid, pid, regs)
+        self.dispatch_syscall(tid, pid, regs, alloc)
     }
 
     fn dispatch_syscall(&mut self, tid: u32, pid: u32, regs: &Aarch64Regs, alloc: Alloc<'a>) -> SentryEffect<'a> {
@@ -1171,7 +1172,7 @@ impl<'a> LinuxSentry<'a> {
         match syscall {
             // --- VFS & File I/O ---
             Aarch64Syscall::Openat => {
-                let r = self.sys_openat(pid, low_i32(a0), a1, low_u32(a2), low_u32(a3));
+                let r = self.sys_openat(pid, low_i32(a0), a1, low_u32(a2), low_u32(a3), alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Openat2 => {
@@ -1195,7 +1196,7 @@ impl<'a> LinuxSentry<'a> {
                     Ok(_) => return self.resume_with_x0(tid, neg_errno(crate::linux_abi::EOPNOTSUPP)),
                     Err(e) => return self.resume_with_x0(tid, neg_errno(e)),
                 }
-                let r = self.sys_openat(pid, low_i32(a0), a1, flags, mode);
+                let r = self.sys_openat(pid, low_i32(a0), a1, flags, mode, alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Close => {
@@ -1203,47 +1204,47 @@ impl<'a> LinuxSentry<'a> {
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::CloseRange => {
-                let r = self.sys_close_range(pid, low_u32(a0), low_u32(a1), low_u32(a2));
+                let r = self.sys_close_range(pid, low_u32(a0), low_u32(a1), low_u32(a2), alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Read => {
                 let fd = low_i32(a0);
                 if self.net_policy == NetPolicy::EmitEffects && self.lookup_socket_id(pid, fd).is_some() {
-                    return self.sys_recvfrom(tid, pid, fd, a1, a2, 0, 0, 0);
+                    return self.sys_recvfrom(tid, pid, fd, a1, a2, 0, 0, 0, alloc);
                 }
-                let r = self.sys_read(pid, fd, a1, a2, None, None);
+                let r = self.sys_read(pid, fd, a1, a2, None, None, alloc);
                 self.finish_socket_io(tid, pid, fd, 0, false, r)
             }
             Aarch64Syscall::Pread64 => {
-                let r = self.sys_read(pid, low_i32(a0), a1, a2, Some(u64_to_i64(a3)), None);
+                let r = self.sys_read(pid, low_i32(a0), a1, a2, Some(u64_to_i64(a3)), None, alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Write => {
                 let fd = low_i32(a0);
                 if self.net_policy == NetPolicy::EmitEffects && self.lookup_socket_id(pid, fd).is_some() {
-                    return self.sys_sendto(tid, pid, fd, a1, a2, 0, 0, 0);
+                    return self.sys_sendto(tid, pid, fd, a1, a2, 0, 0, 0, alloc);
                 }
-                let r = self.sys_write(pid, fd, a1, a2, None);
+                let r = self.sys_write(pid, fd, a1, a2, None, alloc);
                 self.finish_socket_io(tid, pid, fd, 0, true, r)
             }
             Aarch64Syscall::Pwrite64 => {
-                let r = self.sys_write(pid, low_i32(a0), a1, a2, Some(u64_to_i64(a3)));
+                let r = self.sys_write(pid, low_i32(a0), a1, a2, Some(u64_to_i64(a3)), alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Readv => {
-                let r = self.sys_readv(pid, low_i32(a0), a1, a2, None, false);
+                let r = self.sys_readv(pid, low_i32(a0), a1, a2, None, false, alloc);
                 self.finish_socket_io(tid, pid, low_i32(a0), 0, false, r)
             }
             Aarch64Syscall::Preadv => {
-                let r = self.sys_readv(pid, low_i32(a0), a1, a2, Some(u64_to_i64(a3)), false);
+                let r = self.sys_readv(pid, low_i32(a0), a1, a2, Some(u64_to_i64(a3)), false, alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Writev => {
-                let r = self.sys_writev(pid, low_i32(a0), a1, a2, None);
+                let r = self.sys_writev(pid, low_i32(a0), a1, a2, None, alloc);
                 self.finish_socket_io(tid, pid, low_i32(a0), 0, true, r)
             }
             Aarch64Syscall::Pwritev => {
-                let r = self.sys_writev(pid, low_i32(a0), a1, a2, Some(u64_to_i64(a3)));
+                let r = self.sys_writev(pid, low_i32(a0), a1, a2, Some(u64_to_i64(a3)), alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Lseek => {
@@ -1274,7 +1275,7 @@ impl<'a> LinuxSentry<'a> {
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Getdents64 => {
-                let r = self.sys_getdents64(pid, low_i32(a0), a1, a2);
+                let r = self.sys_getdents64(pid, low_i32(a0), a1, a2, alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Mkdirat => {
@@ -1301,11 +1302,11 @@ impl<'a> LinuxSentry<'a> {
             // The path-keyed overlay cannot represent shared inode identity.
             Aarch64Syscall::Linkat => self.resume_with_x0(tid, neg_errno(crate::linux_abi::EOPNOTSUPP)),
             Aarch64Syscall::Readlinkat => {
-                let r = self.sys_readlinkat(pid, low_i32(a0), a1, a2, a3);
+                let r = self.sys_readlinkat(pid, low_i32(a0), a1, a2, a3, alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Getcwd => {
-                let r = self.sys_getcwd(pid, a0, a1);
+                let r = self.sys_getcwd(pid, a0, a1, alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Chdir => {
@@ -1388,7 +1389,7 @@ impl<'a> LinuxSentry<'a> {
                 if a2 != 0 {
                     return self.resume_with_x0(tid, neg_errno(crate::linux_abi::EOPNOTSUPP));
                 }
-                let r = self.sys_copy_fd_range(pid, low_i32(a0), low_i32(a1), a3);
+                let r = self.sys_copy_fd_range(pid, low_i32(a0), low_i32(a1), a3, alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::CopyFileRange => {
@@ -1398,11 +1399,11 @@ impl<'a> LinuxSentry<'a> {
                 if a1 != 0 || a3 != 0 {
                     return self.resume_with_x0(tid, neg_errno(crate::linux_abi::EOPNOTSUPP));
                 }
-                let r = self.sys_copy_fd_range(pid, low_i32(a2), low_i32(a0), a4);
+                let r = self.sys_copy_fd_range(pid, low_i32(a2), low_i32(a0), a4, alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::MemfdCreate => {
-                let r = self.sys_memfd_create(pid, a0, low_u32(a1));
+                let r = self.sys_memfd_create(pid, a0, low_u32(a1), alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Mknodat | Aarch64Syscall::InotifyInit1 | Aarch64Syscall::Rseq => {
@@ -1454,9 +1455,9 @@ impl<'a> LinuxSentry<'a> {
 
             // --- Processes, Threads & Futex Scheduler ---
             Aarch64Syscall::Clone => self.sys_clone(tid, pid, a0, a1, a2, a3, a4),
-            Aarch64Syscall::Clone3 => self.sys_clone3(tid, pid, a0, a1),
-            Aarch64Syscall::Execve => self.sys_execve(tid, pid, crate::linux_abi::AT_FDCWD, a0, a1, a2),
-            Aarch64Syscall::Execveat => self.sys_execve(tid, pid, low_i32(a0), a1, a2, a3),
+            Aarch64Syscall::Clone3 => self.sys_clone3(tid, pid, a0, a1, alloc),
+            Aarch64Syscall::Execve => self.sys_execve(tid, pid, crate::linux_abi::AT_FDCWD, a0, a1, a2, alloc),
+            Aarch64Syscall::Execveat => self.sys_execve(tid, pid, low_i32(a0), a1, a2, a3, alloc),
             Aarch64Syscall::Wait4 if a3 != 0 => self.resume_with_x0(tid, neg_errno(crate::linux_abi::EOPNOTSUPP)),
             Aarch64Syscall::Wait4 => self.sys_wait4(tid, pid, low_i32(a0), a1, low_u32(a2)),
             Aarch64Syscall::Waitid => self.resume_with_x0(tid, neg_errno(ENOSYS)),
@@ -1635,7 +1636,7 @@ impl<'a> LinuxSentry<'a> {
 
             // --- Event Loop, Signals, Deterministic Time & RNG ---
             Aarch64Syscall::EpollCreate1 => {
-                let r = self.sys_epoll_create1(pid, low_u32(a0));
+                let r = self.sys_epoll_create1(pid, low_u32(a0), alloc);
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::EpollCtl => {
@@ -1841,33 +1842,33 @@ impl<'a> LinuxSentry<'a> {
                 if flags & !7 != 0 || flags & 6 == 6 {
                     return self.resume_with_x0(tid, neg_errno(EINVAL));
                 }
-                let r = self.sys_getrandom(pid, a0, a1);
+                let r = self.sys_getrandom(pid, a0, a1, alloc);
                 self.resume_with_x0(tid, r)
             }
 
             // --- Zero-Trust Virtual Sockets (`NetOp` sans-IO actions) ---
             Aarch64Syscall::Socket => {
-                self.sys_socket(tid, pid, low_u32(a0), low_u32(a1), low_u32(a2))
+                self.sys_socket(tid, pid, low_u32(a0), low_u32(a1), low_u32(a2), alloc)
             }
             Aarch64Syscall::Socketpair => {
                 let r = self.sys_socketpair(pid, low_u32(a0), low_u32(a1), low_u32(a2), a3);
                 self.resume_with_x0(tid, r)
             }
-            Aarch64Syscall::Bind => self.sys_bind(tid, pid, low_i32(a0), a1, low_u32(a2)),
+            Aarch64Syscall::Bind => self.sys_bind(tid, pid, low_i32(a0), a1, low_u32(a2), alloc),
             Aarch64Syscall::Listen => self.sys_listen(tid, pid, low_i32(a0), low_i32(a1)),
             Aarch64Syscall::Accept => self.sys_accept4(tid, pid, low_i32(a0), a1, a2, 0),
             Aarch64Syscall::Accept4 => {
                 self.sys_accept4(tid, pid, low_i32(a0), a1, a2, low_u32(a3))
             }
-            Aarch64Syscall::Connect => self.sys_connect(tid, pid, low_i32(a0), a1, low_u32(a2)),
+            Aarch64Syscall::Connect => self.sys_connect(tid, pid, low_i32(a0), a1, low_u32(a2), alloc),
             Aarch64Syscall::Sendto => {
-                self.sys_sendto(tid, pid, low_i32(a0), a1, a2, low_u32(a3), a4, low_u32(a5))
+                self.sys_sendto(tid, pid, low_i32(a0), a1, a2, low_u32(a3), a4, low_u32(a5), alloc)
             }
             Aarch64Syscall::Recvfrom => {
-                self.sys_recvfrom(tid, pid, low_i32(a0), a1, a2, low_u32(a3), a4, a5)
+                self.sys_recvfrom(tid, pid, low_i32(a0), a1, a2, low_u32(a3), a4, a5, alloc)
             }
-            Aarch64Syscall::Sendmsg => self.sys_sendmsg(tid, pid, low_i32(a0), a1, low_u32(a2)),
-            Aarch64Syscall::Recvmsg => self.sys_recvmsg(tid, pid, low_i32(a0), a1, low_u32(a2)),
+            Aarch64Syscall::Sendmsg => self.sys_sendmsg(tid, pid, low_i32(a0), a1, low_u32(a2), alloc),
+            Aarch64Syscall::Recvmsg => self.sys_recvmsg(tid, pid, low_i32(a0), a1, low_u32(a2), alloc),
             Aarch64Syscall::Getsockname => {
                 let r = self.sys_getsock_or_peer_name(pid, low_i32(a0), a1, a2, false);
                 self.resume_with_x0(tid, r)
@@ -1877,7 +1878,7 @@ impl<'a> LinuxSentry<'a> {
                 self.resume_with_x0(tid, r)
             }
             Aarch64Syscall::Setsockopt => {
-                self.sys_setsockopt(tid, pid, low_i32(a0), low_i32(a1), low_i32(a2), a3, low_u32(a4))
+                self.sys_setsockopt(tid, pid, low_i32(a0), low_i32(a1), low_i32(a2), a3, low_u32(a4), alloc)
             }
             Aarch64Syscall::Getsockopt => {
                 self.sys_getsockopt(tid, pid, low_i32(a0), low_i32(a1), low_i32(a2), a3, a4)
@@ -1928,7 +1929,7 @@ impl<'a> LinuxSentry<'a> {
         let path_str = resolved.as_str();
 
         // Synthetic /dev/* and /proc/self/* devices.
-        let pseudo = match self.open_pseudo_path(pid, path_str) {
+        let pseudo = match self.open_pseudo_path(pid, path_str, alloc) {
             Ok(kind) => kind,
             Err(e) => return neg_errno(e),
         };
@@ -2153,9 +2154,9 @@ impl<'a> LinuxSentry<'a> {
                     Err(e) => neg_errno(e),
                 }
             }
-            OpenFileKind::DevUrandom => self.sys_getrandom(pid, buf_va, u64::try_from(capped).unwrap_or(0)),
+            OpenFileKind::DevUrandom => self.sys_getrandom(pid, buf_va, u64::try_from(capped).unwrap_or(0), alloc),
             OpenFileKind::Stdio { kind: StdioKind::Stdin, .. } | OpenFileKind::DevTty { .. } => {
-                let n = Self::read_queue(self.processes.get_mut(&pid), &mut self.stdin_buf, buf_va, capped, None);
+                let n = Self::read_queue(self.processes.get_mut(&pid), &mut self.stdin_buf, buf_va, capped, None, alloc);
                 if self.stdin_buf.is_empty() {
                     self.record_read_drain(desc_id);
                 }
@@ -2234,7 +2235,7 @@ impl<'a> LinuxSentry<'a> {
                 if pipe.buf.is_empty() {
                     return if pipe.writers == 0 { 0 } else { neg_errno(EAGAIN) };
                 }
-                let n = Self::read_queue(self.processes.get_mut(&pid), &mut pipe.buf, buf_va, capped, None);
+                let n = Self::read_queue(self.processes.get_mut(&pid), &mut pipe.buf, buf_va, capped, None, alloc);
                 if pipe.buf.is_empty() {
                     self.record_read_drain(desc_id);
                 }
@@ -2292,7 +2293,7 @@ impl<'a> LinuxSentry<'a> {
                 if s.rx_buf.is_empty() {
                     return if s.shutdown_rd { 0 } else { neg_errno(EAGAIN) };
                 }
-                let n = Self::read_queue(self.processes.get_mut(&pid), &mut s.rx_buf, buf_va, capped, peek_offset);
+                let n = Self::read_queue(self.processes.get_mut(&pid), &mut s.rx_buf, buf_va, capped, peek_offset, alloc);
                 if s.rx_buf.is_empty() && !s.shutdown_rd {
                     self.record_read_drain(desc_id);
                 }
@@ -2566,7 +2567,7 @@ impl<'a> LinuxSentry<'a> {
             } else {
                 None
             };
-            s.sys_read(pid, fd, base, len, off, offset)
+            s.sys_read(pid, fd, base, len, off, offset, alloc)
         })
     }
 
@@ -2580,7 +2581,7 @@ impl<'a> LinuxSentry<'a> {
         alloc: Alloc<'_>,
     ) -> u64 {
         self.transfer_iov(pid, iov_va, iovcnt, explicit_off, |s, base, len, off, _| {
-            s.sys_write(pid, fd, base, len, off)
+            s.sys_write(pid, fd, base, len, off, alloc)
         })
     }
 
@@ -2947,7 +2948,7 @@ impl<'a> LinuxSentry<'a> {
             let Ok(next_off) = i64::try_from(next) else {
                 return neg_errno(crate::linux_abi::EOVERFLOW);
             };
-            let rec = match encode_linux_dirent64(*ino, next_off, *dt, name.as_str()) {
+            let rec = match encode_linux_dirent64(*ino, next_off, *dt, name.as_str(), alloc) {
                 Ok(rec) => rec,
                 Err(errno) => return neg_errno(errno),
             };
@@ -4180,11 +4181,11 @@ impl<'a> LinuxSentry<'a> {
             Err(e) => return self.resume_with_x0(tid, neg_errno(e)),
         };
 
-        let argv_owned = match self.read_cstr_array(pid, argv_va) {
+        let argv_owned = match self.read_cstr_array(pid, argv_va, alloc) {
             Ok(v) => v,
             Err(e) => return self.resume_with_x0(tid, neg_errno(e)),
         };
-        let envp_owned = match self.read_cstr_array(pid, envp_va) {
+        let envp_owned = match self.read_cstr_array(pid, envp_va, alloc) {
             Ok(v) => v,
             Err(e) => return self.resume_with_x0(tid, neg_errno(e)),
         };
@@ -4263,6 +4264,7 @@ impl<'a> LinuxSentry<'a> {
             final_elf,
             crate::elf64::DEFAULT_PIE_BASE,
             LINUX_PAGE_SIZE,
+            alloc,
         ) {
             Ok(img) => img,
             Err(error) => return self.resume_with_x0(tid, neg_errno(exec_errno(error))),
@@ -4324,6 +4326,7 @@ impl<'a> LinuxSentry<'a> {
             random,
             u64::from(GUEST_UID),
             u64::from(GUEST_GID),
+            alloc,
         ) {
             Ok(img) => img,
             Err(error) => return self.resume_with_x0(tid, neg_errno(exec_errno(error))),
@@ -5809,7 +5812,7 @@ impl<'a> LinuxSentry<'a> {
         let Some(sock_id) = self.lookup_socket_id(pid, fd) else {
             return self.resume_with_x0(tid, neg_errno(ENOTSOCK));
         };
-        let addr = match self.read_sockaddr(pid, addr_va, addrlen) {
+        let addr = match self.read_sockaddr(pid, addr_va, addrlen, alloc) {
             Ok(a) => a,
             Err(e) => return self.resume_with_x0(tid, neg_errno(e)),
         };
@@ -5874,7 +5877,7 @@ impl<'a> LinuxSentry<'a> {
         let Some(sock_id) = self.lookup_socket_id(pid, fd) else {
             return self.resume_with_x0(tid, neg_errno(ENOTSOCK));
         };
-        let addr = match self.read_sockaddr(pid, addr_va, addrlen) {
+        let addr = match self.read_sockaddr(pid, addr_va, addrlen, alloc) {
             Ok(a) => a,
             Err(e) => return self.resume_with_x0(tid, neg_errno(e)),
         };
@@ -5929,7 +5932,7 @@ impl<'a> LinuxSentry<'a> {
             if dest_va != 0 || flags & !(MSG_DONTWAIT | MSG_NOSIGNAL) != 0 {
                 return self.resume_with_x0(tid, neg_errno(crate::linux_abi::EOPNOTSUPP));
             }
-            let sent = self.sys_write(pid, fd, buf_va, len, None);
+            let sent = self.sys_write(pid, fd, buf_va, len, None, alloc);
             return self.finish_socket_io(tid, pid, fd, flags, true, sent);
         }
         let Some(sock_id) = self.lookup_socket_id(pid, fd) else {
@@ -5950,7 +5953,7 @@ impl<'a> LinuxSentry<'a> {
             }
         }
         let dest_addr = if dest_va != 0 && addrlen > 0 {
-            match self.read_sockaddr(pid, dest_va, addrlen) {
+            match self.read_sockaddr(pid, dest_va, addrlen, alloc) {
                 Ok(a) => Some(a),
                 Err(e) => return self.resume_with_x0(tid, neg_errno(e)),
             }
@@ -5978,7 +5981,7 @@ impl<'a> LinuxSentry<'a> {
                 return self.resume_with_x0(tid, neg_errno(crate::linux_abi::EOPNOTSUPP));
             }
             let peek = (flags & MSG_PEEK != 0).then_some(0);
-            let received = self.sys_read(pid, fd, buf_va, len, None, peek);
+            let received = self.sys_read(pid, fd, buf_va, len, None, peek, alloc);
             if addr_va != 0 && u64_to_i64(received) >= 0 {
                 if let Err(e) = self.write_guest_u32(pid, addrlen_va, 0) {
                     return self.resume_with_x0(tid, neg_errno(e));
@@ -6020,9 +6023,9 @@ impl<'a> LinuxSentry<'a> {
             return self.resume_with_x0(tid, neg_errno(crate::linux_abi::EOPNOTSUPP));
         }
         let transferred = if writing {
-            self.sys_writev(pid, fd, hdr.msg_iov, hdr.msg_iovlen, None)
+            self.sys_writev(pid, fd, hdr.msg_iov, hdr.msg_iovlen, None, alloc)
         } else {
-            self.sys_readv(pid, fd, hdr.msg_iov, hdr.msg_iovlen, None, flags & MSG_PEEK != 0)
+            self.sys_readv(pid, fd, hdr.msg_iov, hdr.msg_iovlen, None, flags & MSG_PEEK != 0, alloc)
         };
         if !writing && u64_to_i64(transferred) >= 0 {
             // The unnamed peer supplies neither an address nor ancillary flags.
@@ -6040,7 +6043,7 @@ impl<'a> LinuxSentry<'a> {
 
     fn sys_sendmsg(&mut self, tid: u32, pid: u32, fd: i32, msg_va: u64, flags: u32, alloc: Alloc<'a>) -> SentryEffect<'a> {
         if self.local_peer(pid, fd).is_some() {
-            return self.local_message(tid, pid, fd, msg_va, flags, true);
+            return self.local_message(tid, pid, fd, msg_va, flags, true, alloc);
         }
         let Some(sock_id) = self.lookup_socket_id(pid, fd) else {
             return self.resume_with_x0(tid, neg_errno(ENOTSOCK));
@@ -6089,7 +6092,7 @@ impl<'a> LinuxSentry<'a> {
             }
         }
         let dest_addr = if hdr.msg_name != 0 && hdr.msg_namelen > 0 {
-            match self.read_sockaddr(pid, hdr.msg_name, hdr.msg_namelen) {
+            match self.read_sockaddr(pid, hdr.msg_name, hdr.msg_namelen, alloc) {
                 Ok(addr) => Some(addr),
                 Err(e) => return self.resume_with_x0(tid, neg_errno(e)),
             }
@@ -6102,7 +6105,7 @@ impl<'a> LinuxSentry<'a> {
 
     fn sys_recvmsg(&mut self, tid: u32, pid: u32, fd: i32, msg_va: u64, flags: u32, alloc: Alloc<'a>) -> SentryEffect<'a> {
         if self.local_peer(pid, fd).is_some() {
-            return self.local_message(tid, pid, fd, msg_va, flags, false);
+            return self.local_message(tid, pid, fd, msg_va, flags, false, alloc);
         }
         let Some(sock_id) = self.lookup_socket_id(pid, fd) else {
             return self.resume_with_x0(tid, neg_errno(ENOTSOCK));
@@ -6400,7 +6403,7 @@ impl<'a> LinuxSentry<'a> {
                         t.state = ThreadState::Runnable;
                         let pid = t.pid;
                         let effect = if self.lookup_task_desc_id(to_tid, low_i32(regs.x0())) == Some(desc_id) {
-                            { let alloc = self.alloc; self.dispatch_syscall(to_tid, pid, &regs) }
+                            { let alloc = self.alloc; self.dispatch_syscall(to_tid, pid, &regs, alloc) }
                         } else {
                             self.resume_with_x0(to_tid, neg_errno(EBADF))
                         };

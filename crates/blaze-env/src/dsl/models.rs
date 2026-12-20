@@ -151,7 +151,7 @@ impl<'a> RepoEnv<'a> {
 
     /// Appends a package specification.
     pub fn with_pkg(mut self, arena: Arena<'a>, pkg: PkgSpec<'a>) -> Result<RepoEnv<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.packages.append_package(pkg) })?;
+        ({ let alloc = arena.alloc(); self.packages.append_package(pkg, alloc) })?;
         Ok(self)
     }
 
@@ -258,7 +258,7 @@ impl<'a> HomeSpec<'a> {
 
     /// Adds a user package (attested `BZBT01` + `.blzcap` profile).
     pub fn with_pkg(mut self, arena: Arena<'a>, pkg: PkgSpec<'a>) -> Result<HomeSpec<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.packages.append_package(pkg) })?;
+        ({ let alloc = arena.alloc(); self.packages.append_package(pkg, alloc) })?;
         Ok(self)
     }
 
@@ -437,7 +437,7 @@ impl<'a> SystemSpec<'a> {
 
     /// Adds a system-wide attested package.
     pub fn with_pkg(mut self, arena: Arena<'a>, pkg: PkgSpec<'a>) -> Result<SystemSpec<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.packages.append_package(pkg) })?;
+        ({ let alloc = arena.alloc(); self.packages.append_package(pkg, alloc) })?;
         Ok(self)
     }
 

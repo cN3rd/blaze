@@ -60,7 +60,7 @@ fn encode_const_fn(val: u16, alloc: Alloc<'static>) -> (RecordId, Guarded<'stati
         }
     }
     let sealed = seal(r).expect("seal const fn");
-    let bytes = { encoded_record(&sealed) };
+    let bytes = { encoded_record(&sealed, alloc) };
     let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
     (id, bytes)
 }
@@ -74,33 +74,33 @@ fn encode_entry_fn(alloc: Alloc<'static>) -> (RecordId, Guarded<'static, cap::Ve
         record.code.extend_from_slice(&inst.to_le_bytes());
     }
     {
-        push_inst(&mut r, STP_FP_LR_PRE);
-        push_inst(&mut r, MOV_FP_SP);
+        push_inst(&mut r, STP_FP_LR_PRE, alloc);
+        push_inst(&mut r, MOV_FP_SP, alloc);
 
         for stage in 1u16..=3 {
             let call_callee_at = u32::try_from(r.code.len()).expect("tiny code fixture");
-            push_inst(&mut r, ADRP_X16);
-            push_inst(&mut r, LDR_X16_X16);
-            push_inst(&mut r, BLR_X16);
+            push_inst(&mut r, ADRP_X16, alloc);
+            push_inst(&mut r, LDR_X16_X16, alloc);
+            push_inst(&mut r, BLR_X16, alloc);
             r.relocs.push(Reloc { at: call_callee_at, in_relro: false, kind: RelocKind::GotPage21, target: callee_target, addend: 0 });
             r.relocs.push(Reloc { at: call_callee_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: callee_target, addend: 0 });
-            push_inst(&mut r, MOV_W1_W0);
-            push_inst(&mut r, movz_w0(stage));
+            push_inst(&mut r, MOV_W1_W0, alloc);
+            push_inst(&mut r, movz_w0(stage), alloc);
             let call_cp_at = u32::try_from(r.code.len()).expect("tiny code fixture");
-            push_inst(&mut r, ADRP_X16);
-            push_inst(&mut r, LDR_X16_X16);
-            push_inst(&mut r, BLR_X16);
+            push_inst(&mut r, ADRP_X16, alloc);
+            push_inst(&mut r, LDR_X16_X16, alloc);
+            push_inst(&mut r, BLR_X16, alloc);
             r.relocs.push(Reloc { at: call_cp_at, in_relro: false, kind: RelocKind::GotPage21, target: cp_target, addend: 0 });
             r.relocs.push(Reloc { at: call_cp_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: cp_target, addend: 0 });
         }
 
-        push_inst(&mut r, LDP_FP_LR_POST);
-        push_inst(&mut r, RET);
+        push_inst(&mut r, LDP_FP_LR_POST, alloc);
+        push_inst(&mut r, RET, alloc);
     }
 
     declare(&mut r, &BasicDeclares).expect("declare entry fn");
     let sealed = seal(r).expect("seal entry fn");
-    let bytes = { encoded_record(&sealed) };
+    let bytes = { encoded_record(&sealed, alloc) };
     let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
     (id, bytes)
 }
@@ -447,7 +447,7 @@ fn transactional_together_gate_retreats_opt_inliner_and_pins_retired_pages() {
     assert!(matches!(mem.commit_gate(body), Err(RunModeError::DataPast { at, len: 8 }) if at == body));
     assert!(matches!(mem.write(body, &[1; 8]), Err(RunModeError::DataPast { at, len: 8 }) if at == body));
     let mut entries = guard(cap::Vec::new(), alloc);
-    let gate = { mem.install_gate(&[(body, body)], &mut entries.get_mut().0) };
+    let gate = { mem.install_gate(&[(body, body)], &mut entries.get_mut().0, alloc) };
     let gate = gate.expect("gate");
     assert!(mem.commit_gate(entries.as_slice()[0]).is_err());
     assert!(mem.write(gate, &[1; 8]).is_err());

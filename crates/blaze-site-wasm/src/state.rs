@@ -131,8 +131,8 @@ impl<'a> SiteClient<'a> {
             let _ = w.register_copy::<ProjectRow>()?;
             let _ = w.register_copy::<UiState>()?;
 
-            let board = w.spawn_named("scoreboard")?;
-            let ui_ent = w.spawn_named("ui_state")?;
+            let board = w.spawn_named("scoreboard", alloc)?;
+            let ui_ent = w.spawn_named("ui_state", alloc)?;
             w.set(
                 ui_ent,
                 UiState {

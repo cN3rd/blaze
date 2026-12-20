@@ -326,7 +326,7 @@ pub(crate) fn project<'a, 'b>(
                     blaze_zir::HeaderError::NoSelfType => "impl outline and header without self type",
                 },
             })?;
-        let Some(paths::Heads { self_key, trait_key, blanket }) = paths::heads(names, built, source, &header, &reachable)? else {
+        let Some(paths::Heads { self_key, trait_key, blanket }) = paths::heads(names, built, source, &header, &reachable, alloc)? else {
             continue;
         };
         if self_key.is_none() && trait_key.is_none() {

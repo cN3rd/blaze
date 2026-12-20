@@ -442,7 +442,7 @@ mod tests {
             let boxed = cap::Box::new(bytes);
             assert_eq!(BorrowedHash::borrowed_hash(&boxed), expected);
             boxed.free();
-            let shared = cap::ThinArcSlice::from_header_and_slice((), &bytes);
+            let shared = cap::ThinArcSlice::from_header_and_slice((), &bytes, alloc);
             assert_eq!(BorrowedHash::borrowed_hash(&shared), expected);
             shared.free();
         }

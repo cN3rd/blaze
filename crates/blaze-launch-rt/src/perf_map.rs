@@ -527,7 +527,7 @@ pub fn register_gdb_jit_batch<'j>(
     alloc: Alloc<'_>,
 ) -> Result<Registered<'j>, JitError> {
     {
-        let elf = build_gdb_jit_elf_object(entries, arch)?;
+        let elf = build_gdb_jit_elf_object(entries, arch, alloc)?;
         jit.register(elf)
     }
 }
@@ -627,7 +627,7 @@ mod tests {
         ];
         let alloc = blaze_own::testing::heap().alloc();
         let elf = {
-            crate::guarded::guard(build_gdb_jit_elf_object(&entries, Arch::Arm64).expect("build ELF64 symbol object"), alloc)
+            crate::guarded::guard(build_gdb_jit_elf_object(&entries, Arch::Arm64, alloc).expect("build ELF64 symbol object"), alloc)
         };
         let elf = elf.as_slice();
         assert!(elf.len() > 64, "ELF64 object too short");

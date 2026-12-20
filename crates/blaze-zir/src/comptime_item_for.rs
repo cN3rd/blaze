@@ -261,7 +261,7 @@ pub fn extract_item_comptime_for_blocks<'a>(
     alloc: Alloc<'_>,
 ) -> CapVec<ZirItemComptimeForBlock<'a>> {
     // The public collector cannot return an error. Never return a partial list.
-    try_extract_item_for_blocks(view).unwrap_or_else(|_| CapVec::new())
+    try_extract_item_for_blocks(view, alloc).unwrap_or_else(|_| CapVec::new())
 }
 
 fn try_extract_item_for_blocks<'a>(
@@ -508,10 +508,10 @@ pub fn expand_item_comptime_for_to_slab(
     let mut rendered = scratch::string(alloc);
     let mut iter_count = 0usize;
     BrandedAlloc::scope(alloc, |cx| {
-        expand_block_into(cx, block, edition, extensions, 0, &mut iter_count, &mut rendered)
+        expand_block_into(cx, block, edition, extensions, 0, &mut iter_count, &mut rendered, alloc)
     })?;
 
-    let slab = lower_and_validate_expanded_slab(rendered.as_str(), edition, extensions, block.verification)?;
+    let slab = lower_and_validate_expanded_slab(rendered.as_str(), edition, extensions, block.verification, alloc)?;
 
     let top_level_count = count_top_level_items(slab.view());
     if top_level_count > MAX_ITEM_FOR_EXPANDED {
@@ -549,10 +549,10 @@ pub fn expand_file_item_comptime_fors(
         return Err(parse_error_to_item_for_error(ParseError::TooLarge));
     }
     let initial = scratch::guard(
-        lower_file(source.as_bytes(), edition, extensions).map_err(parse_error_to_item_for_error)?,
+        lower_file(source.as_bytes(), edition, extensions, alloc).map_err(parse_error_to_item_for_error)?,
         alloc,
     );
-    let blocks = scratch::guard(try_extract_item_for_blocks(initial.view())?, alloc);
+    let blocks = scratch::guard(try_extract_item_for_blocks(initial.view(), alloc)?, alloc);
     if blocks.is_empty() {
         return Ok(ExpandedFileItemFors::Unchanged);
     }
@@ -573,7 +573,7 @@ pub fn expand_file_item_comptime_fors(
         // Expand and validate each block directly through `expand_item_comptime_for_to_slab` so
         // `expanded_item_count` counts strictly the emitted items and respects `MAX_ITEM_FOR_EXPANDED`.
         let block_expanded = scratch::guard(
-            expand_item_comptime_for_to_slab(block, edition, extensions)?,
+            expand_item_comptime_for_to_slab(block, edition, extensions, alloc)?,
             alloc,
         );
         expanded_item_count = expanded_item_count.saturating_add(block_expanded.expanded_item_count);
@@ -589,7 +589,7 @@ pub fn expand_file_item_comptime_fors(
     }
     out.try_push_str(source.get(cursor..).ok_or_else(invalid_block_range)?)?;
 
-    let mut slab = lower_and_validate_expanded_slab(out.as_str(), edition, extensions, initial.verification)?;
+    let mut slab = lower_and_validate_expanded_slab(out.as_str(), edition, extensions, initial.verification, alloc)?;
 
     let digest = compute_slab_expansion_digest(slab.view());
     // Allocate the box before transferring either buffer. An allocator may unwind
@@ -651,7 +651,7 @@ fn lower_and_validate_expanded_slab<'a>(
     verification: parser::VerificationEnabled,
     alloc: Alloc<'a>,
 ) -> Result<scratch::Guarded<'a, ZirSlab>, ItemComptimeForError> {
-    let file = crate::lower::parse(text, edition, extensions, verification, true).map_err(parse_error_to_item_for_error)?;
+    let file = crate::lower::parse(text, edition, extensions, verification, true, alloc).map_err(parse_error_to_item_for_error)?;
     let slab = scratch::guard(ZirSlab { file }, alloc);
     slab.view().validate().map_err(ParseError::record).map_err(parse_error_to_item_for_error)?;
     if let Some(fi) = slab.view().file_items() {
@@ -683,7 +683,7 @@ fn expand_block_into(
 
     let binding = parse_item_for_binding(block.binding_text)?;
     let rows = scratch::guard(
-        resolve_type_rows(cx, block.iter_target, binding, edition, extensions, block.verification)?,
+        resolve_type_rows(cx, block.iter_target, binding, edition, extensions, block.verification, alloc)?,
         cx,
     );
 
@@ -708,6 +708,7 @@ fn expand_block_into(
         substitution_sites(
             cx, block.body_text, bindings, edition, extensions, block.verification,
             TopEntryPoint::SourceFile,
+            alloc,
         )?,
         cx,
     );
@@ -716,16 +717,17 @@ fn expand_block_into(
         substituted.clear();
         render_substitutions(
             block.body_text, bindings, sites.as_slice(), &mut substituted,
+            alloc,
         )?;
 
         // Recursively expand any nested item-level `comptime for` inside the substituted body.
         if substituted.as_str().contains("comptime") {
             let nested_file = scratch::guard(
-                crate::lower::parse(substituted.as_str(), edition, extensions, block.verification, true)
+                crate::lower::parse(substituted.as_str(), edition, extensions, block.verification, true, alloc)
                     .map_err(parse_error_to_item_for_error)?,
                 alloc,
             );
-            let nested_blocks = scratch::guard(try_extract_item_for_blocks(nested_file.view())?, alloc);
+            let nested_blocks = scratch::guard(try_extract_item_for_blocks(nested_file.view(), alloc)?, alloc);
             if !nested_blocks.is_empty() {
                 let mut nested_out = scratch::guard(
                     CapString::try_with_capacity(substituted.len().min(MAX_ITEM_FOR_BYTES))?,
@@ -735,7 +737,7 @@ fn expand_block_into(
                 let mut cursor = 0usize;
                 for &inner in nested_blocks.as_slice() {
                     let (before, hi) = before_block(src, cursor, inner.full_byte_range)?;
-                    append_expansion(&mut nested_out, before)?;
+                    append_expansion(&mut nested_out, before, alloc)?;
                     expand_block_into(
                         cx,
                         inner,
@@ -744,10 +746,11 @@ fn expand_block_into(
                         depth + 1,
                         total_expanded,
                         &mut nested_out,
+                        alloc,
                     )?;
                     cursor = hi;
                 }
-                append_expansion(&mut nested_out, src.get(cursor..).ok_or_else(invalid_block_range)?)?;
+                append_expansion(&mut nested_out, src.get(cursor..).ok_or_else(invalid_block_range)?, alloc)?;
                 emit_with_outer_attrs(
                     nested_out.as_str(),
                     block.outer_attrs,
@@ -755,12 +758,13 @@ fn expand_block_into(
                     extensions,
                     block.verification,
                     out,
+                    alloc,
                 )?;
                 continue;
             }
         }
 
-        emit_with_outer_attrs(substituted.as_str(), block.outer_attrs, edition, extensions, block.verification, out)?;
+        emit_with_outer_attrs(substituted.as_str(), block.outer_attrs, edition, extensions, block.verification, out, alloc)?;
     }
 
     Ok(())
@@ -783,12 +787,12 @@ fn emit_with_outer_attrs(
         return Ok(());
     }
     if outer_attrs.is_empty() {
-        append_expansion(out, trimmed)?;
-        append_expansion(out, "\n")?;
+        append_expansion(out, trimmed, alloc)?;
+        append_expansion(out, "\n", alloc)?;
         return Ok(());
     }
     let lowered = scratch::guard(
-        crate::lower::parse(trimmed, edition, extensions, verification, true).map_err(parse_error_to_item_for_error)?,
+        crate::lower::parse(trimmed, edition, extensions, verification, true, alloc).map_err(parse_error_to_item_for_error)?,
         alloc,
     );
     let view = lowered.view();
@@ -798,15 +802,15 @@ fn emit_with_outer_attrs(
             continue;
         }
         let item_src = view.item_source_text(i).ok_or_else(invalid_block_range)?;
-        append_expansion(out, outer_attrs)?;
-        append_expansion(out, "\n")?;
-        append_expansion(out, item_src)?;
-        append_expansion(out, "\n")?;
+        append_expansion(out, outer_attrs, alloc)?;
+        append_expansion(out, "\n", alloc)?;
+        append_expansion(out, item_src, alloc)?;
+        append_expansion(out, "\n", alloc)?;
         emitted = true;
     }
     if !emitted {
-        append_expansion(out, trimmed)?;
-        append_expansion(out, "\n")?;
+        append_expansion(out, trimmed, alloc)?;
+        append_expansion(out, "\n", alloc)?;
     }
     Ok(())
 }
@@ -1040,7 +1044,7 @@ pub fn substitute_type_bindings(
     alloc: Alloc<'_>,
 ) -> Result<(), ItemComptimeForError> {
     if bindings.is_empty() {
-        return append_expansion(out, body);
+        return append_expansion(out, body, alloc);
     }
     if bindings.len() > MAX_ITEM_FOR_TUPLE_ARITY {
         return Err(ItemComptimeForError::InvalidBinding {
@@ -1052,8 +1056,9 @@ pub fn substitute_type_bindings(
         let sites = scratch::guard(substitution_sites(
             cx, body, bindings, edition, Extensions::ALL_BLAZE,
             parser::VerificationEnabled::Disabled, TopEntryPoint::MacroStmts,
+            alloc,
         )?, cx);
-        render_substitutions(body, bindings, sites.as_slice(), out)
+        render_substitutions(body, bindings, sites.as_slice(), out, alloc)
     })
 }
 
@@ -1070,19 +1075,19 @@ fn render_substitutions(
         };
         let mut copied = 0;
         for site in sites {
-            append_expansion(out, body.get(copied..site.start).ok_or(invalid)?)?;
+            append_expansion(out, body.get(copied..site.start).ok_or(invalid)?, alloc)?;
             body.get(site.start..site.end).ok_or(invalid)?;
             let replacement = bindings.get(site.slot).ok_or(invalid)?.1;
             if site.qualifier && needs_angle_brackets_before_colon2(replacement) {
-                append_expansion(out, "<")?;
-                append_expansion(out, replacement)?;
-                append_expansion(out, ">")?;
+                append_expansion(out, "<", alloc)?;
+                append_expansion(out, replacement, alloc)?;
+                append_expansion(out, ">", alloc)?;
             } else {
-                append_expansion(out, replacement)?;
+                append_expansion(out, replacement, alloc)?;
             }
             copied = site.end;
         }
-        append_expansion(out, body.get(copied..).ok_or(invalid)?)
+        append_expansion(out, body.get(copied..).ok_or(invalid)?, alloc)
     })
 }
 
@@ -1626,7 +1631,7 @@ mod tests {
         let src = "comptime for T in [u8] { comptime fn Id(T: type, x: T) -> type { T } type X = T; }";
         {
             let expanded = guard(
-                expand_file_item_comptime_fors(src, Edition::Edition2024, ext)
+                expand_file_item_comptime_fors(src, Edition::Edition2024, ext, alloc)
                     .map_err(|_| "expand metatype parameter")?,
                 alloc,
             );
@@ -1654,7 +1659,7 @@ mod tests {
                 src.try_push_str(" }").map_err(|_| "loop close")?;
             }
             let err = expect_expand_err(
-                expand_file_item_comptime_fors(src.as_str(), Edition::Edition2024, ext), alloc,
+                expand_file_item_comptime_fors(src.as_str(), Edition::Edition2024, ext, alloc), alloc,
             );
             assert_eq!(err, ItemComptimeForError::NestingLimitExceeded { max: MAX_ITEM_FOR_NESTING });
         }
@@ -1669,6 +1674,7 @@ mod tests {
             substitute_type_bindings(
                 "fn f(x: impl Trait<T: Copy>, y: impl Trait<T: Bound<T>>, z: impl Trait<T = T>) {}",
                 &[("T", "u8")], Edition::Edition2024, &mut out,
+                alloc,
             ).map_err(|_| "associated type arguments")?;
             assert_eq!(out.as_str(),
                 "fn f(x: impl Trait<T: Copy>, y: impl Trait<T: Bound<u8>>, z: impl Trait<T = u8>) {}");
@@ -1686,6 +1692,7 @@ mod tests {
                  if let Some(T) = T && check(T) { let _: T = T; } else { call(T); } \
                  while let Some(T) = T { call(T); } for T in { T } { call(T); } call(T); }",
                 &[("T", "u8")], Edition::Edition2024, &mut out,
+                alloc,
             ).map_err(|_| "pattern value scopes")?;
             assert_eq!(out.as_str(),
                 "fn f() { match u8 { Some(T) if check(T) => T, _ => u8 }; \
@@ -1704,6 +1711,7 @@ mod tests {
                 "emit!(fn T() -> T {} struct T(T); enum T {} union T { x: T } trait T {} \
                  type T = *const T; const T: T = (); static mut T: T = (); mod T {} let mut T: T;);",
                 &[("T", "()")], Edition::Edition2024, &mut out,
+                alloc,
             ).map_err(|_| "macro argument declarations")?;
             assert_eq!(out.as_str(),
                 "emit!(fn T() -> () {} struct T(()); enum T {} union T { x: () } trait T {} \
@@ -1721,6 +1729,7 @@ mod tests {
                 "fn f(T: u32) -> u32 { T } fn g((T, _): (T, T)) -> T { T } \
                  fn h() { call(|T: T| T, |(T, _)| { T }, |T: type| T::new(), T); }",
                 &[("T", "A")], Edition::Edition2024, &mut out,
+                alloc,
             ).map_err(|_| "parameter scopes")?;
             assert_eq!(out.as_str(),
                 "fn f(T: u32) -> u32 { T } fn g((T, _): (A, A)) -> A { T } \
@@ -1738,6 +1747,7 @@ mod tests {
                 "fn f() { let T = 0; type X = (&[T], *const T, T); let _: [T; T] = [T; T]; \
                  core::mem::size_of::<[T; 1]>(); call(&T, (T, T), arr[T], arr[T][T], get()[T]); }",
                 &[("T", "A")], Edition::Edition2024, &mut out,
+                alloc,
             ).map_err(|_| "type and value paths")?;
             assert_eq!(out.as_str(),
                 "fn f() { let T = 0; type X = (&[A], *const A, A); let _: [A; T] = [T; T]; \
@@ -1754,6 +1764,7 @@ mod tests {
             substitute_type_bindings(
                 "fn id<T>(a: [T; 1]) -> [T; 1] { a } type Pair<T> = ([T; 2], T); type X = T;",
                 &[("T", "u8")], Edition::Edition2024, &mut out,
+                alloc,
             ).map_err(|_| "generic scopes")?;
             assert_eq!(out.as_str(),
                 "fn id<T>(a: [T; 1]) -> [T; 1] { a } type Pair<T> = ([T; 2], T); type X = u8;");
@@ -1770,6 +1781,7 @@ mod tests {
                     fn f(T: usize) -> usize { T + core::mem::size_of::<[T; 1]>() } \
                     fn id<T>(a: [T; 1]) -> [T; 1] { a } } }",
                 Edition::Edition2024, BlazeEdition::Blaze2026_11.default_extensions(),
+                alloc,
             ).map_err(|_| "expand item loop")?, alloc);
             let ExpandedFileItemFors::Expanded(payload) = &*expanded else {
                 panic!("expected expanded items");
@@ -1793,6 +1805,7 @@ mod tests {
                 out.try_push_str("prefix ")?;
                 let result = substitute_type_bindings(
                     "x: T", &[("T", "VeryLongConcreteType")], Edition::Edition2024, &mut out,
+                    alloc,
                 );
                 if result.is_err() {
                     assert_eq!(out.as_str(), "prefix ");
@@ -1834,16 +1847,16 @@ mod tests {
 
         {
             let file = guard(
-                lower_file(src.as_bytes(), Edition::Edition2024, ext).map_err(|_| "lower file")?,
+                lower_file(src.as_bytes(), Edition::Edition2024, ext, alloc).map_err(|_| "lower file")?,
                 alloc,
             );
-            let blocks = guard(extract_item_comptime_for_blocks(file.view()), alloc);
+            let blocks = guard(extract_item_comptime_for_blocks(file.view(), alloc), alloc);
             assert_eq!(blocks.len(), 1);
             assert_eq!(blocks.as_slice()[0].binding_text, "T");
             assert_eq!(blocks.as_slice()[0].iter_target, "[u8, u16, bool]");
 
             let expanded = guard(
-                expand_item_comptime_for_to_slab(blocks[0], Edition::Edition2024, ext)
+                expand_item_comptime_for_to_slab(blocks[0], Edition::Edition2024, ext, alloc)
                     .map_err(|_| "expand inline list")?,
                 alloc,
             );
@@ -1867,12 +1880,12 @@ mod tests {
             shifted_src.push_str("\n\n// leading comment\n");
             shifted_src.push_str(src);
             let shifted_file = guard(
-                lower_file(shifted_src.as_bytes(), Edition::Edition2024, ext).map_err(|_| "lower shifted")?,
+                lower_file(shifted_src.as_bytes(), Edition::Edition2024, ext, alloc).map_err(|_| "lower shifted")?,
                 alloc,
             );
-            let shifted_blocks = guard(extract_item_comptime_for_blocks(shifted_file.view()), alloc);
+            let shifted_blocks = guard(extract_item_comptime_for_blocks(shifted_file.view(), alloc), alloc);
             let shifted_expanded = guard(
-                expand_item_comptime_for_to_slab(shifted_blocks[0], Edition::Edition2024, ext)
+                expand_item_comptime_for_to_slab(shifted_blocks[0], Edition::Edition2024, ext, alloc)
                     .map_err(|_| "expand shifted")?,
                 alloc,
             );
@@ -1894,13 +1907,13 @@ mod tests {
 
         {
             let file = guard(
-                lower_file(src.as_bytes(), Edition::Edition2024, ext).map_err(|_| "lower prims")?,
+                lower_file(src.as_bytes(), Edition::Edition2024, ext, alloc).map_err(|_| "lower prims")?,
                 alloc,
             );
-            let blocks = guard(extract_item_comptime_for_blocks(file.view()), alloc);
+            let blocks = guard(extract_item_comptime_for_blocks(file.view(), alloc), alloc);
             assert_eq!(blocks.len(), 1);
             let expanded = guard(
-                expand_item_comptime_for_to_slab(blocks[0], Edition::Edition2024, ext)
+                expand_item_comptime_for_to_slab(blocks[0], Edition::Edition2024, ext, alloc)
                     .map_err(|_| "expand PRIM_TYPES")?,
                 alloc,
             );
@@ -1921,7 +1934,7 @@ mod tests {
             // Unknown named type list emits typed UnknownTypeList error.
             let unknown_src = "comptime for T in UNKNOWN_TYPES { impl OwnedMarker for T {} }";
             let err = expect_expand_err(
-                expand_file_item_comptime_fors(unknown_src, Edition::Edition2024, ext),
+                expand_file_item_comptime_fors(unknown_src, Edition::Edition2024, ext, alloc),
                 alloc,
             );
             assert_eq!(
@@ -1934,7 +1947,7 @@ mod tests {
             // Empty type list `[]` emits typed EmptyTypeList error.
             let empty_src = "comptime for T in [] { impl OwnedMarker for T {} }";
             let empty_err = expect_expand_err(
-                expand_file_item_comptime_fors(empty_src, Edition::Edition2024, ext),
+                expand_file_item_comptime_fors(empty_src, Edition::Edition2024, ext, alloc),
                 alloc,
             );
             assert_eq!(empty_err, ItemComptimeForError::EmptyTypeList);
@@ -1942,7 +1955,7 @@ mod tests {
             // Non-type elements `[1, 2, 3]` and `[-1]` emit typed NonTypeElement error.
             let bad_elem_src = "comptime for T in [1, 2, 3] { impl OwnedMarker for T {} }";
             let bad_elem_err = expect_expand_err(
-                expand_file_item_comptime_fors(bad_elem_src, Edition::Edition2024, ext),
+                expand_file_item_comptime_fors(bad_elem_src, Edition::Edition2024, ext, alloc),
                 alloc,
             );
             assert_eq!(
@@ -1954,7 +1967,7 @@ mod tests {
 
             let neg_lit_src = "comptime for T in [-1] { impl OwnedMarker for T {} }";
             let neg_lit_err = expect_expand_err(
-                expand_file_item_comptime_fors(neg_lit_src, Edition::Edition2024, ext),
+                expand_file_item_comptime_fors(neg_lit_src, Edition::Edition2024, ext, alloc),
                 alloc,
             );
             assert_eq!(
@@ -1967,7 +1980,7 @@ mod tests {
             // Non-list expression `42` emits typed NotATypeList error.
             let bad_expr_src = "comptime for T in 42 { impl OwnedMarker for T {} }";
             let bad_expr_err = expect_expand_err(
-                expand_file_item_comptime_fors(bad_expr_src, Edition::Edition2024, ext),
+                expand_file_item_comptime_fors(bad_expr_src, Edition::Edition2024, ext, alloc),
                 alloc,
             );
             assert_eq!(
@@ -1992,7 +2005,7 @@ mod tests {
                 "comptime for U in [u16] { #[inline] comptime for T in [u8] { fn f() {} // comment\n } fn next() {} }",
             ] {
                 let expanded = guard(
-                    expand_file_item_comptime_fors(src, Edition::Edition2024, ext).map_err(|_| "expand file")?,
+                    expand_file_item_comptime_fors(src, Edition::Edition2024, ext, alloc).map_err(|_| "expand file")?,
                     alloc,
                 );
                 let ExpandedFileItemFors::Expanded(payload) = &*expanded else {
@@ -2036,7 +2049,7 @@ mod tests {
 
         {
             let expanded = guard(
-                expand_file_item_comptime_fors(src, Edition::Edition2024, ext).map_err(|_| "expand rich file")?,
+                expand_file_item_comptime_fors(src, Edition::Edition2024, ext, alloc).map_err(|_| "expand rich file")?,
                 alloc,
             );
             let ExpandedFileItemFors::Expanded(payload) = &*expanded else {
@@ -2084,7 +2097,7 @@ mod tests {
 
         {
             let expanded = guard(
-                expand_file_item_comptime_fors(src, Edition::Edition2024, ext).map_err(|_| "expand hygienic impls")?,
+                expand_file_item_comptime_fors(src, Edition::Edition2024, ext, alloc).map_err(|_| "expand hygienic impls")?,
                 alloc,
             );
             let ExpandedFileItemFors::Expanded(payload) = &*expanded else {
@@ -2149,7 +2162,7 @@ mod tests {
         "#;
         {
             let expanded = guard(
-                expand_file_item_comptime_fors(src, Edition::Edition2024, ext).map_err(|_| "expand lists")?,
+                expand_file_item_comptime_fors(src, Edition::Edition2024, ext, alloc).map_err(|_| "expand lists")?,
                 alloc,
             );
             let ExpandedFileItemFors::Expanded(payload) = &*expanded else {

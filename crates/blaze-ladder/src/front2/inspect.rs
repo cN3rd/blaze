@@ -371,7 +371,7 @@ pub fn format_ty_in<'a, 'n, S, A, B>(
 {
     let erased = Erased::new(scratch);
     { let alloc = erased.handle();
-        format_ty(tys, root, cx, out);
+        format_ty(tys, root, cx, out, alloc);
     }
 }
 
@@ -835,7 +835,7 @@ fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Op
             return Some(true);
         }
         { let alloc = scratch;
-            type_children_into(tys, node, &mut stack.0).ok()?;
+            type_children_into(tys, node, &mut stack.0, alloc).ok()?;
         }
     }
     Some(false)
@@ -1186,7 +1186,7 @@ where
         if let Some(arm_slice) = body_view.arms.get(arms.range()) {
             for arm in arm_slice {
                 { let alloc = scratch;
-                    mark_expr_shallow_synthetic(body_view, arm.body, synthetic_expr);
+                    mark_expr_shallow_synthetic(body_view, arm.body, synthetic_expr, alloc);
                 }
             }
         }
@@ -1228,13 +1228,13 @@ where
 
         // Skip fn parameters (always explicitly typed in Rust signatures).
         for &p in body_view.params {
-            { let alloc = scratch; mark_pat_tree(body_view, p, skip_pat) };
+            { let alloc = scratch; mark_pat_tree(body_view, p, skip_pat, alloc) };
         }
         // Skip `let pat: ConcreteTy = ...` when the annotation has no `_` hole.
         for stmt in body_view.stmts {
             if let Stmt::Let { pat, ty: Some(ann_ty), .. } = *stmt {
                 if has_infer_hole(body_view.types, ann_ty, alloc) != Some(true) {
-                    { let alloc = scratch; mark_pat_tree(body_view, pat, skip_pat) };
+                    { let alloc = scratch; mark_pat_tree(body_view, pat, skip_pat, alloc) };
                 }
             }
         }
@@ -1246,7 +1246,7 @@ where
                         for (&p, &opt_ty) in p_slice.iter().zip(t_slice.iter()) {
                             if let Some(ann_ty) = opt_ty {
                                 if has_infer_hole(body_view.types, ann_ty, alloc) != Some(true) {
-                                    { let alloc = scratch; mark_pat_tree(body_view, p, skip_pat) };
+                                    { let alloc = scratch; mark_pat_tree(body_view, p, skip_pat, alloc) };
                                 }
                             }
                         }

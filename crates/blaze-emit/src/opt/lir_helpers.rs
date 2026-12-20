@@ -438,7 +438,7 @@ pub(super) fn place_data_rows<'a>(
             *slot = Some(start);
 
             if !direct {
-                { out.place_positions(tables, row, start)?; }
+                { out.place_positions(tables, row, start, alloc)?; }
             }
             for r in relocs {
                 let at = start.checked_add(r.offset).ok_or_else(|| data_too_large("relro word offset"))?;
@@ -484,7 +484,7 @@ pub(super) fn place_data_rows<'a>(
                 { out.push_word(Word { at, target, addend: r.addend }); }
             }
             if direct {
-                { out.place_positions(tables, row, start)?; }
+                { out.place_positions(tables, row, start, alloc)?; }
             }
         }
         for &(at, row, addend) in pending.iter() {

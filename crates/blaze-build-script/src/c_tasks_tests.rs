@@ -447,10 +447,10 @@ fn the_archive_is_deterministic_and_reads_as_bsd() {
         let mut one = Scratch::new();
         let mut two = Scratch::new();
         for name in ["../x.o", "/x.o", "a\0b.o", "C:/x.o"] {
-            assert!(write_archive(&[(name, b"abc".as_slice())], &mut one).is_err());
+            assert!(write_archive(&[(name, b"abc".as_slice())], &mut one, alloc).is_err());
         }
-        write_archive(&members, &mut one).required("representable archive");
-        write_archive(&members, &mut two).required("representable archive");
+        write_archive(&members, &mut one, alloc).required("representable archive");
+        write_archive(&members, &mut two, alloc).required("representable archive");
         (one, two)
     };
     assert_eq!(one.as_slice(), two.as_slice());
@@ -724,7 +724,7 @@ fn the_built_key_moves_with_each_input() {
     };
     let built = {
         let mut built = Scratch::new();
-        encode_built(&payload, &mut built);
+        encode_built(&payload, &mut built, alloc);
         built
     };
     assert_eq!(open_built(&built), Some(&payload[..]));

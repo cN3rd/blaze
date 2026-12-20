@@ -275,7 +275,7 @@ impl<'a> ReactiveGraph<'a> {
             memo_fn: None,
             effect_fn: None,
         };
-        push_linear_in(&mut self.nodes, node)?;
+        push_linear_in(&mut self.nodes, node, alloc)?;
         Ok(NodeHandle { id, _marker: PhantomData })
     }
 
@@ -334,7 +334,7 @@ impl<'a> ReactiveGraph<'a> {
             if let Some(node) = self.nodes.get_mut_at(idx) {
                 node.value_epoch = self.epoch;
             }
-            self.mark_subscribers(sig.id);
+            self.mark_subscribers(sig.id, alloc);
         }
         Ok(changed)
     }
@@ -347,7 +347,7 @@ impl<'a> ReactiveGraph<'a> {
     ) -> Result<Memo<T>, EcsError>
 {
         let id = NodeId(usize_to_u32(self.nodes.len()).ok_or(EcsError::EntityCapacityExceeded)?);
-        self.reserve_propagation()?;
+        self.reserve_propagation(alloc)?;
         let boxed_cell = OwnBox::try_new_in(TypedCell { val: None::<T> }, alloc)
             .map_err(|r| EcsError::Alloc(r.why))?;
         let cell: OwnBox<dyn AnyValueCell + 'a, Alloc<'a>> = boxed_cell;
@@ -369,9 +369,9 @@ impl<'a> ReactiveGraph<'a> {
             memo_fn: Some(memo_fn),
             effect_fn: None,
         };
-        push_linear_in(&mut self.nodes, node)?;
-        if let Err(err) = self.ensure_fresh(id) {
-            self.dispose(id);
+        push_linear_in(&mut self.nodes, node, alloc)?;
+        if let Err(err) = self.ensure_fresh(id, alloc) {
+            self.dispose(id, alloc);
             return Err(err);
         }
         Ok(NodeHandle { id, _marker: PhantomData })
@@ -380,7 +380,7 @@ impl<'a> ReactiveGraph<'a> {
     /// Ensure `memo` is up to date and borrow its value.
     pub fn get_memo<T: 'static>(&mut self, memo: Memo<T>, alloc: Alloc<'a>) -> Result<Option<&T>, EcsError>
 {
-        self.ensure_fresh(memo.id)?;
+        self.ensure_fresh(memo.id, alloc)?;
         let Some(node) = self.nodes.get(u32_to_usize(memo.id.0)) else {
             return Ok(None);
         };
@@ -402,8 +402,8 @@ impl<'a> ReactiveGraph<'a> {
     ) -> Result<EffectId, EcsError>
 {
         let id = NodeId(usize_to_u32(self.nodes.len()).ok_or(EcsError::EntityCapacityExceeded)?);
-        self.prepare_memos()?;
-        self.reserve_propagation()?;
+        self.prepare_memos(alloc)?;
+        self.reserve_propagation(alloc)?;
         let boxed = OwnBox::try_new_in(TypedEffectFn(f), alloc).map_err(|r| EcsError::Alloc(r.why))?;
         let effect_fn: OwnBox<dyn AnyEffectFn<'a> + 'a, Alloc<'a>> = boxed;
         let node = ReactiveNode {
@@ -417,9 +417,9 @@ impl<'a> ReactiveGraph<'a> {
             memo_fn: None,
             effect_fn: Some(effect_fn),
         };
-        push_linear_in(&mut self.nodes, node)?;
-        if let Err(err) = self.run_effect_node(id) {
-            self.dispose(id);
+        push_linear_in(&mut self.nodes, node, alloc)?;
+        if let Err(err) = self.run_effect_node(id, alloc) {
+            self.dispose(id, alloc);
             return Err(err);
         }
         Ok(EffectId(id))
@@ -430,12 +430,12 @@ impl<'a> ReactiveGraph<'a> {
         if self.pending_effects.is_empty() {
             return Ok(0);
         }
-        self.prepare_memos()?;
+        self.prepare_memos(alloc)?;
         let mut ran = 0;
         // Keep the queue intact on failure. Already completed effects are clean.
         for i in 0..self.pending_effects.len() {
             if let Some(&id) = self.pending_effects.get(i) {
-                if self.run_effect_node(id)? {
+                if self.run_effect_node(id, alloc)? {
                     ran += 1;
                 }
             }
@@ -451,7 +451,7 @@ impl<'a> ReactiveGraph<'a> {
 
     /// Dispose an effect or memo, cleanly unlinking it from all upstream subscriber lists.
     pub fn dispose(&mut self, id: NodeId, alloc: Alloc<'_>) {
-        self.mark_subscribers(id);
+        self.mark_subscribers(id, alloc);
         let idx = u32_to_usize(id.0);
         let mut old_deps = guard(cap::Vec::<(NodeId, u64)>::new(), alloc);
         if let Some(node) = self.nodes.get_mut_at(idx) {
@@ -515,7 +515,7 @@ impl<'a> ReactiveGraph<'a> {
     // values before invoking user code so side effects never need replay.
     fn prepare_memos(&mut self, alloc: Alloc<'a>) -> Result<(), EcsError> {
         while let Some(&id) = self.pending_memos.as_slice().last() {
-            self.ensure_fresh(id)?;
+            self.ensure_fresh(id, alloc)?;
             if let Some(node) = self.nodes.get(u32_to_usize(id.0)) {
                 node.queued.set(false);
             }
@@ -593,7 +593,7 @@ impl<'a> ReactiveGraph<'a> {
                     deferred_dep: None,
                     error: None,
                 };
-                let ch = memo_fn.recompute(&mut cx, cell.as_mut());
+                let ch = memo_fn.recompute(&mut cx, cell.as_mut(), alloc);
                 (ch, cx.deferred_dep, cx.error)
             };
 
@@ -620,7 +620,7 @@ impl<'a> ReactiveGraph<'a> {
                     n.value_epoch = self.epoch;
                 }
             }
-            self.relink_deps(nid)?;
+            self.relink_deps(nid, alloc)?;
             if let Some(n) = self.nodes.get_mut_at(idx) {
                 if n.value_epoch == 0 {
                     n.value_epoch = self.epoch;
@@ -670,7 +670,7 @@ impl<'a> ReactiveGraph<'a> {
             return Err(err);
         }
         self.effect_evals = self.effect_evals.saturating_add(1);
-        self.relink_deps(eid)?;
+        self.relink_deps(eid, alloc)?;
         if let Some(n) = self.nodes.get_mut_at(idx) {
             n.state.set(DirtyState::Clean);
         }
@@ -768,7 +768,7 @@ pub struct IncrementalCount<K: Ord + Copy> {
 impl<K: Ord + Copy> IncrementalCount<K> {
     pub fn new<'a>(graph: &mut ReactiveGraph<'a>, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
-        let signal = graph.signal(0usize)?;
+        let signal = graph.signal(0usize, alloc)?;
         Ok(Self { flags: BTreeMap::new(), count: 0, signal })
     }
 
@@ -860,7 +860,7 @@ pub struct IncrementalFilter<K: Ord + Copy> {
 impl<K: Ord + Copy> IncrementalFilter<K> {
     pub fn new<'a>(graph: &mut ReactiveGraph<'a>, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
-        let version = graph.signal(0u64)?;
+        let version = graph.signal(0u64, alloc)?;
         Ok(Self { pos_by_key: BTreeMap::new(), matched: cap::Vec::new(), version })
     }
 

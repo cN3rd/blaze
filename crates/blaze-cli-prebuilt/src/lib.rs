@@ -546,13 +546,13 @@ pub fn encode_prebuilt_envelope<'a>(
     out.0.try_push(kind_byte).map_err(|_| StreamDriverError::AllocFailure)?;
 
     // AttestedBuildManifest fields.
-    push_len16_str(&mut out.0, hdr.manifest.repo.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.commit_sha.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.workflow_ref.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.target_triple.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.blaze_version.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.package.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.bin.as_str())?;
+    push_len16_str(&mut out.0, hdr.manifest.repo.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.commit_sha.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.workflow_ref.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.target_triple.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.blaze_version.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.package.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.bin.as_str(), alloc)?;
     out.0.try_extend_from_slice(&hdr.manifest.bundle_blake3.0)
         .map_err(|_| StreamDriverError::AllocFailure)?;
     out.0.try_extend_from_slice(&hdr.manifest.slsa_predicate_digest)
@@ -566,7 +566,7 @@ pub fn encode_prebuilt_envelope<'a>(
             EntryKind::Symlink => 2,
         };
         out.0.try_push(ek).map_err(|_| StreamDriverError::AllocFailure)?;
-        push_len16_str(&mut out.0, entry.path.as_str())?;
+        push_len16_str(&mut out.0, entry.path.as_str(), alloc)?;
         out.0.try_extend_from_slice(&entry.size_bytes.to_le_bytes())
             .map_err(|_| StreamDriverError::AllocFailure)?;
         out.0.try_extend_from_slice(&entry.blake3.0)
@@ -574,12 +574,12 @@ pub fn encode_prebuilt_envelope<'a>(
     }
 
     // OidcSlsaAttestation fields.
-    push_len16_str(&mut out.0, hdr.attestation.oidc_issuer.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.predicate_type.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.repo.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.commit_sha.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.workflow_ref.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.target_triple.as_str())?;
+    push_len16_str(&mut out.0, hdr.attestation.oidc_issuer.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.attestation.predicate_type.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.attestation.repo.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.attestation.commit_sha.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.attestation.workflow_ref.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.attestation.target_triple.as_str(), alloc)?;
     out.0.try_extend_from_slice(&hdr.attestation.subject_sha256)
         .map_err(|_| StreamDriverError::AllocFailure)?;
     out.0.try_extend_from_slice(&hdr.attestation.subject_blake3.0)
@@ -588,10 +588,10 @@ pub fn encode_prebuilt_envelope<'a>(
         .map_err(|_| StreamDriverError::AllocFailure)?;
 
     // Optional stream URLs + attested payload bytes.
-    push_len16_str(&mut out.0, hdr.boot_stream_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.header_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.payload_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.monorepo_index_url.as_str())?;
+    push_len16_str(&mut out.0, hdr.boot_stream_url.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.header_url.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.payload_url.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.monorepo_index_url.as_str(), alloc)?;
     out.0.try_extend_from_slice(&payload_len.to_le_bytes())
         .map_err(|_| StreamDriverError::AllocFailure)?;
     out.0.try_extend_from_slice(payload)
@@ -2910,7 +2910,7 @@ pub fn emit_stream_bundle_to_dir(
 
         // Also emit single-flight `BZBT01` framed boot stream for 0-RTT HTTP/3.
         let boot_wire = LinearGuard::new(
-            { encode_boot_stream(&bundle, &[]) }.map_err(StreamDriverError::Stream)?,
+            { encode_boot_stream(&bundle, &[], alloc) }.map_err(StreamDriverError::Stream)?,
             |v| v.drop_with(alloc),
         );
         out_dir
@@ -2968,7 +2968,7 @@ pub fn emit_stream_bundle_to_dir(
             }
         }
         index.register(package, bin, target, bin_ref, ba).map_err(StreamDriverError::Stream)?;
-        let encoded_index = { encode_monorepo_index(&index)? };
+        let encoded_index = { encode_monorepo_index(&index, alloc)? };
         out_dir
             .publish(cx, &idx_path, Content::bytes(encoded_index.0.as_slice()), Durable::No)
             .map_err(|_: FsError| StreamDriverError::BundleIoFailed)?;

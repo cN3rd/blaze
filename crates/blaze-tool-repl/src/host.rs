@@ -353,7 +353,7 @@ pub fn run_sibling_blaze_capture(
     stdin_bytes: Option<&[u8]>,
     shared: SharedAlloc<'static>,
 ) -> Result<SiblingBlazeOutput, PipeText> {
-    let exe = { let alloc = shared.local(); locate_sibling_blaze(host, env) }
+    let exe = { let alloc = shared.local(); locate_sibling_blaze(host, env, alloc) }
         .map_err(|msg| PipeText::from_str_in(msg.as_str(), shared))?;
     let (exit_code, stdout, stderr) =
         capture_sibling(exe.as_str(), argv, stdin_bytes, MAX_SESSION_FRAME_BYTES, shared)
@@ -491,6 +491,7 @@ pub fn collect_store_usage_via_blaze(
     parse_store_usage_json_to_table(
         json_out.stdout.as_str(),
         tty_out.as_ref().map(|text| text.as_str()),
+        alloc,
     )
 }
 
@@ -512,7 +513,7 @@ pub mod pkg_selector {
         ignore: W,
         alloc: Alloc<'a>,
     ) -> Option<Guarded<'a, CompactString>> {
-        match try_read_utf8_bounded(cx, root, rel_path, max_bytes, read_buf) {
+        match try_read_utf8_bounded(cx, root, rel_path, max_bytes, read_buf, alloc) {
             Ok(text) => text,
             Err(err) => {
                 bstd::error::ignored(err, ignore);
@@ -702,7 +703,7 @@ mod tests {
                 r#"{"rows":[{"pct":0,"path":"x","kind":"file","bytes":9223372036854775808,"human":"1","records":0,"reclaimable_bytes":0}]}"#,
                 r#"{"rows":[{"pct":0,"path":"x","kind":"file","bytes":1,"human":"1","records":-1,"reclaimable_bytes":0}]}"#,
             ] {
-                let parsed = parse_store_usage_json_to_table(json, None)
+                let parsed = parse_store_usage_json_to_table(json, None, alloc)
                     .map(|table| guard(table, alloc))
                     .map_err(|msg| guard(msg, alloc));
                 assert!(parsed.is_err(), "accepted malformed store report");
@@ -715,7 +716,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let json = r#"{"root":"~/.blaze","total_bytes":16384,"rows":[{"path":"~/.blaze","kind":"home","bytes":16384,"human":"16.0K","pct":100,"records":2,"reclaimable_bytes":3072},{"path":"store/CodeRecord","kind":"record","bytes":4096,"human":"4.0K","pct":25,"records":1,"reclaimable_bytes":0}]}"#;
         {
-            let tbl = match parse_store_usage_json_to_table(json, Some("└── ~/.blaze\n")) {
+            let tbl = match parse_store_usage_json_to_table(json, Some("└── ~/.blaze\n"), alloc) {
                 Ok(table) => guard(table, alloc),
                 Err(msg) => panic!("store JSON failed: {}", guard(msg, alloc).0.as_str()),
             };

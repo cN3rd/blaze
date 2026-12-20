@@ -309,7 +309,7 @@ pub(crate) fn install_layer(
     if let Err(errno) = drive(&mut layer) {
         return Err(InstallError::Args { errno });
     }
-    { build_argv(&mut layer).map_err(InstallError::Fault)?; }
+    { build_argv(&mut layer, alloc).map_err(InstallError::Fault)?; }
     *cell = Some(layer);
     OWNS_LAYER.set(true);
     Ok(())
@@ -1702,7 +1702,7 @@ unsafe extern "C" fn c_readdir(dir: *mut c_void) -> *mut c_void {
         let result = match layer.sys.readdir(fd) {
             Ok(Some(entry)) => {
                 let to = { let alloc = layer.buffers.1;
-                    entry_buffer(&mut layer.buffers.0.dirents, index)
+                    entry_buffer(&mut layer.buffers.0.dirents, index, alloc)
                 };
                 // SAFETY: entry_buffer holds 1048 aligned bytes for this descriptor.
                 unsafe { write_dirent(os, to, 1048 - 21, entry) }.map(|()| to.cast())
@@ -1821,11 +1821,11 @@ mod layout_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut slots = Vec::new();
         {
-            let first = entry_buffer(&mut slots, 1);
+            let first = entry_buffer(&mut slots, 1, alloc);
             // SAFETY: independent inner allocations remain live as the outer vector grows.
             unsafe {
                 first.write(7);
-                entry_buffer(&mut slots, 32).write(8);
+                entry_buffer(&mut slots, 32, alloc).write(8);
                 assert_eq!(first.read(), 7);
             }
         }

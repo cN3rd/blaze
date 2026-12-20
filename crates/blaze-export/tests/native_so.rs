@@ -273,7 +273,7 @@ fn so_shape() {
     assert_eq!(&file[..7], &[0x7F, b'E', b'L', b'F', 2, 1, 1], "ELF64 little-endian, version 1");
     assert_eq!((u16_at(&file, 16), u16_at(&file, 18)), (3, 183), "ET_DYN for EM_AARCH64");
     {
-        let ph = phdrs(&file);
+        let ph = phdrs(&file, alloc);
         let d = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&d, DT_STRTAB));
         let needed = d.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
@@ -333,7 +333,7 @@ fn static_tls_flag_follows_tp_rel() {
     let flags = |tp_rel: bool| {
         let file = written(&image(tp_rel));
         { let alloc = alloc();
-            let ph = phdrs(&file);
+            let ph = phdrs(&file, alloc);
             let entries = dynamic(&file, &ph);
             let flags = tag(&entries, DT_FLAGS);
             entries.free();
@@ -379,7 +379,7 @@ fn bare_linux_so_links_libm_for_rtld_local_dlsym() -> TestResult<()> {
     img.libraries.clear();
     let file = written(&img);
     { let alloc = alloc();
-        let ph = phdrs(&file);
+        let ph = phdrs(&file, alloc);
         let entries = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&entries, DT_STRTAB));
         let needed = entries.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));

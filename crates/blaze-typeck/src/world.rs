@@ -1975,12 +1975,12 @@ fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), bla
     let signature = lower_signature(src, edition, &mut NoCfg, alloc)?;
     let body = lower_body(src, edition, &mut NoCfg, &mut NoModule, alloc)?;
     for view in [signature.view(), body.view()] {
-        let names = { extract_param_names_from_zir(&view) };
+        let names = { extract_param_names_from_zir(&view, alloc) };
         assert_eq!(names.as_ref().map(|v| v.as_slice()), Ok(expected.as_slice()));
         if let Ok(names) = names {
             names.drop_with(alloc);
         }
-        let flags = { extract_param_positional_opt_out_from_zir(&view) };
+        let flags = { extract_param_positional_opt_out_from_zir(&view, alloc) };
         assert_eq!(flags.as_ref().map(|v| v.as_slice()), Ok([false, true, false, true, true].as_slice()));
         if let Ok(flags) = flags {
             flags.drop_with(alloc);
@@ -2123,7 +2123,7 @@ impl<'a> Hashes<'a> {
             }
             let node = t.node(PTy(n))?;
             kids.clear();
-            ({ let alloc = self.alloc; crate::portable::node_children(t, node, kids) })?;
+            ({ let alloc = self.alloc; crate::portable::node_children(t, node, kids, alloc) })?;
             // A future's output and interior are terms too, though conversion does not walk
             // them (a head never holds a future: infer/facts.rs refuses one): its digest covers
             // them, by content like every other child.
@@ -2985,7 +2985,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
     /// as prefetches, so a cold body stops once per round of fetches, not once per signature.
     /// Not reads: nothing enters the read list, and no answer here changes the run.
     pub(crate) fn prefetch_syntactic(&mut self, body: &BodyView<'_>, alloc: Alloc<'a>) {
-        { self.prefetch_paths(body) }
+        { self.prefetch_paths(body, alloc) }
     }
 
     fn prefetch_paths(&mut self, body: &BodyView<'_>, alloc: Alloc<'_>) {

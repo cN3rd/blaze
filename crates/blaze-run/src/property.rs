@@ -287,13 +287,13 @@ impl<'a> Property<'a> {
     pub fn new(test: TestId, config: PropertyConfig, alloc: Alloc<'a>) -> Property<'a> {
         let dispatch = UnifiedDispatch::from_facts(test, TestSignatureFacts::UNIT.with_typed_inputs())
             .with_shrink_runs(config.most_shrink_runs);
-        Self::from_dispatch(dispatch)
+        Self::from_dispatch(dispatch, alloc)
     }
 
     /// Build the parent for a property or simulation, retaining its signature for the driver.
     pub fn for_unified(dispatch: UnifiedDispatch, alloc: Alloc<'a>) -> Option<Property<'a>> {
         PropertyConfig::for_unified(dispatch)?;
-        Some(Self::from_dispatch(dispatch))
+        Some(Self::from_dispatch(dispatch, alloc))
     }
 
     fn from_dispatch(dispatch: UnifiedDispatch, alloc: Alloc<'a>) -> Property<'a> {
@@ -408,7 +408,7 @@ impl<'a> Property<'a> {
         // Run IDs start at one. Reserve the last ID for the mandatory replay.
         let runs = counts.declared.shrink_runs.min(self.dispatch.shrink_runs()).min(u32::MAX - 1);
         self.shrinker = Some(Shrinker::new(&self.record, runs));
-        self.propose(out)
+        self.propose(out, alloc)
     }
 
     /// Run `id` (a candidate or the replay) is gone; `board` is its board, opened.
@@ -440,7 +440,7 @@ impl<'a> Property<'a> {
         };
         if !replay {
             shrinker.ran(&self.record, same);
-            return self.propose(out);
+            return self.propose(out, alloc);
         }
         let verdict = if same {
             PropVerdict::Failed { check: first.check, case: first.case, fault: first.fault, shrink_runs: shrinker.runs() }

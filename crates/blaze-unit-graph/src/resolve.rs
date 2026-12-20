@@ -427,7 +427,7 @@ pub struct Resolution<'l, 'a> {
 
 impl<'l, 'a> Resolution<'l, 'a> {
     pub fn new(lock: &'l Lock<'a>, target: &'l TargetDesc<'a>, host: &'l TargetDesc<'a>, ask: &'l Ask<'a>, resolver: Resolver, alloc: Alloc<'a>) -> Resolution<'l, 'a> {
-        { Self::with_mode(lock, target, host, Mode::Workspace(ask), resolver) }
+        { Self::with_mode(lock, target, host, Mode::Workspace(ask), resolver, alloc) }
     }
 
     /// Resolves one or more host-executed units (`BuildScript` and/or `ProcMacro`) and their
@@ -440,7 +440,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         resolver: Resolver,
         alloc: Alloc<'a>,
     ) -> Resolution<'l, 'a> {
-        { Self::with_mode(lock, platform, platform, Mode::HostUnits(roots), resolver) }
+        { Self::with_mode(lock, platform, platform, Mode::HostUnits(roots), resolver, alloc) }
     }
 
     fn with_mode(
@@ -552,7 +552,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let Some(package) = package else {
             return self.set_answer(id, Answer::Unavailable);
         };
-        { let alloc = self.alloc; self.record_package(id, package) }
+        { let alloc = self.alloc; self.record_package(id, package, alloc) }
     }
 
     fn set_answer(&mut self, id: LockId, #[blaze::consumes] mut answer: Answer<'a>) -> Result<(), UnitError<'a>> {
@@ -677,7 +677,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
     /// worklist's length and returns an index).
     pub(crate) fn run(&self, pick: &mut dyn FnMut(usize) -> usize) -> Result<Pass<'a>, UnitError<'a>> {
         { let alloc = self.alloc;
-            let state = self.fixpoint(pick)?;
+            let state = self.fixpoint(pick, alloc)?;
             if !state.needs.is_empty() {
                 return Ok(Self::need(state.needs));
             }
@@ -1361,7 +1361,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
                     };
                     for (i, bin) in package.bins.iter().enumerate() {
                         // Its test unit goes with it.
-                        let off = self.required_off(st, root, package, LeftOutKind::Bin, bin.name.as_str(), bin.required_features.as_slice())?;
+                        let off = self.required_off(st, root, package, LeftOutKind::Bin, bin.name.as_str(), bin.required_features.as_slice(), alloc)?;
                         if !off.is_empty() {
                             skipped(LeftOutKind::Bin, &bin.name, off)?;
                             continue;
@@ -1382,7 +1382,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
                                 ExtraKind::Example => LeftOutKind::Example,
                                 ExtraKind::Bench => LeftOutKind::Bench,
                             };
-                            let off = self.required_off(st, root, package, kind, extra.name.as_str(), extra.required_features.as_slice())?;
+                            let off = self.required_off(st, root, package, kind, extra.name.as_str(), extra.required_features.as_slice(), alloc)?;
                             if !off.is_empty() {
                                 skipped(kind, &extra.name, off)?;
                                 continue;

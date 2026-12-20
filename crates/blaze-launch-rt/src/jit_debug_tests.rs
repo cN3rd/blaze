@@ -161,8 +161,8 @@ fn the_object_names_symbols_and_lines() {
 
         let (line, _, _) = section(obj, b".debug_line");
         let mut rows = guard(cap::Vec::new(), alloc);
-        let next = run_unit(line, 0, &mut rows.get_mut().0);
-        run_unit(line, next, &mut rows.get_mut().0);
+        let next = run_unit(line, 0, &mut rows.get_mut().0, alloc);
+        run_unit(line, next, &mut rows.get_mut().0, alloc);
         let want: [Read<'_>; 6] = [
             (0x1000, b"src/a.rs", 10, 1),
             (0x1008, b"src/b.rs", 12, 1),

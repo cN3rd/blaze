@@ -2883,16 +2883,16 @@ mod tests {
             // SAFETY: [u64; 0] is inhabited, needs no writes or drops, and every
             // operation uses the same allocator and schema.
             unsafe {
-                assert_eq!(slab.try_grow(FIELDS, 4, false), Ok(()));
+                assert_eq!(slab.try_grow(FIELDS, 4, false, alloc), Ok(()));
                 slab.set_len(4);
                 assert_eq!(slab.col_slice::<[u64; 0]>(FIELDS, 0).len(), 4);
                 assert!(matches!(
-                    slab.try_grow(FIELDS, usize::MAX, true),
+                    slab.try_grow(FIELDS, usize::MAX, true, alloc),
                     Err(AllocFailure::CapacityOverflow { .. })
                 ));
                 slab.set_len(0);
                 assert_eq!(slab.try_shrink_to(FIELDS, 0), Ok(()));
-                slab.free_slab(FIELDS);
+                slab.free_slab(FIELDS, alloc);
             }
         }
         assert_eq!(counting.allocations(), 0);

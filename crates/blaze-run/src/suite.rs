@@ -149,7 +149,7 @@ impl<'a> Tests<'a> {
         alloc: Alloc<'_>,
     ) {
         let mut ids = guard(Vec::new(), alloc);
-        self.affected(changed, &mut ids.0);
+        self.affected(changed, &mut ids.0, alloc);
         for &test in ids.0.as_slice() {
             if let Some(dispatch) = self.dispatch_of(test) {
                 out.push(dispatch);

@@ -1135,7 +1135,7 @@ fn encode_expansions_section<'a>(
 ) -> Result<(KeptSection, crate::work::Extras, ContentId), Unwritten> {
     metered.with_scratch(|scratch| {
         { let alloc = scratch.alloc();
-            let (dir_kept, extras, digest) = encode_expansions_in(cx, workers, names, crate_name, kept)?;
+            let (dir_kept, extras, digest) = encode_expansions_in(cx, workers, names, crate_name, kept, alloc)?;
             Ok((KeptSection::new(Section::Expansions, dir_kept, has_surface), extras, digest))
         }
     })
@@ -3334,7 +3334,7 @@ mod unresolved_tests {
         let mut headline = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
         let mut label = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
         let code = with alloc = alloc {
-            say(Area::Cli, super::rule_of(why), &args, &mut headline.0, &mut label.0)
+            say(Area::Cli, super::rule_of(why), &args, &mut headline.0, &mut label.0, alloc)
         }.unwrap_or_else(|e| panic!("unresolved wording: {e:?}"));
         assert_eq!(code, expected_code);
         assert_eq!(headline.as_str(), expected);

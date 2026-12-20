@@ -354,7 +354,7 @@ pub fn decode_eval_response_json<'a>(
     alloc: Alloc<'a>,
 ) -> Result<EvalResponse, FromJsonError<Alloc<'a>>> {
     let val = session_wire::read_frame(json.as_bytes(), 3)?;
-    Ok(decode_eval_response(&Cursor::root(&val, alloc))?)
+    Ok(decode_eval_response(&Cursor::root(&val, alloc), alloc)?)
 }
 
 fn decode_eval_response<'a>(
@@ -378,7 +378,7 @@ fn decode_eval_response<'a>(
             diagnostics.reserve(dc.list()?.len().min(MAX_PREALLOC));
             dc.each(|item| {
                 let diag: Diagnostic<Alloc<'a>> = item.get()?;
-                diagnostics.push(EvalDiagnostic::from_api(&diag));
+                diagnostics.push(EvalDiagnostic::from_api(&diag, alloc));
                 Ok::<(), ShapeError<Alloc<'a>>>(())
             })?;
         }

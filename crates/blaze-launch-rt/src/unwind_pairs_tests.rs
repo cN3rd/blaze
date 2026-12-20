@@ -146,9 +146,9 @@ fn run(old: bool) -> [u64; 4] {
         let routine: unsafe extern "C" fn(c_int, c_int, u64, *mut c_void, *mut c_void) -> c_int = personality;
         // SAFETY: the typed binding coerces the routine to a thin C function pointer.
         let at = Placed { entry_at: outer_eh_at, code_at: base, personality: Some(unsafe { crate::fn_address(routine) }) };
-        let outer_made = eh_bytes(&outer_rec, at, &mut outer_eh.get_mut().0).expect("outer's entry");
+        let outer_made = eh_bytes(&outer_rec, at, &mut outer_eh.get_mut().0, alloc).expect("outer's entry");
         let at = Placed { entry_at: inner_eh_at, code_at: base + crate::wide(INNER_AT), personality: None };
-        let inner_made = eh_bytes(&inner_rec, at, &mut inner_eh.get_mut().0).expect("inner's entry");
+        let inner_made = eh_bytes(&inner_rec, at, &mut inner_eh.get_mut().0, alloc).expect("inner's entry");
         (outer_eh, inner_eh, outer_eh_at, inner_eh_at, outer_made, inner_made)
     };
     assert_eq!((crate::wide(outer_eh.as_slice().as_ptr().expose_provenance()), crate::wide(inner_eh.as_slice().as_ptr().expose_provenance())), (outer_eh_at, inner_eh_at), "the entries stayed where they were made for");

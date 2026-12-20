@@ -1238,7 +1238,7 @@ fn blocks_after_elision(
     alloc: Alloc<'_>,
 ) -> Result<Vec<DropBlock>, StageBError> {
     let allocation = StageBError::allocation(0, "drop cleanup reachability");
-    let mut seen = scratch(Vec::try_from_elem(DropBlock::Unreachable, view.blocks.len()).map_err(allocation)?, alloc);
+    let mut seen = scratch(Vec::try_from_elem(DropBlock::Unreachable, view.blocks.len(), alloc).map_err(allocation)?, alloc);
     let mut pending = scratch(Vec::try_with_capacity(view.blocks.len()).map_err(allocation)?, alloc);
     let mut invalid = false;
     let mut visit = |target: u32, fold: bool, pending: &mut Vec<usize>| {
@@ -1338,7 +1338,7 @@ fn compute_block_liveness(
         return Ok(Vec::new());
     }
     let allocation = StageBError::allocation(0, "SSA liveness allocation");
-    let mut local_to_ssa = scratch(Vec::try_from_elem(NO_SSA, view.locals.len()).map_err(allocation)?, alloc);
+    let mut local_to_ssa = scratch(Vec::try_from_elem(NO_SSA, view.locals.len(), alloc).map_err(allocation)?, alloc);
     for (ssa_idx, &local_idx) in ssa_locals.iter().enumerate() {
         let slot = local_to_ssa.get_mut(idx(local_idx))
             .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA local" })?;
@@ -1348,9 +1348,9 @@ fn compute_block_liveness(
     let total_words = num_blocks.checked_mul(words)
         .filter(|&n| n <= (usize::MAX >> 1) / core::mem::size_of::<u64>())
         .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA bitset size" })?;
-    let mut use_bits = scratch(Vec::try_from_elem(0u64, total_words).map_err(allocation)?, alloc);
-    let mut def_bits = scratch(Vec::try_from_elem(0u64, total_words).map_err(allocation)?, alloc);
-    let mut resume_kill = scratch(Vec::try_from_elem(NO_SSA, num_blocks).map_err(allocation)?, alloc);
+    let mut use_bits = scratch(Vec::try_from_elem(0u64, total_words, alloc).map_err(allocation)?, alloc);
+    let mut def_bits = scratch(Vec::try_from_elem(0u64, total_words, alloc).map_err(allocation)?, alloc);
+    let mut resume_kill = scratch(Vec::try_from_elem(NO_SSA, num_blocks, alloc).map_err(allocation)?, alloc);
 
     #[inline]
     fn bit_word(bits: &mut [u64], base: usize, ssa_idx: u32) -> Result<&mut u64, StageBError> {
@@ -1600,7 +1600,7 @@ fn compute_block_liveness(
 
     let offsets_len = num_blocks.checked_add(1)
         .ok_or(StageBError::Unsupported { statement: 0, operation: "predecessor count" })?;
-    let mut pred_offsets = scratch(Vec::try_from_elem(0u32, offsets_len).map_err(allocation)?, alloc);
+    let mut pred_offsets = scratch(Vec::try_from_elem(0u32, offsets_len, alloc).map_err(allocation)?, alloc);
     // Each offset is a prefix of the edge count. Bound both the u32 prefix
     // sum and the byte size of the eventual predecessor allocation.
     let edge_limit = idx(u32::MAX).min((usize::MAX >> 1) / core::mem::size_of::<(u32, u32)>());
@@ -1629,7 +1629,7 @@ fn compute_block_liveness(
     }
     // A normal return defines its destination. An unwind edge from the same
     // statement carries the old value, so keep the kill on the edge.
-    let mut pred_edges = scratch(Vec::try_from_elem((0u32, NO_SSA), total_edges).map_err(allocation)?, alloc);
+    let mut pred_edges = scratch(Vec::try_from_elem((0u32, NO_SSA), total_edges, alloc).map_err(allocation)?, alloc);
     let edge_error = || StageBError::Unsupported { statement: 0, operation: "SSA predecessor edge" };
     let starts = pred_offsets.get(..num_blocks).ok_or_else(edge_error)?;
     let mut cursor = scratch(Vec::try_from_slice(starts).map_err(allocation)?, alloc);
@@ -1765,6 +1765,7 @@ pub fn lower_lowering_to_b_with_allocator<A: Allocator + Copy>(
             opts,
             Builder::with_sink(opts.ptr_bits, output, FuncSink::new_in(output)),
             Some(&mut *slot_names),
+            alloc,
         )
     }?;
     let func = finish_verified(builder)?;
@@ -1836,7 +1837,7 @@ fn emit_stage_a<A: Allocator + Clone, S: Sink<A>>(
     alloc: Alloc<'_>,
 ) -> Result<PreparedStageB<A, S>, StageBError>
 {
-    body.with_tys(alloc, |tys| emit_lowering(body.view(), tys, hints, cx, opts, builder, slot_names))
+    body.with_tys(alloc, |tys| emit_lowering(body.view(), tys, hints, cx, opts, builder, slot_names, alloc))
 }
 
 fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
@@ -1858,7 +1859,7 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
         return Err(StageBError::Unsupported { statement: 0, operation: "pointer width" });
     });
     let mut locals = scratch(
-        Vec::try_from_elem(LocalState::default(), view.locals.len())
+        Vec::try_from_elem(LocalState::default(), view.locals.len(), alloc)
             .map_err(StageBError::allocation(0, "local state allocation"))?,
         alloc,
     );
@@ -2017,7 +2018,7 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
     let placement = scratch(if skipped.is_empty() {
         Vec::new()
     } else {
-        blocks_after_elision(view, &skipped, &affected, plan)?
+        blocks_after_elision(view, &skipped, &affected, plan, alloc)?
     }, alloc);
     let mut has_landing = skipped.is_empty() && (drop_cleanup || hints.has_landing == Some(true));
     let mut blocks = scratch(
@@ -2134,7 +2135,7 @@ pub fn lower_lowering_to_sink_in<'a, O, S: LirSink<Alloc<'a>, Out = O> + Sink<Al
         return Err(StageBError::CoroutineLayout);
     }
     let PreparedStageB { builder, stats, .. } = {
-        emit_stage_a(body, hints, cx, opts, Builder::with_sink(opts.ptr_bits, alloc, sink), None)
+        emit_stage_a(body, hints, cx, opts, Builder::with_sink(opts.ptr_bits, alloc, sink), None, alloc)
     }?;
     Ok((builder.finish_sink().map_err(StageBError::Build)?, stats))
 }
@@ -2156,6 +2157,7 @@ pub fn lower_do_machine_to_lir_with_allocator<A: Allocator + Copy>(
             opts,
             Builder::with_sink(opts.ptr_bits, output, FuncSink::new_in(output)),
             None,
+            alloc,
         )?;
         let func = finish_verified(builder)?;
         let (shape, plan, _) = coroutine.ok_or(StageBError::CoroutineLayout)?;
@@ -2512,7 +2514,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     ssa_locals.push(index);
                 }
                 let computed = scratch(
-                    compute_block_liveness(self.view, self.skipped, ssa_locals.as_slice(), liveness_return_local, &mut self.stats)?,
+                    compute_block_liveness(self.view, self.skipped, ssa_locals.as_slice(), liveness_return_local, &mut self.stats, alloc)?,
                     alloc,
                 );
                 // The entry block receives the function arguments, not live-in parameters.
@@ -2749,7 +2751,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     self.builder.unreachable();
                     break;
                 }
-                self.emit_statement(row.kind, returns, return_pass, liveness)?;
+                self.emit_statement(row.kind, returns, return_pass, liveness, alloc)?;
             }
         }
         if let Some(block) = self.terminate {
@@ -3691,7 +3693,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     fn jump(&mut self, target: AirBlock, liveness: BlockLiveness<'_>, alloc: Alloc<'_>) -> Result<(), StageBError> {
         let body = self.block(target)?.body;
         self.edge_args.clear();
-        self.append_edge_args(target, liveness)?;
+        self.append_edge_args(target, liveness, alloc)?;
         self.end_stmt_temps();
         self.builder.jump((body, self.edge_args.as_slice()));
         Ok(())
@@ -4356,7 +4358,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 self.builder.func_addr(reference)
             }
             Value::Cast { kind: CastKind::Unsize, operand, .. } => {
-                return self.unsize(operand, dest);
+                return self.unsize(operand, dest, alloc);
             }
             Value::Cast { kind: CastKind::PtrToPtr | CastKind::MutToConstPointer | CastKind::ArrayToPointer, operand, ty } => {
                 let source_ty = self.operand_ty(operand)?;
@@ -4727,7 +4729,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             if tail.is_some() {
                 return Err(self.unsupported("tail call to an intrinsic"));
             }
-            return self.intrinsic(callee, witness_args, using_args, args, dest, next, liveness);
+            return self.intrinsic(callee, witness_args, using_args, args, dest, next, liveness, alloc);
         }
         let plan = self.cx.witness_for(callee, self.tys);
         let witnesses = self.operand_range(witness_args)?;
@@ -4782,7 +4784,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     return Err(self.unsupported("by-value dynamic tail-call receiver"));
                 }
                 let receiver = *regular.first().ok_or(StageBError::Witness { callee })?;
-                let (method, data) = self.dynamic_receiver(receiver, method_offset, by_value)?;
+                let (method, data) = self.dynamic_receiver(receiver, method_offset, by_value, alloc)?;
                 dynamic_receiver = Some(data);
                 (Target::Indirect(method), Conv::C, false)
             }
@@ -4977,7 +4979,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         match step {
             DropStep::Field(_) => {
                 self.set_drop_flags(place, false)?;
-                self.drop_one(place, context, unwind.landing)?;
+                self.drop_one(place, context, unwind.landing, alloc)?;
             }
             DropStep::BoxFree(_) => {
                 self.set_drop_flags(place, false)?;
@@ -4985,13 +4987,13 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 let calls = scratch(Vec::try_from_slice(self.cx.box_drop_calls(ty)?)
                     .map_err(StageBError::allocation(self.statement, "box drop call allocation"))?, alloc);
                 self.drop_chain(&calls, unwind, |this, call, unwind| {
-                    this.drop_at_offset(base, call, unwind.landing)
+                    this.drop_at_offset(base, call, unwind.landing, alloc)
                 })?;
             }
             DropStep::Untouched { .. } => {
                 let base = self.address(place)?;
                 let call = untouched.ok_or_else(|| self.unsupported("missing untouched field drop call"))?;
-                self.drop_at_offset(base, call, unwind.landing)?;
+                self.drop_at_offset(base, call, unwind.landing, alloc)?;
             }
             DropStep::Match { variants, .. } => {
                 let tag = self.discriminant(place, Ty::I128)?;
@@ -5017,7 +5019,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     }
                     self.builder.begin(block);
                     *flag = true;
-                    let result = self.drop_steps(plan, variant.steps, context, unwind, active);
+                    let result = self.drop_steps(plan, variant.steps, context, unwind, active, alloc);
                     *active.get_mut(index).ok_or_else(|| self.unsupported("drop variant index"))? = false;
                     result?;
                     self.builder.jump((after, &[]));
@@ -5045,7 +5047,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             let location = self.caller_location_argument()?;
             self.call_args.push(location);
         }
-        self.call_target(Target::Direct(reference), call.target.conv, unwind);
+        self.call_target(Target::Direct(reference), call.target.conv, unwind, alloc);
         Ok(())
     }
 
@@ -5099,7 +5101,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     ) -> Result<(), StageBError> {
         let steps = plan.steps.get(range.range()).ok_or_else(|| self.unsupported("drop step range"))?;
         self.drop_chain(steps, unwind, |this, step, handler| {
-            this.drop_step(step, plan, context, handler, active)
+            this.drop_step(step, plan, context, handler, active, alloc)
         })
     }
 
@@ -5198,7 +5200,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             state @ (DropState::Init | DropState::Maybe) => {
                 let field = DropField { place, flagged: state == DropState::Maybe };
                 let plan = DropPlan { root: Range::EMPTY, steps: &[], variants: &[] };
-                self.drop_step(DropStep::Field(field), plan, context, handler, &mut [])?;
+                self.drop_step(DropStep::Field(field), plan, context, handler, &mut [], alloc)?;
             }
             DropState::Partial(plan) => {
                 let root = plan.root;
@@ -5206,10 +5208,10 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     .map_err(StageBError::allocation(self.statement, "drop step allocation"))?, alloc);
                 let variants = scratch(Vec::try_from_slice(plan.variants)
                     .map_err(StageBError::allocation(self.statement, "drop variant allocation"))?, alloc);
-                let mut active = scratch(Vec::try_from_elem(false, variants.len())
+                let mut active = scratch(Vec::try_from_elem(false, variants.len(), alloc)
                     .map_err(StageBError::allocation(self.statement, "drop activity allocation"))?, alloc);
                 let plan = DropPlan { root, steps: &steps, variants: &variants };
-                self.drop_steps(plan, root, context, handler, active.as_mut_slice())?;
+                self.drop_steps(plan, root, context, handler, active.as_mut_slice(), alloc)?;
             }
         }
         self.jump(next, liveness)
@@ -5231,7 +5233,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         let next_body = self.block(next)?.body;
         let fail = self.builder.create_block(BlockKind::Cold);
         self.edge_args.clear();
-        self.append_edge_args(next, liveness)?;
+        self.append_edge_args(next, liveness, alloc)?;
         self.end_stmt_temps();
         let passed = (next_body, self.edge_args.as_slice());
         let failed: To<'_> = (fail, &[]);
@@ -5251,7 +5253,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         }
         let reference = self.builder.reference(RefKind::Func, target.reference);
         let unwind = self.unwind_block(unwind)?;
-        self.call_target(Target::Direct(reference), target.conv, unwind);
+        self.call_target(Target::Direct(reference), target.conv, unwind, alloc);
         self.end_stmt_temps();
         self.builder.unreachable();
         Ok(())
@@ -5381,13 +5383,13 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 }
             }
             StmtKind::DropPlace { place, next, unwind } => {
-                self.drop_place(place, None, next, unwind, liveness)?;
+                self.drop_place(place, None, next, unwind, liveness, alloc)?;
             }
             StmtKind::DropWith { place, ctx, next, unwind, .. } => {
-                self.drop_place(place, Some(ctx), next, unwind, liveness)?;
+                self.drop_place(place, Some(ctx), next, unwind, liveness, alloc)?;
             }
             StmtKind::CallPoly { callee, witness_args, using_args, args, dest, next, unwind } => {
-                self.call_poly(callee, witness_args, using_args, args, dest, next, unwind, None, liveness)?;
+                self.call_poly(callee, witness_args, using_args, args, dest, next, unwind, None, liveness, alloc)?;
             }
             StmtKind::TailCall { callee, args } => {
                 if self.plan.is_some() {
@@ -5395,18 +5397,19 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 }
                 self.call_poly(
                     callee, Range::EMPTY, Range::EMPTY, args, None, None, Unwind::Continue, Some(return_pass), liveness,
+                    alloc,
                 )?;
             }
             StmtKind::Intrinsic { callee, args, dest, next, .. } => {
-                self.intrinsic(callee, Range::EMPTY, Range::EMPTY, args, dest, next, liveness)?;
+                self.intrinsic(callee, Range::EMPTY, Range::EMPTY, args, dest, next, liveness, alloc)?;
             }
             StmtKind::MakeClosure { dest, callee, captures, .. } => {
-                self.make_closure(dest, callee, captures)?;
+                self.make_closure(dest, callee, captures, alloc)?;
                 self.set_drop_flags(dest, true)?;
                 self.end_stmt_temps();
             }
             StmtKind::InlineAsm { asm, arch, operands, outputs, next, unwind } => {
-                self.inline_asm(asm, arch, operands, outputs, next, unwind, liveness)?;
+                self.inline_asm(asm, arch, operands, outputs, next, unwind, liveness, alloc)?;
             }
             StmtKind::SetDiscriminant { place, variant } => self.set_tag(place, variant)?,
             StmtKind::Goto(target) => self.jump(target, liveness)?,
@@ -5419,12 +5422,12 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 self.case_ranges.clear();
                 self.case_ranges.try_reserve(cases_slice.len())
                     .map_err(StageBError::allocation(self.statement, "switch case range allocation"))?;
-                self.append_edge_args(otherwise, liveness)?;
+                self.append_edge_args(otherwise, liveness, alloc)?;
                 let default_end = self.edge_args.len();
                 for case in cases_slice {
                     let body = self.block(case.target)?.body;
                     let start = self.edge_args.len();
-                    self.append_edge_args(case.target, liveness)?;
+                    self.append_edge_args(case.target, liveness, alloc)?;
                     self.case_ranges.push((case.value, body, start..self.edge_args.len()));
                 }
                 self.end_stmt_temps();
@@ -5483,10 +5486,10 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 }
             }
             StmtKind::Assert { cond, expected, msg, next, unwind, .. } => {
-                self.assertion(cond, expected, msg, next, unwind, liveness)?;
+                self.assertion(cond, expected, msg, next, unwind, liveness, alloc)?;
             }
             StmtKind::RefineCheck { cond, next, unwind } => {
-                self.assertion(cond, true, Range { start: 0, end: 0 }, next, unwind, liveness)?;
+                self.assertion(cond, true, Range { start: 0, end: 0 }, next, unwind, liveness, alloc)?;
             }
             StmtKind::Assume(operand) => {
                 let value = self.operand(operand)?;
@@ -5766,17 +5769,17 @@ mod tests {
                 tys.push(PortableTy::I32),
                 tys.push(PortableTy::I64),
             ];
-            let tuple = tys.push_list(&field_tys);
+            let tuple = tys.push_list(&field_tys, alloc);
             let aggregate_ty = tys.push(PortableTy::Tuple(tuple));
             let trivial = tys.push(PortableTy::U8);
             let nontrivial = tys.push(PortableTy::U16);
             let mut body = AirBodyBuilder::new(tys);
-            add_local(&mut body, unit, LocalKind::Return);
-            let contextual = add_local(&mut body, trivial, LocalKind::Param(0));
-            let heap = add_local(&mut body, trivial, LocalKind::Param(1));
-            let bump_droppable = add_local(&mut body, nontrivial, LocalKind::Param(2));
+            add_local(&mut body, unit, LocalKind::Return, alloc);
+            let contextual = add_local(&mut body, trivial, LocalKind::Param(0), alloc);
+            let heap = add_local(&mut body, trivial, LocalKind::Param(1), alloc);
+            let bump_droppable = add_local(&mut body, nontrivial, LocalKind::Param(2), alloc);
             let context = Local(1);
-            let aggregate = add_local(&mut body, aggregate_ty, LocalKind::Var(0));
+            let aggregate = add_local(&mut body, aggregate_ty, LocalKind::Var(0), alloc);
             let mut live = [DropStep::Field(DropField { place: PlaceId(0), flagged: false }); 4];
             let include_third = tape.coin("third field initialized");
             let raise = if tape.coin("unwind from first drop") && !plant.has(DropPlant::SkipContext)
@@ -5797,14 +5800,15 @@ mod tests {
                     live_len += 1;
                     let value = ConstId(fixture_index(body.consts.len()));
                     body.consts.push(ConstDecl { ty, kind: ConstKind::Scalar { bits: Cast::<usize, u128>::widen(index) + 1 } });
-                    add_statement(&mut body, StmtKind::Assign { dest: place, value: Value::Use(Operand::Const(value)) });
+                    add_statement(&mut body, StmtKind::Assign { dest: place, value: Value::Use(Operand::Const(value)) }, alloc);
                 }
             }
             let drop_row = fixture_index(body.statements.len());
             add_statement(&mut body, StmtKind::DropPlace {
                 place: aggregate, next: AirBlock(1),
                 unwind: if raise.is_some() { Unwind::Continue } else { Unwind::Unreachable },
-            });
+            },
+            alloc);
             end_block(&mut body, 0);
             for (i, (place, bump, needs_drop)) in [
                 (contextual, true, false), (heap, false, false),
@@ -5814,11 +5818,12 @@ mod tests {
                 add_statement(&mut body, StmtKind::DropWith {
                     place, ctx: context, is_bump_alloc: bump, needs_drop,
                     next: AirBlock(fixture_index(i) + 2), unwind: Unwind::Unreachable,
-                });
+                },
+                alloc);
                 end_block(&mut body, start);
             }
             let start = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::Return);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, start);
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
@@ -5837,6 +5842,7 @@ mod tests {
             }
             let result = match lower_stage_a_to_b(
                 &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
+                alloc,
             ) {
                 Ok(result) => result,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
@@ -5880,25 +5886,27 @@ mod tests {
                 let unit = tys.push(PortableTy::Unit);
                 let scalar = tys.push(PortableTy::I8);
                 let mut body = AirBodyBuilder::new(tys);
-                add_local(&mut body, unit, LocalKind::Return);
-                let value = add_local(&mut body, scalar, LocalKind::Param(0));
-                add_local(&mut body, scalar, LocalKind::Param(1));
+                add_local(&mut body, unit, LocalKind::Return, alloc);
+                let value = add_local(&mut body, scalar, LocalKind::Param(0), alloc);
+                add_local(&mut body, scalar, LocalKind::Param(1), alloc);
                 let start = u32::from(shared);
                 if shared {
                     body.cases.push(blaze_typeck::typed_body::SwitchCase { value: 1, target: AirBlock(1) });
                     add_statement(&mut body, StmtKind::SwitchInt {
                         on: Operand::Copy(value), cases: Range { start: 0, end: 1 }, otherwise: AirBlock(2),
-                    });
+                    },
+                    alloc);
                     end_block(&mut body, 0);
                 }
                 add_statement(&mut body, StmtKind::DropWith {
                     place: value, ctx: Local(2), is_bump_alloc: bump, needs_drop: false,
                     next: AirBlock(start + 1), unwind: Unwind::Cleanup(AirBlock(start + 2)),
-                });
+                },
+                alloc);
                 end_block(&mut body, start);
-                add_statement(&mut body, StmtKind::Return);
+                add_statement(&mut body, StmtKind::Return, alloc);
                 end_block(&mut body, start + 1);
-                add_statement(&mut body, StmtKind::Resume);
+                add_statement(&mut body, StmtKind::Resume, alloc);
                 body.blocks.push(BlockDecl {
                     stmts: Range { start: start + 2, end: start + 3 }, kind: AirBlockKind::Cleanup,
                 });
@@ -5913,6 +5921,7 @@ mod tests {
                 };
                 let lowered = match lower_stage_a_to_b(
                     &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
+                    alloc,
                 ) {
                     Ok(lir) => lir,
                     Err(error) => panic!("contextual drop lowering failed: {error:?}"),
@@ -5941,6 +5950,7 @@ mod tests {
                     };
                     let Ok(flagged) = lower_stage_a_to_b(
                         &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
+                        alloc,
                     ) else { panic!("flagged contextual drop lowering failed") };
                     let view = flagged.view();
                     assert!(view.refs.is_empty());
@@ -6053,20 +6063,21 @@ mod tests {
                 let slice = types.push(PortableTy::Slice(byte));
                 let wide = types.push(PortableTy::SharedRef(slice));
                 let mut body = AirBodyBuilder::new(types);
-                let dest = add_local(&mut body, boolean, LocalKind::Return);
-                let lhs = add_local(&mut body, wide, LocalKind::Param(0));
-                let rhs = add_local(&mut body, wide, LocalKind::Param(1));
+                let dest = add_local(&mut body, boolean, LocalKind::Return, alloc);
+                let lhs = add_local(&mut body, wide, LocalKind::Param(0), alloc);
+                let rhs = add_local(&mut body, wide, LocalKind::Param(1), alloc);
                 add_statement(&mut body, StmtKind::Assign {
                     dest, value: Value::Binary { op, lhs: Operand::Copy(lhs), rhs: Operand::Copy(rhs) },
-                });
-                add_statement(&mut body, StmtKind::Return);
+                },
+                alloc);
+                add_statement(&mut body, StmtKind::Return, alloc);
                 end_block(&mut body, 0);
                 let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
                 let mut facts = DispatchFacts {
                     enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
                 };
                 let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
                 };
@@ -6228,11 +6239,11 @@ mod tests {
                     });
                 }
                 body.callees.push(Callee::FnItem { item: ItemId(1), args: EMPTY });
-                let ret = add_local(&mut body, word, LocalKind::Return);
+                let ret = add_local(&mut body, word, LocalKind::Return, alloc);
                 let count = prefix + pairs + u32::from(pairs == 1);
                 for i in 0..count {
                     let ty = if (prefix..prefix + pairs).contains(&i) { pair } else { word };
-                    let place = add_local(&mut body, ty, LocalKind::Param(i));
+                    let place = add_local(&mut body, ty, LocalKind::Param(i), alloc);
                     body.operands.push(Operand::Copy(place));
                     if ty == pair {
                         for field in 0..2 {
@@ -6247,24 +6258,26 @@ mod tests {
                                 dest, value: Value::Binary {
                                     op: BinOp::Add, lhs: Operand::Copy(dest), rhs: Operand::Const(ConstId(index)),
                                 },
-                            });
+                            },
+                            alloc);
                         }
                     }
                 }
                 add_statement(&mut body, StmtKind::CallPoly {
                     callee: CalleeId(0), witness_args: EMPTY, using_args: EMPTY, args: Range { start: 0, end: count },
                     dest: Some(ret), next: Some(AirBlock(1)), unwind: Unwind::Unreachable,
-                });
+                },
+                alloc);
                 end_block(&mut body, 0);
                 let next = fixture_index(body.statements.len());
-                add_statement(&mut body, StmtKind::Return);
+                add_statement(&mut body, StmtKind::Return, alloc);
                 end_block(&mut body, next);
                 let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
                 let mut facts = PairFacts {
                     c_abi, fields: [FieldLayout::byte(Some(word), 0), FieldLayout::byte(Some(word), 8)],
                 };
                 let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
                 };
@@ -6309,10 +6322,10 @@ mod tests {
                 let int = types.push(PortableTy::I32);
                 let ptr = types.push(PortableTy::RawConst(int));
                 let mut body = AirBodyBuilder::new(types);
-                add_local(&mut body, int, LocalKind::Return);
-                let arg = add_local(&mut body, int, LocalKind::Param(0));
+                add_local(&mut body, int, LocalKind::Return, alloc);
+                let arg = add_local(&mut body, int, LocalKind::Param(0), alloc);
                 let (callee, witness, expected) = if indirect {
-                    let pointer = add_local(&mut body, ptr, LocalKind::Param(1));
+                    let pointer = add_local(&mut body, ptr, LocalKind::Param(1), alloc);
                     (Callee::Value(Operand::Copy(pointer)), WitnessPlan::Indirect { conv: Conv::C }, Op::TailCallIndirect)
                 } else {
                     body.refs.push(RefEntry {
@@ -6326,12 +6339,12 @@ mod tests {
                 };
                 body.callees.push(callee);
                 body.operands.push(Operand::Copy(arg));
-                add_statement(&mut body, StmtKind::TailCall { callee: CalleeId(0), args: Range { start: 0, end: 1 } });
+                add_statement(&mut body, StmtKind::TailCall { callee: CalleeId(0), args: Range { start: 0, end: 1 } }, alloc);
                 end_block(&mut body, 0);
                 let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
                 let mut facts = DispatchFacts { enum_: None, niche: false, witness, captures: &[], coroutine: None };
                 let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
                 };
@@ -6361,23 +6374,25 @@ mod tests {
             let boolean = types.push(PortableTy::Bool);
             let raw = types.push(PortableTy::RawConst(boolean));
             let mut body = AirBodyBuilder::new(types);
-            let result = add_local(&mut body, boolean, LocalKind::Return);
-            let parameter = add_local(&mut body, boolean, LocalKind::Param(0));
-            let address = add_local(&mut body, raw, LocalKind::Var(0));
+            let result = add_local(&mut body, boolean, LocalKind::Return, alloc);
+            let parameter = add_local(&mut body, boolean, LocalKind::Param(0), alloc);
+            let address = add_local(&mut body, raw, LocalKind::Var(0), alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: address, value: Value::RawAddress { place: parameter, mutable: false },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: result, value: Value::Use(Operand::Copy(parameter)),
-            });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 0);
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -6416,11 +6431,11 @@ mod tests {
             let slice = types.push(PortableTy::Slice(byte));
             let reference = types.push(PortableTy::SharedRef(slice));
             let mut body = AirBodyBuilder::new(types);
-            let result = add_local(&mut body, word, LocalKind::Return);
-            let source = add_local(&mut body, reference, LocalKind::Var(0));
-            let borrowed = add_local(&mut body, reference, LocalKind::Var(1));
-            let length = add_local(&mut body, word, LocalKind::Var(2));
-            let byte_value = add_local(&mut body, word, LocalKind::Var(3));
+            let result = add_local(&mut body, word, LocalKind::Return, alloc);
+            let source = add_local(&mut body, reference, LocalKind::Var(0), alloc);
+            let borrowed = add_local(&mut body, reference, LocalKind::Var(1), alloc);
+            let length = add_local(&mut body, word, LocalKind::Var(2), alloc);
+            let byte_value = add_local(&mut body, word, LocalKind::Var(3), alloc);
             let whole = PlaceId(5);
             let middle = PlaceId(6);
             let reborrowed = PlaceId(7);
@@ -6433,31 +6448,34 @@ mod tests {
             ]);
             body.data.extend_from_slice(b"abyz");
             body.consts.push(ConstDecl { ty: reference, kind: ConstKind::Bytes(Range { start: 0, end: 4 }) });
-            add_statement(&mut body, StmtKind::Assign { dest: source, value: Value::Use(Operand::Const(ConstId(0))) });
+            add_statement(&mut body, StmtKind::Assign { dest: source, value: Value::Use(Operand::Const(ConstId(0))) }, alloc);
             let kind = blaze_typeck::typed_body::BorrowKind::Shared;
             body.origins = 1;
             body.loans.push(blaze_typeck::typed_body::LoanDecl { place: middle, kind, origin: 0, statement: 1 });
-            add_statement(&mut body, StmtKind::BorrowPlace { dest: borrowed, place: middle, kind, loan: 0 });
-            add_statement(&mut body, StmtKind::Assign { dest: length, value: Value::Len(reborrowed) });
+            add_statement(&mut body, StmtKind::BorrowPlace { dest: borrowed, place: middle, kind, loan: 0 }, alloc);
+            add_statement(&mut body, StmtKind::Assign { dest: length, value: Value::Len(reborrowed) }, alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: result, value: Value::Unary { op: UnOp::PtrMetadata, operand: Operand::Copy(borrowed) },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: byte_value, value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(last), ty: word },
-            });
+            },
+            alloc);
             for rhs in [length, byte_value] {
                 add_statement(&mut body, StmtKind::Assign {
                     dest: result, value: Value::Binary { op: BinOp::Add, lhs: Operand::Copy(result), rhs: Operand::Copy(rhs) },
-                });
+                },
+                alloc);
             }
-            add_statement(&mut body, StmtKind::Return);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 0);
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -6482,8 +6500,8 @@ mod tests {
             body.refs.push(RefEntry {
                 key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
             });
-            let result = add_local(&mut body, byte, LocalKind::Return);
-            let place = add_local(&mut body, enum_ty, LocalKind::Var(0));
+            let result = add_local(&mut body, byte, LocalKind::Return, alloc);
+            let place = add_local(&mut body, enum_ty, LocalKind::Var(0), alloc);
             let mut operands = EMPTY;
             if variant == 1 {
                 body.consts.push(ConstDecl { ty: byte, kind: ConstKind::Scalar { bits: u128::from(payload) } });
@@ -6493,9 +6511,10 @@ mod tests {
             add_statement(&mut body, StmtKind::Assign {
                 dest: place,
                 value: Value::Aggregate { kind: AggregateKind::Adt(variant), ty: enum_ty, operands },
-            });
-            add_statement(&mut body, StmtKind::Assign { dest: result, value: Value::Discriminant(place) });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Assign { dest: result, value: Value::Discriminant(place) }, alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 0);
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
@@ -6518,7 +6537,7 @@ mod tests {
                     captures: &[],
                     coroutine: None,
                 };
-                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
                 };
@@ -6611,17 +6630,18 @@ mod tests {
             let int = types.push(PortableTy::I32);
             let mut body = AirBodyBuilder::new(types);
             body.flags = blaze_typeck::typed_body::record_flags::HAS_WITNESSES;
-            let ret = add_local(&mut body, int, LocalKind::Return);
-            let table = add_local(&mut body, table, LocalKind::Param(0));
+            let ret = add_local(&mut body, int, LocalKind::Return, alloc);
+            let table = add_local(&mut body, table, LocalKind::Param(0), alloc);
             let witness = Operand::Copy(table);
             body.operands.push(witness);
             body.callees.push(Callee::WitnessMethod { witness, method: 0 });
             add_statement(&mut body, StmtKind::CallPoly {
                 callee: CalleeId(0), witness_args: Range { start: 0, end: 1 }, using_args: EMPTY, args: EMPTY,
                 dest: Some(ret), next: Some(AirBlock(1)), unwind: Unwind::Unreachable,
-            });
+            },
+            alloc);
             end_block(&mut body, 0);
-            add_statement(&mut body, StmtKind::Return);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 1);
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let Ok(body) = body.verify() else { panic!("invalid fixture AIR") };
@@ -6667,7 +6687,7 @@ mod tests {
             ];
             for (i, witness) in plans.into_iter().enumerate() {
                 let mut facts = DispatchFacts { enum_: None, niche: false, witness, captures: &[], coroutine: None };
-                let lowered = match lower_stage_a_to_b(&body, &mut facts, OPTS) {
+                let lowered = match lower_stage_a_to_b(&body, &mut facts, OPTS, alloc) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
                 };
@@ -6708,10 +6728,10 @@ mod tests {
             body.refs.push(RefEntry {
                 key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
             });
-            let ret = add_local(&mut body, int, LocalKind::Return);
-            let first = add_local(&mut body, int, LocalKind::Param(0));
-            let second = add_local(&mut body, int, LocalKind::Param(1));
-            let env = add_local(&mut body, closure_ty, LocalKind::Var(0));
+            let ret = add_local(&mut body, int, LocalKind::Return, alloc);
+            let first = add_local(&mut body, int, LocalKind::Param(0), alloc);
+            let second = add_local(&mut body, int, LocalKind::Param(1), alloc);
+            let env = add_local(&mut body, closure_ty, LocalKind::Var(0), alloc);
             for index in 0..2 {
                 body.places.push(Place {
                     local: Local(3), parent: Some(env), projection: Some(Proj::Field(index)), ty: int,
@@ -6724,15 +6744,17 @@ mod tests {
             body.callees.push(Callee::FnItem { item: ItemId(0), args: EMPTY });
             add_statement(&mut body, StmtKind::MakeClosure {
                 dest: env, callee: CalleeId(0), captures: Range { start: 0, end: 2 }, kind,
-            });
-            add_statement(&mut body, StmtKind::Goto(AirBlock(1)));
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Goto(AirBlock(1)), alloc);
             end_block(&mut body, 0);
             add_statement(&mut body, StmtKind::Assign {
                 dest: ret, value: Value::Binary {
                     op: BinOp::Sub, lhs: Operand::Copy(PlaceId(4)), rhs: Operand::Copy(PlaceId(5)),
                 },
-            });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 2);
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let Ok(body) = body.verify() else { panic!("invalid fixture AIR") };
@@ -6741,7 +6763,7 @@ mod tests {
                 enum_: None, niche: false, captures: &captures, coroutine: None,
                 witness: WitnessPlan::Monomorphic { reference: 0, pass_witnesses: false, conv: Conv::C },
             };
-            let lowered = match lower_stage_a_to_b(&body, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&body, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -6774,29 +6796,30 @@ mod tests {
             let int = types.push(PortableTy::I32);
             let ptr = types.push(PortableTy::RawConst(int));
             let mut body = AirBodyBuilder::new(types);
-            let ret = add_local(&mut body, int, LocalKind::Return);
-            add_local(&mut body, ptr, LocalKind::Param(0));
-            let kept = add_local(&mut body, int, LocalKind::Var(0));
+            let ret = add_local(&mut body, int, LocalKind::Return, alloc);
+            add_local(&mut body, ptr, LocalKind::Param(0), alloc);
+            let kept = add_local(&mut body, int, LocalKind::Var(0), alloc);
             body.consts.push(ConstDecl {
                 ty: int,
                 kind: ConstKind::Scalar { bits: u128::from(tape.below(1024, "spilled local")) },
             });
             let use_kept = Value::Use(Operand::Copy(kept));
-            add_statement(&mut body, StmtKind::Assign { dest: kept, value: Value::Use(Operand::Const(ConstId(0))) });
-            add_statement(&mut body, StmtKind::Suspend { kind: SuspendKind::Await, resume: AirBlock(1), drop: AirBlock(3) });
+            add_statement(&mut body, StmtKind::Assign { dest: kept, value: Value::Use(Operand::Const(ConstId(0))) }, alloc);
+            add_statement(&mut body, StmtKind::Suspend { kind: SuspendKind::Await, resume: AirBlock(1), drop: AirBlock(3) }, alloc);
             end_block(&mut body, 0);
             add_statement(&mut body, if plant.has(DispatchPlant::MissingSuspend) {
                 StmtKind::Goto(AirBlock(2))
             } else {
                 StmtKind::Suspend { kind: SuspendKind::Await, resume: AirBlock(2), drop: AirBlock(3) }
-            });
+            },
+            alloc);
             end_block(&mut body, 2);
-            add_statement(&mut body, StmtKind::Assign { dest: ret, value: use_kept });
-            add_statement(&mut body, StmtKind::Return);
+            add_statement(&mut body, StmtKind::Assign { dest: ret, value: use_kept }, alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 3);
-            add_statement(&mut body, StmtKind::Cancelled);
+            add_statement(&mut body, StmtKind::Cancelled, alloc);
             end_block(&mut body, 5);
-            add_statement(&mut body, StmtKind::Cancelled);
+            add_statement(&mut body, StmtKind::Cancelled, alloc);
             end_block(&mut body, 6);
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let Ok(body) = body.verify() else { panic!("invalid fixture AIR") };
@@ -6808,7 +6831,7 @@ mod tests {
                     region: None, panic_returned: None, panic_panicked: None,
                 }),
             };
-            let lowered = match lower_stage_a_to_b(&body, &mut facts, StageBOpts { coroutine_ty: Some(ptr), ..OPTS }) {
+            let lowered = match lower_stage_a_to_b(&body, &mut facts, StageBOpts { coroutine_ty: Some(ptr), ..OPTS }, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -6893,8 +6916,8 @@ mod tests {
                 key: [1, 0, 0, 0], name_start: 0, name_end: 0, arity: 0,
                 kind: blaze_typeck::typed_body::ref_kind::ADT, flags: 0,
             });
-            let sum = add_local(&mut body, word, LocalKind::Return);
-            let record = add_local(&mut body, wide, LocalKind::Var(0));
+            let sum = add_local(&mut body, word, LocalKind::Return, alloc);
+            let record = add_local(&mut body, wide, LocalKind::Var(0), alloc);
             let first = fixture_index(body.places.len());
             for index in 0..N {
                 body.places.push(Place {
@@ -6903,26 +6926,29 @@ mod tests {
                 body.consts.push(ConstDecl { ty: word, kind: ConstKind::Scalar { bits: u128::from(index + 1) } });
                 add_statement(&mut body, StmtKind::Assign {
                     dest: PlaceId(first + index), value: Value::Use(Operand::Const(ConstId(index))),
-                });
+                },
+                alloc);
             }
             // Finish every store before loading, so aliasing offsets would corrupt the sum.
             add_statement(&mut body, StmtKind::Assign {
                 dest: sum, value: Value::Use(Operand::Copy(PlaceId(first))),
-            });
+            },
+            alloc);
             for index in 1..N {
                 add_statement(&mut body, StmtKind::Assign {
                     dest: sum,
                     value: Value::Binary {
                         op: BinOp::Add, lhs: Operand::Copy(sum), rhs: Operand::Copy(PlaceId(first + index)),
                     },
-                });
+                },
+                alloc);
             }
-            add_statement(&mut body, StmtKind::Return);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 0);
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let mut facts = WideFacts { wide, word, layout_of_calls: 0, field_at_calls: 0 };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7031,15 +7057,15 @@ mod tests {
             //   let mut h = Header { version: 4u4, ihl: 5u4, dscp: 46u6, ecn: 1u2 };
             //   h.ecn = 3u2;
             //   ((h.version as u32) << 12) | ((h.ihl as u32) << 8) | ((h.dscp as u32) << 2) | (h.ecn as u32)
-            let ret = add_local(&mut body, u32_ty, LocalKind::Return);
-            let h = add_local(&mut body, header_ty, LocalKind::Var(0));
-            let v_u32 = add_local(&mut body, u32_ty, LocalKind::Temp(0));
-            let i_u32 = add_local(&mut body, u32_ty, LocalKind::Temp(1));
-            let d_u32 = add_local(&mut body, u32_ty, LocalKind::Temp(2));
-            let e_u32 = add_local(&mut body, u32_ty, LocalKind::Temp(3));
-            let acc1 = add_local(&mut body, u32_ty, LocalKind::Temp(4));
-            let acc2 = add_local(&mut body, u32_ty, LocalKind::Temp(5));
-            let acc3 = add_local(&mut body, u32_ty, LocalKind::Temp(6));
+            let ret = add_local(&mut body, u32_ty, LocalKind::Return, alloc);
+            let h = add_local(&mut body, header_ty, LocalKind::Var(0), alloc);
+            let v_u32 = add_local(&mut body, u32_ty, LocalKind::Temp(0), alloc);
+            let i_u32 = add_local(&mut body, u32_ty, LocalKind::Temp(1), alloc);
+            let d_u32 = add_local(&mut body, u32_ty, LocalKind::Temp(2), alloc);
+            let e_u32 = add_local(&mut body, u32_ty, LocalKind::Temp(3), alloc);
+            let acc1 = add_local(&mut body, u32_ty, LocalKind::Temp(4), alloc);
+            let acc2 = add_local(&mut body, u32_ty, LocalKind::Temp(5), alloc);
+            let acc3 = add_local(&mut body, u32_ty, LocalKind::Temp(6), alloc);
 
             let p_version = PlaceId(fixture_index(body.places.len()));
             body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(0)), ty: u4 });
@@ -7072,54 +7098,66 @@ mod tests {
             add_statement(&mut body, StmtKind::Assign {
                 dest: h,
                 value: Value::Aggregate { kind: AggregateKind::Adt(0), ty: header_ty, operands: agg_ops },
-            });
+            },
+            alloc);
             // Mutate h.ecn = 3u2 (must leave version=4, ihl=5, dscp=46 untouched!).
             add_statement(&mut body, StmtKind::Assign {
                 dest: p_ecn,
                 value: Value::Use(Operand::Const(ConstId(4))),
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: v_u32,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(p_version), ty: u32_ty },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: i_u32,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(p_ihl), ty: u32_ty },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: d_u32,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(p_dscp), ty: u32_ty },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: e_u32,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(p_ecn), ty: u32_ty },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: v_u32,
                 value: Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(v_u32), rhs: Operand::Const(ConstId(5)) },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: i_u32,
                 value: Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(i_u32), rhs: Operand::Const(ConstId(6)) },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: d_u32,
                 value: Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(d_u32), rhs: Operand::Const(ConstId(7)) },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: acc1,
                 value: Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(v_u32), rhs: Operand::Copy(i_u32) },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: acc2,
                 value: Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(acc1), rhs: Operand::Copy(d_u32) },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: acc3,
                 value: Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(acc2), rhs: Operand::Copy(e_u32) },
-            });
-            add_statement(&mut body, StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(acc3)) });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(acc3)) }, alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 0);
 
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
@@ -7131,7 +7169,7 @@ mod tests {
                 FieldLayout::bitfield(Some(u2), 14, 2, false),
             ];
             let mut facts = BitfieldFacts { header_fields: &header_fields, pair_fields: &[] };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7157,18 +7195,19 @@ mod tests {
                 let float = types.push(PortableTy::F32);
                 let narrow = types.push(PortableTy::BitInt { signed, bits: 5 });
                 let mut body = AirBodyBuilder::new(types);
-                let ret = add_local(&mut body, narrow, LocalKind::Return);
-                let param = add_local(&mut body, float, LocalKind::Param(0));
+                let ret = add_local(&mut body, narrow, LocalKind::Return, alloc);
+                let param = add_local(&mut body, float, LocalKind::Param(0), alloc);
                 add_statement(&mut body, StmtKind::Assign {
                     dest: ret,
                     value: Value::Cast { kind: CastKind::FloatToInt, operand: Operand::Copy(param), ty: narrow },
-                });
-                add_statement(&mut body, StmtKind::Return);
+                },
+                alloc);
+                add_statement(&mut body, StmtKind::Return, alloc);
                 end_block(&mut body, 0);
                 let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
                 let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
                 let mut facts = BitfieldFacts { header_fields: &[], pair_fields: &[] };
-                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
                 };
@@ -7196,30 +7235,33 @@ mod tests {
             let i32_ty = types.push(PortableTy::I32);
             let i5_ty = types.push(PortableTy::BitInt { signed: true, bits: 5 });
             let mut body = AirBodyBuilder::new(types);
-            let ret = add_local(&mut body, i32_ty, LocalKind::Return);
-            let param = add_local(&mut body, u32_ty, LocalKind::Param(0));
-            let narrow = add_local(&mut body, i5_ty, LocalKind::Temp(0));
-            let sum = add_local(&mut body, i5_ty, LocalKind::Temp(1));
+            let ret = add_local(&mut body, i32_ty, LocalKind::Return, alloc);
+            let param = add_local(&mut body, u32_ty, LocalKind::Param(0), alloc);
+            let narrow = add_local(&mut body, i5_ty, LocalKind::Temp(0), alloc);
+            let sum = add_local(&mut body, i5_ty, LocalKind::Temp(1), alloc);
             body.consts.push(ConstDecl { ty: i5_ty, kind: ConstKind::Scalar { bits: 1 } });
             add_statement(&mut body, StmtKind::Assign {
                 dest: narrow,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(param), ty: i5_ty },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: sum,
                 value: Value::Binary { op: BinOp::Add, lhs: Operand::Copy(narrow), rhs: Operand::Const(ConstId(0)) },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: ret,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(sum), ty: i32_ty },
-            });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 0);
 
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = BitfieldFacts { header_fields: &[], pair_fields: &[] };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7240,29 +7282,32 @@ mod tests {
             let u32_ty = types.push(PortableTy::U32);
             let u5_ty = types.push(PortableTy::BitInt { signed: false, bits: 5 });
             let mut body = AirBodyBuilder::new(types);
-            let ret = add_local(&mut body, u32_ty, LocalKind::Return);
-            let param = add_local(&mut body, u32_ty, LocalKind::Param(0));
-            let narrow = add_local(&mut body, u5_ty, LocalKind::Temp(0));
-            let sum = add_local(&mut body, u5_ty, LocalKind::Temp(1));
+            let ret = add_local(&mut body, u32_ty, LocalKind::Return, alloc);
+            let param = add_local(&mut body, u32_ty, LocalKind::Param(0), alloc);
+            let narrow = add_local(&mut body, u5_ty, LocalKind::Temp(0), alloc);
+            let sum = add_local(&mut body, u5_ty, LocalKind::Temp(1), alloc);
             body.consts.push(ConstDecl { ty: u5_ty, kind: ConstKind::Scalar { bits: 1 } });
             add_statement(&mut body, StmtKind::Assign {
                 dest: narrow,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(param), ty: u5_ty },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: sum,
                 value: Value::Binary { op: BinOp::Add, lhs: Operand::Copy(narrow), rhs: Operand::Const(ConstId(0)) },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: ret,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(sum), ty: u32_ty },
-            });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 0);
 
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7297,15 +7342,16 @@ mod tests {
                 kind: blaze_typeck::typed_body::ref_kind::ADT,
                 flags: 0,
             });
-            let ret = add_local(&mut body, ptr_u6, LocalKind::Return);
-            let h = add_local(&mut body, header_ty, LocalKind::Var(0));
+            let ret = add_local(&mut body, ptr_u6, LocalKind::Return, alloc);
+            let h = add_local(&mut body, header_ty, LocalKind::Var(0), alloc);
             let p_dscp = PlaceId(fixture_index(body.places.len()));
             body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(2)), ty: u6 });
             add_statement(&mut body, StmtKind::Assign {
                 dest: ret,
                 value: Value::RawAddress { place: p_dscp, mutable: false },
-            });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 0);
 
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
@@ -7317,7 +7363,7 @@ mod tests {
                 FieldLayout::bitfield(Some(u2), 14, 2, false),
             ];
             let mut facts = BitfieldFacts { header_fields: &header_fields, pair_fields: &[] };
-            let Err(err) = lower_stage_a_to_b(&checked, &mut facts, OPTS) else {
+            let Err(err) = lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) else {
                 panic!("taking &h.dscp must fail in Stage B lowering");
             };
             assert!(
@@ -7396,8 +7442,8 @@ mod tests {
             let mut types = PortableTys::new();
             let u8_ty = types.push(PortableTy::U8);
             let u64_ty = types.push(PortableTy::U64);
-            let ab_list = types.push_list(&[u64_ty, u8_ty]);
-            let ba_list = types.push_list(&[u8_ty, u64_ty]);
+            let ab_list = types.push_list(&[u64_ty, u8_ty], alloc);
+            let ba_list = types.push_list(&[u8_ty, u64_ty], alloc);
             let u_ab = types.push(PortableTy::Union(ab_list));
             let u_ba = types.push(PortableTy::Union(ba_list));
 
@@ -7441,7 +7487,7 @@ mod tests {
             for _ in 0..257 {
                 wide_members.push(u8_ty);
             }
-            let wide_list = types.push_list(wide_members.as_slice());
+            let wide_list = types.push_list(wide_members.as_slice(), alloc);
             let u_wide = types.push(PortableTy::Union(wide_list));
             let lay_wide = LinearGuard::new(
                 match UnionStageBLayout::compute(u_wide, &types, |m| {
@@ -7460,11 +7506,11 @@ mod tests {
             // Build a Stage A AIR body constructing `u_ab` variant 1 (`u8 = 0x5A`), reading its
             // discriminant and downcast payload, and returning `(tag << 8) | payload`.
             let mut body = AirBodyBuilder::new(types);
-            let ret = add_local(&mut body, u64_ty, LocalKind::Return);
-            let slot = add_local(&mut body, u_ab, LocalKind::Var(0));
-            let tag_local = add_local(&mut body, u64_ty, LocalKind::Temp(0));
-            let pay_u64 = add_local(&mut body, u64_ty, LocalKind::Temp(1));
-            let shifted = add_local(&mut body, u64_ty, LocalKind::Temp(2));
+            let ret = add_local(&mut body, u64_ty, LocalKind::Return, alloc);
+            let slot = add_local(&mut body, u_ab, LocalKind::Var(0), alloc);
+            let tag_local = add_local(&mut body, u64_ty, LocalKind::Temp(0), alloc);
+            let pay_u64 = add_local(&mut body, u64_ty, LocalKind::Temp(1), alloc);
+            let shifted = add_local(&mut body, u64_ty, LocalKind::Temp(2), alloc);
 
             let down = PlaceId(fixture_index(body.places.len()));
             body.places.push(Place {
@@ -7491,11 +7537,13 @@ mod tests {
             add_statement(&mut body, StmtKind::Assign {
                 dest: slot,
                 value: Value::Aggregate { kind: AggregateKind::Adt(1), ty: u_ab, operands: ops },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: tag_local,
                 value: Value::Discriminant(slot),
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: shifted,
                 value: Value::Binary {
@@ -7503,11 +7551,13 @@ mod tests {
                     lhs: Operand::Copy(tag_local),
                     rhs: Operand::Const(ConstId(1)),
                 },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: pay_u64,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(pay_field), ty: u64_ty },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: ret,
                 value: Value::Binary {
@@ -7515,14 +7565,15 @@ mod tests {
                     lhs: Operand::Copy(shifted),
                     rhs: Operand::Copy(pay_u64),
                 },
-            });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, 0);
 
             let body = LinearGuard::new(body.finish(), |b| b.drop_with(alloc));
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = UnionFacts { union_ab: (u_ab, &lay_ab), union_ba: (u_ba, &lay_ba) };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7542,7 +7593,7 @@ mod tests {
         {
             // `"GET" | "POST" | "DELETE"` -> exact 1-byte `u8` tag + 253 niche states -> `Option` is 1 byte.
             let methods = LinearGuard::new(
-                match UnionStageBLayout::for_literal_union(AirTy(0), 3) {
+                match UnionStageBLayout::for_literal_union(AirTy(0), 3, alloc) {
                     Ok(layout) => layout,
                     Err(err) => panic!("union layout failed: {err:?}"),
                 },
@@ -7559,7 +7610,7 @@ mod tests {
 
             // 257-variant literal union upgrades cleanly to 2-byte `u16` tag with `Option` still 2 bytes.
             let wide = LinearGuard::new(
-                match UnionStageBLayout::for_literal_union(AirTy(1), 257) {
+                match UnionStageBLayout::for_literal_union(AirTy(1), 257, alloc) {
                     Ok(layout) => layout,
                     Err(err) => panic!("union layout failed: {err:?}"),
                 },
@@ -7647,16 +7698,17 @@ mod tests {
                 if expected == Op::Store {
                     body.refs.push(RefEntry::new(blaze_ids::Fingerprint(2), EMPTY, 0, ref_kind::ADT, 0));
                 }
-                let ret = add_local(&mut body, ty, LocalKind::Return);
+                let ret = add_local(&mut body, ty, LocalKind::Return, alloc);
                 body.consts.push(ConstDecl { ty, kind: ConstKind::StaticAddr(ItemId(0)) });
                 add_statement(&mut body, StmtKind::Assign {
                     dest: ret, value: Value::Use(Operand::Const(ConstId(0))),
-                });
-                add_statement(&mut body, StmtKind::Return);
+                },
+                alloc);
+                add_statement(&mut body, StmtKind::Return, alloc);
                 end_block(&mut body, 0);
                 let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
                 let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-                let lowered = match lower_stage_a_to_b(&checked, &mut StaticAddrFacts, OPTS) {
+                let lowered = match lower_stage_a_to_b(&checked, &mut StaticAddrFacts, OPTS, alloc) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
                 };
@@ -7693,42 +7745,44 @@ mod tests {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
             let mut body = AirBodyBuilder::new(types);
-            let ret = add_local(&mut body, int, LocalKind::Return);
-            let input = add_local(&mut body, int, LocalKind::Param(0));
-            let temp = add_local(&mut body, int, LocalKind::Temp(0));
+            let ret = add_local(&mut body, int, LocalKind::Return, alloc);
+            let input = add_local(&mut body, int, LocalKind::Param(0), alloc);
+            let temp = add_local(&mut body, int, LocalKind::Temp(0), alloc);
             body.consts.push(ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 1 } });
             let one = Operand::Const(ConstId(0));
 
             // Put dispatch last. The return keeps input live through every fallthrough
             // arm. Rescanning dispatch whenever one arm changes takes quadratic work.
             const EXIT: u32 = 148;
-            add_statement(&mut body, StmtKind::Goto(AirBlock(EXIT + 1)));
+            add_statement(&mut body, StmtKind::Goto(AirBlock(EXIT + 1)), alloc);
             end_block(&mut body, 0);
             for arm in 1..EXIT {
                 body.cases.push(blaze_typeck::typed_body::SwitchCase {
                     value: u128::from(arm), target: AirBlock(arm),
                 });
                 let start = fixture_index(body.statements.len());
-                add_statement(&mut body, StmtKind::Assign { dest: temp, value: Value::Use(one) });
+                add_statement(&mut body, StmtKind::Assign { dest: temp, value: Value::Use(one) }, alloc);
                 for rhs in [one, one, one, Operand::Copy(temp)] {
                     add_statement(&mut body, StmtKind::Assign {
                         dest: temp,
                         value: Value::Binary { op: BinOp::Add, lhs: Operand::Copy(temp), rhs },
-                    });
+                    },
+                    alloc);
                 }
-                add_statement(&mut body, StmtKind::Goto(AirBlock(arm + 1)));
+                add_statement(&mut body, StmtKind::Goto(AirBlock(arm + 1)), alloc);
                 end_block(&mut body, start);
             }
             let exit = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(input)) });
-            add_statement(&mut body, StmtKind::Return);
+            add_statement(&mut body, StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(input)) }, alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, exit);
             let dispatch = fixture_index(body.statements.len());
             add_statement(&mut body, StmtKind::SwitchInt {
                 on: Operand::Copy(input),
                 cases: Range { start: 0, end: EXIT - 1 },
                 otherwise: AirBlock(EXIT),
-            });
+            },
+            alloc);
             end_block(&mut body, dispatch);
 
             let body = LinearGuard::new(body.finish(), |b| b.drop_with(alloc));
@@ -7736,7 +7790,7 @@ mod tests {
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7759,15 +7813,15 @@ mod tests {
             let int = types.push(PortableTy::I32);
             let boolean = types.push(PortableTy::Bool);
             let mut body = AirBodyBuilder::new(types);
-            let ret = add_local(&mut body, int, LocalKind::Return);
-            let input = add_local(&mut body, int, LocalKind::Param(0));
+            let ret = add_local(&mut body, int, LocalKind::Return, alloc);
+            let input = add_local(&mut body, int, LocalKind::Param(0), alloc);
             let mut dead = [PlaceId(0); 8];
             for (i, slot) in dead.iter_mut().enumerate() {
-                *slot = add_local(&mut body, int, LocalKind::Temp(fixture_index(i)));
+                *slot = add_local(&mut body, int, LocalKind::Temp(fixture_index(i)), alloc);
             }
-            let acc = add_local(&mut body, int, LocalKind::Var(0));
-            let counter = add_local(&mut body, int, LocalKind::Var(1));
-            let cond = add_local(&mut body, boolean, LocalKind::Temp(8));
+            let acc = add_local(&mut body, int, LocalKind::Var(0), alloc);
+            let counter = add_local(&mut body, int, LocalKind::Var(1), alloc);
+            let cond = add_local(&mut body, boolean, LocalKind::Temp(8), alloc);
 
             body.consts.extend_from_slice(&[
                 ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 0 } },
@@ -7781,17 +7835,20 @@ mod tests {
                 add_statement(&mut body, StmtKind::Assign {
                     dest: place,
                     value: Value::Use(Operand::Const(ConstId(2))),
-                });
+                },
+                alloc);
             }
             add_statement(&mut body, StmtKind::Assign {
                 dest: acc,
                 value: Value::Use(Operand::Const(ConstId(0))),
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: counter,
                 value: Value::Use(Operand::Copy(input)),
-            });
-            add_statement(&mut body, StmtKind::Goto(AirBlock(1)));
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Goto(AirBlock(1)), alloc);
             end_block(&mut body, 0);
 
             // Block 1 (header): live_in = {acc, counter} (2 params; cond is local, dead* & input & ret are dead).
@@ -7803,12 +7860,14 @@ mod tests {
                     lhs: Operand::Copy(counter),
                     rhs: Operand::Const(ConstId(0)),
                 },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::SwitchInt {
                 on: Operand::Copy(cond),
                 cases: Range { start: 0, end: 1 },
                 otherwise: AirBlock(3),
-            });
+            },
+            alloc);
             end_block(&mut body, b1_start);
 
             // Block 2 (body): live_in = {acc, counter} (2 params).
@@ -7820,7 +7879,8 @@ mod tests {
                     lhs: Operand::Copy(acc),
                     rhs: Operand::Copy(counter),
                 },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: counter,
                 value: Value::Binary {
@@ -7828,8 +7888,9 @@ mod tests {
                     lhs: Operand::Copy(counter),
                     rhs: Operand::Const(ConstId(1)),
                 },
-            });
-            add_statement(&mut body, StmtKind::Goto(AirBlock(1)));
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Goto(AirBlock(1)), alloc);
             end_block(&mut body, b2_start);
 
             // Block 3 (exit): live_in = {acc} (1 param; heterogeneous vs Block 2 in SwitchInt!).
@@ -7837,8 +7898,9 @@ mod tests {
             add_statement(&mut body, StmtKind::Assign {
                 dest: ret,
                 value: Value::Use(Operand::Copy(acc)),
-            });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, b3_start);
 
             let body = LinearGuard::new(body.finish(), |b| b.drop_with(alloc));
@@ -7846,7 +7908,7 @@ mod tests {
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7947,14 +8009,14 @@ mod tests {
             let ptr_ty = types.push(PortableTy::RawMut(int));
 
             let mut body = AirBodyBuilder::new(types);
-            let ret = add_local(&mut body, int, LocalKind::Return);
-            let _idx = add_local(&mut body, word, LocalKind::Param(0));
-            let val = add_local(&mut body, int, LocalKind::Param(1));
-            let arr = add_local(&mut body, arr_ty, LocalKind::Var(0));
-            let ptr = add_local(&mut body, ptr_ty, LocalKind::Var(1));
-            let unused_a = add_local(&mut body, int, LocalKind::Temp(0));
-            let unused_b = add_local(&mut body, int, LocalKind::Temp(1));
-            let unused_c = add_local(&mut body, int, LocalKind::Temp(2));
+            let ret = add_local(&mut body, int, LocalKind::Return, alloc);
+            let _idx = add_local(&mut body, word, LocalKind::Param(0), alloc);
+            let val = add_local(&mut body, int, LocalKind::Param(1), alloc);
+            let arr = add_local(&mut body, arr_ty, LocalKind::Var(0), alloc);
+            let ptr = add_local(&mut body, ptr_ty, LocalKind::Var(1), alloc);
+            let unused_a = add_local(&mut body, int, LocalKind::Temp(0), alloc);
+            let unused_b = add_local(&mut body, int, LocalKind::Temp(1), alloc);
+            let unused_c = add_local(&mut body, int, LocalKind::Temp(2), alloc);
 
             let p_elem_0 = PlaceId(fixture_index(body.places.len()));
             body.places.push(Place {
@@ -7989,18 +8051,21 @@ mod tests {
             add_statement(&mut body, StmtKind::Assign {
                 dest: arr,
                 value: Value::Repeat { operand: Operand::Const(ConstId(0)), count: ConstId(1) },
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: ptr,
                 value: Value::RawAddress { place: p_elem_0, mutable: true },
-            });
+            },
+            alloc);
             for dead in [unused_a, unused_b, unused_c] {
                 add_statement(&mut body, StmtKind::Assign {
                     dest: dead,
                     value: Value::Use(Operand::Const(ConstId(3))),
-                });
+                },
+                alloc);
             }
-            add_statement(&mut body, StmtKind::Goto(AirBlock(1)));
+            add_statement(&mut body, StmtKind::Goto(AirBlock(1)), alloc);
             end_block(&mut body, 0);
 
             // Block 1: non-root writes `*ptr = 100` and `arr[idx] = val` MUST keep ptr, idx, val live-in.
@@ -8008,12 +8073,14 @@ mod tests {
             add_statement(&mut body, StmtKind::Assign {
                 dest: p_deref_ptr,
                 value: Value::Use(Operand::Const(ConstId(2))),
-            });
+            },
+            alloc);
             add_statement(&mut body, StmtKind::Assign {
                 dest: p_elem_idx,
                 value: Value::Use(Operand::Copy(val)),
-            });
-            add_statement(&mut body, StmtKind::Goto(AirBlock(2)));
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Goto(AirBlock(2)), alloc);
             end_block(&mut body, b1_start);
 
             // Block 2: reads `*ptr + arr[idx]` -> live_in = {idx, ptr} (val and dead* omitted).
@@ -8025,14 +8092,15 @@ mod tests {
                     lhs: Operand::Copy(p_deref_ptr),
                     rhs: Operand::Copy(p_elem_idx),
                 },
-            });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, b2_start);
 
             let body = LinearGuard::new(body.finish(), |b| b.drop_with(alloc));
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = ArrayPtrFacts;
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -8068,8 +8136,8 @@ mod tests {
             body.refs.push(RefEntry {
                 key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
             });
-            let ret = add_local(&mut body, int, LocalKind::Return);
-            let x = add_local(&mut body, int, LocalKind::Var(0));
+            let ret = add_local(&mut body, int, LocalKind::Return, alloc);
+            let x = add_local(&mut body, int, LocalKind::Var(0), alloc);
             body.consts.push(ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 7 } });
             body.callees.push(Callee::FnItem { item: ItemId(0), args: EMPTY });
 
@@ -8077,8 +8145,9 @@ mod tests {
             add_statement(&mut body, StmtKind::Assign {
                 dest: x,
                 value: Value::Use(Operand::Const(ConstId(0))),
-            });
-            add_statement(&mut body, StmtKind::Goto(AirBlock(1)));
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Goto(AirBlock(1)), alloc);
             end_block(&mut body, 0);
 
             // Block 1: `x = call()` with normal return to Block 2 and `Unwind::Cleanup` to Block 3.
@@ -8091,7 +8160,8 @@ mod tests {
                 dest: Some(x),
                 next: Some(AirBlock(2)),
                 unwind: Unwind::Cleanup(AirBlock(3)),
-            });
+            },
+            alloc);
             end_block(&mut body, b1_start);
 
             // Block 2 (normal return): returns newly written `x`.
@@ -8099,8 +8169,9 @@ mod tests {
             add_statement(&mut body, StmtKind::Assign {
                 dest: ret,
                 value: Value::Use(Operand::Copy(x)),
-            });
-            add_statement(&mut body, StmtKind::Return);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
             end_block(&mut body, b2_start);
 
             // Block 3 (unwind cleanup): reads previous `x` (call never wrote `dest` on unwind!).
@@ -8108,8 +8179,9 @@ mod tests {
             add_statement(&mut body, StmtKind::Assign {
                 dest: ret,
                 value: Value::Use(Operand::Copy(x)),
-            });
-            add_statement(&mut body, StmtKind::Resume);
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Resume, alloc);
             body.blocks.push(BlockDecl {
                 stmts: Range { start: b3_start, end: fixture_index(body.statements.len()) },
                 kind: AirBlockKind::Cleanup,
@@ -8120,6 +8192,7 @@ mod tests {
             let ssa_locals = [1u32]; // local 1 == `x`
             let live_in = match compute_block_liveness(
                 checked.as_lowering().view(), &[], &ssa_locals, Some(0), &mut StageBStats::default(),
+                alloc,
             ) {
                 Ok(bits) => scratch(bits, alloc),
                 Err(err) => panic!("liveness analysis failed: {err:?}"),

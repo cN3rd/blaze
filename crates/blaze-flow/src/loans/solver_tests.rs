@@ -101,7 +101,7 @@ fn storage_live_invalidates_a_loan_carried_across_the_back_edge() {
         let flow = must_ok(b.finish(), "loop with fresh storage");
         let record = must_ok(crate::check(&flow, alloc), "borrow analysis");
         assert!(record.moves.is_empty());
-        let cert = { certify_flow(&flow) };
+        let cert = { certify_flow(&flow, alloc) };
         let ub = explore_concrete_ub(&flow, DEFAULT_MAX_STATES, alloc);
         if use_after {
             assert!(matches!(must_some(ub, "old reference used").kind,

@@ -45,7 +45,7 @@ fn a_text_replays_from_its_record() {
         let first: blaze_own::String<TestHeap> = AnyIn::any_in(&tape, "s", TestHeap);
         tape.finish(&mut record);
         { let alloc = blaze_own::testing::heap().alloc();
-            record.values_cap(&mut values);
+            record.values_cap(&mut values, alloc);
         }
         tape.reset(&values, Tail::Calm);
         let again: blaze_own::String<TestHeap> = AnyIn::any_in(&tape, "s", TestHeap);

@@ -134,7 +134,7 @@ pub fn prove_arm64_subs_nzcv_flags<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
     let cert = match prove_bv(&b, BvOpts::default_fast(), alloc) {
         BvVerdict::Proved(c) => c,
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             return failed_report(
                 NAME,
                 BackendRuntimeKind::Arm64FlagsSoundness,
@@ -145,6 +145,7 @@ pub fn prove_arm64_subs_nzcv_flags<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
                     ),
                 ),
                 Some(ce_str),
+                alloc,
             );
         }
         BvVerdict::BudgetExceeded { conflicts } => {
@@ -156,10 +157,11 @@ pub fn prove_arm64_subs_nzcv_flags<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
                     format_args!("ARM64 SUBS NZCV proof exceeded budget ({conflicts} conflicts)"),
                 ),
                 None,
+                alloc,
             );
         }
         BvVerdict::Refused { reason } => {
-            return failed_report(NAME, BackendRuntimeKind::Arm64FlagsSoundness, reason, None);
+            return failed_report(NAME, BackendRuntimeKind::Arm64FlagsSoundness, reason, None, alloc);
         }
     };
 
@@ -186,10 +188,11 @@ pub fn prove_arm64_subs_nzcv_flags<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
                     ),
                 ),
                 None,
+                alloc,
             );
         }
     };
-    let wire = serialize_envelope(&envelope);
+    let wire = serialize_envelope(&envelope, alloc);
     let summary = format_scratch(
         alloc,
         format_args!(
@@ -289,7 +292,7 @@ pub fn prove_arm64_isel_identities<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
     let cert = match prove_bv(&b, BvOpts::default_fast(), alloc) {
         BvVerdict::Proved(c) => c,
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             return failed_report(
                 NAME,
                 BackendRuntimeKind::Arm64InstructionSelection,
@@ -300,6 +303,7 @@ pub fn prove_arm64_isel_identities<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
                     ),
                 ),
                 Some(ce_str),
+                alloc,
             );
         }
         BvVerdict::BudgetExceeded { conflicts } => {
@@ -311,6 +315,7 @@ pub fn prove_arm64_isel_identities<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
                     format_args!("ARM64 ISEL proof exceeded budget ({conflicts} conflicts)"),
                 ),
                 None,
+                alloc,
             );
         }
         BvVerdict::Refused { reason } => {
@@ -319,6 +324,7 @@ pub fn prove_arm64_isel_identities<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
                 BackendRuntimeKind::Arm64InstructionSelection,
                 reason,
                 None,
+                alloc,
             );
         }
     };
@@ -346,10 +352,11 @@ pub fn prove_arm64_isel_identities<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
                     ),
                 ),
                 None,
+                alloc,
             );
         }
     };
-    let wire = serialize_envelope(&envelope);
+    let wire = serialize_envelope(&envelope, alloc);
     let summary = format_scratch(
         alloc,
         format_args!(
@@ -610,6 +617,7 @@ pub fn verify_planted_regalloc_missing_interference<'a>(alloc: Alloc<'a>) -> Bac
         BackendRuntimeKind::PlantedBugControl,
         "planted control caught missing regalloc interference guard via StepViolated",
         "planted regalloc control expected CoindVerdict::StepViolated",
+        alloc,
     )
 }
 
@@ -826,6 +834,7 @@ pub fn verify_planted_store_unsynced_gen_flip<'a>(alloc: Alloc<'a>) -> BackendRu
         BackendRuntimeKind::PlantedBugControl,
         "planted control caught unsynced generation flip via StepViolated",
         "planted store control expected CoindVerdict::StepViolated",
+        alloc,
     )
 }
 
@@ -991,7 +1000,7 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
             (init_cert.num_proof_steps, step_cert.num_proof_steps)
         }
         CoindVerdict::InitViolated(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             return failed_report(
                 name,
                 BackendRuntimeKind::SchedulerZeroHangLiveness,
@@ -1002,10 +1011,11 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
                     ),
                 ),
                 Some(ce_str),
+                alloc,
             );
         }
         CoindVerdict::StepViolated(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             return failed_report(
                 name,
                 BackendRuntimeKind::SchedulerZeroHangLiveness,
@@ -1016,6 +1026,7 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
                     ),
                 ),
                 Some(ce_str),
+                alloc,
             );
         }
         CoindVerdict::BudgetExceeded { phase, conflicts } => {
@@ -1027,6 +1038,7 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
                     format_args!("scheduler safety proof exceeded budget in {phase} ({conflicts} conflicts)"),
                 ),
                 None,
+                alloc,
             );
         }
         CoindVerdict::Refused { reason } => {
@@ -1035,6 +1047,7 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
                 BackendRuntimeKind::SchedulerZeroHangLiveness,
                 reason,
                 None,
+                alloc,
             );
         }
     };
@@ -1042,7 +1055,7 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
     // Part B: Zero-hang liveness ranking proof (`!done => rank(s') <u rank(s)`).
     match prove_liveness_rank(&sys, opts, alloc) {
         LivenessVerdict::Proved { rank_cert, envelope, verified, .. } => {
-            let wire = serialize_envelope(&envelope);
+            let wire = serialize_envelope(&envelope, alloc);
             let summary = format_scratch(
                 alloc,
                 format_args!(
@@ -1061,7 +1074,7 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
             }
         }
         LivenessVerdict::Livelock(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             failed_report(
                 name,
                 BackendRuntimeKind::SchedulerZeroHangLiveness,
@@ -1072,6 +1085,7 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
                     ),
                 ),
                 Some(ce_str),
+                alloc,
             )
         }
         LivenessVerdict::BudgetExceeded { conflicts } => failed_report(
@@ -1082,12 +1096,14 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
                 format_args!("scheduler liveness proof exceeded budget ({conflicts} conflicts)"),
             ),
             None,
+            alloc,
         ),
         LivenessVerdict::Refused { reason } => failed_report(
             name,
             BackendRuntimeKind::SchedulerZeroHangLiveness,
             reason,
             None,
+            alloc,
         ),
     }
 }
@@ -1100,7 +1116,7 @@ pub fn verify_planted_scheduler_unbounded_wait_hang<'a>(alloc: Alloc<'a>) -> Bac
 
     match prove_liveness_rank(&sys, BvOpts::default_fast(), alloc) {
         LivenessVerdict::Livelock(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             let summary = format_scratch(
                 alloc,
                 format_args!(
@@ -1128,6 +1144,7 @@ pub fn verify_planted_scheduler_unbounded_wait_hang<'a>(alloc: Alloc<'a>) -> Bac
                 format_args!("planted scheduler control expected LivenessVerdict::Livelock, got {other:?}"),
             ),
             None,
+            alloc,
         ),
     }
 }
@@ -1141,14 +1158,14 @@ pub fn verify_planted_scheduler_unbounded_wait_hang<'a>(alloc: Alloc<'a>) -> Bac
 pub fn verify_backend_and_runtime_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<BackendRuntimeReport<'a>>>
 {
     let mut reports = guard(Vec::with_capacity(8), alloc);
-    reports.get_mut().push(prove_arm64_subs_nzcv_flags());
-    reports.get_mut().push(prove_arm64_isel_identities());
-    reports.get_mut().push(prove_regalloc_interference_safety());
-    reports.get_mut().push(prove_store_crash_recovery_atomicity());
-    reports.get_mut().push(prove_scheduler_zero_hang_liveness());
-    reports.get_mut().push(verify_planted_regalloc_missing_interference());
-    reports.get_mut().push(verify_planted_store_unsynced_gen_flip());
-    reports.get_mut().push(verify_planted_scheduler_unbounded_wait_hang());
+    reports.get_mut().push(prove_arm64_subs_nzcv_flags(alloc));
+    reports.get_mut().push(prove_arm64_isel_identities(alloc));
+    reports.get_mut().push(prove_regalloc_interference_safety(alloc));
+    reports.get_mut().push(prove_store_crash_recovery_atomicity(alloc));
+    reports.get_mut().push(prove_scheduler_zero_hang_liveness(alloc));
+    reports.get_mut().push(verify_planted_regalloc_missing_interference(alloc));
+    reports.get_mut().push(verify_planted_store_unsynced_gen_flip(alloc));
+    reports.get_mut().push(verify_planted_scheduler_unbounded_wait_hang(alloc));
     reports
 }
 
@@ -1170,7 +1187,7 @@ mod tests {
     #[test]
     fn backend_and_runtime_suite_all_proofs_and_controls_pass() {
         let alloc = test_alloc();
-        let reports = { verify_backend_and_runtime_suite() };
+        let reports = { verify_backend_and_runtime_suite(alloc) };
         assert_eq!(reports.len(), 8, "expected 5 positive proofs + 3 planted controls");
 
         let manifest = EffectManifest::pure_total();

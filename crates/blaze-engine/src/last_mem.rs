@@ -613,7 +613,7 @@ impl<'a> LastAnswer for Answer<'a> {
         let has_grown = self.work.as_ref().is_some_and(|w| w.by_file.contains_key(&task))
             || self.by_file.contains_key(&task)
             || page.has_file_with_tasks(task, tasks);
-        let defines = collect_column(stored.defines().map(|(cell, digest)| (cell, CellDigest::of(&digest))))?;
+        let defines = collect_column(stored.defines().map(|(cell, digest)| (cell, CellDigest::of(&digest))), alloc)?;
         Ok(Some(Some((facts, LinearGuard::dismiss(reads), defines, has_grown))))
     }
 
@@ -800,7 +800,7 @@ impl<'a> LastAnswer for Answer<'a> {
         crate::readers::canonicalize(&mut out, alloc, |&name| crate::readers::name_order(name))?;
         out.dedup();
         if let Some(delta) = self.work.as_ref().and_then(|work| work.readers.edits_of(cell)) {
-            crate::readers::merge_readers(&mut out, delta.iter())?;
+            crate::readers::merge_readers(&mut out, delta.iter(), alloc)?;
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -910,7 +910,7 @@ impl<'a> LastAnswer for Answer<'a> {
             None
         };
         if let Some(names) = self.resident_file_tasks(file) {
-            return Ok(Some(collect_column(names.iter().map(|&name| (name, row_key(name).flatten())))?));
+            return Ok(Some(collect_column(names.iter().map(|&name| (name, row_key(name).flatten())), alloc)?));
         }
         let mut out = try_guarded_column(0, alloc)?;
         if let Some(page) = self.page(file, Ask::File)? {
@@ -959,11 +959,11 @@ impl<'a> LastAnswer for Answer<'a> {
     }
 
     fn owed(&self, alloc: Alloc<'_>) -> Result<Vec<Planned>, LastError> {
-        Ok(collect_column(self.current_owed_tasks().values().copied())?)
+        Ok(collect_column(self.current_owed_tasks().values().copied(), alloc)?)
     }
 
     fn owed_cells(&self, alloc: Alloc<'_>) -> Result<Vec<(CellId, Serial)>, LastError> {
-        Ok(collect_column(self.current_owed_cells().iter().map(|(id, at)| (*id, Serial(at.0))))?)
+        Ok(collect_column(self.current_owed_cells().iter().map(|(id, at)| (*id, Serial(at.0))), alloc)?)
     }
 
     fn with_findings(&self, alloc: Alloc<'_>) -> Result<Vec<(Name, u32)>, LastError> {

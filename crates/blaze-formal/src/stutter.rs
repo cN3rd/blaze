@@ -226,7 +226,7 @@ pub fn verify_stuttering_simulation(
         .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
     edges.as_mut_slice().sort_unstable();
     let mut seen = LinearGuard::new(
-        CompactVec::try_from_elem(false, n_spec)
+        CompactVec::try_from_elem(false, n_spec, alloc)
             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
         move |v: CompactVec<bool>| v.drop_with(alloc),
     );
@@ -235,7 +235,7 @@ pub fn verify_stuttering_simulation(
         move |v: CompactVec<StateId>| v.drop_with(alloc),
     );
     let mut nodes = LinearGuard::new(
-        CompactVec::try_from_elem(RankNode::default(), n_impl)
+        CompactVec::try_from_elem(RankNode::default(), n_impl, alloc)
             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
         move |v: CompactVec<RankNode>| v.drop_with(alloc),
     );
@@ -268,6 +268,7 @@ pub fn verify_stuttering_simulation(
                     && !matches_path(
                         t, edges.as_slice(), source,
                         row(rel.as_slice(), d, n_spec)?, seen.as_mut_slice(), &mut queue, &mut fuel,
+                        alloc,
                     )?
                 {
                     let dst_node = nodes.as_mut_slice().get_mut(d).ok_or(overflow)?;
@@ -343,6 +344,7 @@ pub fn verify_stuttering_simulation(
                     if src == s0 && !*dest.get(t).ok_or(overflow)? && !matches_path(
                         t, edges.as_slice(), source,
                         dest, seen.as_mut_slice(), &mut queue, &mut fuel,
+                        alloc,
                     )? {
                         witness_succ = Some(dst);
                         break;

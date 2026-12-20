@@ -1245,7 +1245,7 @@ unsafe extern "C" fn host_current_dir(ctx_ptr: *mut u8, into: *mut u8, capacity:
 fn write_comptime_answer(ctx: &mut CallContext, answer: &blaze_comptime::Answer<'_>) -> Result<(), ()> {
     ctx.comptime_reply.0.clear();
     let encoded = { let alloc = ctx.comptime_reply.1;
-        blaze_comptime::wire::write_answer(answer, &mut ctx.comptime_reply.0, blaze_comptime::WireLimits::SHIPPED)
+        blaze_comptime::wire::write_answer(answer, &mut ctx.comptime_reply.0, blaze_comptime::WireLimits::SHIPPED, alloc)
     };
     if let Err(err) = encoded {
         ctx.stop.get_or_insert_with(|| Stop(format!("failed to encode comptime reply frame: {err:?}")));

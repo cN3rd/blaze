@@ -137,10 +137,10 @@ fn aarch64_syscall_table_roundtrips_without_duplicates() {
 #[test]
 fn elf64_refuses_incongruent_load_even_at_page_boundary() {
     use crate::elf64::{ElfError, load_elf64};
-    let mut elf = { let alloc = heap(); build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+    let mut elf = { let alloc = heap(); build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
     let off = ELF64_EHDR_SIZE + 8;
     elf.as_mut_slice()[off..off + 8].copy_from_slice(&(LINUX_PAGE_SIZE - 4).to_le_bytes());
-    let result = { let alloc = heap(); load_elf64(elf.as_slice(), 0, LINUX_PAGE_SIZE) };
+    let result = { let alloc = heap(); load_elf64(elf.as_slice(), 0, LINUX_PAGE_SIZE, alloc) };
     assert_eq!(result.expect_err("misaligned file offset"), ElfError::BadPhdrTable);
 }
 
@@ -148,9 +148,9 @@ fn elf64_refuses_incongruent_load_even_at_page_boundary() {
 fn elf64_dynamic_and_static_stack_auxv_alignment_and_determinism() {
     let alloc = heap();
     let main_elf = {
-        build_test_elf64(ET_DYN, 0x1000, 0x1000, Some("/lib/ld-linux-aarch64.so.1"))
+        build_test_elf64(ET_DYN, 0x1000, 0x1000, Some("/lib/ld-linux-aarch64.so.1"), alloc)
     };
-    let ld_elf = { build_test_elf64(ET_DYN, 0x2000, 0x2000, None) };
+    let ld_elf = { build_test_elf64(ET_DYN, 0x2000, 0x2000, None, alloc) };
     let build = || {
         build_process_image(
             main_elf.as_slice(),
@@ -161,6 +161,7 @@ fn elf64_dynamic_and_static_stack_auxv_alignment_and_determinism() {
             [0x5Au8; 16],
             1000,
             1000,
+            alloc,
         )
     };
     let img_a = build().expect("build dynamic image");
@@ -241,7 +242,7 @@ fn el1_stub_page_and_esr_decoding_match_armv8_isa() {
 #[test]
 fn v8_mmap_mprotect_madvise_lazy_fault_and_vfs_pseudo_fs() {
     let alloc = heap();
-    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
     let mut sentry = LinuxSentry::hermetic(cid(42), "/tmp", alloc);
     sentry.vfs_mut().seed_base_file("/bin/app", elf.as_slice(), 0o755, true);
     sentry.vfs_mut().seed_base_file("/tmp/hello.txt", b"hello-v8", 0o644, false);
@@ -358,8 +359,8 @@ fn v8_mmap_mprotect_madvise_lazy_fault_and_vfs_pseudo_fs() {
 #[test]
 fn cow_fork_execve_wait4_futex_and_epoll_pipe_eventfd_timerfd() {
     let alloc = heap();
-    let parent_elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
-    let child_elf = { build_test_elf64(ET_EXEC, 0x50_2000, 0x50_2000, None) };
+    let parent_elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
+    let child_elf = { build_test_elf64(ET_EXEC, 0x50_2000, 0x50_2000, None, alloc) };
 
     let mut sentry = LinuxSentry::hermetic(cid(99), "/tmp", alloc);
     sentry.vfs_mut().seed_base_file("/bin/sh", parent_elf.as_slice(), 0o755, true);
@@ -478,7 +479,7 @@ fn cow_fork_execve_wait4_futex_and_epoll_pipe_eventfd_timerfd() {
 #[test]
 fn worker_execve_assumes_the_leader_tid() {
     let alloc = heap();
-    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
     let mut sentry = LinuxSentry::hermetic(cid(95), "/tmp", alloc);
     sentry.vfs_mut().seed_base_file("/bin/app", elf.as_slice(), 0o755, true);
     let mut guest = SimGuest::new(sentry);
@@ -502,7 +503,7 @@ fn worker_execve_assumes_the_leader_tid() {
 #[test]
 fn last_worker_exit_preserves_leader_status() {
     let alloc = heap();
-    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
     let mut guest = SimGuest::new(LinuxSentry::hermetic(cid(96), "/tmp", alloc));
     let _ = guest.load_root("/bin/app", elf.as_slice(), &["/bin/app"], &[], "/tmp").expect("load");
     let _ = guest.syscall(SYS_CLONE, [CLONE_VM | CLONE_THREAD, 0, 0, 0, 0, 0]);
@@ -515,7 +516,7 @@ fn last_worker_exit_preserves_leader_status() {
 fn unix_stream_pair(flags: u32) -> (SimGuest<'static>, u64, u64, u64) {
     use crate::linux_abi::{AF_UNIX, SOCK_STREAM, SYS_SOCKETPAIR};
     let alloc = heap();
-    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
     let mut sentry = LinuxSentry::hermetic(cid(96), "/tmp", alloc);
     sentry.vfs_mut().seed_base_file("/bin/app", elf.as_slice(), 0o755, true);
     let mut guest = SimGuest::new(sentry);
@@ -1028,7 +1029,7 @@ fn pipe_copyout_rolls_back_and_dup3_cloexec_is_descriptor_local() {
 #[test]
 fn failed_pipe_read_preserves_bytes_and_close_range_can_defer_close() {
     let alloc = heap();
-    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
     let mut guest = SimGuest::new(LinuxSentry::hermetic(cid(97), "/tmp", alloc));
     let _ = guest.load_root("/bin/app", elf.as_slice(), &["/bin/app"], &[], "/tmp").expect("load");
     let _ = guest.syscall(SYS_BRK, [0; 6]);
@@ -1057,7 +1058,7 @@ fn sigchld_no_cldwait_wakes_parent_without_wait_status() {
     use crate::linux_abi::{ECHILD, SIG_DFL, SIGCHLD};
 
     let alloc = heap();
-    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
     let mut guest = SimGuest::new(LinuxSentry::hermetic(cid(99), "/tmp", alloc));
     let _ = guest.load_root("/bin/app", elf.as_slice(), &["/bin/app"], &[], "/tmp").expect("load");
     let _ = guest.syscall(SYS_BRK, [0; 6]);
@@ -1081,7 +1082,7 @@ fn sigchld_no_cldwait_wakes_parent_without_wait_status() {
 #[test]
 fn child_exit_closes_pipe_before_wait_status_retry() {
     let alloc = heap();
-    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
     let mut guest = SimGuest::new(LinuxSentry::hermetic(cid(98), "/tmp", alloc));
     let _ = guest.load_root("/bin/app", elf.as_slice(), &["/bin/app"], &[], "/tmp").expect("load");
     let _ = guest.syscall(SYS_BRK, [0; 6]);
@@ -1118,7 +1119,7 @@ fn child_exit_closes_pipe_before_wait_status_retry() {
 #[test]
 fn zero_trust_virtual_sockets_emit_typed_net_effects_and_hermetic_refuses() {
     let alloc = heap();
-    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
 
     // 1. Hermetic mode refuses socket with -EPERM.
     let mut hermetic = SimGuest::new(LinuxSentry::hermetic(cid(7), "/tmp", alloc));
@@ -1258,7 +1259,7 @@ fn cow_snapshot_restore_and_warm_fork_determinism_dst() {
     check(config, |tape: &Tape| {
         let alloc = heap();
         let step_key = cid(tape.int::<u64>("step_key"));
-        let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+        let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
 
         let mut base_guest = SimGuest::new(LinuxSentry::hermetic(step_key, "/tmp", alloc));
         let _ = base_guest.load_root("/bin/app", elf.as_slice(), &["/bin/app"], &[], "/tmp").expect("load");
@@ -1355,7 +1356,7 @@ fn absolute_at_syscalls_ignore_invalid_dirfd_while_relative_refuse() {
     use crate::linux_abi::{AT_REMOVEDIR, EBADF, SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_UNLINKAT};
 
     let alloc = heap();
-    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None) };
+    let elf = { build_test_elf64(ET_EXEC, 0x40_1000, 0x40_1000, None, alloc) };
     let mut guest = SimGuest::new(LinuxSentry::hermetic(cid(101), "/tmp", alloc));
     let _ = guest.load_root("/bin/app", elf.as_slice(), &["/bin/app"], &[], "/tmp").expect("load");
     let _ = guest.syscall(SYS_BRK, [0; 6]);

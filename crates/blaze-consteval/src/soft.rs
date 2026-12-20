@@ -371,7 +371,7 @@ impl Format {
                         tail |= c != b'0';
                     } else if !(d.is_zero() && c == b'0') {
                         {
-                            d.mul_add_small(10, u32::from(c - b'0'))?;
+                            d.mul_add_small(10, u32::from(c - b'0'), alloc)?;
                         }
                         digits += 1;
                     }
@@ -421,7 +421,7 @@ impl Format {
         if total <= QUAD_UNDER {
             return Ok(0);
         }
-        let (q, k, sticky) = { quotient(&mut d, e10) }?;
+        let (q, k, sticky) = { quotient(&mut d, e10, alloc) }?;
         // `|k|` is under 16,600 + 117 after the clamps above.
         let e = i32::try_from(-k).map_err(LitError::from)?;
         Ok(round_pack(self, false, q, e, sticky || tail))
@@ -523,12 +523,12 @@ const EXP_CAP: i64 = 5_000_000_000;
 /// and `2^(Q_BITS - 2) <= q < 2^Q_BITS`. `d` is nonzero.
 fn quotient(n: &mut Big, e10: i64, alloc: Alloc<'_>) -> Result<(u128, i64, bool), Refusal<'static>> {
     let mut m = LinearGuard::new(Big::new(), move |b| b.limbs.drop_with(alloc));
-    m.mul_add_small(1, 1)?;
+    m.mul_add_small(1, 1, alloc)?;
     let power = u32::try_from(e10.unsigned_abs()).map_err(LitError::from)?;
     if e10 >= 0 {
-        n.mul_pow10(power)?;
+        n.mul_pow10(power, alloc)?;
     } else {
-        m.mul_pow10(power)?;
+        m.mul_pow10(power, alloc)?;
     }
     // n / m lies in [2^(bn - bm - 1), 2^(bn - bm + 1)); scaled by 2^k it lies in
     // [2^(Q_BITS - 2), 2^Q_BITS).
@@ -578,7 +578,7 @@ impl Big {
             *limb = u32::from_le_bytes([a, b, c, d]);
             carry = u32::from_le_bytes([e, f, g, h]);
         }
-        self.push_carry(carry)
+        self.push_carry(carry, alloc)
     }
 
     fn push_carry(&mut self, carry: u32, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
@@ -591,11 +591,11 @@ impl Big {
     /// `self = self * 10^n`.
     fn mul_pow10(&mut self, mut n: u32, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
         while n >= 9 {
-            self.mul_add_small(1_000_000_000, 0)?;
+            self.mul_add_small(1_000_000_000, 0, alloc)?;
             n -= 9;
         }
         if n > 0 {
-            self.mul_add_small(10u32.pow(n), 0)?; // 1 <= n < 9
+            self.mul_add_small(10u32.pow(n), 0, alloc)?; // 1 <= n < 9
         }
         Ok(())
     }
@@ -624,7 +624,7 @@ impl Big {
                 *limb = (x << bits) | carry;
                 carry = x >> (32 - bits);
             }
-            self.push_carry(carry)?;
+            self.push_carry(carry, alloc)?;
         }
         let words = usize::try_from(n / 32).map_err(LitError::from)?;
         if words != 0 {

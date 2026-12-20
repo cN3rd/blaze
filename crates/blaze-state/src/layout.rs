@@ -703,7 +703,7 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
         let erased = Erased::new(alloc);
         let storage = erased.handle();
         let fields = LinearGuard::new(
-            { let alloc = storage; self.fields.try_clone_in() }?,
+            { let alloc = storage; self.fields.try_clone_in(alloc) }?,
             move |fields| fields.drop_with(storage),
         );
         let name = { let alloc = storage; cap::String::try_from_str(self.name()) }?;

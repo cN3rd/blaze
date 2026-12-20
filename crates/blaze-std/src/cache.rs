@@ -319,7 +319,7 @@ impl Cache<ReadWrite> {
         alloc: Alloc<'_>,
     ) -> Result<(), CacheError> {
         let key = CacheKey::key(hashes, key_bytes)?;
-        self.write(cx, hashes, &key, val_bytes, now_unix_s, policy)
+        self.write(cx, hashes, &key, val_bytes, now_unix_s, policy, alloc)
     }
 
     fn write<E>(
@@ -332,7 +332,7 @@ impl Cache<ReadWrite> {
                 .filter(|expiry| *expiry != 0)
                 .ok_or(CacheError::Envelope(EnvelopeError::UnrepresentableExpiry { stored_at_s, seconds }))?,
         };
-        let raw = encode_envelope(CacheEnvelope { hashes, stored_at_s, expires_at_s, payload })
+        let raw = encode_envelope(CacheEnvelope { hashes, stored_at_s, expires_at_s, payload }, alloc)
             .map_err(CacheError::Envelope)?;
         let result = self.kv.put(cx, key, raw.as_slice(), policy.durability);
         raw.free();
@@ -364,7 +364,7 @@ impl Cache<ReadWrite> {
             CacheLookup::Miss(_) => {
                 let value = compute(key).map_err(CacheError::Compute)?;
                 let bytes = encode_value(&value).map_err(CacheError::EncodeValue)?;
-                let result = self.write(cx, hashes, &derived, bytes.as_slice(), now_unix_s, policy);
+                let result = self.write(cx, hashes, &derived, bytes.as_slice(), now_unix_s, policy, alloc);
                 bytes.free();
                 result?;
                 Ok(value)
@@ -380,10 +380,11 @@ impl Cache<ReadWrite> {
     ) -> Result<V, CacheError<E>> {
         self.get_or_try_with_hashes(
             cx, CacheIdentity::of::<K, V, F>(), key, now_unix_s, policy,
-            |k| { k.encode_cache_bytes() },
-            |v: &V| { v.encode_cache_bytes() },
-            |raw| { V::decode_cache_bytes(raw) },
+            |k| { k.encode_cache_bytes(alloc) },
+            |v: &V| { v.encode_cache_bytes(alloc) },
+            |raw| { V::decode_cache_bytes(raw, alloc) },
             compute,
+            alloc,
         )
     }
 
@@ -396,10 +397,11 @@ impl Cache<ReadWrite> {
     ) -> Result<V, CacheError> {
         self.get_or_try_with_hashes(
             cx, CacheIdentity::of::<K, V, F>(), key, 0, CachePolicy::forever(),
-            |k| { k.encode_cache_bytes() },
-            |v: &V| { v.encode_cache_bytes() },
-            |raw| { V::decode_cache_bytes(raw) },
+            |k| { k.encode_cache_bytes(alloc) },
+            |v: &V| { v.encode_cache_bytes(alloc) },
+            |raw| { V::decode_cache_bytes(raw, alloc) },
             |k| Ok(compute(k)),
+            alloc,
         )
     }
 }
@@ -467,11 +469,11 @@ trait CacheNumber: Copy {
 
 impl<T: CacheNumber> CacheCodec for T {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        T::ENCODE(*self).encode_cache_bytes()
+        T::ENCODE(*self).encode_cache_bytes(alloc)
     }
 
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
-        T::Bytes::decode_cache_bytes(raw).map(T::DECODE)
+        T::Bytes::decode_cache_bytes(raw, alloc).map(T::DECODE)
     }
 }
 
@@ -553,7 +555,7 @@ impl CacheCodec for bool {
     }
 
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
-        match u8::decode_cache_bytes(raw)? {
+        match u8::decode_cache_bytes(raw, alloc)? {
             0 => Ok(false),
             1 => Ok(true),
             tag => Err(CodecError::InvalidTag(tag)),
@@ -566,7 +568,7 @@ impl<T: CacheCodec> CacheCodec for Option<T> {
         match self {
             None => copy_bytes(&[0]),
             Some(value) => {
-                let body = LinearGuard::new(value.encode_cache_bytes()?, move |v| v.drop_with(alloc));
+                let body = LinearGuard::new(value.encode_cache_bytes(alloc)?, move |v| v.drop_with(alloc));
                 let capacity = body.len().checked_add(1).ok_or(CodecError::TooLong(body.len()))?;
                 let mut out = Vec::try_with_capacity(capacity).map_err(CodecError::Allocation)?;
                 out.extend_from_slice(&[1]);
@@ -581,7 +583,7 @@ impl<T: CacheCodec> CacheCodec for Option<T> {
             None => Err(CodecError::Length { expected: 1, actual: 0 }),
             Some((&0, [])) => Ok(None),
             Some((&0, _)) => Err(CodecError::Length { expected: 1, actual: raw.len() }),
-            Some((&1, body)) => T::decode_cache_bytes(body).map(Some),
+            Some((&1, body)) => T::decode_cache_bytes(body, alloc).map(Some),
             Some((&tag, _)) => Err(CodecError::InvalidTag(tag)),
         }
     }
@@ -593,7 +595,7 @@ impl CacheCodec for () {
     }
 
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
-        <[u8; 0]>::decode_cache_bytes(raw)?;
+        <[u8; 0]>::decode_cache_bytes(raw, alloc)?;
         Ok(())
     }
 }
@@ -616,7 +618,7 @@ fn append_field<T: CacheCodec>(
     out: &mut Vec<u8>, value: &T,
     alloc: Alloc<'_>,
 ) -> Result<(), CodecError> {
-    let body = LinearGuard::new(value.encode_cache_bytes()?, move |v| v.drop_with(alloc));
+    let body = LinearGuard::new(value.encode_cache_bytes(alloc)?, move |v| v.drop_with(alloc));
     let Ok(len) = u32::try_from(body.len()) else {
         return Err(CodecError::TooLong(body.len()));
     };
@@ -625,13 +627,13 @@ fn append_field<T: CacheCodec>(
 }
 
 fn decode_field<T: CacheCodec>(raw: &mut &[u8], alloc: Alloc<'_>) -> Result<T, CodecError> {
-    T::decode_cache_bytes(take_field(raw)?)
+    T::decode_cache_bytes(take_field(raw)?, alloc)
 }
 
 impl<A: CacheCodec> CacheCodec for (A,) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        append_field(&mut out, &self.0)?;
+        append_field(&mut out, &self.0, alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -639,7 +641,7 @@ impl<A: CacheCodec> CacheCodec for (A,) {
         let value = (
             decode_field::<A>(&mut raw)?,
         );
-        <()>::decode_cache_bytes(raw)?;
+        <()>::decode_cache_bytes(raw, alloc)?;
         Ok(value)
     }
 }
@@ -647,8 +649,8 @@ impl<A: CacheCodec> CacheCodec for (A,) {
 impl<A: CacheCodec, B: CacheCodec> CacheCodec for (A, B) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        append_field(&mut out, &self.0)?;
-        append_field(&mut out, &self.1)?;
+        append_field(&mut out, &self.0, alloc)?;
+        append_field(&mut out, &self.1, alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -657,7 +659,7 @@ impl<A: CacheCodec, B: CacheCodec> CacheCodec for (A, B) {
             decode_field::<A>(&mut raw)?,
             decode_field::<B>(&mut raw)?,
         );
-        <()>::decode_cache_bytes(raw)?;
+        <()>::decode_cache_bytes(raw, alloc)?;
         Ok(value)
     }
 }
@@ -665,9 +667,9 @@ impl<A: CacheCodec, B: CacheCodec> CacheCodec for (A, B) {
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec> CacheCodec for (A, B, C) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        append_field(&mut out, &self.0)?;
-        append_field(&mut out, &self.1)?;
-        append_field(&mut out, &self.2)?;
+        append_field(&mut out, &self.0, alloc)?;
+        append_field(&mut out, &self.1, alloc)?;
+        append_field(&mut out, &self.2, alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -677,7 +679,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec> CacheCodec for (A, B, C) {
             decode_field::<B>(&mut raw)?,
             decode_field::<C>(&mut raw)?,
         );
-        <()>::decode_cache_bytes(raw)?;
+        <()>::decode_cache_bytes(raw, alloc)?;
         Ok(value)
     }
 }
@@ -685,10 +687,10 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec> CacheCodec for (A, B, C) {
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec> CacheCodec for (A, B, C, D) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        append_field(&mut out, &self.0)?;
-        append_field(&mut out, &self.1)?;
-        append_field(&mut out, &self.2)?;
-        append_field(&mut out, &self.3)?;
+        append_field(&mut out, &self.0, alloc)?;
+        append_field(&mut out, &self.1, alloc)?;
+        append_field(&mut out, &self.2, alloc)?;
+        append_field(&mut out, &self.3, alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -699,7 +701,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec> CacheCodec for 
             decode_field::<C>(&mut raw)?,
             decode_field::<D>(&mut raw)?,
         );
-        <()>::decode_cache_bytes(raw)?;
+        <()>::decode_cache_bytes(raw, alloc)?;
         Ok(value)
     }
 }
@@ -707,11 +709,11 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec> CacheCodec for 
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec> CacheCodec for (A, B, C, D, E) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        append_field(&mut out, &self.0)?;
-        append_field(&mut out, &self.1)?;
-        append_field(&mut out, &self.2)?;
-        append_field(&mut out, &self.3)?;
-        append_field(&mut out, &self.4)?;
+        append_field(&mut out, &self.0, alloc)?;
+        append_field(&mut out, &self.1, alloc)?;
+        append_field(&mut out, &self.2, alloc)?;
+        append_field(&mut out, &self.3, alloc)?;
+        append_field(&mut out, &self.4, alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -723,7 +725,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec> 
             decode_field::<D>(&mut raw)?,
             decode_field::<E>(&mut raw)?,
         );
-        <()>::decode_cache_bytes(raw)?;
+        <()>::decode_cache_bytes(raw, alloc)?;
         Ok(value)
     }
 }
@@ -731,12 +733,12 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec> 
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec, F: CacheCodec> CacheCodec for (A, B, C, D, E, F) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        append_field(&mut out, &self.0)?;
-        append_field(&mut out, &self.1)?;
-        append_field(&mut out, &self.2)?;
-        append_field(&mut out, &self.3)?;
-        append_field(&mut out, &self.4)?;
-        append_field(&mut out, &self.5)?;
+        append_field(&mut out, &self.0, alloc)?;
+        append_field(&mut out, &self.1, alloc)?;
+        append_field(&mut out, &self.2, alloc)?;
+        append_field(&mut out, &self.3, alloc)?;
+        append_field(&mut out, &self.4, alloc)?;
+        append_field(&mut out, &self.5, alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -749,7 +751,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec, 
             decode_field::<E>(&mut raw)?,
             decode_field::<F>(&mut raw)?,
         );
-        <()>::decode_cache_bytes(raw)?;
+        <()>::decode_cache_bytes(raw, alloc)?;
         Ok(value)
     }
 }
@@ -807,9 +809,9 @@ mod tests {
     fn memo_uses_the_function_item_for_identity() {
         let (cx, mut cache) = open(&Io::sim(11));
         { let alloc = heap().alloc();
-            assert_eq!(cache.memo(&cx, &42, plus_one).expect("first"), 43);
-            assert_eq!(cache.memo(&cx, &42, plus_one).expect("hit"), 43);
-            assert_eq!(cache.memo(&cx, &42, plus_two).expect("changed code"), 44);
+            assert_eq!(cache.memo(&cx, &42, plus_one, alloc).expect("first"), 43);
+            assert_eq!(cache.memo(&cx, &42, plus_one, alloc).expect("hit"), 43);
+            assert_eq!(cache.memo(&cx, &42, plus_two, alloc).expect("changed code"), 44);
         }
         assert_eq!((cache.stats().hits, cache.stats().writes), (1, 2));
     }
@@ -821,9 +823,9 @@ mod tests {
         let compute = |key: &u32| key.checked_add(1).ok_or(7u8);
         { let alloc = heap().alloc();
             let policy = CachePolicy::forever();
-            assert_eq!(cache.get_or_try(&cx, &42, 1, policy, compute), Ok(43));
-            assert_eq!(cache.get_or_try(&cx, &42, 2, policy, compute), Ok(43));
-            assert_eq!(cache.get_or_try(&cx, &u32::MAX, 3, policy, compute), Err(CacheError::Compute(7)));
+            assert_eq!(cache.get_or_try(&cx, &42, 1, policy, compute, alloc), Ok(43));
+            assert_eq!(cache.get_or_try(&cx, &42, 2, policy, compute, alloc), Ok(43));
+            assert_eq!(cache.get_or_try(&cx, &u32::MAX, 3, policy, compute, alloc), Err(CacheError::Compute(7)));
         }
         assert_eq!((cache.stats().hits, cache.stats().writes), (1, 1));
     }
@@ -833,13 +835,13 @@ mod tests {
         { let alloc = heap().alloc();
             type Pair = (Option<bool>, [u8; 2]);
             let pair = (Some(true), [1u8, 2]);
-            let mut raw = pair.encode_cache_bytes().expect("tuple");
-            assert_eq!(Pair::decode_cache_bytes(raw.as_slice()), Ok(pair));
+            let mut raw = pair.encode_cache_bytes(alloc).expect("tuple");
+            assert_eq!(Pair::decode_cache_bytes(raw.as_slice(), alloc), Ok(pair));
             raw.push(0);
-            assert!(Pair::decode_cache_bytes(raw.as_slice()).is_err());
+            assert!(Pair::decode_cache_bytes(raw.as_slice(), alloc).is_err());
             raw.free();
-            assert_eq!(bool::decode_cache_bytes(&[2]), Err(CodecError::InvalidTag(2)));
-            assert_eq!(Option::<u8>::decode_cache_bytes(&[3]), Err(CodecError::InvalidTag(3)));
+            assert_eq!(bool::decode_cache_bytes(&[2], alloc), Err(CodecError::InvalidTag(2)));
+            assert_eq!(Option::<u8>::decode_cache_bytes(&[3], alloc), Err(CodecError::InvalidTag(3)));
         }
     }
 
@@ -849,7 +851,7 @@ mod tests {
         { let alloc = heap().alloc();
             for (stored_at_s, seconds) in [(0, 0), (u64::MAX, 1)] {
                 assert_eq!(
-                    cache.put_bytes(&cx, ID, b"k", b"held", stored_at_s, CachePolicy::ttl(seconds)),
+                    cache.put_bytes(&cx, ID, b"k", b"held", stored_at_s, CachePolicy::ttl(seconds), alloc),
                     Err(CacheError::Envelope(EnvelopeError::UnrepresentableExpiry { stored_at_s, seconds })),
                 );
             }
@@ -866,16 +868,16 @@ mod tests {
         let alloc = heap().alloc();
         {
             assert_eq!(read(&mut cache, &cx, ID, 100, ttl), CacheLookup::Miss(MissReason::Absent));
-            cache.put_bytes(&cx, ID, b"k", b"warm", 100, ttl).expect("put");
+            cache.put_bytes(&cx, ID, b"k", b"warm", 100, ttl, alloc).expect("put");
             assert_eq!(read(&mut cache, &cx, ID, 159, ttl), CacheLookup::Hit(*b"warm"));
             assert_eq!(
                 read(&mut cache, &cx, ID, 160, ttl),
                 CacheLookup::Miss(MissReason::Expired { stored_at_s: 100, expires_at_s: 160, now_unix_s: 160 }),
             );
-            cache.put_bytes(&cx, ID, b"k", b"keep", 160, forever).expect("replace");
+            cache.put_bytes(&cx, ID, b"k", b"keep", 160, forever, alloc).expect("replace");
             assert_eq!(read(&mut cache, &cx, ID, u64::MAX, forever), CacheLookup::Hit(*b"keep"));
             assert_eq!(read(&mut cache, &cx, ID, 161, refresh), CacheLookup::Miss(MissReason::ForcedRefresh));
-            cache.put_bytes(&cx, ID, b"k", b"next", 161, refresh).expect("refresh");
+            cache.put_bytes(&cx, ID, b"k", b"next", 161, refresh, alloc).expect("refresh");
             assert_eq!(read(&mut cache, &cx, ID, 162, forever), CacheLookup::Hit(*b"next"));
         }
         let stats = cache.stats();
@@ -892,7 +894,7 @@ mod tests {
         let policy = CachePolicy::forever();
         let alloc = heap().alloc();
         {
-            cache.put_bytes(&cx, ID, b"k", b"held", 0, policy).expect("put");
+            cache.put_bytes(&cx, ID, b"k", b"held", 0, policy, alloc).expect("put");
             let mut raw = cx.bytes();
             assert_eq!(cache.kv().get(&cx, &key(ID), &mut raw).expect("raw"), Some(HEADER_LEN + 4));
             for other in [
@@ -916,7 +918,7 @@ mod tests {
         let policy = CachePolicy::forever();
         let alloc = heap().alloc();
         {
-            cache.put_bytes(&cx, ID, b"k", b"held", 0, policy).expect("put");
+            cache.put_bytes(&cx, ID, b"k", b"held", 0, policy, alloc).expect("put");
             let mut raw = cx.bytes();
             let k = key(ID);
             assert_eq!(cache.kv().get(&cx, &k, &mut raw).expect("raw"), Some(156 + 4));
@@ -948,13 +950,14 @@ mod tests {
             let mut call = |policy, result: Result<u32, u8>| {
                 cache.get_or_try_with_hashes(
                     &cx, ID, &42u32, 0, policy,
-                    |k| { k.encode_cache_bytes() },
-                    |v: &u32| { v.encode_cache_bytes() },
-                    |raw| { u32::decode_cache_bytes(raw) },
+                    |k| { k.encode_cache_bytes(alloc) },
+                    |v: &u32| { v.encode_cache_bytes(alloc) },
+                    |raw| { u32::decode_cache_bytes(raw, alloc) },
                     |k| {
                         assert_eq!(*k, 42);
                         result
                     },
+                    alloc,
                 )
             };
             let policy = CachePolicy::forever();
@@ -976,8 +979,8 @@ mod tests {
             for seed in 0..64 {
                 let io = Io::sim(seed);
                 let (cx, mut cache) = open(&io);
-                cache.put_bytes(&cx, ID, b"k", b"safe", 1, synced).expect("synced put");
-                cache.put_bytes(&cx, ID, b"k", b"next", 2, ordered).expect("ordered put");
+                cache.put_bytes(&cx, ID, b"k", b"safe", 1, synced, alloc).expect("synced put");
+                cache.put_bytes(&cx, ID, b"k", b"next", 2, ordered, alloc).expect("ordered put");
                 assert!(io.crash());
                 let (cx, mut cache) = open(&io);
                 let observed = read(&mut cache, &cx, ID, 3, synced);
@@ -996,14 +999,14 @@ mod tests {
             for seed in 0..64 {
                 let io = Io::sim(seed);
                 let (cx, mut cache) = open(&io);
-                cache.put_bytes(&cx, ID, b"k", b"safe", 1, synced).expect("synced put");
+                cache.put_bytes(&cx, ID, b"k", b"safe", 1, synced, alloc).expect("synced put");
                 assert!(io.crash());
                 let (cx, mut cache) = open(&io);
                 assert_eq!(read(&mut cache, &cx, ID, 2, synced), CacheLookup::Hit(*b"safe"));
                 let k = key(ID);
                 let mut prior = cx.bytes();
                 assert_eq!(cache.kv().get(&cx, &k, &mut prior).expect("prior"), Some(HEADER_LEN + 4));
-                cache.put_bytes(&cx, ID, b"k", b"next", 2, unsynced).expect("unsynced put");
+                cache.put_bytes(&cx, ID, b"k", b"next", 2, unsynced, alloc).expect("unsynced put");
                 assert_eq!(read(&mut cache, &cx, ID, 2, synced), CacheLookup::Hit(*b"next"));
                 let mut replacement = cx.bytes();
                 assert_eq!(cache.kv().get(&cx, &k, &mut replacement).expect("replacement"), Some(HEADER_LEN + 4));

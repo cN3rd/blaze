@@ -160,7 +160,7 @@ fn record(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
-    { encoded_record(&sealed) }
+    { encoded_record(&sealed, alloc) }
 }
 
 /// The store: one record.
@@ -501,7 +501,7 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
         e.unwind_frame = Some(Frame::PLAIN);
     }
     declare(&mut e, &BasicDeclares).expect("declare x86_64 record");
-    let bytes = { encoded_record(&seal(e).expect("seal x86_64 record")) };
+    let bytes = { encoded_record(&seal(e).expect("seal x86_64 record"), alloc) };
     let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
     let source = One {
         id,

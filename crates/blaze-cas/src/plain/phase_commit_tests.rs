@@ -3429,7 +3429,8 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                 let k = record(id);
                 let row = payloads.push_row((0..payload_len).map(|b| {
                     must_ok(u8::try_from(blaze_int::idx(id).wrapping_mul(31).wrapping_add(b) & 0xff), "masked to one byte")
-                }));
+                }),
+                alloc);
                 w.put(k, Namespace::LOCAL, TAG, payloads.row(row)).map_err(|e| format!("seed put: {e}"))?;
                 if i == 0 {
                     w.root_for("keep.0", &[k], ROOT_LIFE_NS).map_err(|e| format!("root keep.0: {e}"))?;
@@ -3533,7 +3534,8 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                     let fg_k = record(fg_id);
                     let row = payloads.push_row((0..128usize).map(|b| {
                         must_ok(u8::try_from(blaze_int::idx(fg_id).wrapping_mul(17).wrapping_add(b) & 0xff), "masked to one byte")
-                    }));
+                    }),
+                    alloc);
                     fg.put(fg_k, Namespace::LOCAL, TAG, payloads.row(row)).map_err(|e| format!("fg put: {e}"))?;
                     if touch_only_no_new_root {
                         // Re-publish keep.0 with the same key plus a new one, bumping seg0.touched.

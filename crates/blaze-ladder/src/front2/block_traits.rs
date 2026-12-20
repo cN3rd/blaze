@@ -249,7 +249,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         let (kind, skip) = to_path_head(abs, path.as_slice(), first_mark, krate_key);
         let w = Written { kind, segments: path.as_slice().get(skip..).ok_or(Self::gap(row, UNRESOLVED))? };
         if row.name == GLOB {
-            return self.glob(row, w, krate, at, out);
+            return self.glob(row, w, krate, at, out, alloc);
         }
         let len = w.segments.len();
         match self.names.walk(at, Namespace::Types, w) {
@@ -412,7 +412,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
             break;
         }
         if let Some(b) = locals.body(h.enclosing) {
-            if let Some(g) = reader.chain(h.enclosing, b, h.scope, &mut base) {
+            if let Some(g) = reader.chain(h.enclosing, b, h.scope, &mut base, alloc) {
                 base_refused = base_refused.or(Some(g));
             }
         }
@@ -424,7 +424,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
     out.default = match base_refused {
         Some(g) => Some(At::Refused(g)),
         None if base.as_slice() == module_traits => None,
-        None => Some(keep_list(&mut out.keys, &mut last, base.as_slice())),
+        None => Some(keep_list(&mut out.keys, &mut last, base.as_slice(), alloc)),
     };
     let Some(b) = body else { return out };
     // Each block's own rows, read once: `own[s]` is its range in `own_keys` and its refusal.
@@ -480,7 +480,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
             None => {
                 list.sort_unstable();
                 dedup_sorted(&mut list);
-                if list.as_slice() == base.as_slice() { None } else { Some(keep_list(&mut out.keys, &mut last, list.as_slice())) }
+                if list.as_slice() == base.as_slice() { None } else { Some(keep_list(&mut out.keys, &mut last, list.as_slice(), alloc)) }
             }
         };
         answer.0.push(a);

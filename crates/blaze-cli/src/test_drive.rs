@@ -3713,7 +3713,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         // item key (covered by `TestId`, rule 21) while leaving wall time on `:os` so `HashMap` /
         // `RandomState` stays deterministic and cacheable without masking wall-clock reads.
         if self.tests.harnessed() {
-            provider_val = { format_test_provider(test) };
+            provider_val = { format_test_provider(test, alloc) };
             vars.push(("__BLAZE_PROVIDER", provider_val.as_str()));
         }
         if let Some(wire) = effective_grants {
@@ -8008,9 +8008,9 @@ mod zero_spawn_tests {
         let heap = blaze_own::testing::heap().alloc();
         let key_a = LibKey(ContentId([0x11; 32]));
         let key_b = LibKey(ContentId([0x22; 32]));
-        let a1 = { let alloc = heap; format_test_provider(key_a) };
-        let a2 = { let alloc = heap; format_test_provider(key_a) };
-        let b1 = { let alloc = heap; format_test_provider(key_b) };
+        let a1 = { let alloc = heap; format_test_provider(key_a, alloc) };
+        let a2 = { let alloc = heap; format_test_provider(key_a, alloc) };
+        let b1 = { let alloc = heap; format_test_provider(key_b, alloc) };
         assert_eq!(a1.as_str(), a2.as_str(), "provider seed must be deterministic for one test key");
         assert_ne!(a1.as_str(), b1.as_str(), "distinct test keys must produce distinct provider seeds");
         assert!(a1.starts_with("1:"), "expected D177 version 1 prefix, got {}", a1.as_str());

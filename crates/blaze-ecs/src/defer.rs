@@ -46,7 +46,7 @@ impl<'a, T: 'static> AnyDeferredSet<'a> for DeferredWrite<T, false> {
         let Some(value) = self.0.take() else {
             return Ok(());
         };
-        world.set_immediate(entity, value)
+        world.set_immediate(entity, value, alloc)
     }
 }
 
@@ -72,7 +72,7 @@ impl<'a, T: Copy + 'static> AnyDeferredSet<'a> for DeferredWrite<T, true> {
         let Some(value) = self.0.take() else {
             return Ok(());
         };
-        world.set_copy_immediate(entity, value)
+        world.set_copy_immediate(entity, value, alloc)
     }
 }
 
@@ -99,7 +99,7 @@ impl<'a, T: 'static> AnyDeferredPairSet<'a> for DeferredWrite<T, false> {
         let Some(value) = self.0.take() else {
             return Ok(());
         };
-        world.set_pair_immediate(entity, target, value)
+        world.set_pair_immediate(entity, target, value, alloc)
     }
 }
 
@@ -182,6 +182,6 @@ impl DeferGuard {
     #[blaze::consumes]
     pub fn end<'a>(self, world: &mut World<'a>, alloc: Alloc<'a>) -> Result<(), EcsError> {
         let Self { _private: () } = self;
-        world.defer_end()
+        world.defer_end(alloc)
     }
 }

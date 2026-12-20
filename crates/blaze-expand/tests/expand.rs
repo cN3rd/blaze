@@ -968,7 +968,7 @@ fn a_derive_attribute_names_its_paths() {
     let names = |attr: &str| {
         let t = tokens(attr);
         let derive = { let alloc = t.allocator();
-            blaze_expand::derive_attr(&t)
+            blaze_expand::derive_attr(&t, alloc)
         };
         derive.map(|(constness, paths)| {
             let named: Vec<String> = paths.iter().map(|r| attribute_words(&t, r)).collect();
@@ -1009,7 +1009,7 @@ fn a_cfg_attr_leaves_its_attributes_when_its_predicate_holds() {
     let t = tokens("#[cfg_attr(unix, derive(Debug, ::core::hash::Hash))]");
     let (constness, paths) = { let alloc = t.allocator();
         let ranges = ok(blaze_expand::cfg_attr_metas(&t, &mut |_, _| -> Result<bool, ()> { Ok(true) }), "the predicate holds");
-        some(blaze_expand::derive_meta(&t, ranges[0].clone()), "a derive")
+        some(blaze_expand::derive_meta(&t, ranges[0].clone(), alloc), "a derive")
     };
     assert_eq!(constness, Constness::NotConst);
     assert_eq!(paths.len(), 2);
@@ -1024,7 +1024,7 @@ fn derive_named_by_its_prelude_path_is_a_derive() {
         let t = tokens(text);
         { let alloc = t.allocator();
             let end = ok(u32::try_from(t.tokens().len() - 1), "short attribute");
-            blaze_expand::derive_meta(&t, 2..end).map(|(c, paths)| (c, paths.len()))
+            blaze_expand::derive_meta(&t, 2..end, alloc).map(|(c, paths)| (c, paths.len()))
         }
     };
     assert_eq!(derives("#[::core::prelude::v1::derive(Clone)]"), Some((Constness::NotConst, 1)));
@@ -3002,7 +3002,7 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
         // same raw/cooked literal kind (without doc provenance) and body text.
         let mut rendered = ScratchText::new(alloc);
         {
-            blaze_expand::write_tokens(&stream, &mut rendered.0);
+            blaze_expand::write_tokens(&stream, &mut rendered.0, alloc);
         }
         let relexed = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "rendered doc comment re-lexes");
         assert_eq!(relexed.tokens().len(), stream.tokens().len(), "round-trip token count for `{src:?}`");
@@ -3063,13 +3063,13 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
         // cooked escaped string literal because `"` + 255 `#`s cannot fit in a raw string).
         let mut rendered = ScratchText::new(alloc);
         {
-            blaze_expand::write_tokens(&forwarded.tokens, &mut rendered.0);
+            blaze_expand::write_tokens(&forwarded.tokens, &mut rendered.0, alloc);
         }
         let relexed = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "rendered saturated doc comment lexes");
         let token = &relexed.tokens()[4];
         let mut decoded = ScratchText::new(alloc);
         {
-            blaze_expand::write_token(&relexed, token, &mut decoded.0);
+            blaze_expand::write_token(&relexed, token, &mut decoded.0, alloc);
         }
         let mut value = ScratchText::new(alloc);
         let valid = {

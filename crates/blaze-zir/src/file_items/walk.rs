@@ -123,7 +123,7 @@ impl<'s> OutlineScratch<'s> {
     pub(super) fn into_outline(self, alloc: Alloc<'s>) -> Outline<'s> {
         let Self { mut out, working } = self;
         drop(working);
-        out.topology = Some(crate::BpTree::from_items(&out.items));
+        out.topology = Some(crate::BpTree::from_items(&out.items, alloc));
         out
     }
 }

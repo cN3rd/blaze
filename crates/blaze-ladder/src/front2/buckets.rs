@@ -1013,7 +1013,7 @@ fn file_row<'n, S: NamesSource<'n>>(names: S, row: &ImplRow<'n>, kept: &mut RowN
     let trait_ = match kept.run {
         Some((path, module, root, trait_)) if path == trait_path && module == row.module && root == row.trait_root => trait_,
         None | Some(_) => {
-            let trait_ = match ({ let alloc = kept.alloc; row_path_into(trait_path, &mut kept.path_buf) }) {
+            let trait_ = match ({ let alloc = kept.alloc; row_path_into(trait_path, &mut kept.path_buf, alloc) }) {
                 None => Err(RowMiss::TraitPath),
                 Some(abs) => match paths.path_with(row.module, row.trait_root, abs, &kept.path_buf, Ns::Type) {
                     Ok(f) if f.kind == Kind::Trait && usize::try_from(f.consumed).ok() == Some(kept.path_buf.len()) => Ok((checker_of(f.key), names.crate_of(f.key))),
@@ -1067,7 +1067,7 @@ fn row_self<'n, S: NamesSource<'n>>(names: S, row: &ImplRow<'n>, kept: &mut RowN
                 Some(at) => at,
                 None => {
                     // The arms of `shape_step`'s path case, over the row's path.
-                    let at = match ({ let alloc = kept.alloc; row_path_into(written, &mut kept.path_buf) }) {
+                    let at = match ({ let alloc = kept.alloc; row_path_into(written, &mut kept.path_buf, alloc) }) {
                         None => SelfAt::Text,
                         Some(abs) => match paths.path_with(row.module, row.self_root, abs, &kept.path_buf, Ns::Type) {
                             Ok(f) if usize::try_from(f.consumed).ok() == Some(kept.path_buf.len()) => match f.kind {

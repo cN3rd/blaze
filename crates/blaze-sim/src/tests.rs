@@ -25,7 +25,7 @@ pub(crate) fn scratch_values() -> ScratchValues {
 pub(crate) fn with_replay_values<R>(record: &crate::tape::Record, read: impl FnOnce(&[u64]) -> R) -> R {
     let mut values = scratch_values();
     { let alloc = heap().alloc();
-        record.values_cap(&mut values);
+        record.values_cap(&mut values, alloc);
     }
     read(values.as_slice())
 }

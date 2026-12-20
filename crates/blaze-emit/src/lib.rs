@@ -286,7 +286,7 @@ pub mod aarch64_spectre {
         alloc: Alloc<'_>,
     ) -> usize {
         push_word(code, encode_csel_x(rd, rn, rm, cond));
-        4 + emit_csdb_if_enabled(code, policy)
+        4 + emit_csdb_if_enabled(code, policy, alloc)
     }
 
     /// Emits a standalone `CSDB` barrier after an already-emitted `CSEL` instruction under `policy`.

@@ -88,7 +88,7 @@ fn walk_visits_every_token_once() {
     }
 
     let file = {
-        crate::engine::run_file_imports(text, FILE, &mut scratch, &mut out)
+        crate::engine::run_file_imports(text, FILE, &mut scratch, &mut out, alloc)
     };
     let Ok(file) = file else { panic!("file import lint failed") };
     assert!(file.tokens > item.tokens);
@@ -1282,7 +1282,7 @@ fn edition_module_diagnostics_pin_ranges_kinds_and_advice() {
         let rendered = message(&rules, text, &out, finding);
         assert!(rendered.contains(hint), "{rendered}");
         {
-            assert_partitioned_findings(text, FILE, template, &[(template, finding.range.start, finding.range.end)]);
+            assert_partitioned_findings(text, FILE, template, &[(template, finding.range.start, finding.range.end)], alloc);
         }
         assert!(found(&rules, control, FILE).is_empty(), "{control}");
         for test in [TestBits::CFG, TestBits::ATTR] {
@@ -2728,7 +2728,7 @@ fn match_case(tape: &Tape, plant: MatchPlant) -> Result<(), Broke> {
     let syms = tape.vec(0..=48, "symbols", |t| t.int_in(0u8..=4, "symbol"));
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let want = scanned(&TEST_PATTERNS, &syms);
+        let want = scanned(&TEST_PATTERNS, &syms, alloc);
         let got = matched(&TEST_DFA, &TEST_PATTERNS, &syms, plant);
         let result = if want.as_slice() != got.as_slice() {
             Err(blaze_sim::broke!(oracle: format_args!("the matcher differs from the scan over {syms:?}:\nscan    {:?}\nmatcher {:?}", want.as_slice(), got.as_slice())))
@@ -2776,7 +2776,7 @@ fn rule_trie_equals_a_scan_per_sequence() {
                 syms.push(OTHER);
             }
         }
-        let want = scanned(&PATTERNS, &syms);
+        let want = scanned(&PATTERNS, &syms, alloc);
         let got = matched(&SEQ_DFA, &PATTERNS, &syms, MatchPlant::None);
         let result = if want.as_slice() != got.as_slice() {
             Err(blaze_sim::broke!(oracle: format_args!("the rules' DFA differs from the scan over {:?}:\nscan    {:?}\ndfa     {:?}", syms.as_slice(), want.as_slice(), got.as_slice())))
@@ -2921,7 +2921,7 @@ fn whole(text: &str, scope: Scope, alloc: Alloc<'_>) -> Vec<Abs> {
 
 pub(super) fn parsed_zir<'a>(text: &str, alloc: Alloc<'a>) -> LinearGuard<ZirFile, impl FnOnce(ZirFile) + 'a> {
     let zir = {
-        lower_file(text.as_bytes(), Edition::Edition2024, detect_blaze_extensions(text))
+        lower_file(text.as_bytes(), Edition::Edition2024, detect_blaze_extensions(text), alloc)
     };
     let Ok(zir) = zir else { panic!("failed to lower ZIR fixture") };
     LinearGuard::new(zir, move |zir| zir.drop_with(alloc))
@@ -3108,14 +3108,14 @@ fn gen_fn(tape: &Tape, indent: &str, names: &mut u32, out: &mut String, alloc: A
     *names += 1;
     let before = *tape.one_of(&BEFORE, "before");
     if !before.is_empty() {
-        put_lines(out, indent, before);
+        put_lines(out, indent, before, alloc);
     }
     let attr = *tape.one_of(&ATTRS, "attr");
     if !attr.is_empty() {
-        put_lines(out, indent, attr);
+        put_lines(out, indent, attr, alloc);
     }
     let signature = *tape.one_of(&SIGNATURES, "signature");
-    put_lines(out, indent, &fixture_text(format_args!("fn {name}{signature} {{")));
+    put_lines(out, indent, &fixture_text(format_args!("fn {name}{signature} {{")), alloc);
     let body = fixture_text(format_args!("{indent}    "));
     let statements = tape.vec(0..=4, "statements", |t| *t.one_of(&STATEMENTS, "statement"));
     for statement in statements {
@@ -3130,13 +3130,13 @@ fn gen_fn(tape: &Tape, indent: &str, names: &mut u32, out: &mut String, alloc: A
             out.push('\n');
         }
     }
-    put_lines(out, indent, "}");
+    put_lines(out, indent, "}", alloc);
 }
 
 fn gen_fns(tape: &Tape, indent: &str, names: &mut u32, out: &mut String, alloc: Alloc<'_>) {
     let count = tape.below(3, "fns") + 1;
     for _ in 0..count {
-        gen_fn(tape, indent, names, out);
+        gen_fn(tape, indent, names, out, alloc);
     }
 }
 
@@ -3147,37 +3147,37 @@ fn gen_file(tape: &Tape, alloc: Alloc<'_>) -> String {
     let count = tape.below(4, "items") + 1;
     for _ in 0..count {
         match tape.below(11, "item") {
-            9 => put_lines(&mut out, "", "enum E3 {\n    A,\n    B(u8),\n    C { x: u8 },\n}"),
-            10 => put_lines(&mut out, "", "const N: usize = 3;"),
-            0 => gen_fn(tape, "", &mut names, &mut out),
+            9 => put_lines(&mut out, "", "enum E3 {\n    A,\n    B(u8),\n    C { x: u8 },\n}", alloc),
+            10 => put_lines(&mut out, "", "const N: usize = 3;", alloc),
+            0 => gen_fn(tape, "", &mut names, &mut out, alloc),
             1 | 2 => {
                 let before = *tape.one_of(&BEFORE, "before");
                 if !before.is_empty() {
-                    put_lines(&mut out, "", before);
+                    put_lines(&mut out, "", before, alloc);
                 }
-                put_lines(&mut out, "", if tape.coin("trait") { "impl Tr for S {" } else { "impl S {" });
-                gen_fns(tape, "    ", &mut names, &mut out);
-                put_lines(&mut out, "", "}");
+                put_lines(&mut out, "", if tape.coin("trait") { "impl Tr for S {" } else { "impl S {" }, alloc);
+                gen_fns(tape, "    ", &mut names, &mut out, alloc);
+                put_lines(&mut out, "", "}", alloc);
             }
             3 => {
-                put_lines(&mut out, "", "mod m {");
-                gen_fns(tape, "    ", &mut names, &mut out);
+                put_lines(&mut out, "", "mod m {", alloc);
+                gen_fns(tape, "    ", &mut names, &mut out, alloc);
                 if tape.coin("nested impl") {
-                    put_lines(&mut out, "    ", "impl S {");
-                    gen_fns(tape, "        ", &mut names, &mut out);
-                    put_lines(&mut out, "    ", "}");
+                    put_lines(&mut out, "    ", "impl S {", alloc);
+                    gen_fns(tape, "        ", &mut names, &mut out, alloc);
+                    put_lines(&mut out, "    ", "}", alloc);
                 }
-                put_lines(&mut out, "", "}");
+                put_lines(&mut out, "", "}", alloc);
             }
             4 => {
-                put_lines(&mut out, "", "#[cfg(test)]\nmod tests {");
-                gen_fns(tape, "    ", &mut names, &mut out);
-                put_lines(&mut out, "", "}");
+                put_lines(&mut out, "", "#[cfg(test)]\nmod tests {", alloc);
+                gen_fns(tape, "    ", &mut names, &mut out, alloc);
+                put_lines(&mut out, "", "}", alloc);
             }
-            5 => put_lines(&mut out, "", "type R = Result<u8, String>;"),
-            6 => put_lines(&mut out, "", "use std::collections::HashMap;"),
-            7 => put_lines(&mut out, "", "struct S {\n    a: u32,\n    b: std::vec::Vec<u8>,\n}"),
-            _ => put_lines(&mut out, "", "const C: u32 = 1 as u32;"),
+            5 => put_lines(&mut out, "", "type R = Result<u8, String>;", alloc),
+            6 => put_lines(&mut out, "", "use std::collections::HashMap;", alloc),
+            7 => put_lines(&mut out, "", "struct S {\n    a: u32,\n    b: std::vec::Vec<u8>,\n}", alloc),
+            _ => put_lines(&mut out, "", "const C: u32 = 1 as u32;", alloc),
         }
     }
     out
@@ -3276,7 +3276,7 @@ fn check_file(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resul
     };
     let all = LinearGuard::new(shift(whole(text, scope)), move |rows| rows.drop_with(alloc));
     let parts = LinearGuard::new(shift(split(text, scope, true)), move |rows| rows.drop_with(alloc));
-    let cut = LinearGuard::new(boundaries(text), move |cut| { cut.free() });
+    let cut = LinearGuard::new(boundaries(text, alloc), move |cut| { cut.free() });
     for (template, start, end) in all.iter() {
         if !cut.contains(start) || !cut.contains(end) {
             return Err(blaze_sim::broke!(oracle: format_args!(
@@ -3287,7 +3287,7 @@ fn check_file(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resul
     if all.as_slice() != parts.as_slice() {
         return Err(blaze_sim::broke!(oracle: format_args!("the items alone differ from their file:\nfile  {:?}\nitems {:?}\nin\n{text}", all.as_slice(), parts.as_slice())));
     }
-    check_fixes(text, scope, plant)
+    check_fixes(text, scope, plant, alloc)
 }
 
 /// Every first fix applied: each edit respects token boundaries, the result's tokens are the
@@ -3443,17 +3443,17 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
 fn fix_oracle_catches_a_recurring_non_rename_after_an_earlier_deletion() {
     let text = "fn f(mut x: u32, mut y: u32) -> u32 { x + y }";
     { let alloc = blaze_own::testing::heap().alloc();
-        assert!(check_fixes(text, FILE, Plant::None).is_ok());
-        assert!(check_fixes(text, FILE, Plant::FixRecurs).is_err());
+        assert!(check_fixes(text, FILE, Plant::None, alloc).is_ok());
+        assert!(check_fixes(text, FILE, Plant::FixRecurs, alloc).is_err());
     }
 }
 
 fn run_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let text = gen_file(tape);
+        let text = gen_file(tape, alloc);
         let scope = Scope::file(TestBits::NONE, tape.coin("bin root"), false);
-        let result = check_file(&text, scope, plant);
+        let result = check_file(&text, scope, plant, alloc);
         text.free();
         result
     }
@@ -3532,7 +3532,7 @@ fn assert_partitioned_findings(text: &str, scope: Scope, template: Template, exp
     check("whole", whole(text, scope));
     check("text items", split(text, scope, false));
     check("ZIR items", split(text, scope, true));
-    let Ok(own) = split_own(text, scope, OwnPlant::None) else { panic!("lint own fixture failed") };
+    let Ok(own) = split_own(text, scope, OwnPlant::None, alloc) else { panic!("lint own fixture failed") };
     check("own", own);
 }
 
@@ -3546,7 +3546,7 @@ fn local_scan_helper_and_ufcs_survive_item_holes() {
     });
     let alloc = blaze_own::testing::heap().alloc();
     {
-        assert_partitioned_findings(text, FILE, template, &expected);
+        assert_partitioned_findings(text, FILE, template, &expected, alloc);
     }
 }
 
@@ -3599,7 +3599,7 @@ fn symbol_context_survives_item_holes_and_stops_at_branch_boundaries() {
         let method = "strip_prefix";
         let Some(start) = text.rfind(method).map(crate::low_u32) else { panic!("missing fixture item") };
         {
-            assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))]);
+            assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))], alloc);
         }
     }
 }
@@ -3647,7 +3647,7 @@ fn inherited_rule_exemptions_stop_at_item_boundaries() {
     ] {
         let Some(start) = text.rfind(method).map(crate::low_u32) else { panic!("missing fixture item") };
         {
-            assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))]);
+            assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))], alloc);
         }
     }
 }
@@ -3724,7 +3724,7 @@ fn impl_copy_bounds_survive_method_holes_and_stop_at_nested_functions() {
         let Some(start) = text.find("transmute").map(crate::low_u32) else { panic!("missing fixture item") };
         let hit = (template, start, start + crate::low_u32("transmute".len()));
         {
-            assert_partitioned_findings(text, FILE, template, expected.then_some(hit).as_slice());
+            assert_partitioned_findings(text, FILE, template, expected.then_some(hit).as_slice(), alloc);
         }
     }
 }
@@ -3755,7 +3755,7 @@ fn digest_context_is_local_and_survives_item_holes() {
         {
             let Some(start) = text.find("flatten").map(crate::low_u32) else { panic!("missing fixture item") };
             let hit = (Template::LossyIoInDigest, start, start + 7);
-            assert_partitioned_findings(text, FILE, hit.0, expected.then_some(hit).as_slice());
+            assert_partitioned_findings(text, FILE, hit.0, expected.then_some(hit).as_slice(), alloc);
         }
     }
 }
@@ -3770,15 +3770,15 @@ const HATCH_AFTER_CHILD: &str = "impl S {\n    fn hatch(&self) -> u8 {\n        
 fn run_own_case(tape: &Tape, plant: OwnPlant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut text = LinearGuard::new(gen_file(tape), move |text| text.drop_with(alloc));
+        let mut text = LinearGuard::new(gen_file(tape, alloc), move |text| text.drop_with(alloc));
         if tape.coin("a finding after a child") {
-            put_lines(&mut text, "", HATCH_AFTER_CHILD);
+            put_lines(&mut text, "", HATCH_AFTER_CHILD, alloc);
         }
         let text = text.as_str();
         let scope = Scope::file(TestBits::NONE, tape.coin("bin root"), false);
         let mut all = LinearGuard::new(whole(text, scope), move |rows| rows.drop_with(alloc));
         all.sort_unstable();
-        let own = split_own(text, scope, plant)?;
+        let own = split_own(text, scope, plant, alloc)?;
         let equal = all.as_slice() == own.as_slice();
         let result = if equal {
             Ok(())
@@ -3809,7 +3809,7 @@ fn units_plan_matches_zir_item_parents() {
     blaze_sim::check(Config::cases(200), |tape| {
         let alloc = blaze_own::testing::heap().alloc();
         {
-        let text = LinearGuard::new(gen_file(tape), move |text| text.drop_with(alloc));
+        let text = LinearGuard::new(gen_file(tape, alloc), move |text| text.drop_with(alloc));
         let zir = parsed_zir(&text, alloc);
         let view = zir.view();
         let units = Units::plan_zir(view, alloc).map_err(|e| blaze_sim::broke!(oracle: format_args!("{e:?}")))?;
@@ -3988,7 +3988,8 @@ fn profile_guided_linting_and_advisor() {
     let hints = PgoHints::from_sites(&[
             HotSite::for_symbol("hot_fn", 90_000, 90_000),
             HotSite::for_symbol("cold_fn", 10, 100),
-    ]);
+    ],
+    alloc);
 
     let rules = RuleSet::only(&[Rule::Clones]);
     let mut findings = Findings::new_in(alloc);
@@ -3996,7 +3997,7 @@ fn profile_guided_linting_and_advisor() {
     assert_eq!(findings.list.len(), 2);
 
     // Default policy: hot_fn's clone is promoted to Error and ranked first; cold_fn stays Advice.
-    let ranked = rank_findings(&findings, &Levels::ADVICE, &fn_spans, &hints, PgoPolicy::DEFAULT);
+    let ranked = rank_findings(&findings, &Levels::ADVICE, &fn_spans, &hints, PgoPolicy::DEFAULT, alloc);
     assert_eq!(ranked.len(), 2);
     assert_eq!(ranked[0].heat, Heat::Critical);
     assert_eq!(ranked[0].level, EffectiveLevel::Error);
@@ -4005,14 +4006,14 @@ fn profile_guided_linting_and_advisor() {
 
     // HOT_ONLY policy suppresses cold perf noise while keeping hot errors.
     ranked.free();
-    let hot_only = rank_findings(&findings, &Levels::ADVICE, &fn_spans, &hints, PgoPolicy::HOT_ONLY);
+    let hot_only = rank_findings(&findings, &Levels::ADVICE, &fn_spans, &hints, PgoPolicy::HOT_ONLY, alloc);
     assert_eq!(hot_only.len(), 1);
     assert_eq!(hot_only[0].heat, Heat::Critical);
 
     // PGO-guided advisor fires on hot Vec::new, loop .clear(), .binary_search, and bare AtomicU64 —
     // and does NOT fire on CachePadded<AtomicU64>.
     hot_only.free();
-    let advice = suggest_from_pgo(src, &fn_spans, &hints, Heat::Hot);
+    let advice = suggest_from_pgo(src, &fn_spans, &hints, Heat::Hot, alloc);
     let mut kinds_found = Vec::new();
     kinds_found.extend_from_iter(advice.iter().map(|a| a.kind));
     kinds_found.sort_unstable();
@@ -4072,7 +4073,7 @@ fn dup_and_health_scanner() {
     assert_eq!(dups[0].similarity_pct, 100);
     assert_eq!((dups[0].first_range, dups[0].second_range), (fps[0].range, fps[1].range));
 
-    let health = analyze_health(src, HealthLimits::DEFAULT);
+    let health = analyze_health(src, HealthLimits::DEFAULT, alloc);
     assert!(health.iter().any(|h| h.kind == HealthKind::DeepNesting));
     assert!(health.iter().any(|h| h.kind == HealthKind::RedundantBoolIf));
     health.free();
@@ -4113,7 +4114,7 @@ fn scanners_handle_truncated_tokens_and_bodies() {
     {
         for src in ["", ".", "::", "fn", "fn f(", "fn f();", "fn f() { x.", "fn f() { x::", "fn f() { fn"] {
             assert!(fingerprint_file(0, src, 0, alloc).is_empty());
-            let findings = analyze_health(src, HealthLimits::DEFAULT);
+            let findings = analyze_health(src, HealthLimits::DEFAULT, alloc);
             assert!(findings.is_empty());
             findings.free();
         }
@@ -4278,7 +4279,7 @@ fn health_distinguishes_closures_pointers_and_logical_or() {
             "tokens!({ true } else { false });",
             "fn r#match(a: bool, b: bool) -> bool { a || b && a }",
         );
-        let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT });
+        let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT }, alloc);
         assert_eq!(health.len(), 1);
         assert_eq!(health[0].kind, HealthKind::HighComplexity);
         assert_eq!(health[0].range.of(src), "fn r#match");
@@ -4993,7 +4994,8 @@ fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
             HotSite::for_symbol("sim::step_particles", 900_000, 120_000), // Critical (12%)
             HotSite::for_symbol("rpc::decode_frame", 200_000, 25_000),    // Hot (2.5%)
             HotSite::for_symbol("cli::rare_help", 10, 50),                // Cold (0.005%)
-        ])
+        ],
+        alloc)
     };
 
     let obs = [
@@ -5046,7 +5048,7 @@ fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
         ),
     ];
 
-    let adv = { suggest_from_jit(&obs, &hints, Heat::Hot) };
+    let adv = { suggest_from_jit(&obs, &hints, Heat::Hot, alloc) };
     assert_eq!(adv.len(), 6, "expected exactly 6 hot JIT findings, got {:?}", adv.as_slice());
     // Critical findings come strictly before Hot findings.
     assert_eq!(adv[0].heat, Heat::Critical);
@@ -6617,10 +6619,10 @@ fn safety_findings_and_suppressions_survive_item_partitioning() {
         assert_eq!(out.list.len(), 1, "{child}");
         let range = out.list[0].range;
         {
-            assert_partitioned_findings(&text, scope, template, &[(template, range.start, range.end)]);
+            assert_partitioned_findings(&text, scope, template, &[(template, range.start, range.end)], alloc);
             let Some(name) = template.rule().lint() else { panic!("unregistered rule") };
             let suppressed = fixture_text(format_args!(r#"#[expect(blaze::{name}, reason = "generated")] {text}"#));
-            assert_partitioned_findings(&suppressed, scope, template, &[]);
+            assert_partitioned_findings(&suppressed, scope, template, &[], alloc);
         }
     }
 }

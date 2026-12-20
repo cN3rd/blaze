@@ -101,7 +101,7 @@ impl Locals {
                 {
                     // The binding token itself is never a use, even after a field colon.
                     // Only the value namespace is shadowed once the pattern succeeds.
-                    outcome = self.bind_both(module, key, at, at + 1);
+                    outcome = self.bind_both(module, key, at, at + 1, alloc);
                     if outcome.is_ok() {
                         outcome = self.ranges.try_push(((module, Namespace::Value, key), start, end))
                             .map_err(LintError::from);
@@ -113,11 +113,11 @@ impl Locals {
     }
 
     pub(crate) fn collect(view: &View<'_, '_>, alloc: Alloc<'_>) -> Result<Self, LintError> {
-        let local = super::local_macro_masks(view)?;
+        let local = super::local_macro_masks(view, alloc)?;
         let mut names = Self::new();
         let mut scopes = Vec::new();
         let mut imports = Vec::new();
-        let result = names.populate(view, &local, &mut scopes, &mut imports);
+        let result = names.populate(view, &local, &mut scopes, &mut imports, alloc);
         local.free();
         scopes.free();
         imports.free();
@@ -135,7 +135,7 @@ impl Locals {
         imports: &mut Vec<(usize, usize, u8, usize, usize)>,
         alloc: Alloc<'_>,
     ) -> Result<(), LintError> {
-        module_scopes(view, &mut self.modules)?;
+        module_scopes(view, &mut self.modules, alloc)?;
         let mut in_use = false;
         for i in code_tokens(view, local) {
             let Some(&module) = self.modules.get(i) else { break };
@@ -173,7 +173,7 @@ impl Locals {
                     } else if let Some(first) = root.filter(|&first| !alias && legacy_root(view.path_ident(first))) {
                         imports.try_push((first, module, key, start, end))?;
                     } else {
-                        self.bind_both(module, key, start, end)?;
+                        self.bind_both(module, key, start, end, alloc)?;
                     }
                 }
             } else if view.is_ident(i, "use") {
@@ -196,7 +196,7 @@ impl Locals {
                 control_patterns(view, i, end, |from, to, visible, stop| {
                     {
                         if outcome.is_ok() {
-                            outcome = self.bind_pattern(view, module, from, to, visible, stop);
+                            outcome = self.bind_pattern(view, module, from, to, visible, stop, alloc);
                         }
                     }
                 });
@@ -205,7 +205,7 @@ impl Locals {
                 if let Some(semi) = find_stmt_semi(view, i + 1, end) {
                     let Some(eq) = field_separator(view, i + 1, semi, b'=') else { continue };
                     let to = top_colon(view, i + 1, eq).unwrap_or(eq);
-                    self.bind_pattern(view, module, i + 1, to, semi + 1, end)?;
+                    self.bind_pattern(view, module, i + 1, to, semi + 1, end, alloc)?;
                 }
             } else if matches!(view.ident(i), Some("struct" | "enum" | "union" | "mod" | "type" | "trait" | "fn" | "impl" | "const" | "static")) {
                 let mut name = i + 1;
@@ -217,7 +217,7 @@ impl Locals {
                     if view.is_ident(i, "struct") && super::thread_bound_cache::struct_body_or_semi(view, i)
                         .is_some_and(|at| view.punct(at, b'(') || view.punct(at, b';'))
                     {
-                        self.bind_both(module, key, start, end)?;
+                        self.bind_both(module, key, start, end, alloc)?;
                     } else {
                         let namespace = if matches!(view.ident(i), Some("fn" | "const" | "static")) {
                             Namespace::Value
@@ -234,7 +234,7 @@ impl Locals {
                             let Some(colon) = top_colon(view, from, to) else { return };
                             {
                                 if outcome.is_ok() {
-                                    outcome = self.bind_pattern(view, module, from, colon, body, stop);
+                                    outcome = self.bind_pattern(view, module, from, colon, body, stop, alloc);
                                 }
                             }
                         });
@@ -265,7 +265,7 @@ impl Locals {
         imports.retain_mut(|(first, ..)| self.root_shadowed(view, *first));
         if !imports.is_empty() {
             for &(_, module, key, start, end) in imports.iter() {
-                self.bind_both(module, key, start, end)?;
+                self.bind_both(module, key, start, end, alloc)?;
             }
             self.index_ranges();
         }

@@ -138,24 +138,24 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
     let _ = w.register_copy::<RefEntry>()?;
 
     // Status target entities
-    let status_draft = w.spawn_named("status.Draft")?;
+    let status_draft = w.spawn_named("status.Draft", alloc)?;
     w.set(status_draft, StatusKind { label: "Draft", css_class: "status-draft" })?;
-    let status_open = w.spawn_named("status.Open")?;
+    let status_open = w.spawn_named("status.Open", alloc)?;
     w.set(status_open, StatusKind { label: "Open", css_class: "status-open" })?;
 
     // Prefabs: `Page` and `Rfc : Page` (mirrors `schema.flecs` lines 166-171)
-    let page_prefab = w.spawn_prefab("Page")?;
-    w.set_copy(page_prefab, PageTag)?;
+    let page_prefab = w.spawn_prefab("Page", alloc)?;
+    w.set_copy(page_prefab, PageTag, alloc)?;
 
-    let rfc_prefab = w.spawn_prefab("Rfc")?;
+    let rfc_prefab = w.spawn_prefab("Rfc", alloc)?;
     let is_a = w.is_a();
-    w.add_pair(rfc_prefab, is_a, page_prefab)?;
-    w.set_copy(rfc_prefab, PageTag)?;
-    w.set_copy(rfc_prefab, RfcTag)?;
+    w.add_pair(rfc_prefab, is_a, page_prefab, alloc)?;
+    w.set_copy(rfc_prefab, PageTag, alloc)?;
+    w.set_copy(rfc_prefab, RfcTag, alloc)?;
     w.relate::<Status>(rfc_prefab, status_draft)?;
 
     // Root entities: `site`, `nav`, `refs`, `film`
-    let site_root = w.spawn_named("site")?;
+    let site_root = w.spawn_named("site", alloc)?;
     w.set(site_root, Served { origin: "https://ix.dev", base: "/blaze" })?;
     w.set(
         site_root,
@@ -167,12 +167,12 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
         },
     )?;
 
-    let nav_root = w.spawn_named("nav")?;
-    let nav_reference = w.spawn_named("nav.reference")?;
+    let nav_root = w.spawn_named("nav", alloc)?;
+    let nav_reference = w.spawn_named("nav.reference", alloc)?;
     w.set_parent(nav_reference, nav_root)?;
     w.set(nav_reference, NavGroup { title: "Reference", order: 0 })?;
     w.set(nav_reference, Icon { name: "books" })?;
-    let nav_github = w.spawn_named("nav.reference.github")?;
+    let nav_github = w.spawn_named("nav.reference.github", alloc)?;
     w.set_parent(nav_github, nav_reference)?;
     w.set(
         nav_github,
@@ -184,12 +184,12 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
     )?;
     w.set(nav_github, Icon { name: "github" })?;
 
-    let refs_root = refs_film::populate_refs(w)?;
-    let film_root = refs_film::populate_film(w)?;
+    let refs_root = refs_film::populate_refs(w, alloc)?;
+    let film_root = refs_film::populate_film(w, alloc)?;
 
     // Page: `/` (`site.index`)
-    let page_index = w.instantiate(page_prefab)?;
-    w.set_name(page_index, "site.index")?;
+    let page_index = w.instantiate(page_prefab, alloc)?;
+    w.set_name(page_index, "site.index", alloc)?;
     w.set_parent(page_index, site_root)?;
     w.set(page_index, PageRoute { url: "/", file: "index.html" })?;
     w.set(page_index, Title { text: "blaze" })?;
@@ -202,14 +202,14 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
     )?;
 
     // Page: `/install` (`site.install`)
-    let page_install = build_install_page(w, page_prefab, site_root, nav_reference)?;
+    let page_install = build_install_page(w, page_prefab, site_root, nav_reference, alloc)?;
 
     // Page: `/charter` (`site.charter`)
-    let page_charter = build_charter_page(w, page_prefab, site_root, nav_reference)?;
+    let page_charter = build_charter_page(w, page_prefab, site_root, nav_reference, alloc)?;
 
     // Page: `/rfcs` (`site.rfcs`)
-    let page_rfcs = w.instantiate(page_prefab)?;
-    w.set_name(page_rfcs, "site.rfcs")?;
+    let page_rfcs = w.instantiate(page_prefab, alloc)?;
+    w.set_name(page_rfcs, "site.rfcs", alloc)?;
     w.set_parent(page_rfcs, site_root)?;
     w.set(page_rfcs, PageRoute { url: "/rfcs", file: "rfcs.html" })?;
     w.set(page_rfcs, Title { text: "RFCs" })?;
@@ -238,11 +238,12 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
         refs_root,
         status_draft,
         status_open,
+        alloc,
     )?;
 
     // Page: `/404` (`site.404`)
-    let page_404 = w.instantiate(page_prefab)?;
-    w.set_name(page_404, "site.404")?;
+    let page_404 = w.instantiate(page_prefab, alloc)?;
+    w.set_name(page_404, "site.404", alloc)?;
     w.set_parent(page_404, site_root)?;
     w.set(page_404, PageRoute { url: "/404", file: "404.html" })?;
     w.set(page_404, Title { text: "Not found" })?;
@@ -280,8 +281,8 @@ fn build_install_page<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Entity, SiteGenError>
 {
-    let page = w.instantiate(page_prefab)?;
-    w.set_name(page, "site.install")?;
+    let page = w.instantiate(page_prefab, alloc)?;
+    w.set_name(page, "site.install", alloc)?;
     w.set_parent(page, site_root)?;
     w.set(page, PageRoute { url: "/install", file: "install.html" })?;
     w.set(page, Title { text: "Install" })?;
@@ -371,8 +372,8 @@ fn build_charter_page<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Entity, SiteGenError>
 {
-    let page = w.instantiate(page_prefab)?;
-    w.set_name(page, "site.charter")?;
+    let page = w.instantiate(page_prefab, alloc)?;
+    w.set_name(page, "site.charter", alloc)?;
     w.set_parent(page, site_root)?;
     w.set(page, PageRoute { url: "/charter", file: "charter.html" })?;
     w.set(page, Title { text: "Charter" })?;

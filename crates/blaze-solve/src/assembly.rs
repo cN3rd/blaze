@@ -204,7 +204,7 @@ impl<'a> SmallTys<'a> {
             Err(SolveError::Limit(crate::error::Limit::Walk))
         } else {
             {
-                let items = CapVec::try_from_elem(Ty::NONE, len).map_err(SolveError::Allocation)?;
+                let items = CapVec::try_from_elem(Ty::NONE, len, alloc).map_err(SolveError::Allocation)?;
                 Ok(SmallTys::Heap(guard(items, alloc)))
             }
         }

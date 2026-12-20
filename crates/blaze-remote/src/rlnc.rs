@@ -321,7 +321,7 @@ impl Drop for Decoder<'_> {
 }
 
 fn zeroed(len: usize, alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
-    Vec::try_from_elem(0, len).map_err(|cause| match cause {
+    Vec::try_from_elem(0, len, alloc).map_err(|cause| match cause {
         AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => Error::Capacity,
     })
 }
@@ -338,9 +338,9 @@ impl<'a> Decoder<'a> {
             return Err(Error::Capacity);
         }
         {
-            let rows = LinearGuard::new(zeroed(rows)?, |v| v.drop_with(alloc));
-            let data = LinearGuard::new(zeroed(data)?, |v| v.drop_with(alloc));
-            let scratch = zeroed(scratch)?;
+            let rows = LinearGuard::new(zeroed(rows, alloc)?, |v| v.drop_with(alloc));
+            let data = LinearGuard::new(zeroed(data, alloc)?, |v| v.drop_with(alloc));
+            let scratch = zeroed(scratch, alloc)?;
             Ok(Self {
                 shape,
                 rank: 0,

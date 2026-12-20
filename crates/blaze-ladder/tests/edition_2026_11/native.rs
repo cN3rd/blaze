@@ -117,7 +117,7 @@ fn verify_wrapper<'a>(grants: impl Iterator<Item = &'a str>, main: bool) {
 fn native_main_and_discovered_tests_pass_grants_in_order() {
     let alloc = blaze_own::testing::heap().alloc();
     let file = {
-        let zir = lower_file(APP.as_bytes(), BLAZE.rust(), BLAZE.default_extensions());
+        let zir = lower_file(APP.as_bytes(), BLAZE.rust(), BLAZE.default_extensions(), alloc);
         Covariant::new(must_ok(zir, "lower entries"), alloc)
     };
     assert_eq!(file.view().outline().errors().count(), 0);
@@ -168,7 +168,7 @@ fn bare_test_grant_survives_outline_recovery() {
     let alloc = blaze_own::testing::heap().alloc();
     let file = {
         let source = b"#[blaze::test] fn f() using alloc {}";
-        let zir = lower_file(source, BLAZE.rust(), BLAZE.default_extensions());
+        let zir = lower_file(source, BLAZE.rust(), BLAZE.default_extensions(), alloc);
         Covariant::new(must_ok(zir, "outline bare test grant"), alloc)
     };
     let item = ItemIdx(0);

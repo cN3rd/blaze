@@ -96,7 +96,7 @@ fn canonical(n: usize, edges: &[CallEdge], sorted: &mut CapVec<CallEdge>, alloc:
         return true;
     }
     let Ok(mut tmp) = CapVec::try_from_slice(sorted) else { return false };
-    let Ok(mut counts) = CapVec::try_from_elem(0usize, n) else {
+    let Ok(mut counts) = CapVec::try_from_elem(0usize, n, alloc) else {
         tmp.free();
         return false;
     };
@@ -138,7 +138,7 @@ pub fn exttsp_score(sizes: &[u32], order: &[u32], edges: &[CallEdge], alloc: All
     if sizes.len() < 2 || sizes.len() != order.len() || u32::try_from(sizes.len()).is_err() {
         return 0;
     }
-    let Ok(mut offsets) = CapVec::try_from_elem(u64::MAX, sizes.len()) else { return 0 };
+    let Ok(mut offsets) = CapVec::try_from_elem(u64::MAX, sizes.len(), alloc) else { return 0 };
     let mut cursor = 0u64;
     for &id in order {
         let i = index(id);
@@ -155,7 +155,7 @@ pub fn exttsp_score(sizes: &[u32], order: &[u32], edges: &[CallEdge], alloc: All
     }
     let mut calls = CapVec::new();
     let mut score = 0u128;
-    if canonical(sizes.len(), edges, &mut calls) {
+    if canonical(sizes.len(), edges, &mut calls, alloc) {
         for e in calls.iter() {
             let u = index(e.caller);
             let (Some(&start), Some(&size), Some(&to)) =
@@ -440,7 +440,7 @@ impl Graph<'_> {
             if x.len >= MAX_CHAIN_LEN || x.bytes > page_cap {
                 continue;
             }
-            self.neighbors(a, heads, touched)?;
+            self.neighbors(a, heads, touched, alloc)?;
             let mut best = (0u128, END, Orientation::Forward);
             for &b in touched.iter() {
                 let head = heads.get_mut(b)?;
@@ -502,7 +502,7 @@ impl Graph<'_> {
 /// Thus clustering costs O(E log V) plus O(V log V) for density ordering,
 /// with O(V + E) space. Cold functions never enter a merge.
 pub fn order_functions(sizes: &[u32], hotness: &[u64], edges: &[CallEdge], alloc: Alloc<'_>) -> CapVec<u32> {
-    order_functions_with_cap(sizes, hotness, edges, MAX_CHAIN_BYTES)
+    order_functions_with_cap(sizes, hotness, edges, MAX_CHAIN_BYTES, alloc)
 }
 
 /// Order functions as in [`order_functions`], limiting merges to the target
@@ -525,7 +525,7 @@ pub fn order_functions_with_cap(
         return order;
     }
     let mut calls = CapVec::new();
-    if !canonical(n, edges, &mut calls) {
+    if !canonical(n, edges, &mut calls, alloc) {
         calls.free();
         order.free();
         return CapVec::new();
@@ -565,7 +565,7 @@ pub fn order_functions_with_cap(
             });
         }
         let mut graph = Graph { sizes, edges: &calls, nodes: &mut nodes, chains: &mut chains, links: &mut links };
-        graph.layout(profile, page_cap, &mut heads, &mut touched, &mut hot, &mut order).is_some()
+        graph.layout(profile, page_cap, &mut heads, &mut touched, &mut hot, &mut order, alloc).is_some()
     };
     touched.free();
     heads.free();
@@ -628,7 +628,7 @@ mod tests {
                 + exttsp_edge_score(112, false, 5)
                 + exttsp_edge_score(0, true, 1)
                 + exttsp_edge_score(0, true, u64::MAX);
-            assert_eq!(exttsp_score(&sizes, &order, &calls), expected);
+            assert_eq!(exttsp_score(&sizes, &order, &calls, alloc), expected);
         }
     }
 
@@ -638,13 +638,13 @@ mod tests {
         {
             let sizes = [u32::MAX, 1, 64, 64];
             let calls = [edge(2, 3, 7)];
-            assert_eq!(exttsp_score(&sizes, &[0, 1, 2, 3], &calls), exttsp_edge_score(0, true, 7));
+            assert_eq!(exttsp_score(&sizes, &[0, 1, 2, 3], &calls, alloc), exttsp_edge_score(0, true, 7));
             // Exactly 4 GiB between caller end and callee entry.
-            assert_eq!(exttsp_score(&sizes, &[2, 0, 1, 3], &calls), 0);
-            assert_eq!(exttsp_score(&sizes, &[2, 3, 0], &calls), 0);
-            assert_eq!(exttsp_score(&sizes, &[2, 3, 0, 1, 0], &calls), 0);
-            assert_eq!(exttsp_score(&sizes, &[2, 3, 0, 0], &calls), 0);
-            assert_eq!(exttsp_score(&sizes, &[2, 3, 0, u32::MAX], &calls), 0);
+            assert_eq!(exttsp_score(&sizes, &[2, 0, 1, 3], &calls, alloc), 0);
+            assert_eq!(exttsp_score(&sizes, &[2, 3, 0], &calls, alloc), 0);
+            assert_eq!(exttsp_score(&sizes, &[2, 3, 0, 1, 0], &calls, alloc), 0);
+            assert_eq!(exttsp_score(&sizes, &[2, 3, 0, 0], &calls, alloc), 0);
+            assert_eq!(exttsp_score(&sizes, &[2, 3, 0, u32::MAX], &calls, alloc), 0);
         }
     }
 
@@ -652,14 +652,14 @@ mod tests {
     fn only_in_range_profile_counts_override_static_calls() {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let single = order_functions(&[0], &[u64::MAX], &[]);
+            let single = order_functions(&[0], &[u64::MAX], &[], alloc);
             assert_eq!(single.as_slice(), &[0]);
             single.free();
             let calls = [edge(2, 0, 1)];
-            let short = order_functions(&[64; 3], &[0, 9], &calls);
+            let short = order_functions(&[64; 3], &[0, 9], &calls, alloc);
             assert_eq!(short.as_slice(), &[1, 0, 2]);
             short.free();
-            let extra = order_functions(&[64; 3], &[0, 0, 0, 9], &calls);
+            let extra = order_functions(&[64; 3], &[0, 0, 0, 9], &calls, alloc);
             assert_eq!(extra.as_slice(), &[2, 0, 1]);
             extra.free();
         }
@@ -671,8 +671,8 @@ mod tests {
         {
             let invalid = [edge(0, 0, 7), edge(0, 1, 0), edge(99, 2, 3), edge(1, u32::MAX, 1)];
             for n in 0..=5 {
-                let order = order_functions(&[0; 5][..n], &[], &invalid);
-                permutation(&order, n);
+                let order = order_functions(&[0; 5][..n], &[], &invalid, alloc);
+                permutation(&order, n, alloc);
                 assert_eq!(order.as_slice(), &[0, 1, 2, 3, 4][..n]);
                 order.free();
             }
@@ -684,13 +684,13 @@ mod tests {
                 }
             }
             for sizes in [[0; 14], [u32::MAX; 14], [64; 14]] {
-                let order = order_functions(&sizes, &[], &dense);
-                permutation(&order, sizes.len());
+                let order = order_functions(&sizes, &[], &dense, alloc);
+                permutation(&order, sizes.len(), alloc);
                 assert_eq!(&order[12..], &[12, 13]);
                 order.free();
             }
             dense.free();
-            let order = order_functions(&[0, 32, 0, 32], &[1, 2, 1, 3], &[]);
+            let order = order_functions(&[0, 32, 0, 32], &[1, 2, 1, 3], &[], alloc);
             assert_eq!(order.as_slice(), &[0, 2, 3, 1]);
             order.free();
         }
@@ -711,14 +711,14 @@ mod tests {
                 let profile = [100, 0, 90, 0, 80, 0, 40, 0, 40];
                 let counts = if profiled { &profile[..] } else { &[] };
                 let edges = if profiled { &calls[..] } else { &calls[..4] };
-                let order = order_functions(&sizes, counts, edges);
-                permutation(&order, sizes.len());
+                let order = order_functions(&sizes, counts, edges, alloc);
+                permutation(&order, sizes.len(), alloc);
                 assert_eq!(&order[5..], &[1, 3, 5, 7]);
                 let bytes: u64 = order[..5].iter().map(|&id| u64::from(sizes[index(id)])).sum();
                 assert!(bytes < 2 * 1024 * 1024);
                 assert!(order.windows(3).any(|w| w == [0, 2, 4]));
                 assert!(order.windows(2).any(|w| w == [6, 8]));
-                assert!(exttsp_score(&sizes, &order, edges) > exttsp_score(&sizes, &naive, edges));
+                assert!(exttsp_score(&sizes, &order, edges, alloc) > exttsp_score(&sizes, &naive, edges, alloc));
                 order.free();
             }
         }
@@ -735,14 +735,14 @@ mod tests {
             ];
             let unique = [edge(0, 1, 5), edge(0, 2, 5), edge(1, 3, 4), edge(2, 3, 4)];
             for weights in [[0; 6], [9, 8, 8, 7, 0, 0]] {
-                let expected = order_functions(&sizes, &weights, &unique);
-                let score = exttsp_score(&sizes, &expected, &unique);
+                let expected = order_functions(&sizes, &weights, &unique, alloc);
+                let score = exttsp_score(&sizes, &expected, &unique, alloc);
                 for _ in 0..2 {
                     for _ in 0..raw.len() {
                         raw.rotate_left(1);
-                        let order = order_functions(&sizes, &weights, &raw);
+                        let order = order_functions(&sizes, &weights, &raw, alloc);
                         assert_eq!(order.as_slice(), expected.as_slice());
-                        assert_eq!(exttsp_score(&sizes, &order, &raw), score);
+                        assert_eq!(exttsp_score(&sizes, &order, &raw, alloc), score);
                         order.free();
                     }
                     raw.reverse();
@@ -758,7 +758,7 @@ mod tests {
         {
             // Oversized singletons isolate density ordering from merging.
             let calls = [edge(0, 2, u64::MAX), edge(0, 2, 1), edge(2, 1, u64::MAX)];
-            let order = order_functions(&[u32::MAX; 4], &[], &calls);
+            let order = order_functions(&[u32::MAX; 4], &[], &calls, alloc);
             assert_eq!(order.as_slice(), &[2, 0, 1, 3]);
             order.free();
         }
@@ -787,15 +787,15 @@ mod tests {
             ];
             let inputs: [&[u32]; 2] = [&[], &[0]];
             for sizes in inputs {
-                let order = order_functions(sizes, &[u64::MAX; 2], &calls);
-                permutation(&order, sizes.len());
-                assert_eq!(exttsp_score(sizes, &order, &calls), 0);
+                let order = order_functions(sizes, &[u64::MAX; 2], &calls, alloc);
+                permutation(&order, sizes.len(), alloc);
+                assert_eq!(exttsp_score(sizes, &order, &calls, alloc), 0);
                 order.free();
             }
-            let order = order_functions(&[0; 4], &[], &calls);
-            permutation(&order, 4);
+            let order = order_functions(&[0; 4], &[], &calls, alloc);
+            permutation(&order, 4, alloc);
             assert_eq!(order.last(), Some(&3));
-            assert_eq!(exttsp_score(&[0; 4], &order, &calls), 3 * exttsp_edge_score(0, true, u64::MAX));
+            assert_eq!(exttsp_score(&[0; 4], &order, &calls, alloc), 3 * exttsp_edge_score(0, true, u64::MAX));
             order.free();
         }
     }
@@ -814,13 +814,13 @@ mod tests {
                 (u64::MAX, 8192, [1, 0]),
                 (u64::MAX, 8193, [0, 1]),
             ] {
-                let order = order_functions_with_cap(&[size; 2], &[2, 1], &[edge(1, 0, 1)], page);
+                let order = order_functions_with_cap(&[size; 2], &[2, 1], &[edge(1, 0, 1)], page, alloc);
                 assert_eq!(order.as_slice(), &expected);
                 order.free();
             }
             for extra in [0, 1] {
                 let sizes = [half, half, half + extra];
-                let order = order_functions(&sizes, &[100, 40, 1], &[edge(2, 0, 10)]);
+                let order = order_functions(&sizes, &[100, 40, 1], &[edge(2, 0, 10)], alloc);
                 // At the cap the colder caller moves in front of its callee.
                 // A single byte more leaves all three in density order.
                 let expected = if extra == 0 { [2, 0, 1] } else { [0, 1, 2] };
@@ -830,12 +830,12 @@ mod tests {
             let sizes = [64; 3];
             for direct in [10, 100] {
                 let edges = [edge(0, 2, direct), edge(0, 1, 9), edge(1, 2, 9)];
-                let order = order_functions(&sizes, &[3, 2, 1], &edges);
+                let order = order_functions(&sizes, &[3, 2, 1], &edges, alloc);
                 // First merge is [0, 2]. Inserting 1 must beat both end joins.
                 if direct == 10 {
                     assert_eq!(order.as_slice(), &[0, 1, 2]);
                     for end_join in [[0, 2, 1], [1, 0, 2]] {
-                        assert!(exttsp_score(&sizes, &order, &edges) > exttsp_score(&sizes, &end_join, &edges));
+                        assert!(exttsp_score(&sizes, &order, &edges, alloc) > exttsp_score(&sizes, &end_join, &edges, alloc));
                     }
                 } else {
                     assert!(order.windows(2).any(|w| w == [0, 2]));

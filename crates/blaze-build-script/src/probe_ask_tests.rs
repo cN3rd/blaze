@@ -33,8 +33,8 @@ fn nix_probes_consume_escaped_words_without_losing_later_flags() {
 /// ships facts, sorted.
 fn table_for<'a>(target: &str, sysroot: &[&str], alloc: Alloc<'a>) -> Scratch<'a, Row> {
     let mut rows = Scratch::with_capacity(TEMPO.len() + sysroot.len());
-    rows.extend_from_slice(&pinned_rows(target, TEMPO));
-    rows.extend_from_slice(&ships_rows(target, sysroot.iter().copied()));
+    rows.extend_from_slice(&pinned_rows(target, TEMPO, alloc));
+    rows.extend_from_slice(&ships_rows(target, sysroot.iter().copied(), alloc));
     rows.sort_unstable_by_key(|row| row.key);
     rows
 }
@@ -86,7 +86,7 @@ const RUSTIX_SNIPPET: &str = "fn a(x: &core::num::NonZeroI32, f: &mut core::fmt:
 #[test]
 fn probe_ask_tempos_three_real_probes_are_answered_for_the_macro_side() {
     let alloc = blaze_own::testing::heap().alloc();
-    let rows = { table_for(WASM, SYSROOT) };
+    let rows = { table_for(WASM, SYSROOT, alloc) };
     let thiserror = answered(THISERROR, THISERROR_2_PROBE, &rows, alloc.clone());
     assert_eq!(thiserror.verdict, Verdict::Accepted(By::Table), "thiserror 2.0.21's probe");
     assert_eq!(thiserror.target, WASM);
@@ -96,7 +96,7 @@ fn probe_ask_tempos_three_real_probes_are_answered_for_the_macro_side() {
     assert_eq!(rustix.verdict, Verdict::Accepted(By::Table), "rustix's LowerExp probe");
     // The host's table answers none of the three: a row of one triple never answers another,
     // and it holds no ships fact for wasm32-wasip1, so not even the empty crate is decided.
-    let host_rows = { table_for(HOST, SYSROOT) };
+    let host_rows = { table_for(HOST, SYSROOT, alloc) };
     assert!(matches!(answered(THISERROR, THISERROR_2_PROBE, &host_rows, alloc.clone()).verdict, Verdict::Unanswered(_)));
     assert!(matches!(answered(RUSTIX, RUSTIX_SNIPPET, &host_rows, alloc.clone()).verdict, Verdict::Unanswered(_)));
     assert_eq!(answered(NUM_TRAITS, "", &host_rows, alloc).verdict, Verdict::Unanswered(Open::Sysroot(Needs::Std)));
@@ -110,7 +110,7 @@ fn probe_ask_tempos_three_real_probes_are_answered_for_the_macro_side() {
 #[test]
 fn probe_ask_a_type_error_is_never_accepted_and_what_blaze_decides_is_exact() {
     let alloc = blaze_own::testing::heap().alloc();
-    let rows = { table_for(HOST, SYSROOT) };
+    let rows = { table_for(HOST, SYSROOT, alloc) };
     let lib = ["--crate-type=lib", "--emit=metadata", "-"];
     // A parsed command can outlive the run that supplies its default target.
     let command: Compile<'_, 'static> = compile(&lib, alloc);
@@ -228,7 +228,7 @@ fn probe_ask_the_same_question_is_one_key() {
 #[test]
 fn pinned_rows_read_as_try_compiles() {
     let alloc = blaze_own::testing::heap().alloc();
-    let rows = { table_for(WASM, SYSROOT) };
+    let rows = { table_for(WASM, SYSROOT, alloc) };
     assert_eq!(rows.len(), TEMPO.len() + SYSROOT.len());
     for known in TEMPO {
         let c = {
@@ -256,8 +256,8 @@ const RUSTIX_FEATURE: &str = "#![allow(stable_features)]\n#![feature(wasi_ext)]\
 /// A side's table with its library listing for a std probe: `declared` and `mentioned` as
 /// blaze-scope's `lib_features` lists them (its tests read std's `os::wasi` under each cfg).
 fn listed_table<'a>(target: &str, declared: &[&str], mentioned: &[&str], alloc: Alloc<'a>) -> Scratch<'a, Row> {
-    let mut rows = table_for(target, SYSROOT);
-    rows.extend_from_slice(&feature_rows(target, Needs::Std, declared, mentioned));
+    let mut rows = table_for(target, SYSROOT, alloc);
+    rows.extend_from_slice(&feature_rows(target, Needs::Std, declared, mentioned, alloc));
     rows.sort_unstable_by_key(|row| row.key);
     rows
 }
@@ -275,9 +275,9 @@ fn listed_table<'a>(target: &str, declared: &[&str], mentioned: &[&str], alloc: 
 #[test]
 fn probe_ask_features_are_answered_from_the_language_list_and_the_library_listing() {
     let alloc = blaze_own::testing::heap().alloc();
-    let wasm = { listed_table(WASM, &["alloc_ffi", "core_c_str", "rust1", "wasi_ext"], &["in_macro_only"]) };
-    let host = { listed_table(HOST, &["alloc_ffi", "core_c_str", "rust1"], &["in_macro_only"]) };
-    let bare = { table_for(HOST, SYSROOT) };
+    let wasm = { listed_table(WASM, &["alloc_ffi", "core_c_str", "rust1", "wasi_ext"], &["in_macro_only"], alloc) };
+    let host = { listed_table(HOST, &["alloc_ffi", "core_c_str", "rust1"], &["in_macro_only"], alloc) };
+    let bare = { table_for(HOST, SYSROOT, alloc) };
     let lib = ["--crate-type=rlib", "--emit=metadata", "-"];
 
     // A language feature: decided from the language list alone.

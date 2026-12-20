@@ -482,7 +482,7 @@ pub(crate) fn render_planted(
 ) -> Result<(), FrameError> {
     check(input)?;
     {
-        render_checked(out, input, caps, plant);
+        render_checked(out, input, caps, plant, alloc);
     }
     Ok(())
 }
@@ -516,7 +516,7 @@ fn render_checked(out: &mut dyn Output<'_>, input: &Input<'_>, caps: Caps, plant
                 }
             }
         }
-        Form::Frames => draw::frames(out, input, &order, caps, plant),
+        Form::Frames => draw::frames(out, input, &order, caps, plant, alloc),
     }
     order.free();
 }

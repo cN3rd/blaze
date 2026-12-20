@@ -212,7 +212,7 @@ fn reloaded(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             Callee { instance: first[1].instance, code: first[1].code },
             Callee { instance: first[2].instance, code: first[2].code },
         ];
-        let optimized = { let alloc = heap; InlinesAll.optimize(job.instance, &callees) };
+        let optimized = { let alloc = heap; InlinesAll.optimize(job.instance, &callees, alloc) };
         let ended = match optimized {
             Ok(Made::Done(optimized)) => tier::Ended::Record(optimized),
             Ok(Made::Need(_)) => return Err(Broke::Harness("InlinesAll lacks nothing".into())),

@@ -130,7 +130,7 @@ fn export_smoke(platform: Platform, alloc: Alloc<'_>) -> Result<ExitCode, FormEr
         producer: None,
     };
     let mut file = LinearGuard::new(Vec::new(), move |bytes: Vec<u8>| bytes.drop_with(alloc));
-    let exported = match { export_records(&program, platform, &mut file) } {
+    let exported = match { export_records(&program, platform, &mut file, alloc) } {
         Ok(exported) => exported,
         Err(error) => {
             eprintln!("export_smoke: {error}");

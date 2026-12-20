@@ -3094,7 +3094,7 @@ pub fn to_cli_spec_in<'a>(subcommand: Option<&str>, alloc: Alloc<'a>) -> CliSpec
         } else {
             &BLAZE_APP
         };
-        collect_flags(active, &mut cli.flags);
+        collect_flags(active, &mut cli.flags, alloc);
         for sub in active.subcommands {
             if !sub.hidden {
                 cli.subcommands.push(CompletionSubcommand {

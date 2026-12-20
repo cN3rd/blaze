@@ -286,7 +286,7 @@ impl core::error::Error for FeatureKeyError<'_> {}
 /// see the module's words for what it covers. Made from the world alone: no file is read.
 pub fn features_key<'w>(world: &World<'w>, phases: &[Phase<'_>], triple: &str, tool: ContentId, alloc: Alloc<'_>) -> Result<ContentId, FeatureKeyError<'w>> {
     let mut bytes = crate::Scoped::new(Vec::new(), alloc);
-    { write_features_key(world, phases, triple, tool, &mut bytes) }
+    { write_features_key(world, phases, triple, tool, &mut bytes, alloc) }
 }
 
 fn write_features_key<'w>(

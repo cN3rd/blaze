@@ -59,13 +59,13 @@ impl<'a> IgnoreStack<'a> {
 
     pub fn set_info_exclude(&mut self, bytes: &[u8], plant: impl Planted<GitStatusPlant>) {
         let alloc = self.folders.1;
-        let rules = { self.parse_rules(bytes, plant) };
+        let rules = { self.parse_rules(bytes, plant, alloc) };
         self.exclude = Some(rules);
     }
 
     pub fn set_global_exclude(&mut self, bytes: &[u8], plant: impl Planted<GitStatusPlant>) {
         let alloc = self.folders.1;
-        let rules = { self.parse_rules(bytes, plant) };
+        let rules = { self.parse_rules(bytes, plant, alloc) };
         self.global_exclude = Some(rules);
     }
 
@@ -81,7 +81,7 @@ impl<'a> IgnoreStack<'a> {
         }
         let alloc = self.folders.1;
         {
-            let rules = self.parse_rules(bytes, plant);
+            let rules = self.parse_rules(bytes, plant, alloc);
             match self.folders.0.binary_search_by(|f| f.base_dir.0.as_bytes().cmp(base_dir.as_bytes())) {
                 Ok(at) => match self.folders.0.get_mut(at) {
                     Some(folder) => folder.rules = rules,
@@ -121,7 +121,7 @@ impl<'a> IgnoreStack<'a> {
                 break;
             }
             self.remaining_bytes -= line.len();
-            if let Some(rule) = parse_rule_line(line, plant) {
+            if let Some(rule) = parse_rule_line(line, plant, alloc) {
                 if self.total_rules >= self.max_rules {
                     self.rules_capped = true;
                     break;

@@ -309,7 +309,7 @@ const JSON: WriteOptions =
 /// `report` as one line of JSON in `alloc`, without its newline: every field, nothing
 /// shortened.
 pub fn json(report: &Report, alloc: Alloc<'_>) -> cap::String {
-    json_text(&report.to_value(alloc))
+    json_text(&report.to_value(alloc), alloc)
 }
 
 /// `report` as a `--message-format=json` line in `alloc`, without its newline:
@@ -319,7 +319,7 @@ pub fn json_message(report: &Report, alloc: Alloc<'_>) -> cap::String {
         [("reason", "blaze-report".to_value(alloc)), ("report", report.to_value(alloc))],
         alloc,
     );
-    json_text(&message)
+    json_text(&message, alloc)
 }
 
 // The JSON writer still produces its own allocator-bound string.

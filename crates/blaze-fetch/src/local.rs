@@ -418,15 +418,15 @@ mod tests {
 
     fn git_answer_of(commit: Oid, pack: &[u8], alloc: Alloc<'static>) -> TestVec<u8> {
         let mut out = test_vec();
-        git_pkt(b"shallow-info\n", &mut out);
+        git_pkt(b"shallow-info\n", &mut out, alloc);
         let shallow = alloc::format!("shallow {commit}\n");
-        git_pkt(shallow.as_bytes(), &mut out);
+        git_pkt(shallow.as_bytes(), &mut out, alloc);
         out.extend_from_slice(b"0001");
-        git_pkt(b"packfile\n", &mut out);
+        git_pkt(b"packfile\n", &mut out, alloc);
         for piece in pack.chunks(4096) {
             let mut line = test_bytes(&[1]);
             line.extend_from_slice(piece);
-            git_pkt(line.as_slice(), &mut out);
+            git_pkt(line.as_slice(), &mut out, alloc);
         }
         out.extend_from_slice(b"0000");
         out
@@ -528,7 +528,7 @@ mod tests {
     /// Expected: `test local::tests::a_git_db_on_the_machine_is_adopted_only_by_the_locks_commit ... ok`
     #[test]
     fn a_git_db_on_the_machine_is_adopted_only_by_the_locks_commit() {
-        { let alloc = blaze_own::testing::heap().alloc(); check_git_adoption(); }
+        { let alloc = blaze_own::testing::heap().alloc(); check_git_adoption(alloc); }
     }
 
     fn check_git_adoption(alloc: Alloc<'static>) {
@@ -559,8 +559,9 @@ mod tests {
             (GitKind::Tree, src_tree.as_slice()),
             (GitKind::Tree, root_tree.as_slice()),
             (GitKind::Commit, commit_bytes.as_bytes()),
-        ]);
-        let answer = git_answer_of(commit, full_pack.as_slice());
+        ],
+        alloc);
+        let answer = git_answer_of(commit, full_pack.as_slice(), alloc);
         let (network, _) = unpack::git_record_in(commit, answer.as_slice(), 1 << 20, &limits, OwnVec::new_in(alloc), alloc)
             .expect("the network path's record");
 
@@ -570,11 +571,13 @@ mod tests {
             (GitKind::Blob, big_unreachable.as_slice()),
             (GitKind::Tree, root_tree.as_slice()),
             (GitKind::Blob, manifest),
-        ]);
+        ],
+        alloc);
         let (pack1, idx1) = git_pack_and_idx(&[
             (GitKind::Tree, src_tree.as_slice()),
             (GitKind::Blob, lib),
-        ]);
+        ],
+        alloc);
         let loose = git_loose(GitKind::Commit, commit_bytes.as_bytes());
         let mut db = MemGitDb {
             loose: std::collections::BTreeMap::from([(commit.0, loose.as_slice())]),

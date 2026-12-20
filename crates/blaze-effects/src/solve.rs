@@ -422,7 +422,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
             }, alloc);
             if !mask.contains(EffectSet::STATE) {
                 for &v in scan.via.iter() {
-                    let _grew = add_via(&mut self.via_slot, n, &mut summary, v)?;
+                    let _grew = add_via(&mut self.via_slot, n, &mut summary, v, alloc)?;
                 }
             }
             for (site, call) in scan.calls.iter().enumerate() {
@@ -550,7 +550,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     Root::Param(param) => {
                         let target = self.settled.get_mut(usize_of(caller))?.as_mut()?;
                         let via = Via { param, mode, witness: w };
-                        if add_via(&mut self.via_slot, caller, target, via)?
+                        if add_via(&mut self.via_slot, caller, target, via, alloc)?
                             && pending.try_push((caller, Some(param))).is_err()
                         {
                             return None;

@@ -215,18 +215,18 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
         let sigs = self.checked_sigs.len();
         let compounds = self.checked_compounds.len();
         { let alloc = self.alloc.handle();
-            record_suffix(&mut self.checked_slots, tables.slots, "slot table changed after entry")?;
-            record_suffix(&mut self.checked_refs, tables.refs, "reference table changed after entry")?;
-            record_suffix(&mut self.checked_intrinsics, tables.intrinsics, "intrinsic table shrank")?;
-            record_suffix(&mut self.checked_names, tables.names, "intrinsic names shrank")?;
-            record_suffix(&mut self.checked_asms, tables.asms, "asm table shrank")?;
-            record_suffix(&mut self.checked_asm_operands, tables.asm_operands, "asm operands shrank")?;
-            record_suffix(&mut self.checked_asm_pieces, tables.asm_pieces, "asm pieces shrank")?;
-            record_suffix(&mut self.checked_asm_text, tables.asm_text, "asm text shrank")?;
-            record_suffix(&mut self.checked_sigs, tables.sigs, SIG_CHANGED)?;
-            record_suffix(&mut self.checked_sig_params, tables.sig_params, SIG_CHANGED)?;
-            record_suffix(&mut self.checked_compounds, tables.compounds, SIG_CHANGED)?;
-            record_suffix(&mut self.checked_compound_tys, tables.compound_tys, SIG_CHANGED)?;
+            record_suffix(&mut self.checked_slots, tables.slots, "slot table changed after entry", alloc)?;
+            record_suffix(&mut self.checked_refs, tables.refs, "reference table changed after entry", alloc)?;
+            record_suffix(&mut self.checked_intrinsics, tables.intrinsics, "intrinsic table shrank", alloc)?;
+            record_suffix(&mut self.checked_names, tables.names, "intrinsic names shrank", alloc)?;
+            record_suffix(&mut self.checked_asms, tables.asms, "asm table shrank", alloc)?;
+            record_suffix(&mut self.checked_asm_operands, tables.asm_operands, "asm operands shrank", alloc)?;
+            record_suffix(&mut self.checked_asm_pieces, tables.asm_pieces, "asm pieces shrank", alloc)?;
+            record_suffix(&mut self.checked_asm_text, tables.asm_text, "asm text shrank", alloc)?;
+            record_suffix(&mut self.checked_sigs, tables.sigs, SIG_CHANGED, alloc)?;
+            record_suffix(&mut self.checked_sig_params, tables.sig_params, SIG_CHANGED, alloc)?;
+            record_suffix(&mut self.checked_compounds, tables.compounds, SIG_CHANGED, alloc)?;
+            record_suffix(&mut self.checked_compound_tys, tables.compound_tys, SIG_CHANGED, alloc)?;
         };
         // Unlike whole-function verification, type checking runs before canonical()
         // checks the final tables. Prove each appended range once before borrowing it.

@@ -217,7 +217,7 @@ impl SoftFpHelper {
 
     pub fn classify(self, target: FpAbiTarget, alloc: Alloc<'_>) -> Option<FpSignature> {
         let (params, ret) = self.signature(target);
-        classify_fp_sig(target, params, &[ret])
+        classify_fp_sig(target, params, &[ret], alloc)
     }
 }
 
@@ -453,7 +453,7 @@ pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp
         let mut rets = LinearGuard::new(Vec::<Ty>::with_capacity(sig.rets.len()), |v| v.drop_with(alloc));
         params.extend_from_iter(sig.params.iter().map(|p| Ty(p.ty)));
         rets.extend_from_iter(sig.register_returns(carry).iter().map(|p| Ty(p.ty)));
-        let mut classified = classify_fp_sig(target, params.as_slice(), rets.as_slice());
+        let mut classified = classify_fp_sig(target, params.as_slice(), rets.as_slice(), alloc);
         if carry {
             if let Some(plan) = &mut classified {
                 plan.returns.push(AbiLocation::Carry);
@@ -593,7 +593,7 @@ mod tests {
                 (FpAbiTarget::Aapcs64 { apple: true }, 0),
                 (FpAbiTarget::SysVAmd64, 7),
             ] {
-                let plan = { let alloc = heap; plan_soft_fp_function(&f.view(), target, false) };
+                let plan = { let alloc = heap; plan_soft_fp_function(&f.view(), target, false, alloc) };
                 let plan = LinearGuard::new(plan, |p| p.drop_with(heap));
                 let Some(layout) = plan.signature.as_ref() else { panic!("missing carry layout") };
                 assert_eq!(layout.params.as_slice(), &[AbiLocation::Gpr(arg)]);
@@ -620,7 +620,7 @@ mod tests {
             (FpAbiTarget::SysVAmd64, [7, 6], 8),
         ] {
             let heap = alloc();
-            let Some(sig) = ({ let alloc = heap; classify_fp_sig(target, &types, &[Ty::F128]) })
+            let Some(sig) = ({ let alloc = heap; classify_fp_sig(target, &types, &[Ty::F128], alloc) })
                 else { panic!("expected a mixed scalar signature") };
             let mut sig = LinearGuard::new(sig, |sig| sig.drop_with(heap));
             assert_eq!(sig.params[0], AbiLocation::Gpr(gprs[0]));
@@ -673,7 +673,7 @@ mod tests {
         let round_trip = b.convert(Op::Fptrunc, Flags::NONE, Ty::F16, single);
         b.ret(&[round_trip]);
         let func = crate::must_ok(b.finish_checked());
-        let plan = { plan_soft_fp_function(&func.view(), FpAbiTarget::SysVAmd64, false) };
+        let plan = { plan_soft_fp_function(&func.view(), FpAbiTarget::SysVAmd64, false, alloc) };
         let plan = LinearGuard::new(plan, |plan| plan.drop_with(alloc));
         assert_eq!(plan.required_symbols.as_slice(), &["__extendhfsf2", "__truncsfhf2"]);
         for bits in [0x3c00, 0x0001, 0x03ff, 0, 0x8000, 0x7c00, 0xfc00, 0x7e01] {

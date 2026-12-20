@@ -256,7 +256,7 @@ fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents() -> 
             let record = token_record(arena, &stream, &origins, &OriginMaps::NONE)
                 .map_err(|err| std::format!("fixture token record: {err:?}"))?;
             let tokens = Tokens::open(record).map_err(|err| std::format!("record opens: {err:?}"))?;
-            let outline = outline_token_record(tokens, crate::detect_verification_enabled(text))
+            let outline = outline_token_record(tokens, crate::detect_verification_enabled(text), alloc)
                 .map_err(|err| std::format!("balanced item events: {err:?}"))?;
             assert!(outline.errors().is_empty(), "{text}");
             let entries = outline.entries();

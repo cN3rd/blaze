@@ -824,7 +824,7 @@ impl<'a> HashKeys<'a> {
             (FINGERPRINT_EXPANSION_SIG_DOMAIN, FINGERPRINT_EXPANSION_BODY_DOMAIN)
         };
         Self {
-            contexts: context_digests(view),
+            contexts: context_digests(view, alloc),
             owner_generic,
             signature: blaze_blake3::context_key(signature),
             body: blaze_blake3::context_key(body),
@@ -1309,10 +1309,11 @@ mod tests {
         stream.close(Delim::Brace, root).map_err(stream_error)?;
         let count = u32::try_from(stream.len()).map_err(|err| std::format!("token count: {err}"))?;
         let origins = (0..count).map(TokenOrigin::Def);
-        let expansion = crate::expand::test_expansion(stream, origins, None);
+        let expansion = crate::expand::test_expansion(stream, origins, None, alloc);
         let slab = guard(crate::ZirSlab::from_expansion(
             &expansion, Edition::Edition2021, crate::Extensions::NONE,
             crate::VerificationEnabled::Disabled, Fragment::Items,
+            alloc,
         ).map_err(|err| std::format!("lower marked function: {err:?}"))?, alloc);
         Ok(slab.view().item_body_hash[0])
     }
@@ -1324,6 +1325,7 @@ mod tests {
             let file = guard(crate::lower_file(
                 b"fn f(_: [u8; { let _ = |comptime x: u32| x; 1 }]) { type::make(); }",
                 Edition::CURRENT, crate::Extensions::NONE,
+                alloc,
             ).map_err(|_| "outline function with closure")?, alloc);
             let view = file.view();
             assert_eq!(super::signature_nodes(view, 0, |inst, _, _| {
@@ -1331,7 +1333,7 @@ mod tests {
             }), Some(true));
             assert!(!super::has_comptime_qualifier(view, 0));
             assert!(!view.item_exports_body(0));
-            let body = guard(file.lower_body(crate::ItemIdx(0)), alloc);
+            let body = guard(file.lower_body(crate::ItemIdx(0), alloc), alloc);
             assert!(matches!(&*body, Err(crate::ParseError::Syntax { .. })));
 
             for (source, comptime) in [
@@ -1341,6 +1343,7 @@ mod tests {
             ] {
                 let file = guard(crate::lower_file(
                     source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
+                    alloc,
                 ).map_err(|_| "outline qualified function")?, alloc);
                 assert_eq!(super::has_comptime_qualifier(file.view(), 0), comptime, "{source}");
                 assert!(file.view().item_exports_body(0), "{source}");
@@ -1355,6 +1358,7 @@ mod tests {
         {
             let file = guard(crate::lower_file(
                 b"#[inline] fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
+                alloc,
             ).map_err(|_| "lower inline function")?, alloc);
             let view = file.view();
             assert!(view.item_exports_body(0));
@@ -1367,6 +1371,7 @@ mod tests {
 
             let ordinary = guard(crate::lower_file(
                 b"#[doc = \"text\"] fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
+                alloc,
             ).map_err(|_| "lower documented function")?, alloc);
             let mut short = ordinary.view();
             assert!(!short.item_exports_body(0));
@@ -1389,6 +1394,7 @@ mod tests {
             ] {
                 let mut file = guard(crate::lower_file(
                     source.as_bytes(), Edition::Edition2024, crate::Extensions::ALL_BLAZE,
+                    alloc,
                 ).map_err(|_| "lower qualified function")?, alloc);
                 assert_eq!(super::comptime_qualifier(file.view(), 0), Some(comptime), "{source}");
                 let root = file.item_sig_range.first().ok_or("missing signature")?.start;
@@ -1408,6 +1414,7 @@ mod tests {
         {
             let mut file = guard(crate::lower_file(
                 b"fn f(comptime x: u32) {}", Edition::CURRENT, crate::Extensions::NONE,
+                alloc,
             ).map_err(|_| "lower comptime parameter")?, alloc);
             assert_eq!(super::comptime_qualifier(file.view(), 0), Some(true));
             let row = file.data.iter().position(|&data| data & 0xffff == u64::from(u16::from(super::K::PARAM)))
@@ -1425,6 +1432,7 @@ mod tests {
         {
             let mut file = guard(crate::lower_file(
                 b"fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
+                alloc,
             ).map_err(|_| "lower ordinary function")?, alloc);
             assert!(!file.view().item_exports_body(0));
             let row = file.data.iter().position(|&data| data == u64::from(u16::from(super::K::IDENT)))
@@ -1449,6 +1457,7 @@ mod tests {
             ] {
                 let mut file = guard(crate::lower_file(
                     source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
+                    alloc,
                 ).map_err(|_| "lower function signature")?, alloc);
                 assert_eq!(super::comptime_qualifier(file.view(), 0), Some(qualified), "{source}");
                 assert_eq!(file.view().item_exports_body(0), qualified, "{source}");
@@ -1474,6 +1483,7 @@ mod tests {
         {
             let mut file = guard(crate::lower_file(
                 b"fn f<T>() {}", Edition::CURRENT, crate::Extensions::NONE,
+                alloc,
             ).map_err(|_| "lower generic function")?, alloc);
             let signature = file.item_sig_range.first().ok_or("missing signature")?;
             let row = signature.as_range().find(|&inst| file.data.get(inst)
@@ -1526,6 +1536,7 @@ mod tests {
         {
             let file = guard(crate::lower_file(
                 b"ghost proof fn f() {}", Edition::Edition2024, crate::Extensions::ALL_BLAZE,
+                alloc,
             ).map_err(|_| "lower recovered function")?, alloc);
             let view = file.view();
             assert_eq!(view.item_kind, &[crate::ItemKind::Fn.byte()]);
@@ -1550,6 +1561,7 @@ mod tests {
             ] {
                 let mut file = guard(crate::lower_file(
                     source.as_bytes(), Edition::Edition2024, crate::Extensions::NONE,
+                    alloc,
                 ).map_err(|_| "lower function")?, alloc);
                 assert_eq!(super::generator_header(file.view(), 0), Some(generator), "{source}");
                 assert_eq!(file.view().item_exports_body(0), generator, "{source}");
@@ -1578,6 +1590,7 @@ mod tests {
         {
             let mut file = guard(crate::lower_file(
                 b"unsafe(bounds | ptr) fn f() {}", Edition::CURRENT, crate::Extensions::BLAZE_2027,
+                alloc,
             ).map_err(|_| "lower scoped function")?, alloc);
             assert_eq!(super::generator_header(file.view(), 0), Some(false));
             assert!(!file.view().item_exports_body(0));
@@ -1596,6 +1609,7 @@ mod tests {
         {
             let mut file = guard(crate::lower_file(
                 b"fn f() {}", Edition::Edition2024, crate::Extensions::NONE,
+                alloc,
             ).map_err(|_| "lower function")?, alloc);
             let keyword = file.tags.iter().position(|&tag| tag == crate::ZirTag::Token.byte())
                 .ok_or("missing fn token")?;
@@ -1623,6 +1637,7 @@ mod tests {
         {
             let file = guard(crate::lower_file(
                 b"impl S { fn f() {} }", Edition::Edition2024, crate::Extensions::NONE,
+                alloc,
             ).map_err(|_| "lower associated function")?, alloc);
             let mut view = file.view();
             assert!(!view.item_exports_body(1));
@@ -1650,10 +1665,11 @@ mod tests {
                 let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021, alloc)
                     .map_err(|_| "lex location placeholder")?;
                 let origins = (0..8).map(TokenOrigin::Def);
-                let mut expansion = crate::expand::test_expansion(tokens, origins, None);
+                let mut expansion = crate::expand::test_expansion(tokens, origins, None, alloc);
                 let lower = |expansion: &blaze_expand::Expansion<'_>| crate::ZirSlab::from_expansion(
                     expansion, Edition::Edition2021, crate::Extensions::NONE,
                     crate::VerificationEnabled::Disabled, Fragment::Items,
+                    alloc,
                 );
                 let mut previous = None;
                 for kind in [None, Some(left), Some(right)] {
@@ -1680,9 +1696,9 @@ mod tests {
     fn expansion_fingerprints_follow_parent_marks_and_ignore_context_numbers() -> Result<(), std::string::String> {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let original = expansion_body(1, false)?;
-            assert_ne!(original, expansion_body(2, false)?);
-            assert_eq!(original, expansion_body(1, true)?);
+            let original = expansion_body(1, false, alloc)?;
+            assert_ne!(original, expansion_body(2, false, alloc)?);
+            assert_eq!(original, expansion_body(1, true, alloc)?);
         }
         Ok(())
     }
@@ -1778,6 +1794,7 @@ mod tests {
             ] {
                 let file = guard(crate::lower_file(
                     source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
+                    alloc,
                 )?, alloc);
                 assert_eq!(file.item_count(), 1, "{source}");
                 assert_eq!(file.view().item_exports_body(0), exports, "{source}");
@@ -1792,6 +1809,7 @@ mod tests {
         {
             let lower = |source: &str| crate::lower_file(
                 source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
+                alloc,
             );
             for (before, after) in [
                 ("fn f(x: u64 = 5000) {}", "fn f(x: u64 = 6000) {}"),
@@ -1839,6 +1857,7 @@ mod tests {
         {
             let lower = |source: &str| crate::lower_file(
                 source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
+                alloc,
             );
             let inferred = "fn f() -> Result<Config, _> { a() }";
             let explicit = "fn f() -> Result<Config, ErrA | ErrB> { a() }";
@@ -1874,7 +1893,7 @@ mod tests {
                 let old_sig = old.view().item_sig_hash_typed(0);
                 let new_sig = new.view().item_sig_hash_typed(0);
                 assert_eq!(old_sig != new_sig, exports, "{before}");
-                let plan = guard(verify_early_cutoff(old.view(), new.view()), alloc);
+                let plan = guard(verify_early_cutoff(old.view(), new.view(), alloc), alloc);
                 let verdict = if exports { ItemCutoff::SignatureChanged } else { ItemCutoff::BodyOnly };
                 assert_eq!(plan.decisions.len(), 1, "{before}");
                 for decision in plan.decisions.iter() {
@@ -1898,7 +1917,7 @@ mod tests {
             ] {
                 let old = guard(ZirFile::parse(before)?, alloc);
                 let new = guard(ZirFile::parse(after)?, alloc);
-                let plan = guard(verify_early_cutoff(old.view(), new.view()), alloc);
+                let plan = guard(verify_early_cutoff(old.view(), new.view(), alloc), alloc);
                 assert_eq!(plan.decisions[0].verdict, ItemCutoff::SignatureChanged, "{before}");
                 assert!(plan.decisions[0].propagates_to_dependents, "{before}");
             }

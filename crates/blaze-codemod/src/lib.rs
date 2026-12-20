@@ -336,10 +336,10 @@ pub fn validate_rule<A: Allocator + Copy>(
     let alloc = owner.handle();
     match *rule {
         RuleKind::TokenPattern { pattern, replace } => {
-            ({ with_token_pattern(pattern, replace, |_| Ok(())) })?;
+            ({ with_token_pattern(pattern, replace, |_| Ok(()), alloc) })?;
         }
         RuleKind::RenamePath { from, to } => {
-            ({ with_path_pattern(from, to, |_| Ok(())) })?;
+            ({ with_path_pattern(from, to, |_| Ok(()), alloc) })?;
         }
         RuleKind::StringLiteral { match_kind, replace_expr, .. } => {
             if matches!(match_kind, StringMatch::Prefix("")) {
@@ -385,9 +385,10 @@ pub fn apply_rule_to_file_in<A: Allocator + Copy>(
                 with_token_pattern(pattern, replace, |compiled| {
                     let tokens = tokenize_source(src, grant)?;
                     { let alloc = grant;
-                        find_token_pattern_edits(src, tokens.as_slice(), compiled, &mut edits, output)
+                        find_token_pattern_edits(src, tokens.as_slice(), compiled, &mut edits, output, alloc)
                     }
-                })?;
+                },
+                alloc)?;
             }
             RuleKind::RenamePath { from, to } => {
                 with_path_pattern(from, to, |path_pat| {
@@ -396,9 +397,11 @@ pub fn apply_rule_to_file_in<A: Allocator + Copy>(
                     { let alloc = grant;
                         find_rename_path_edits(
                             src, tokens.as_slice(), labels.as_slice(), path_pat, to.trim(), &mut edits, output,
+                            alloc,
                         )
                     }
-                })?;
+                },
+                alloc)?;
             }
             RuleKind::StringLiteral { match_kind, replace_expr, skip_attrs } => {
                 if matches!(match_kind, StringMatch::Prefix("")) {
@@ -408,6 +411,7 @@ pub fn apply_rule_to_file_in<A: Allocator + Copy>(
                 let tokens = tokenize_source(src, grant)?;
                 find_string_literal_edits(
                     src, tokens.as_slice(), match_kind, replace_expr, skip_attrs, &mut edits, output,
+                    alloc,
                 )?;
             }
             RuleKind::Builtin(BuiltinRule::MigrateUsingAlloc) => {
@@ -415,6 +419,7 @@ pub fn apply_rule_to_file_in<A: Allocator + Copy>(
                 let labels = argument_labels(src, tokens.as_slice(), grant)?;
                 find_migrate_using_alloc_edits_depth(
                     src, tokens.as_slice(), labels.as_slice(), 0, tokens.len(), 0, &mut edits, output,
+                    alloc,
                 )?;
             }
         }
@@ -1782,6 +1787,7 @@ fn find_token_pattern_edits<A: Allocator + Copy>(
         choices.clear();
         let Some(end_tok) = match_pattern_at(
             src, tokens, pat, i, &mut bindings, &mut choices, &mut fuel,
+            alloc,
         )? else {
             i += 1;
             continue;
@@ -1875,7 +1881,7 @@ fn match_pattern_at(
             }
             PatElem::Capture { slot, kind } => {
                 let candidate = Choice { pat: p, start: t, end: t, units: 0, bound: bindings.len() };
-                if let Some(end) = capture_end(tokens, kind, retry.take().unwrap_or(candidate), choices)? {
+                if let Some(end) = capture_end(tokens, kind, retry.take().unwrap_or(candidate), choices, alloc)? {
                     let lo = tokens.get(t).map_or(src.len(), |tok| tok.start);
                     let hi = if end == t {
                         lo
@@ -2198,7 +2204,7 @@ fn find_string_literal_edits<A: Allocator + Copy>(
             continue;
         }
         decoded.clear();
-        if !decode_rust_string_literal(raw, kind, &mut decoded)? {
+        if !decode_rust_string_literal(raw, kind, &mut decoded, alloc)? {
             continue;
         }
 
@@ -3256,6 +3262,7 @@ fn rewrite_migrate_subrange<A: Allocator + Copy>(
         depth + 1,
         &mut sub_edits,
         output,
+        alloc,
     )?;
     splice_range(
         src,
@@ -3363,6 +3370,7 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                 let kept = rewrite_migrate_subrange(
                     src, tokens, labels, open_idx + 1, kept_end, name.end,
                     tokens.get(kept_end).ok_or(invalid)?.start, depth, output,
+                    alloc,
                 )?;
                 repl.try_push_str(kept.as_str())?;
                 append_migration_comments(src, tokens.get(kept_end..=close_idx).ok_or(invalid)?, &mut repl)?;
@@ -3486,6 +3494,7 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                                 arg.byte_end,
                                 depth,
                                 output,
+                                alloc,
                             )?;
                             repl.try_push_str(rewritten.as_str())?;
                             wrote += 1;

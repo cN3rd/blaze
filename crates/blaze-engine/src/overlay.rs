@@ -1225,7 +1225,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         }
         let Some(task) = self.last.task(&name) else { return Ok(None) };
         let fast = if self.stale.is_empty() && self.plant == Plant::None {
-            { let alloc = cap; self.last.take_row_fast(task)? }
+            { let alloc = cap; self.last.take_row_fast(task, alloc)? }
         } else {
             None
         };
@@ -1780,14 +1780,14 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     pub fn wake_with_mask(&self, delta: CellDelta, out: &mut CapVec<Name>, alloc: Alloc<'_>) -> Result<(), EngineError> {
         let effective = delta.with_plant(self.plant);
         let mut readers = guard_column(CapVec::new(), alloc);
-        self.last_readers_into(effective.id, &mut readers)?;
+        self.last_readers_into(effective.id, &mut readers, alloc)?;
         canonicalize(&mut readers, alloc, |&name| name_order(name))?;
         readers.dedup();
         if let Some(edits) = self.work.readers.edits_of(effective.id) {
             let stale = self.plant == Plant::ReadersStale;
-            merge_readers(&mut readers, edits.iter().filter(|&(_, added)| !stale || added))?;
+            merge_readers(&mut readers, edits.iter().filter(|&(_, added)| !stale || added), alloc)?;
         }
-        self.wake_with_mask_from_readers(delta, &readers, out)
+        self.wake_with_mask_from_readers(delta, &readers, out, alloc)
     }
 
     /// The request's writes to the reverse index, at its end (the engine's finish).
@@ -1875,7 +1875,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         let alloc = self.work.alloc;
         let cap = alloc.local();
         if self.work.by_file.contains_key(&file) {
-            let names = { let alloc = cap; self.take_file(file) }?;
+            let names = { let alloc = cap; self.take_file(file, alloc) }?;
             return Ok(TakenFile { alloc, names, standing: None });
         }
         let members = match self.last.task(&file) {
@@ -1898,7 +1898,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
             let _ = self.work.by_file.try_insert(file, None).map_err(|refused| refused.why)?;
             return Ok(TakenFile { alloc, names: LinearGuard::dismiss(names), standing: Some(standing) });
         }
-        let names = { let alloc = cap; self.take_file(file) }?;
+        let names = { let alloc = cap; self.take_file(file, alloc) }?;
         Ok(TakenFile { alloc, names, standing: None })
     }
 
@@ -1977,12 +1977,12 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
 
     /// Every owed task, by name.
     pub fn owed_tasks(&self, alloc: Alloc<'_>) -> Result<CapVec<Planned>, EngineError> {
-        Ok(collect_column(self.work.owed_tasks.values().copied())?)
+        Ok(collect_column(self.work.owed_tasks.values().copied(), alloc)?)
     }
 
     /// Every owed cell, by id.
     pub fn owed_cells(&self, alloc: Alloc<'_>) -> Result<CapVec<CellId>, EngineError> {
-        Ok(collect_column(self.work.owed_cells.keys().copied())?)
+        Ok(collect_column(self.work.owed_cells.keys().copied(), alloc)?)
     }
 
     /// `id` moved at `at` while a reader of it may not have seen it.

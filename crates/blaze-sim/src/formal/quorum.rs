@@ -399,11 +399,11 @@ impl QuorumSystem {
             }
         }
         let mut system = QuorumSystem::new(nodes);
-        if let Err(err) = generate_k_subsets(n, r, &mut system.read_quorums) {
+        if let Err(err) = generate_k_subsets(n, r, &mut system.read_quorums, alloc) {
             system.drop_with(alloc);
             return Err(err);
         }
-        if let Err(err) = generate_k_subsets(n, w, &mut system.write_quorums) {
+        if let Err(err) = generate_k_subsets(n, w, &mut system.write_quorums, alloc) {
             system.drop_with(alloc);
             return Err(err);
         }
@@ -420,7 +420,7 @@ impl QuorumSystem {
             return Err(QuorumError::InvalidThreshold { n: 0, threshold: 1 });
         }
         let maj = (n / 2) + 1;
-        QuorumSystem::read_write_threshold(n, maj, maj, max_quorums)
+        QuorumSystem::read_write_threshold(n, maj, maj, max_quorums, alloc)
     }
 
     /// Builds a classic `rows x cols` grid quorum system:
@@ -487,7 +487,7 @@ impl QuorumSystem {
             return Err(QuorumError::InvalidThreshold { n, threshold: 0 });
         }
         let q = n - f;
-        QuorumSystem::read_write_threshold(n, q, q, max_quorums)
+        QuorumSystem::read_write_threshold(n, q, q, max_quorums, alloc)
     }
 
     /// Adds one read quorum.
@@ -1090,7 +1090,7 @@ fn threshold_preflights_both_tables_and_witness_uses_verified_bounds() {
     {
         // A large but representable read side must not be materialized before
         // discovering that the write side cannot fit.
-        match QuorumSystem::read_write_threshold(128, 5, 64, usize::MAX) {
+        match QuorumSystem::read_write_threshold(128, 5, 64, usize::MAX, alloc) {
             Err(err) => assert!(err == QuorumError::QuorumLimitExceeded { limit: usize::MAX }),
             Ok(system) => {
                 system.drop_with(alloc);
@@ -1099,7 +1099,7 @@ fn threshold_preflights_both_tables_and_witness_uses_verified_bounds() {
         }
         assert_eq!(heap.seen(), 0);
         heap.fail_at(usize::MAX);
-        let system = QuorumSystem::read_write_threshold(128, 128, 128, 1)
+        let system = QuorumSystem::read_write_threshold(128, 128, 128, 1, alloc)
             .unwrap_or_else(|_| panic!("one full quorum fits"));
         let intersection = system.verify_intersection();
         system.drop_with(alloc);

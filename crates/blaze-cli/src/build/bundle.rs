@@ -309,7 +309,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
         let needs_personality = match record.publication {
             Some(result) => result.map_err(|why| crate::run_parent::ParentError::Unwind { symbol: symbol.0, why }),
             None => {
-                crate::run_parent::verified_publication(symbol.0, record.proof, no_personality, &mut row, || Ok(names))
+                crate::run_parent::verified_publication(symbol.0, record.proof, no_personality, &mut row, || Ok(names), alloc)
             },
         }.map_err(|why| box_err(ExportCliError::BundleRecord { symbol: symbol.0, why }, heap))?;
         if needs_personality {
@@ -450,7 +450,7 @@ pub(super) fn publish(
         .map_err(|why| box_err(ExportCliError::LauncherBeside(why), heap))?;
     let launcher = crate::launcher_stub::read_file_bytes(path.as_str(), heap.alloc())
         .map_err(|why| refused(blaze_text::show_with(|out| _ = out.str("reading ").str(path.as_str()).str(": ").put_display(&why)), frame, heap))?;
-    let bundle = { let alloc = heap.alloc(); blaze_export::bundle::assemble(launcher.as_slice(), image) }
+    let bundle = { let alloc = heap.alloc(); blaze_export::bundle::assemble(launcher.as_slice(), image, alloc) }
         .map_err(|why| refused(blaze_text::show_with(|out| _ = out.str("embedding BZBA01 in ").str(path.as_str()).str(": ").show(&why)), frame, heap))?;
     let bundle = blaze_ladder::Covariant::new(bundle, heap.alloc());
     super::link::write_executable(cx, fs, output, bundle.as_slice(), heap)?;

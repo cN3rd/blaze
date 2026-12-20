@@ -281,7 +281,7 @@ impl Machine<'_, '_, '_, '_> {
     /// A stage consumes its outer call. Only a bare argument of that call can
     /// select the insertion point. In particular, parentheses are real nodes.
     pub(crate) fn pipe_op(&mut self, lhs: ExprId, rhs: ExprId, r: Range) -> Expr {
-        let result = { let alloc = self.scratch_allocator(); self.pipe_op_in(lhs, rhs, r) };
+        let result = { let alloc = self.scratch_allocator(); self.pipe_op_in(lhs, rhs, r, alloc) };
         match result {
             Ok(expr) => expr,
             Err(BadRow { .. }) => {
@@ -330,7 +330,7 @@ impl Machine<'_, '_, '_, '_> {
         // arguments). Collect before mutating the columns borrowed by the view.
         let mut invalid = crate::scratch::vector::<ExprId>(alloc);
         if walk {
-            Self::find_nested_underscores(&view, rhs, hole.map(|(_, id)| id), &mut invalid)?;
+            Self::find_nested_underscores(&view, rhs, hole.map(|(_, id)| id), &mut invalid, alloc)?;
         }
         let lhs_r = view.expr_range(lhs)?.raw();
         let labels = if hole.is_none() { view.call_arg_labels(args) } else { List::EMPTY };
@@ -881,7 +881,7 @@ impl Machine<'_, '_, '_, '_> {
     /// An async or generator function's parameters (`pats`, the written patterns) become the coroutine's
     /// moved arguments. Returns the body's root and the fn's parameter patterns, in `ids`.
     pub(crate) fn coroutine_fn(&mut self, kind: CoroutineKind, pats: &[u32], body: ExprId, r: Range) -> (ExprId, List) {
-        { let alloc = self.scratch_allocator(); self.coroutine_fn_in(kind, pats, body, r) }
+        { let alloc = self.scratch_allocator(); self.coroutine_fn_in(kind, pats, body, r, alloc) }
     }
 
     fn coroutine_fn_in(&mut self, kind: CoroutineKind, pats: &[u32], body: ExprId, r: Range, alloc: Alloc<'_>) -> (ExprId, List) {
@@ -963,7 +963,7 @@ impl Machine<'_, '_, '_, '_> {
     /// walked breadth first (a node's children consecutive), the patterns made from the last
     /// node back, so every pattern is written after its children.
     pub(crate) fn destructuring_assign(&mut self, lhs: ExprId, rhs: ExprId) -> Expr {
-        let result = { let alloc = self.scratch_allocator(); self.destructuring_assign_in(lhs, rhs) };
+        let result = { let alloc = self.scratch_allocator(); self.destructuring_assign_in(lhs, rhs, alloc) };
         match result {
             Some(expr) => expr,
             None => {

@@ -619,7 +619,7 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
         out.items.reserve(items.len());
         for it in items {
             out.items.push(DeclaredItem {
-                name: it.name, ns: it.ns, def: it.def, vis: it.vis.into_owned_path(),
+                name: it.name, ns: it.ns, def: it.def, vis: it.vis.into_owned_path(alloc),
             });
         }
         let mods = view.mods();
@@ -628,7 +628,7 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
             out.mods.push(ChildModDecl {
                 name: m.name,
                 module: m.module,
-                vis: m.vis.into_owned_path(),
+                vis: m.vis.into_owned_path(alloc),
                 macro_use: m.macro_use,
                 pos: m.pos,
             });
@@ -637,7 +637,7 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
         out.uses.reserve(uses.len());
         for u in uses {
             out.uses.push(UseDecl {
-                path: u.path.to_path(), leaf: u.leaf, vis: u.vis.into_owned_path(), pos: u.pos,
+                path: u.path.to_path(), leaf: u.leaf, vis: u.vis.into_owned_path(alloc), pos: u.pos,
             });
         }
         let externs = view.extern_crates();
@@ -646,7 +646,7 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
             out.extern_crates.push(ExternCrateDecl {
                 target: ec.target,
                 rename: ec.rename,
-                vis: ec.vis.into_owned_path(),
+                vis: ec.vis.into_owned_path(alloc),
                 macro_use: match ec.macro_use {
                     MacroUse::None => MacroUse::None,
                     MacroUse::All => MacroUse::All,

@@ -958,14 +958,14 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     for (i, &v) in vertices.as_slice().iter().enumerate() {
         *pos.as_mut_slice().get_mut(v).ok_or(MRaError::FunctionTooLarge)? = i;
     }
-    let mut width = verify_peo_chordal(&graph, vertices.as_slice(), pos.as_slice(), &mut order.0);
+    let mut width = verify_peo_chordal(&graph, vertices.as_slice(), pos.as_slice(), &mut order.0, alloc);
     if width.is_none() {
         // Edge copies can give one machine register multiple definitions.
         // LexBFS recovers a simplicial order when one exists. Both paths
         // use the same sparse graph, palette bound and single color pass.
         let mut lex = scratch_vec(Vec::with_capacity(vertices.len()));
-        lex_bfs(&graph, vertices.as_slice(), &mut lex.0, pos.as_mut_slice())?;
-        width = verify_peo_chordal(&graph, lex.as_slice(), pos.as_slice(), &mut order.0);
+        lex_bfs(&graph, vertices.as_slice(), &mut lex.0, pos.as_mut_slice(), alloc)?;
+        width = verify_peo_chordal(&graph, lex.as_slice(), pos.as_slice(), &mut order.0, alloc);
         if width.is_none() {
             stats.chordal.chordal_fns = 0;
             for &v in lex.as_slice().iter() {
@@ -1054,10 +1054,10 @@ pub mod testing {
                 vertices.0.push(v);
             }
             let mut order = scratch_vec(Vec::with_capacity(n));
-            must_ok(lex_bfs(&graph, vertices.as_slice(), &mut order.0, pos.as_mut_slice()));
+            must_ok(lex_bfs(&graph, vertices.as_slice(), &mut order.0, pos.as_mut_slice(), alloc));
             assert_eq!(order.len(), n);
             let mut preorder = scratch_vec(Vec::with_capacity(n));
-            assert_eq!(verify_peo_chordal(&graph, order.as_slice(), pos.as_slice(), &mut preorder.0), want);
+            assert_eq!(verify_peo_chordal(&graph, order.as_slice(), pos.as_slice(), &mut preorder.0, alloc), want);
             if let Some(width) = want {
                 let mut colors = scratch_vec(Vec::from_elem(0u32, n));
                 let mut used = 0u32;

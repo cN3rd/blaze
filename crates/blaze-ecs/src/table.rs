@@ -107,7 +107,7 @@ impl<'a> Table<'a> {
                 let meta = components
                     .get(u32_to_usize(cid.0))
                     .ok_or(EcsError::UnknownComponent(cid))?;
-                let col = meta.create_column()?;
+                let col = meta.create_column(alloc)?;
                 columns
                     .0
                     .try_push(TableColumn { id: cid, col })
@@ -525,7 +525,7 @@ impl<'a> Table<'a> {
 {
         let entry = self.entry_mut(cid).ok_or(EcsError::MissingComponent(cid))?;
         let typed = downcast_typed_mut::<T>(entry.col.as_mut(), cid)?;
-        typed.push_tick(value, tick)
+        typed.push_tick(value, tick, alloc)
     }
 
     /// Highest change tick stored in component column `cid` (`0` if absent or untouched).
@@ -599,7 +599,7 @@ impl<'a> Table<'a> {
         let row = self.len();
         for entry in self.columns.as_mut_slice() {
             if entry.col.len() == row {
-                entry.col.reserve_row()?;
+                entry.col.reserve_row(alloc)?;
             }
         }
         Ok(())
@@ -649,7 +649,7 @@ pub(crate) fn move_row_between_tables<'a>(
         row: src_row,
         len: src_len,
     })?;
-    dst.reserve_row()?;
+    dst.reserve_row(alloc)?;
     let src_tid = src.id;
     let src_cols = src.columns.as_mut_slice();
     let dst_cols = dst.columns.as_mut_slice();
@@ -665,7 +665,7 @@ pub(crate) fn move_row_between_tables<'a>(
         }
         if let Some(dc) = dst_cols.get_mut(di) {
             if dc.id == sc.id {
-                sc.col.move_row_to(src_tid, src_row, sc.id, dc.col.as_mut())?;
+                sc.col.move_row_to(src_tid, src_row, sc.id, dc.col.as_mut(), alloc)?;
                 si += 1;
                 di += 1;
                 continue;

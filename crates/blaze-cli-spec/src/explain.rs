@@ -175,11 +175,11 @@ const _: () = assert!(core::mem::size_of::<RawSpan>() == 24);
 /// tracks `KEY=VAL` prefixes, wrapper commands (`sudo`, `env`, `time`), subcommand CLIs,
 /// flags, and flag values.
 pub fn tokenize_command_spans<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
-    { tokenize(source) }
+    { tokenize(source, alloc) }
 }
 
 fn tokenize<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
-    let raw_spans = LinearGuard::new(scan_raw_spans(source), move |v| v.drop_with(alloc));
+    let raw_spans = LinearGuard::new(scan_raw_spans(source, alloc), move |v| v.drop_with(alloc));
     let mut out = Vec::new();
 
     let mut stage_has_cmd = false;
@@ -554,7 +554,7 @@ pub fn explain_token_in<'a>(
     alloc: Alloc<'a>,
 ) -> Option<TokenExplanation<'a>> {
     {
-        explain_token(tok, spec, man_summary, builtin_summary)
+        explain_token(tok, spec, man_summary, builtin_summary, alloc)
     }
 }
 
@@ -566,19 +566,19 @@ fn explain_token<'a>(
     alloc: Alloc<'a>,
 ) -> Option<TokenExplanation<'a>> {
     match tok.role {
-        TokenRole::Operator => Some(explain_operator_in(tok)),
-        TokenRole::Redir => Some(explain_redir_in(tok)),
-        TokenRole::Variable => Some(explain_variable_in(tok)),
-        TokenRole::Command => explain_command_in(tok, spec, man_summary, builtin_summary),
-        TokenRole::Subcommand => explain_subcommand_in(tok, spec, man_summary),
-        TokenRole::Flag => explain_flag_in(tok, spec),
+        TokenRole::Operator => Some(explain_operator_in(tok, alloc)),
+        TokenRole::Redir => Some(explain_redir_in(tok, alloc)),
+        TokenRole::Variable => Some(explain_variable_in(tok, alloc)),
+        TokenRole::Command => explain_command_in(tok, spec, man_summary, builtin_summary, alloc),
+        TokenRole::Subcommand => explain_subcommand_in(tok, spec, man_summary, alloc),
+        TokenRole::Flag => explain_flag_in(tok, spec, alloc),
         TokenRole::FlagValue => {
             let flag = tok.for_flag.as_ref()?.as_str();
-            explain_flag_value_in(tok, flag, spec, true)
+            explain_flag_value_in(tok, flag, spec, true, alloc)
         }
         TokenRole::Arg => {
             let flag = tok.for_flag.as_ref()?.as_str();
-            explain_flag_value_in(tok, flag, spec, false)
+            explain_flag_value_in(tok, flag, spec, false, alloc)
         }
     }
 }
@@ -676,7 +676,7 @@ fn explain_command_in<'a>(
 
     let spec = spec.filter(|sp| !sp.is_empty());
     if let Some(bs) = builtin_summary.map(str::trim).filter(|s| !s.is_empty()) {
-        let details = spec_count_details(spec)?;
+        let details = spec_count_details(spec, alloc)?;
         return Some(TokenExplanation {
             alloc,
             badge: "BUILTIN",
@@ -688,7 +688,7 @@ fn explain_command_in<'a>(
     }
 
     if let Some(ms) = man_summary.map(str::trim).filter(|s| !s.is_empty()) {
-        let details = spec_count_details(spec)?;
+        let details = spec_count_details(spec, alloc)?;
         let mut note = String::from_str("man ");
         note.push_str(cmd);
         return Some(TokenExplanation {
@@ -702,9 +702,9 @@ fn explain_command_in<'a>(
     }
 
     if let Some(curated) = curated_command_summary(cmd) {
-        let details = spec_count_details(spec)?;
+        let details = spec_count_details(spec, alloc)?;
         let source_note = match spec {
-            Some(sp) => spec_source_note(sp, tok),
+            Some(sp) => spec_source_note(sp, tok, alloc),
             None => String::from_str("curated spec"),
         };
         return Some(TokenExplanation {
@@ -733,7 +733,7 @@ fn explain_command_in<'a>(
         title: String::from_str(cmd),
         summary: String::from_str(summary.as_str()),
         details: Vec::new(),
-        source_note: spec_source_note(sp, tok),
+        source_note: spec_source_note(sp, tok, alloc),
     })
 }
 
@@ -794,7 +794,7 @@ fn explain_subcommand_in<'a>(
             title,
             summary: String::from_str(s.description.as_str()),
             details,
-            source_note: spec_source_note(sp, tok),
+            source_note: spec_source_note(sp, tok, alloc),
         });
     }
 
@@ -835,7 +835,7 @@ fn explain_subcommand_in<'a>(
             title,
             summary,
             details: Vec::new(),
-            source_note: spec_source_note(sp, tok),
+            source_note: spec_source_note(sp, tok, alloc),
         });
     }
 
@@ -860,6 +860,7 @@ fn explain_flag_in<'a>(
             f,
             sp,
             tok,
+            alloc,
         ));
     }
 
@@ -918,7 +919,7 @@ fn explain_flag_in<'a>(
                 title: String::from_str(raw),
                 summary: String::from_str(summary.as_str()),
                 details,
-                source_note: spec_source_note(sp, tok),
+                source_note: spec_source_note(sp, tok, alloc),
             });
         }
         details.drop_with_alloc_elems(alloc);
@@ -1025,7 +1026,7 @@ fn build_matched_flag_explanation<'a>(
         title: String::from_str(raw),
         summary,
         details,
-        source_note: spec_source_note(sp, tok),
+        source_note: spec_source_note(sp, tok, alloc),
     }
 }
 
@@ -1062,7 +1063,7 @@ fn explain_flag_value_in<'a>(
     }
 
     let source_note = match (spec, matched) {
-        (Some(sp), Some(_)) => spec_source_note(sp, tok),
+        (Some(sp), Some(_)) => spec_source_note(sp, tok, alloc),
         (None, None) | (None, Some(_)) | (Some(_), None) => String::from_str("command syntax"),
     };
 
@@ -1289,12 +1290,14 @@ mod tests {
                 Some("-n"),
                 Some("<number>"),
                 "Limit the number of commits to output",
+                alloc,
             ));
             spec.flags.push(make_flag(
                 Some("--stat"),
                 None,
                 None,
                 "Generate a diffstat",
+                alloc,
             ));
         }
 
@@ -1350,12 +1353,14 @@ mod tests {
                 Some("-r"),
                 None,
                 "Remove directories and their contents recursively",
+                alloc,
             ));
             spec.flags.push(make_flag(
                 Some("--force"),
                 Some("-f"),
                 None,
                 "Ignore nonexistent files and never prompt",
+                alloc,
             ));
         }
 
@@ -1402,12 +1407,14 @@ mod tests {
                 None,
                 Some("<depth>"),
                 "Create a shallow clone with history truncated to <depth> commits",
+                alloc,
             ));
             spec.flags.push(make_flag(
                 Some("--origin"),
                 Some("-o"),
                 Some("<name>"),
                 "Use <name> instead of origin to track upstream",
+                alloc,
             ));
         }
 
@@ -1542,6 +1549,7 @@ mod tests {
                 None,
                 None,
                 "Enable fast mode",
+                alloc,
             ));
         }
         let cmd_exp =

@@ -1437,7 +1437,7 @@ impl Server {
             None => GuardedVec::new_in(self.scratch),
         };
         toks.iter().try_fold(self.limits.text, Self::bound_text).map_err(ProduceError::Server)?;
-        let mut out = { record::new_produced(TokenStream::new_in(alloc), reads) };
+        let mut out = { record::new_produced(TokenStream::new_in(alloc), reads, alloc) };
         let Produced { tokens, origins, text, diagnostics, .. } = &mut out;
         let ctx = Ctx::root(self.edition);
         let origin = |span| self.span_data(Method::TsDrop, span).map(|data| data.hygiene).map_err(ProduceError::Server);

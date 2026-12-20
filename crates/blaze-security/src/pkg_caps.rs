@@ -583,7 +583,7 @@ pub fn parse_package_cap_policies(
             let Some(pkg_name) = name_item.as_str() else {
                 return Err(PolicyParseError::MissingPackageName);
             };
-            let policy = { let alloc = cap; parse_policy_table(pkg_name, caps) }?;
+            let policy = { let alloc = cap; parse_policy_table(pkg_name, caps, alloc) }?;
             { let alloc = cap;
                 out.push(policy);
             }
@@ -609,7 +609,7 @@ pub fn parse_package_cap_policies(
                         });
                     }
                 }
-                let policy = { let alloc = cap; parse_policy_table(pkg_name, pkg_entry) }?;
+                let policy = { let alloc = cap; parse_policy_table(pkg_name, pkg_entry, alloc) }?;
                 { let alloc = cap;
                     out.push(policy);
                 }
@@ -632,7 +632,7 @@ pub fn parse_package_cap_policy(
 ) -> Result<Option<PackageCapPolicy>, PolicyParseError>
 {
     let cap = alloc;
-    let policies = parse_package_cap_policies(manifest_toml)?;
+    let policies = parse_package_cap_policies(manifest_toml, alloc)?;
     let mut guard = LinearGuard::new(policies, |v| v.drop_with_alloc_elems(cap));
     if let Some(duplicate) = guard.as_slice().get(1) {
         let dup_name = String::from_str(duplicate.package_name.as_str());
@@ -770,7 +770,7 @@ pub fn verify_capability_sandbox(
             }
             queue.clear();
             for dep_name in pkg.dep_names.as_slice() {
-                visit_dependency(observed, visited.as_mut_slice(), &mut queue, dep_name.as_str());
+                visit_dependency(observed, visited.as_mut_slice(), &mut queue, dep_name.as_str(), alloc);
             }
 
             let mut head = 0usize;
@@ -792,7 +792,7 @@ pub fn verify_capability_sandbox(
                 }
 
                 for next_dep in dep_pkg.dep_names.as_slice() {
-                    visit_dependency(observed, visited.as_mut_slice(), &mut queue, next_dep.as_str());
+                    visit_dependency(observed, visited.as_mut_slice(), &mut queue, next_dep.as_str(), alloc);
                 }
             }
         }

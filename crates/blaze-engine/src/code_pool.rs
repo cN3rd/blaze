@@ -515,7 +515,7 @@ impl<'a> CodePool<'a> {
             }
         }
         match event {
-            Event::Demand { child, thread, key, affinity } => self.demand(child, thread, key, affinity, out)?,
+            Event::Demand { child, thread, key, affinity } => self.demand(child, thread, key, affinity, out, alloc)?,
             Event::Exited(child) => self.exit(child, out)?,
             Event::Reopen(child) => self.reopen(child)?,
             Event::Free(worker) => match self.workers.get_mut(worker.0) {
@@ -538,7 +538,7 @@ impl<'a> CodePool<'a> {
             }
             Event::Direct { key, worker, callees } => {
                 let (id, _) = self.owner(worker, key)?;
-                self.edges(id, callees, out)?;
+                self.edges(id, callees, out, alloc)?;
             }
             Event::Finished { key, worker, result } => {
                 let (id, speculative) = self.owner(worker, key)?;
@@ -548,7 +548,7 @@ impl<'a> CodePool<'a> {
                     Finished::Need(producer) => {
                         let row = self.rows.get(id).ok_or(Error::InvalidRow(id))?;
                         if row.demanded || !row.sponsors.is_empty() {
-                            self.await_producer(id, producer, out)?;
+                            self.await_producer(id, producer, out, alloc)?;
                         } else {
                             Self::emit(out, Action::Cancel(key))?;
                             self.rows.get_mut(id).ok_or(Error::InvalidRow(id))?.state = State::Dormant(Some(producer));
@@ -751,7 +751,7 @@ impl<'a> CodePool<'a> {
 
     fn resume(&mut self, id: RowId, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         match self.rows.get(id).ok_or(Error::InvalidRow(id))?.state {
-            State::Dormant(Some(producer)) => self.await_producer(id, producer, out)?,
+            State::Dormant(Some(producer)) => self.await_producer(id, producer, out, alloc)?,
             State::Dormant(None) => self.queue_miss(id)?,
             State::Lookup | State::Queued(_) | State::Building(_) | State::WaitingForProducer(_) | State::Ready { .. } | State::Refused(_) => {}
         }
@@ -805,7 +805,7 @@ impl<'a> CodePool<'a> {
     }
 
     fn record(&mut self, id: RowId, record: Record<'_>, source: Source, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
-        self.edges(id, record.direct, out)?;
+        self.edges(id, record.direct, out, alloc)?;
         self.settle(id, State::Ready { record: record.identity, source }, out)?;
         Ok(())
     }

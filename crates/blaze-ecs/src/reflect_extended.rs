@@ -56,7 +56,7 @@ where
     let mut map = Map::new_in(alloc);
     inline for (name, field) in value {
         let key = OwnString::try_from_str_in(name, alloc)?;
-        let encoded = field.reflect_to_value()?;
+        let encoded = field.reflect_to_value(alloc)?;
         map.insert(key, encoded);
     }
     Ok(Value::Map(map))
@@ -76,7 +76,7 @@ where
     };
     inline for (name, field) in dst {
         if let Some(sub) = patch_map.get(name) {
-            field.patch_value(sub)?;
+            field.patch_value(sub, alloc)?;
         }
     }
     Ok(())
@@ -86,7 +86,7 @@ where
 /// `inline for f in fields_of::<T>()`.
 pub fn reflect_struct_schema<'a, T: 'static>(name: &str, alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, AllocFailure>
 {
-    let mut root = schema_map(&[("kind", "struct"), ("name", name)])?;
+    let mut root = schema_map(&[("kind", "struct"), ("name", name)], alloc)?;
     for (key, value) in [("size", core::mem::size_of::<T>()), ("align", core::mem::align_of::<T>())] {
         root.insert(
             OwnString::try_from_str_in(key, alloc)?,
@@ -95,7 +95,7 @@ pub fn reflect_struct_schema<'a, T: 'static>(name: &str, alloc: Alloc<'a>) -> Re
     }
     let mut list = OwnVec::new_in(alloc);
     inline for f in fields_of::<T>() {
-        let mut fobj = schema_map(&[("name", f.name), ("type", f.ty_name), ("tag", f.type_tag)])?;
+        let mut fobj = schema_map(&[("name", f.name), ("type", f.ty_name), ("tag", f.type_tag)], alloc)?;
         for (key, value) in [
             ("index", f.index),
             ("offset", f.offset),

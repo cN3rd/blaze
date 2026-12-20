@@ -296,8 +296,9 @@ pub(crate) fn parse_entry_in<C: Compress, F: Feed>(
         file.source_len = source_len;
         // Keep original spellings at the start of the pool for macro token ranges.
         file.strings.try_extend_from_slice(text.as_bytes()).map_err(ParseError::allocation)?;
-        append_lexed_tokens(file, &lexed)
-    })?;
+        append_lexed_tokens(file, &lexed, alloc)
+    },
+    alloc)?;
     lower_tokens_in::<C, F>(file, entry, outline, recover, Some(&lexed), false, scratch)
 }
 
@@ -346,7 +347,8 @@ pub(crate) fn lower_tokens_in<C: Compress, F: Feed>(
 ) -> Result<ZirFile, ParseError> {
     fill_file(file, |file| {
         lower_columns::<C, F>(file, entry, outline, recover, lexed, in_comptime, scratch)
-    })
+    },
+    alloc)
 }
 
 fn lower_columns<C: Compress, F: Feed>(
@@ -456,7 +458,8 @@ fn lower_columns<C: Compress, F: Feed>(
                     if !stack.last().is_some_and(|frame| frame.opaque) {
                         push_inst(file, spans, ZirTag::Syntax, 0,
                             u64::from(u16::from(K::ERROR)) | (1 << 32) | PARSE_ERROR,
-                            RangeU32 { start: at, end: at }, current_item)?;
+                            RangeU32 { start: at, end: at }, current_item,
+                            alloc)?;
                     }
                 }
                 OutlineStep::Step(Step::Enter { kind }) => {
@@ -472,9 +475,9 @@ fn lower_columns<C: Compress, F: Feed>(
                         let node = topology.open().map_err(ParseError::topology)?;
                         if node == 0 {
                             let count = surface.as_ref().map_or_else(|| (token_count / 32).max(8), |s| s.len());
-                            reserve_items(file, count)?;
+                            reserve_items(file, count, alloc)?;
                         }
-                        current_item = add_item(file, item_kind, current_item, at)?;
+                        current_item = add_item(file, item_kind, current_item, at, alloc)?;
                         if node != current_item {
                             return Err(ParseError::BadExpansion("inconsistent item topology"));
                         }
@@ -503,7 +506,8 @@ fn lower_columns<C: Compress, F: Feed>(
                     }
                     let inst = if suppressed { NONE } else {
                         push_inst(file, spans, tag, 0, u64::from(u16::from(kind)),
-                            RangeU32 { start: at, end: at }, current_item)?
+                            RangeU32 { start: at, end: at }, current_item,
+                            alloc)?
                     };
                     if kind == K::MACRO_CALL && !suppressed && current_item != NONE {
                         *file.item_flags.get_mut(wide(current_item)).ok_or(INVALID_ROW)? |= item_flags::HAS_MACRO_CALL;
@@ -526,7 +530,7 @@ fn lower_columns<C: Compress, F: Feed>(
                         }
                     }
                     if frame.inst != NONE {
-                        finish_node(file, spans, &frame, stack, at, opaque_events)?;
+                        finish_node(file, spans, &frame, stack, at, opaque_events, alloc)?;
                     }
                     if frame.own_item {
                         topology.close().map_err(ParseError::topology)?;
@@ -575,7 +579,8 @@ fn lower_columns<C: Compress, F: Feed>(
                             *file.item_kind.get_mut(wide(current_item)).ok_or(INVALID_ROW)? = ItemKind::TraitAlias.byte();
                         }
                         push_inst(file, spans, ZirTag::Token, flags::TOKEN, u64::from(u16::from(kind)),
-                            RangeU32 { start: at, end }, current_item)?;
+                            RangeU32 { start: at, end }, current_item,
+                            alloc)?;
                     }
                     at = end;
                 }
@@ -605,7 +610,8 @@ fn lower_columns<C: Compress, F: Feed>(
                     set_body(file, current_item, start, at)?;
                     let mut lazy_flags = item_flags::LAZY_BODY;
                     let lazy = push_inst(file, spans, ZirTag::LazyBody, 0, u64::from(u16::from(kind)),
-                        RangeU32 { start: at, end }, current_item)?;
+                        RangeU32 { start: at, end }, current_item,
+                        alloc)?;
                     // Raw token rows make AIR/token lint traversal useful before a body is
                     // requested. No expression syntax is parsed, and no placeholder semantics
                     // are invented. The deferred body is visibly marked by LazyBody.
@@ -626,7 +632,8 @@ fn lower_columns<C: Compress, F: Feed>(
                         }
                         push_inst(file, spans, ZirTag::Token, flags::TOKEN,
                             u64::from(u16::from(kind)),
-                            RangeU32 { start: t, end: t + 1 }, current_item)?;
+                            RangeU32 { start: t, end: t + 1 }, current_item,
+                            alloc)?;
                     }
                     let count = offset(file.tags.len())?.checked_sub(lazy).ok_or(INVALID_ROW)?;
                     *file.data.get_mut(wide(lazy)).ok_or(INVALID_ROW)? |= u64::from(count) << 32;
@@ -643,7 +650,8 @@ fn lower_columns<C: Compress, F: Feed>(
                     if !stack.last().is_some_and(|f| f.opaque) {
                         push_inst(file, spans, ZirTag::Token, flags::TOKEN,
                             u64::from(u16::from(K::FLOAT_NUMBER)) | FLOAT_SPLIT | if ends_in_dot { ENDS_IN_DOT } else { 0 },
-                            RangeU32 { start: at, end }, current_item)?;
+                            RangeU32 { start: at, end }, current_item,
+                            alloc)?;
                     }
                     at = end;
                     // FloatSplit implicitly closes one or two nodes, as Output's contract
@@ -653,7 +661,7 @@ fn lower_columns<C: Compress, F: Feed>(
                             return Err(ParseError::BadExpansion("a float split must close its field nodes"));
                         };
                         if frame.inst != NONE {
-                            finish_node(file, spans, &frame, stack, at, opaque_events)?;
+                            finish_node(file, spans, &frame, stack, at, opaque_events, alloc)?;
                         }
                     }
                 }
@@ -679,7 +687,7 @@ fn lower_columns<C: Compress, F: Feed>(
         let record = blaze_surface::OwnedFileItems::copy_from(&encoded).map_err(ParseError::SurfaceRecord)?;
         blaze_own::replace_linear(&mut file.surface_record, Some(record)).drop_with(alloc);
     }
-    finish_spans(file, spans)?;
+    finish_spans(file, spans, alloc)?;
     crate::fingerprint::compute_file_fingerprints_with::<crate::fingerprint::CanonicalPolicy>(file);
     Ok(())
 }
@@ -746,7 +754,7 @@ fn add_item(file: &mut ZirFile, kind: ItemKind, parent: u32, token: u32, alloc: 
     let name = offset(file.extra.len())?;
     name.checked_add(2).ok_or(ParseError::TooLarge)?;
     // item_name is an index of an offset+length pair in the shared extra pool.
-    reserve_items(file, 1)?;
+    reserve_items(file, 1, alloc)?;
     file.extra.extend_from_slice(&[0, 0]);
     file.item_kind.push(kind.byte()); file.item_flags.push(0); file.item_parent.push(parent);
     file.item_metadata.push(ItemMetadata::default());

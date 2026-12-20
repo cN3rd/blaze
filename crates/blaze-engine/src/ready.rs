@@ -1585,7 +1585,7 @@ impl<'r, 'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Facts<'r, 'a, S, L, R>
                     }
                 }
                 Local::Stands => {
-                    { let alloc = self.alloc.local(); self.engine.producers_into(at, &mut reads)? };
+                    { let alloc = self.alloc.local(); self.engine.producers_into(at, &mut reads, alloc)? };
                     for producer in reads.iter() {
                         if *producer != at && kinds.of(producer.kind).is_some_and(|facts| facts.stage == stage)
                             && seen.try_insert(*producer).map_err(|refused| refused.why)?

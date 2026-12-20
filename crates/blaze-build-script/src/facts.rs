@@ -467,7 +467,7 @@ pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<
                 Some(t) => t,
                 None => rustc_host_from_pins(pins).ok_or(FactRefused::RustcNoHost)?,
             };
-            let stdout = ({ probe::target_features(eff_target) })
+            let stdout = ({ probe::target_features(eff_target, alloc) })
                 .ok_or_else(|| FactRefused::RustcTargetFeatures { target: GuardedString::from_str_in(eff_target, alloc) })?;
             Ok(FactAnswer { code: 0, stdout, stderr: GuardedString::new_in(alloc) })
         }

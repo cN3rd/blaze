@@ -194,7 +194,7 @@ fn strip_ansi_in<'s>(s: &'s str, alloc: Alloc<'_>) -> CleanLine<'s> {
     if !s.chars().any(char::is_control) {
         return CleanLine::Borrowed(s);
     }
-    CleanLine::Owned(crate::help_parser::strip_ansi_and_overstrike_in(s))
+    CleanLine::Owned(crate::help_parser::strip_ansi_and_overstrike_in(s, alloc))
 }
 
 fn starts_with_ascii_ci(haystack: &str, prefix: &str) -> bool {
@@ -386,7 +386,7 @@ pub fn parse_help_doc_in<'a>(
     raw_lines: &[&str],
     alloc: Alloc<'a>,
 ) -> Option<HelpDoc<'a>> {
-    { parse_help_doc(cmd_source, raw_lines) }
+    { parse_help_doc(cmd_source, raw_lines, alloc) }
 }
 
 fn last_mut<T>(#[blaze::consumes] items: &mut Vec<T>) -> Option<&mut T> {
@@ -402,7 +402,7 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
         v.drop_with_alloc_elems(alloc);
     });
     for &line in raw_lines {
-        clean_lines.push(strip_ansi_in(line));
+        clean_lines.push(strip_ansi_in(line, alloc));
     }
 
     let mut doc = HelpDoc {
@@ -599,9 +599,9 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
         return None;
     }
 
-    let command = extract_command_name_in(cmd_source, usage.as_slice());
+    let command = extract_command_name_in(cmd_source, usage.as_slice(), alloc);
     if examples.is_empty() {
-        replace_linear(examples, curated_examples_for_in(command.as_str())).drop_with_alloc_elems(alloc);
+        replace_linear(examples, curated_examples_for_in(command.as_str(), alloc)).drop_with_alloc_elems(alloc);
     }
     replace_linear(&mut doc.command, command).free();
     Some(doc)
@@ -923,14 +923,14 @@ mod tests {
     #[test]
     fn curated_examples_returns_entries_for_known_and_empty_for_unknown() {
         let alloc = blaze_own::testing::heap().alloc();
-        let git_ex = { curated_examples_for_in("git") };
+        let git_ex = { curated_examples_for_in("git", alloc) };
         assert!(git_ex.len() >= 4);
         assert_eq!(git_ex[0].cmd.as_str(), "git status");
 
-        let sub_ex = { curated_examples_for_in("git switch") };
+        let sub_ex = { curated_examples_for_in("git switch", alloc) };
         assert_eq!(sub_ex.len(), 3);
 
-        let unknown = { curated_examples_for_in("nonexistent-cli-xyz") };
+        let unknown = { curated_examples_for_in("nonexistent-cli-xyz", alloc) };
         assert!(unknown.is_empty());
         unknown.drop_with_alloc_elems(alloc);
         sub_ex.drop_with_alloc_elems(alloc);

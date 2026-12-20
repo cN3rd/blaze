@@ -266,7 +266,7 @@ fn mark_layout(
                 if let PNode::Param(index) = node {
                     ({ layout.try_insert(index) }).map_err(|r| table_alloc(r.why))?;
                 }
-                ({ types.collect_children(node, &mut work) })?;
+                ({ types.collect_children(node, &mut work, alloc) })?;
             }
         }
     }

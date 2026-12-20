@@ -938,6 +938,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                     DEFAULT_PAGERANK_DAMPING,
                     DEFAULT_PAGERANK_ITERS,
                     DEFAULT_PAGERANK_EPS,
+                    alloc,
                 )
             } else {
                 cap::Vec::new()
@@ -945,7 +946,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
             let authority = if personalized { ranks.as_slice() } else { self.graph.authority.as_slice() };
             let owner = Erased::new(&self.index.alloc);
             BrandedAlloc::scope(&self.index.alloc, |cx| {
-                { let alloc = owner.handle(); self.rank(query, authority, cx, output) }
+                { let alloc = owner.handle(); self.rank(query, authority, cx, output, alloc) }
             })
         }
     }
@@ -1251,11 +1252,13 @@ impl<A: Allocator + Clone> SearchEngine<A> {
 
             let top_kinds = build_enum_facets(
                 DocKind::ALL.iter().map(|k| (k.as_str(), kind_counts.get(k.index()).copied().unwrap_or(0))),
+                alloc,
             );
             let top_scripts = build_enum_facets(
                 ScriptKind::ALL
                     .iter()
                     .map(|s| (s.as_str(), script_counts.get(s.index()).copied().unwrap_or(0))),
+                    alloc,
             );
             let mut top_namespaces =
                 cap::Vec::with_capacity(ns_counts.len().min(MAX_INITIAL_ROWS));

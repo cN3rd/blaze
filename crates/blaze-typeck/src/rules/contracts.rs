@@ -773,7 +773,7 @@ pub fn verify_body_contracts<'a>(
     // 2. Lower `requires(...)` clauses into octagonal constraints.
     let mut req_constraints = crate::scratch_vec::<(ExprId, OctConstraint)>(alloc);
     for &req_expr in body.requires {
-        ({ extract_constraints(body, req_expr, &vars, &int_lit, &mut req_constraints, 0) })?;
+        ({ extract_constraints(body, req_expr, &vars, &int_lit, &mut req_constraints, 0, alloc) })?;
     }
 
     // Reserve the return slot after requires, preserving the variable order used by wire checks.
@@ -794,7 +794,7 @@ pub fn verify_body_contracts<'a>(
     // Postconditions see parameters and the result, never body-local bindings.
     let mut ens_constraints = crate::scratch_vec::<(ExprId, OctConstraint)>(alloc);
     for &ens_expr in body.ensures {
-        ({ extract_constraints(body, ens_expr, &vars, &int_lit, &mut ens_constraints, 0) })?;
+        ({ extract_constraints(body, ens_expr, &vars, &int_lit, &mut ens_constraints, 0, alloc) })?;
     }
 
     // 3. Lower straight-line `let x = expr;` assignments + return value binding.

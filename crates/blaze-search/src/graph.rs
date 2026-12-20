@@ -143,13 +143,13 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         eps: f32,
         alloc: Alloc<'_>,
     ) -> cap::Vec<f32> {
-        self.personalized_pagerank(doc_count, &[], damping, max_iters, eps)
+        self.personalized_pagerank(doc_count, &[], damping, max_iters, eps, alloc)
     }
 
     pub(crate) fn refresh_authority(&mut self, count: usize, damping: f32, iters: usize, eps: f32) {
         let storage = Erased::new(&self.alloc);
         { let alloc = storage.handle();
-            let ranks = self.compute_pagerank(count, damping, iters, eps);
+            let ranks = self.compute_pagerank(count, damping, iters, eps, alloc);
             replace_linear(&mut self.authority, ranks).drop_with(storage.handle());
         }
         self.authority_doc_count = Some(count);

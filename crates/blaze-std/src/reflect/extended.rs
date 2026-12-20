@@ -426,10 +426,10 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
-            let f32_ty = expect_ok(arena.prim(PrimType::F32));
-            let u64_ty = expect_ok(arena.prim(PrimType::U64));
-            let opt_u64 = expect_ok(Type::option_of(&mut arena, u64_ty));
-            let vec_f32 = expect_ok(Type::vec_of(&mut arena, f32_ty));
+            let f32_ty = expect_ok(arena.prim(PrimType::F32, alloc));
+            let u64_ty = expect_ok(arena.prim(PrimType::U64, alloc));
+            let opt_u64 = expect_ok(Type::option_of(&mut arena, u64_ty, alloc));
+            let vec_f32 = expect_ok(Type::vec_of(&mut arena, f32_ty, alloc));
 
             let synth = expect_ok(Type::struct_from(
                 &mut arena,
@@ -442,6 +442,7 @@ mod tests {
                     ],
                     repr: StructRepr::C,
                 },
+                alloc,
             ));
 
             let Some(entry) = arena.get_synthesized_by_ty(synth) else {

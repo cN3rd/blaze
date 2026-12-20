@@ -1572,10 +1572,10 @@ mod tests {
         let blob = store.write_object(ObjectKind::Blob, b"fn main() {}").unwrap_or_else(|e| panic!("blob: {e:?}"));
         let mut scratch = { crate::guarded::Scratch::new() };
         let entries = [TreeBuildEntry { mode: 0o100755, name: b"main.rs", oid: blob }];
-        ({ encode_tree_into(&entries, &mut scratch) }).unwrap_or_else(|e| panic!("tree: {e:?}"));
+        ({ encode_tree_into(&entries, &mut scratch, alloc) }).unwrap_or_else(|e| panic!("tree: {e:?}"));
         let root = store.write_object(ObjectKind::Tree, scratch.as_slice()).unwrap_or_else(|e| panic!("root: {e:?}"));
         let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1, tz: "+0000" };
-        { encode_commit_into(root, &[], author, author, "demo", &mut scratch); }
+        { encode_commit_into(root, &[], author, author, "demo", &mut scratch, alloc); }
         let sha = store.write_object(ObjectKind::Commit, scratch.as_slice()).unwrap_or_else(|e| panic!("commit: {e:?}"));
         let mut pack = { crate::guarded::Scratch::new() };
         write_pack_from_store_planted(&store, &[sha, root, blob], PackWriteOpts::FAST, alloc, &mut pack, blaze_own::planted::NoPlant).unwrap_or_else(|e| panic!("pack: {e:?}"));

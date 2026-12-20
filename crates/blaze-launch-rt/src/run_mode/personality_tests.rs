@@ -69,7 +69,7 @@ fn record(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
-    { encoded_record(&sealed) }
+    { encoded_record(&sealed, alloc) }
 }
 
 /// The store: one record.

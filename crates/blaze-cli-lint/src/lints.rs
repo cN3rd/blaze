@@ -1017,13 +1017,13 @@ fn may_have_variant_count_site(
         let Ok(h_start) = usize::try_from(hole.start) else { return true };
         let Ok(h_end) = usize::try_from(hole.end) else { return true };
         let Some(seg) = whole.get(from..h_start) else { return true };
-        if segment_may_have_variant_count_site(seg, base + from, base + h_start, text.len(), toks) {
+        if segment_may_have_variant_count_site(seg, base + from, base + h_start, text.len(), toks, alloc) {
             return true;
         }
         from = h_end;
     }
     let Some(rest) = whole.get(from..) else { return true };
-    segment_may_have_variant_count_site(rest, base + from, end, text.len(), toks)
+    segment_may_have_variant_count_site(rest, base + from, end, text.len(), toks, alloc)
 }
 
 /// Dense planning hands over the existing blaze-lint buffer without copying it.
@@ -1268,7 +1268,7 @@ fn prepare_units<'a>(
                 lone.iter().any(|&(_, one)| {
                     let unit_holes = blaze_lint::holes_in(one.plan, holes.as_slice());
                     {
-                        may_have_variant_count_site(text, one.plan, unit_holes, &mut tok_buf)
+                        may_have_variant_count_site(text, one.plan, unit_holes, &mut tok_buf, alloc)
                     }
                 })
             } else {
@@ -1368,7 +1368,7 @@ pub fn lint_units_in<S: Split, A: Allocator + Copy + Send + Sync, R: RecordSink<
     let marked = effective_rules(marks, *rules, path);
     let rules = &marked;
     let prepared = {
-        prepare_units(items, chain_of, text, path, file, asked, rules, marks, counts)
+        prepare_units(items, chain_of, text, path, file, asked, rules, marks, counts, alloc)
     }.map_err(SparseLintError::as_str)?;
     let shared = prepared.shared(text, rules);
     // 4. The asked units linted, merged in unit order.
@@ -1504,7 +1504,7 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
     let marked = effective_rules(marks, *rules, path);
     let rules = &marked;
     let prepared = {
-        prepare_units(items, chain_of, text, path, file, asked, rules, marks, counts)
+        prepare_units(items, chain_of, text, path, file, asked, rules, marks, counts, alloc)
     }?;
     let shared = prepared.shared(text, rules);
     let mut answers = {
@@ -2193,7 +2193,7 @@ mod tests {
             let marks = marks_of(text, text);
             let mut got = Vec::new_in(alloc);
             parts_in(&outline, text, path, file, marks, &rules, alloc, &mut got, item_chain).unwrap_or_else(|error| panic!("parts_in: {error:?}"));
-            let want = { full_reference(&outline, text, path, file, marks, &rules) };
+            let want = { full_reference(&outline, text, path, file, marks, &rules, alloc) };
             assert_eq!(got.as_slice(), want.as_slice(), "parts_with mismatch for {path}");
             got.clear();
             let verified = super::LintFile::Verified {

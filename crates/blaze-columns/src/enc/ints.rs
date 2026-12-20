@@ -168,7 +168,7 @@ pub fn encode_ints(
     let dict = match policy.dict {
         DictUse::Never => None,
         DictUse::Try | DictUse::Always => {
-            let (distinct, codes) = dictionary(values)?;
+            let (distinct, codes) = dictionary(values, alloc)?;
             let size = 9 + blocks_size(&distinct, policy) + blocks_size(&codes, policy);
             let keep = policy.dict == DictUse::Always || size < blocks_size(values, policy);
             keep.then_some((distinct, codes))
@@ -198,7 +198,7 @@ pub fn ints_size(values: &[u64], policy: IntPolicy, alloc: Alloc<'_>) -> Result<
     let size = match policy.dict {
         DictUse::Never => plain,
         DictUse::Try | DictUse::Always => {
-            let (distinct, codes) = { dictionary(values) }?;
+            let (distinct, codes) = { dictionary(values, alloc) }?;
             let dict = 9 + blocks_size(&distinct, policy) + blocks_size(&codes, policy);
             if policy.dict == DictUse::Always || dict < plain { dict } else { plain }
         }

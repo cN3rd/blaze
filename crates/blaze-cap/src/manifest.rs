@@ -237,7 +237,7 @@ pub fn encode_blzcap<'id, A: Allocator>(
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<EncodedManifest<'id>, ManifestError> {
     let erased = Erased::new(alloc.alloc());
-    let bytes = { let alloc = erased.handle(); encode_bytes(policy)? };
+    let bytes = { let alloc = erased.handle(); encode_bytes(policy, alloc)? };
     Ok(EncodedManifest { bytes, _brand: alloc.brand() })
 }
 
@@ -297,17 +297,17 @@ fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>, alloc: Alloc
         emit(&[rule.access.bits()])?;
         encode_len_str(&mut emit, rule.canonical_prefix.as_str())
     };
-    let fs_allow = write_section(policy.fs_allow.as_slice(), &mut fs)?;
-    let fs_deny = write_section(policy.fs_deny.as_slice(), &mut fs)?;
+    let fs_allow = write_section(policy.fs_allow.as_slice(), &mut fs, alloc)?;
+    let fs_deny = write_section(policy.fs_deny.as_slice(), &mut fs, alloc)?;
     let mut net = |rule: &NetRule| encode_net_rule(&mut emit, rule);
-    let net_allow = write_section(policy.net_allow.as_slice(), &mut net)?;
-    let net_deny = write_section(policy.net_deny.as_slice(), &mut net)?;
+    let net_allow = write_section(policy.net_allow.as_slice(), &mut net, alloc)?;
+    let net_deny = write_section(policy.net_deny.as_slice(), &mut net, alloc)?;
     let mut env = |rule: &EnvRule| encode_len_str(&mut emit, rule.var_name.as_str());
-    let env_allow = write_section(policy.env_allow.as_slice(), &mut env)?;
-    let env_deny = write_section(policy.env_deny.as_slice(), &mut env)?;
+    let env_allow = write_section(policy.env_allow.as_slice(), &mut env, alloc)?;
+    let env_deny = write_section(policy.env_deny.as_slice(), &mut env, alloc)?;
     let mut proc_rule = |rule: &ProcRule| encode_len_str(&mut emit, rule.executable.as_str());
-    let proc_allow = write_section(policy.proc_allow.as_slice(), &mut proc_rule)?;
-    let proc_deny = write_section(policy.proc_deny.as_slice(), &mut proc_rule)?;
+    let proc_allow = write_section(policy.proc_allow.as_slice(), &mut proc_rule, alloc)?;
+    let proc_deny = write_section(policy.proc_deny.as_slice(), &mut proc_rule, alloc)?;
     let counts = [fs_allow, fs_deny, net_allow, net_deny, env_allow, env_deny, proc_allow, proc_deny];
     let fields = out.as_mut_slice().get_mut(HEADER_LEN - COUNT_BYTES..HEADER_LEN)
         .ok_or(ManifestError::Truncated)?;

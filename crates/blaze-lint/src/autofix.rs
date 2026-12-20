@@ -492,7 +492,7 @@ impl<'u> Mutations<'u> {
 
 impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     fn import_text(&mut self, pieces: &[&str], alloc: Alloc<'_>) -> Option<Run> {
-        match crate::rules::buffered_text(self.fix_buf, pieces) {
+        match crate::rules::buffered_text(self.fix_buf, pieces, alloc) {
             Ok(run) => run,
             Err(why) => {
                 self.refused.get_or_insert(why);
@@ -589,7 +589,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                                 }
                             }
                         } else {
-                            self.emit_io_ref(span);
+                            self.emit_io_ref(span, alloc);
                         }
                     }
                 }
@@ -604,7 +604,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     pub(crate) fn finish_io_refs(&mut self, state: IoRefs, alloc: Alloc<'_>) {
         if !state.local_io {
             for &range in state.bare.iter() {
-                self.emit_io_ref(range);
+                self.emit_io_ref(range, alloc);
             }
         }
         state.free();
@@ -749,7 +749,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
 
         if is_punct(tok, b'}') {
-            self.close_import_scope(i, state);
+            self.close_import_scope(i, state, alloc);
         }
         if i < state.attr_end {
             return;
@@ -821,14 +821,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             if let Some(tree) = state.completed.pop() {
                 if !state.last_hole.is_some_and(|hole| hole >= tree.scope_start) {
                     self.cost.add(Rule::UnusedImport);
-                    self.finish_use_tree(tree, state);
+                    self.finish_use_tree(tree, state, alloc);
                 }
             }
         }
     }
 
     pub(crate) fn finish_imports(&mut self, mut state: Imports<'u>, alloc: Alloc<'_>) {
-        self.close_import_scope(self.toks.len(), &mut state);
+        self.close_import_scope(self.toks.len(), &mut state, alloc);
         state.free();
     }
 
@@ -944,7 +944,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     } else {
                         // `use bstd::io::{Io, Missing};` -> `use bstd::io::Missing;`
                         let s = text_slice(self.text, e.text);
-                        let Some(run) = self.import_text(&[s]) else { return };
+                        let Some(run) = self.import_text(&[s], alloc) else { return };
                         (Span::new(lbrace_tok.start, rbrace_tok.end), run)
                     };
                     self.push_cand(Cand {
@@ -968,7 +968,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
                 let Some(close) = slots.next() else { return };
                 *close = "}";
-                let Some(text) = self.import_text(&pieces[..kept * 2 + 1]) else { return };
+                let Some(text) = self.import_text(&pieces[..kept * 2 + 1], alloc) else { return };
                 self.push_cand(Cand {
                     template: Template::UnusedImport,
                     range: report,
@@ -1117,14 +1117,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if i < state.attr_end {
             return;
         }
-        self.vec_field_event(i, tok, state);
+        self.vec_field_event(i, tok, state, alloc);
         if let Some(stmt) = &mut state.local {
             match tok.k {
                 K::P(b';') if stmt.depth == 0 => {
                     let is_vec = stmt.typed_vec || stmt.is_vec;
                     let start = stmt.start;
                     state.local = None;
-                    self.vec_run_entry(&mut state.local_run, is_vec, start, tok.end);
+                    self.vec_run_entry(&mut state.local_run, is_vec, start, tok.end, alloc);
                 }
                 K::P(b'(' | b'[' | b'{') => stmt.depth += 1,
                 K::P(b')' | b']' | b'}') if stmt.depth > 0 => stmt.depth -= 1,
@@ -1148,7 +1148,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         } else if tok.word() == W_LET {
             state.local = Some(VecLocal { start: tok.start, typed_vec: false, is_vec: false, depth: 0 });
         } else {
-            self.finish_vec_run(&mut state.local_run);
+            self.finish_vec_run(&mut state.local_run, alloc);
         }
     }
 
@@ -1157,7 +1157,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if let Some(mut body) = state.body.take() {
             if body.field.is_none() {
                 if is_punct(tok, b'}') {
-                    self.finish_vec_run(&mut body.run);
+                    self.finish_vec_run(&mut body.run, alloc);
                     return;
                 } else {
                     let mut name = i;
@@ -1190,10 +1190,10 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 match tok.k {
                     K::P(b',' | b'}') if field.depth == 0 && field.angle == 0 => {
                         let end = if is_punct(tok, b',') { tok.end } else { field.end };
-                        self.vec_run_entry(&mut body.run, field.vec, field.start, end);
+                        self.vec_run_entry(&mut body.run, field.vec, field.start, end, alloc);
                         body.field = None;
                         if is_punct(tok, b'}') {
-                            self.finish_vec_run(&mut body.run);
+                            self.finish_vec_run(&mut body.run, alloc);
                         } else {
                             state.body = Some(body);
                         }
@@ -1232,7 +1232,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             run.end = end;
             run.count += 1;
         } else {
-            self.finish_vec_run(run);
+            self.finish_vec_run(run, alloc);
         }
     }
 
@@ -1250,12 +1250,12 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     pub(crate) fn finish_parallel_vecs(&mut self, mut state: ParallelVecs, alloc: Alloc<'_>) {
-        self.finish_vec_run(&mut state.local_run);
+        self.finish_vec_run(&mut state.local_run, alloc);
         if let Some(mut body) = state.body {
             if let Some(field) = body.field {
-                self.vec_run_entry(&mut body.run, field.vec, field.start, field.end);
+                self.vec_run_entry(&mut body.run, field.vec, field.start, field.end, alloc);
             }
-            self.finish_vec_run(&mut body.run);
+            self.finish_vec_run(&mut body.run, alloc);
         }
     }
 }

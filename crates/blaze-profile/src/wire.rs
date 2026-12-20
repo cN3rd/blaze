@@ -259,8 +259,8 @@ fn encode<'id>(
         let context = identity.context;
         out.try_extend_from_slice(page.record_hash().as_bytes())?;
         out.try_extend_from_slice(identity.def_hash.as_bytes())?;
-        push_len_prefixed_bytes(&mut out, identity.mono_args)?;
-        push_len_prefixed_bytes(&mut out, identity.target_chip.as_bytes())?;
+        push_len_prefixed_bytes(&mut out, identity.mono_args, alloc)?;
+        push_len_prefixed_bytes(&mut out, identity.target_chip.as_bytes(), alloc)?;
         push_u32(&mut out, context.abi_version)?;
         out.try_extend_from_slice(&context.cpu_features)?;
         out.try_extend_from_slice(&context.layout_digest)?;
@@ -286,8 +286,8 @@ fn encode<'id>(
             return Err(ProfileError::AppNotFound { app_hash });
         };
         out.try_extend_from_slice(manifest.root_hash.as_bytes())?;
-        push_len_prefixed_bytes(&mut out, manifest.app_name.as_bytes())?;
-        push_len_prefixed_bytes(&mut out, manifest.target_triple.as_bytes())?;
+        push_len_prefixed_bytes(&mut out, manifest.app_name.as_bytes(), alloc)?;
+        push_len_prefixed_bytes(&mut out, manifest.target_triple.as_bytes(), alloc)?;
         let ref_count = u32::try_from(manifest.code_records.len())
             .map_err(|cause| ProfileError::WireInteger { field: "record count", cause })?;
         push_u32(&mut out, ref_count)?;
@@ -314,7 +314,7 @@ fn encode<'id>(
         let mut count = 0u32;
         push_u32(&mut out, count)?;
         for (name, value) in log.changes(g) {
-            push_len_prefixed_bytes(&mut out, name.as_bytes())?;
+            push_len_prefixed_bytes(&mut out, name.as_bytes(), alloc)?;
             out.try_push(u8::from(value.is_some()))?;
             if let Some(app_hash) = value {
                 out.try_extend_from_slice(app_hash.as_bytes())?;
@@ -334,8 +334,8 @@ fn encode<'id>(
         .map_err(|cause| ProfileError::WireInteger { field: "pin count", cause })?;
     push_u32(&mut out, pin_count)?;
     for pin in log.directory_pins() {
-        push_len_prefixed_bytes(&mut out, pin.dir().as_bytes())?;
-        push_len_prefixed_bytes(&mut out, pin.command_name().as_bytes())?;
+        push_len_prefixed_bytes(&mut out, pin.dir().as_bytes(), alloc)?;
+        push_len_prefixed_bytes(&mut out, pin.command_name().as_bytes(), alloc)?;
         out.try_extend_from_slice(pin.app_hash.as_bytes())?;
     }
 
@@ -543,6 +543,7 @@ fn decode<'id, A: Allocator>(
             payload_digest,
             CodeRecordIdentity { def_hash, mono_args, target_chip, context },
             payload,
+            alloc,
         )?;
     }
 
@@ -600,6 +601,7 @@ fn decode<'id, A: Allocator>(
             app_name,
             target_triple,
             LinearGuard::dismiss(refs),
+            alloc,
         )?;
     }
 
@@ -661,6 +663,7 @@ fn decode<'id, A: Allocator>(
             pinned,
             root_hash,
             changes.as_slice(),
+            alloc,
         )?;
     }
 
@@ -680,7 +683,7 @@ fn decode<'id, A: Allocator>(
         if !registry.contains_app(&app_hash) {
             return Err(ProfileError::AppNotFound { app_hash });
         }
-        log.push_verified_wire_dir_pin(brand.brand(), dir, cmd, app_hash)?;
+        log.push_verified_wire_dir_pin(brand.brand(), dir, cmd, app_hash, alloc)?;
     }
 
     if cur.remaining() != 0 {

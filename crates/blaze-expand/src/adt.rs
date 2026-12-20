@@ -176,7 +176,7 @@ impl NotAnAdt {
 /// Reads the derive's item, `stream`, in `alloc`.
 pub(crate) fn read<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, NotAnAdt> {
     {
-        read_in(stream)
+        read_in(stream, alloc)
     }
 }
 
@@ -255,18 +255,18 @@ fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, No
     }
     match &mut adt.kind {
         AdtKind::Struct => {
-            let fields = r.fields(root, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0)?;
+            let fields = r.fields(root, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0, alloc)?;
             adt.variants.0.push(Variant { name, kind: fields, fields: 0..adt.fields.0.len() });
         }
         AdtKind::Union => {
-            r.fields(root, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0)?;
+            r.fields(root, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0, alloc)?;
         }
         AdtKind::Enum { default_variant } => {
             let list = tree.child(root, SyntaxKind::VARIANT_LIST).ok_or(NotAnAdt::Malformed)?;
             for variant in tree.children(list).filter(|&c| tree.kind(c) == SyntaxKind::VARIANT) {
                 let name = tree.token(tree.child(variant, SyntaxKind::NAME).ok_or(NotAnAdt::NoName)?);
                 let start = adt.fields.0.len();
-                let fields = r.fields(variant, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0)?;
+                let fields = r.fields(variant, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0, alloc)?;
                 if default_variant.is_none() && r.is_default(variant) {
                     *default_variant = Some(adt.variants.0.len());
                 }
@@ -324,7 +324,7 @@ impl Reader<'_, '_> {
                 .ok_or(NotAnAdt::Malformed)?;
             let defaulted = t.child(field, SyntaxKind::CONST_ARG).is_some();
             fields.push(Field { name, index: fields.len() - first, ty: t.range(ty), defaulted });
-            self.assoc_types(ty, params, assoc);
+            self.assoc_types(ty, params, assoc, alloc);
         }
         Ok(kind)
     }

@@ -726,11 +726,11 @@ impl<A: Allocator + Clone> Memory<A> {
         let r = self.relocs.get_mut_at(host_index(p.alloc.0)).ok_or(BAD_RELOC)?;
         { let alloc = self.alloc.handle();
             match v {
-                Scalar::Int(_) => splice_relocs_shifted(r, lo, hi, &[], p.offset)?,
+                Scalar::Int(_) => splice_relocs_shifted(r, lo, hi, &[], p.offset, alloc)?,
                 Scalar::Ptr(q) if lo + 1 == hi => {
                     *r.get_mut(lo).ok_or(BAD_RELOC)? = (p.offset, q.alloc);
                 }
-                Scalar::Ptr(q) => splice_relocs_shifted(r, lo, hi, &[(0, q.alloc)], p.offset)?,
+                Scalar::Ptr(q) => splice_relocs_shifted(r, lo, hi, &[(0, q.alloc)], p.offset, alloc)?,
             }
         }
         let dst = self.heap.get_mut(heap_index(start + p.offset)?..heap_index(start + end)?).ok_or(BAD_HEAP)?;
@@ -751,7 +751,7 @@ impl<A: Allocator + Clone> Memory<A> {
         let (lo, hi) = self.prepare_relocs(p, end, 0)?;
         self.deinit_clobbered_reloc_fragments(p, end, lo, hi)?;
         let r = self.relocs.get_mut_at(host_index(p.alloc.0)).ok_or(BAD_RELOC)?;
-        { let alloc = self.alloc.handle(); splice_relocs_shifted(r, lo, hi, &[], p.offset)?; }
+        { let alloc = self.alloc.handle(); splice_relocs_shifted(r, lo, hi, &[], p.offset, alloc)?; }
         self.set_init(start + p.offset, start + end, false)?;
         Ok(())
     }
@@ -768,7 +768,7 @@ impl<A: Allocator + Clone> Memory<A> {
         let (lo, hi) = self.prepare_relocs(p, end, 0)?;
         self.deinit_clobbered_reloc_fragments(p, end, lo, hi)?;
         let r = self.relocs.get_mut_at(alloc_ix).ok_or(Refusal::Malformed { what: "allocation index" })?;
-        { let alloc = self.alloc.handle(); splice_relocs_shifted(r, lo, hi, &[], p.offset)?; }
+        { let alloc = self.alloc.handle(); splice_relocs_shifted(r, lo, hi, &[], p.offset, alloc)?; }
         let lo = heap_index(start + p.offset)?;
         let hi = heap_index(start + end)?;
         let dst = self.heap.get_mut(lo..hi).ok_or(Refusal::Malformed { what: "heap range" })?;
@@ -841,7 +841,7 @@ impl<A: Allocator + Clone> Memory<A> {
         self.deinit_clobbered_reloc_fragments(dst, dst.offset + size, lo, hi)?;
         let d = self.relocs.get_mut_at(host_index(dst.alloc.0)).ok_or(BAD_RELOC)?;
         { let alloc = self.alloc.handle();
-            splice_relocs_shifted(d, lo, hi, &self.scratch, dst.offset)?;
+            splice_relocs_shifted(d, lo, hi, &self.scratch, dst.offset, alloc)?;
         }
         Ok(())
     }

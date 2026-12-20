@@ -374,7 +374,7 @@ impl<'a> CrateEnv<'a> {
                 put(&mut given.0, name, value);
             }
         }
-        let vars = collect_vars(&mut given.0);
+        let vars = collect_vars(&mut given.0, alloc);
         let has = |name: &str| vars.binary_search_by(|v| v.0.as_str().cmp(name)).is_ok();
         let mut unknown: GuardedVec<'a, &'static str> = GuardedVec::new_in(alloc);
         for &name in CARGO_ALWAYS {

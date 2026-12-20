@@ -2837,7 +2837,7 @@ pub(crate) fn lint_in_scratch_with_wave1<'a>(
 ) -> Result<engine::PassDone, LintError> {
     let alloc = scratch.alloc;
     let mut done = {
-        engine::run_with_wave1(rules, unit, scratch, out, wave1)?
+        engine::run_with_wave1(rules, unit, scratch, out, wave1, alloc)?
     };
     finish_scratch(rules, unit, variants, base, out, &mut done)?;
     Ok(done)
@@ -2953,7 +2953,7 @@ pub fn lint_file_imports<'a>(
 ) -> Result<Run, LintError> {
     let mut scratch = Scratch::new_in(alloc);
     let done = {
-        engine::run_file_imports(full_text, scope, &mut scratch, out)?
+        engine::run_file_imports(full_text, scope, &mut scratch, out, alloc)?
     };
     Ok(done.findings)
 }
@@ -2973,7 +2973,7 @@ pub fn unused_imports_for_range<'a>(
     let mut scratch = Scratch::new_in(alloc);
     let mut temp = Findings::new_in(alloc);
     let done = {
-        engine::run_file_imports(full_text, scope, &mut scratch, &mut temp)?
+        engine::run_file_imports(full_text, scope, &mut scratch, &mut temp, alloc)?
     };
     linted.cost.add_all(&done.cost);
     let map_span = |s: Span| -> Option<Span> {
@@ -3013,7 +3013,7 @@ pub fn unused_imports_for_range<'a>(
                     // file-level `--fix` reconstructs the full-file edit directly.
                     let clamped = Span::new(edit.range.start.max(base), edit.range.end.min(end));
                     match map_span(clamped) {
-                        Some(mapped) => out.push_edit(mapped, temp.text_of(edit))?,
+                        Some(mapped) => out.push_edit(mapped, temp.text_of(edit), alloc)?,
                         None => {
                             ok = false;
                             break;

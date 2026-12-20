@@ -723,7 +723,7 @@ fn expand<'t>(
 /// unit's `cfg` (the target's atoms and `feature = ".."` per feature on). A work list of
 /// files, each scanned once per child-directory context; no recursion.
 pub fn crate_facts<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>, alloc: Alloc<'a>) -> Result<RootFacts, CrateRefused<'t, 'a>> {
-    { scan_crate(root, read, cfg) }
+    { scan_crate(root, read, cfg, alloc) }
 }
 
 fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>, alloc: Alloc<'a>) -> Result<RootFacts, CrateRefused<'t, 'a>>
@@ -794,7 +794,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
             push_segment(&mut dir, name.strip_suffix(b".rs".as_slice()).unwrap_or(name))
                 .map_err(|err| refused(current, scan_alloc(err, 1)))?;
         }
-        scan_file(text, start, cfg, entry.live, parent, &mut dir, &read, &mut facts, &mut found).map_err(|why| refused(current, why))?;
+        scan_file(text, start, cfg, entry.live, parent, &mut dir, &read, &mut facts, &mut found, alloc).map_err(|why| refused(current, why))?;
         found.reverse();
         while let Some(file) = found.pop() {
             let file = LinearGuard::new(file, move |f: Found<'t>| f.path.drop_with(alloc));
@@ -1262,7 +1262,7 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
     #[derive(Clone, Copy)]
     enum State { New, Visiting, Done }
     {
-        let mut states = LinearGuard::new(Vec::try_from_elem(State::New, deps.len())?, move |v: Vec<State>| v.drop_with(alloc));
+        let mut states = LinearGuard::new(Vec::try_from_elem(State::New, deps.len(), alloc)?, move |v: Vec<State>| v.drop_with(alloc));
         let mut stack = LinearGuard::new(Vec::new(), move |v: Vec<(usize, usize)>| v.drop_with(alloc));
         for root in 0..deps.len() {
             let Some(state) = states.get_mut(root) else { return Ok(Some(root)) };

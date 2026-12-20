@@ -149,12 +149,12 @@ mod tests {
             let handle = erased.handle();
             { let alloc = handle;
                 let mut bits = LinearGuard::new(
-                    BitCol::try_from_elem(true, 130)?,
+                    BitCol::try_from_elem(true, 130, alloc)?,
                     |c| c.drop_with(handle),
                 );
                 bits.try_push(false)?;
                 bits.try_push(true)?;
-                let copy = bits.try_clone_in()?;
+                let copy = bits.try_clone_in(alloc)?;
                 copy.free();
                 let mut tags = LinearGuard::new(
                     SmallTagCol::<4>::try_with_capacity(33)?,
@@ -163,7 +163,7 @@ mod tests {
                 for i in 0..40u8 {
                     tags.try_push(i % 16)?;
                 }
-                let copy = tags.try_clone_in()?;
+                let copy = tags.try_clone_in(alloc)?;
                 copy.free();
             }
             Ok::<_, AllocFailure>(())

@@ -205,7 +205,7 @@ fn project<'a>(
     b.lir.head = view.lir.head;
     {
         for &id in view.tys.list_words() {
-            b.tys.push_list(&[AirTy(id)]);
+            b.tys.push_list(&[AirTy(id)], alloc);
         }
         for (index, _) in (0u32..).zip(view.tys.words()) {
             let ty = view.tys.get(AirTy(index)).ok_or_else(invalid)?;

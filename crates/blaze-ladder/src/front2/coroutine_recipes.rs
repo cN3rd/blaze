@@ -37,7 +37,7 @@ pub fn recipes_of<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
     alloc: Alloc<'_>,
 ) -> Result<(), tc::CheckError> {
     let source = body.typeck.view(tc::PTys::EMPTY);
-    let projected = { tc::project_exec(&source, done) };
+    let projected = { tc::project_exec(&source, done, alloc) };
     let Some(exec) = projected? else {
         return Ok(());
     };

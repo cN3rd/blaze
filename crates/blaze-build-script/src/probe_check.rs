@@ -464,7 +464,7 @@ pub fn probe<'a, 's>(line: Line<'a, 's>, args: &[&'s str], source: &'s [u8], chi
         return Ok(Probe::Rejected { stderr });
     }
     let crate_name = if source.windows(b"crate_name".len()).any(|w| w == b"crate_name") { CrateName::Keyed(name) } else { CrateName::Plain(name) };
-    let Some(names) = ({ needed_env_names(source) }) else {
+    let Some(names) = ({ needed_env_names(source, alloc) }) else {
         return Err(Refused { at: line.input_at, why: Why::Names });
     };
     let env = { GuardedVec::from_iter(names.iter().map(|&name| (name, child.var(name)))) };

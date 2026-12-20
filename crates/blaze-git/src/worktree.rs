@@ -240,7 +240,7 @@ pub fn is_ancestor<'a>(
         return Ok(true);
     }
     {
-        let bases = find_merge_bases_in(store, graph, ancestor, descendant, limits)?;
+        let bases = find_merge_bases_in(store, graph, ancestor, descendant, limits, alloc)?;
         Ok(bases.len() == 1 && bases.first() == Some(&ancestor))
     }
 }
@@ -283,7 +283,7 @@ pub fn commit_tree_oid<'a>(
     commit_oid: Oid,
     alloc: Alloc<'a>,
 ) -> Result<Oid, GitError> {
-    { commit_tree(store, None, commit_oid) }
+    { commit_tree(store, None, commit_oid, alloc) }
 }
 
 /// Evaluate whether `record` should be fast-forwarded, 3-way auto-merged from `track_branch`,
@@ -452,6 +452,7 @@ where
             &mut read_disk,
             opts,
             &mut plan,
+            alloc,
         )
     })?;
     Ok(plan.output)
@@ -485,11 +486,11 @@ where
     }
 
     let base_raw = match base_tree {
-        Some(oid) => read_tree(store, oid)?,
+        Some(oid) => read_tree(store, oid, alloc)?,
         None => Scratch::new(),
     };
     let target_raw = match target_tree {
-        Some(oid) => read_tree(store, oid)?,
+        Some(oid) => read_tree(store, oid, alloc)?,
         None => Scratch::new(),
     };
 
@@ -513,21 +514,21 @@ where
         match (next_b, next_t) {
             (None, None) => break,
             (Some(b), None) => {
-                handle_base_only(store, b, prefix, depth, read_disk, opts, plan)?;
+                handle_base_only(store, b, prefix, depth, read_disk, opts, plan, alloc)?;
                 next_b = bi.as_mut().map(TreeIter::next_entry).transpose()?.flatten();
             }
             (None, Some(t)) => {
-                handle_target_only(store, t, prefix, depth, read_disk, opts, plan)?;
+                handle_target_only(store, t, prefix, depth, read_disk, opts, plan, alloc)?;
                 next_t = ti.as_mut().map(TreeIter::next_entry).transpose()?.flatten();
             }
             (Some(b), Some(t)) => {
                 match git_tree_name_cmp(b.name, b.is_dir(), t.name, t.is_dir()) {
                     Ordering::Less => {
-                        handle_base_only(store, b, prefix, depth, read_disk, opts, plan)?;
+                        handle_base_only(store, b, prefix, depth, read_disk, opts, plan, alloc)?;
                         next_b = bi.as_mut().map(TreeIter::next_entry).transpose()?.flatten();
                     }
                     Ordering::Greater => {
-                        handle_target_only(store, t, prefix, depth, read_disk, opts, plan)?;
+                        handle_target_only(store, t, prefix, depth, read_disk, opts, plan, alloc)?;
                         next_t = ti.as_mut().map(TreeIter::next_entry).transpose()?.flatten();
                     }
                     Ordering::Equal => {
@@ -546,14 +547,16 @@ where
                                 read_disk,
                                 opts,
                                 plan,
+                                alloc,
                             )?;
                         } else if b.is_dir() != t.is_dir() {
-                            handle_base_only(store, b, prefix, depth, read_disk, opts, plan)?;
-                            handle_target_only(store, t, prefix, depth, read_disk, opts, plan)?;
+                            handle_base_only(store, b, prefix, depth, read_disk, opts, plan, alloc)?;
+                            handle_target_only(store, t, prefix, depth, read_disk, opts, plan, alloc)?;
                         } else {
                             let path = join_rel(prefix, b)?;
                             reconcile_modified_file(
                                 store, path, b, t, read_disk, opts, plan,
+                                alloc,
                             )?;
                         }
                         next_b = bi.as_mut().map(TreeIter::next_entry).transpose()?.flatten();
@@ -591,6 +594,7 @@ where
             read_disk,
             opts,
             plan,
+            alloc,
         );
     }
     let Some(disk) = read_disk(path.as_str()) else {
@@ -633,9 +637,10 @@ where
             read_disk,
             opts,
             plan,
+            alloc,
         );
     }
-    let t_bytes = read_target(store, &path, t)?;
+    let t_bytes = read_target(store, &path, t, alloc)?;
     plan.charge(t_bytes.len())?;
     if let Some(disk) = read_disk(path.as_str()) {
         if normalize_mode(disk.mode) == normalize_mode(t.mode) && disk.bytes.as_slice() == t_bytes.as_slice() {
@@ -665,7 +670,7 @@ fn reconcile_modified_file<'a, F>(
 where
     F: FnMut(&str) -> Option<DiskFile<'a>>,
 {
-    let t_bytes = read_target(store, &path, t)?;
+    let t_bytes = read_target(store, &path, t, alloc)?;
     plan.charge(t_bytes.len())?;
 
     let Some(disk) = read_disk(path.as_str()) else {
@@ -699,7 +704,7 @@ where
     }
 
     // Both local disk and upstream modified this file! Run 3-way line-level merge!
-    let b_bytes = read_blob(store, b.oid)?;
+    let b_bytes = read_blob(store, b.oid, alloc)?;
     match merge_blobs(&b_bytes, &disk.bytes, &t_bytes, opts, alloc) {
         BlobMerge::Clean(merged) => {
             plan.charge(merged.len())?;
@@ -736,7 +741,7 @@ fn read_target<'a>(
     entry: TreeEntry<'_>,
     alloc: Alloc<'a>,
 ) -> Result<Scratch<'a, u8>, GitError> {
-    let bytes = read_blob(store, entry.oid)?;
+    let bytes = read_blob(store, entry.oid, alloc)?;
     if entry.mode == 0o120000 && !crate::valid_symlink_target(&bytes, path.matches('/').count()) {
         return Err(GitError { file: GitFile::Worktree, at: 0, kind: ErrorKind::Malformed });
     }

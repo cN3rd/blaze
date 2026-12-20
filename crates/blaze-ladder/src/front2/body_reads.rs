@@ -523,7 +523,7 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
         used_provisional = true;
         let used = r.store.provisional_used.borrow();
         let cycle = { let alloc = scratch;
-            provisional_pending_assoc_cycle(r.store, body, &done, &used)
+            provisional_pending_assoc_cycle(r.store, body, &done, &used, alloc)
         };
         drop(used);
         r.store.provisional_used.borrow_mut().clear();

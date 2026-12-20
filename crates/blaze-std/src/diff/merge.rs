@@ -262,15 +262,15 @@ pub fn merge3<'a, A: Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let base_lines = LinearGuard::new(
-        { let alloc = grant; split_lines(base) }.map_err(DiffError::Alloc)?,
+        { let alloc = grant; split_lines(base, alloc) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
     let ours_lines = LinearGuard::new(
-        { let alloc = grant; split_lines(ours) }.map_err(DiffError::Alloc)?,
+        { let alloc = grant; split_lines(ours, alloc) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
     let theirs_lines = LinearGuard::new(
-        { let alloc = grant; split_lines(theirs) }.map_err(DiffError::Alloc)?,
+        { let alloc = grant; split_lines(theirs, alloc) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
 
@@ -279,11 +279,11 @@ pub fn merge3<'a, A: Allocator + Copy>(
     let theirs_ops = ops(base_lines.as_slice(), theirs_lines.as_slice(), diff_opts)?;
 
     let ours_spans = LinearGuard::new(
-        { let alloc = grant; extract_spans(ours_ops.as_slice()) }?,
+        { let alloc = grant; extract_spans(ours_ops.as_slice(), alloc) }?,
         move |v| v.drop_with(grant),
     );
     let theirs_spans = LinearGuard::new(
-        { let alloc = grant; extract_spans(theirs_ops.as_slice()) }?,
+        { let alloc = grant; extract_spans(theirs_ops.as_slice(), alloc) }?,
         move |v| v.drop_with(grant),
     );
 

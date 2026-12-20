@@ -291,7 +291,7 @@ impl<'a> DropWith<Alloc<'a>> for Buffers {
 /// search graph answers.
 fn step_auto<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let mut buffers = core::mem::replace(&mut cx.scratch.structural, guard(Buffers::new(), cx.alloc));
-    let res = { let alloc = buffers.1; step_auto_in(cx, cand, &mut buffers.0) };
+    let res = { let alloc = buffers.1; step_auto_in(cx, cand, &mut buffers.0, alloc) };
     cx.scratch.structural = buffers;
     res
 }
@@ -385,7 +385,7 @@ fn step_auto_in<T: Tys, F: Facts>(
             } else {
                 // Every field, in the ADT's order (`adt_fields`).
                 let lo = tys.len();
-                adt_fields(cx, d, args, tys)?;
+                adt_fields(cx, d, args, tys, alloc)?;
                 let added = tys.len().checked_sub(lo).ok_or_else(malformed)?;
                 for j in 0..crate::error::row(added)? {
                     reach.push(Reach::Field(j));
@@ -470,7 +470,7 @@ fn step_wf<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<S
         return Ok(Step::Done(Certainty::Ambiguous));
     }
     let mut buffers = core::mem::replace(&mut cx.scratch.structural, guard(Buffers::new(), cx.alloc));
-    let res = { let alloc = buffers.1; step_wf_in(cx, t, k, &mut buffers.0) };
+    let res = { let alloc = buffers.1; step_wf_in(cx, t, k, &mut buffers.0, alloc) };
     cx.scratch.structural = buffers;
     res
 }

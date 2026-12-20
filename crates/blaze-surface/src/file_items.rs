@@ -978,7 +978,7 @@ impl FileItems<'_> {
     /// the text, or a message is not one.
     pub fn write<'a>(&self, alloc: Alloc<'a>) -> Result<RecordBytes<'a>, BuildError> {
         {
-            self.write_record()
+            self.write_record(alloc)
         }
     }
 

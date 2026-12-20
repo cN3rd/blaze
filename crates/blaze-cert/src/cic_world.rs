@@ -111,7 +111,7 @@ pub fn prove_world_machine<'a>(
 
     // 1. Vacuity + falsifier-first gate across all three obligations.
     for (label, obl) in obligations {
-        if opts.check_vacuity && !({ check_vacuity(obl, opts.falsify_samples, opts.seed) }) {
+        if opts.check_vacuity && !({ check_vacuity(obl, opts.falsify_samples, opts.seed, alloc) }) {
             return ProveVerdict::Vacuous {
                 reason: format_scratch(
                     alloc,
@@ -123,7 +123,7 @@ pub fn prove_world_machine<'a>(
                 ),
             };
         }
-        let counterexample = { falsify_fn(obl, opts.falsify_samples, opts.seed) };
+        let counterexample = { falsify_fn(obl, opts.falsify_samples, opts.seed, alloc) };
         if let Some(ce) = counterexample {
             return ProveVerdict::Refuted(ce);
         }
@@ -140,7 +140,7 @@ pub fn prove_world_machine<'a>(
         }
     };
 
-    let base_ident = { sanitize_ident(spec.name.as_str()) };
+    let base_ident = { sanitize_ident(spec.name.as_str(), alloc) };
 
     // 3. Lower, prove, register, and axiom-audit all three obligations in the shared `KernelEnv`.
     let mut proved_names: [NameId; 3] = [NameId(0); 3];

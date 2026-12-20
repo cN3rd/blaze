@@ -34,7 +34,7 @@ fn place_leaf(area: &mut Code, offset: usize) -> (crate::guarded::Guarded<'stati
         let mut eh = crate::guarded::guard(cap::Vec::with_capacity(256), alloc);
         let eh_at = crate::wide(eh.as_slice().as_ptr().expose_provenance());
         let at = blaze_code::eh::Placed { entry_at: eh_at, code_at: code_lo, personality: None };
-        let made = super::eh_bytes(&record, at, &mut eh.get_mut().0).expect("leaf entry");
+        let made = super::eh_bytes(&record, at, &mut eh.get_mut().0, alloc).expect("leaf entry");
         assert_eq!(crate::wide(eh.as_slice().as_ptr().expose_provenance()), eh_at);
         (eh, Span { code_lo, code_hi: code_lo + crate::wide(bytes.len()), eh_at, eh_len: made.eh_len, id: 0 })
     }
@@ -319,7 +319,7 @@ mod placed {
             let routine: unsafe extern "C" fn(c_int, c_int, u64, *mut c_void, *mut c_void) -> c_int = personality;
             // SAFETY: the typed binding coerces the routine to a thin C function pointer.
             let at = Placed { entry_at: eh_at, code_at: base, personality: Some(unsafe { crate::fn_address(routine) }) };
-            let made = eh_bytes(&record, at, &mut eh.get_mut().0).expect("the entry");
+            let made = eh_bytes(&record, at, &mut eh.get_mut().0, alloc).expect("the entry");
             (eh, eh_at, made)
         };
         assert_eq!(crate::wide(eh.as_slice().as_ptr().expose_provenance()), eh_at, "the entry's bytes stayed where they were made for");

@@ -943,7 +943,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         }
         let params = u32::from_usize(typed.body.params.len()).ok_or(malformed("too many parameters"))?;
         let alloc = self.alloc;
-        let addressed = { cap::Vec::try_from_elem(false, typed.body.pats.len()) }?;
+        let addressed = { cap::Vec::try_from_elem(false, typed.body.pats.len(), alloc) }?;
         let mut addressed = LinearGuard::new(addressed, move |v| v.drop_with(alloc));
         // Grounding can move the table. Keep one snapshot across all restarts.
         let args = type_list(self.ground.view(), args).ok_or(malformed("arguments past the ground table"))?;
@@ -989,9 +989,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 #[cfg(test)]
                 compiles: 1,
             };
-            let homes = { cap::Vec::try_from_elem(Home::None, typed.body.pats.len()) }?;
+            let homes = { cap::Vec::try_from_elem(Home::None, typed.body.pats.len(), alloc) }?;
             let mut homes = LinearGuard::new(homes, move |v| v.drop_with(alloc));
-            let promotion = { cap::Vec::try_from_elem(false, typed.body.exprs.len()) }?;
+            let promotion = { cap::Vec::try_from_elem(false, typed.body.exprs.len(), alloc) }?;
             let mut promotion = LinearGuard::new(promotion, move |v| v.drop_with(alloc));
             let mut tys = scratch_vec::<u32>(alloc);
             let mut or_canon = scratch_vec::<PatId>(alloc);
@@ -2247,7 +2247,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             // The pool reserves u32::MAX, so every slot must be filled exactly once.
             let vacant = ConstValId::from_raw(u32::MAX);
             let alloc = self.alloc;
-            let ids = { cap::Vec::try_from_elem(vacant, parts.len()) }?;
+            let ids = { cap::Vec::try_from_elem(vacant, parts.len(), alloc) }?;
             let mut ids = LinearGuard::new(ids, move |v| v.drop_with(alloc));
             // Scatter from the original registers, so named fields can occur in
             // any order without reordering stores. Only scalar fields read the list.

@@ -899,7 +899,7 @@ fn stream_exec_driver_ten_binary_monorepo_fetches_zero_sibling_bytes_and_reuses_
         }
 
         // Round-trip `monorepo-index.bzmi` through BZMI01 encode/decode (Rule 74!).
-        let bzmi = { let alloc = erased.handle(); must_ok(encode_monorepo_index(&index), "bzmi") };
+        let bzmi = { let alloc = erased.handle(); must_ok(encode_monorepo_index(&index, alloc), "bzmi") };
         let decoded_index = LinearGuard::new(
             must_ok(decode_monorepo_index(bzmi.0.as_slice(), alloc), "decode bzmi"),
             |m| m.free(alloc),
@@ -1117,6 +1117,7 @@ fn stream_exec_driver_p2p_prefers_fast_lan_peer_and_bans_tampered_peer_cleanly()
                 collect_configured_peers(
                     &["http://10.0.0.1:41729"],
                     Some("http://10.0.0.2:41729"),
+                    alloc,
                 ),
                 "collect peers",
             )
@@ -1240,7 +1241,7 @@ fn stream_exec_driver_bzbt01_single_flight_incremental_launch_and_tamper_refusal
         let erased = blaze_own::Erased::new(&counting);
         let att_json = br#"{"predicateType":"https://slsa.dev/provenance/v1"}"#;
         let boot_wire = LinearGuard::new(
-            must_ok({ let alloc = erased.handle(); encode_boot_stream(&bundle, att_json) }, "encode bzbt01"),
+            must_ok({ let alloc = erased.handle(); encode_boot_stream(&bundle, att_json, alloc) }, "encode bzbt01"),
             |v| v.drop_with(erased.handle()),
         );
 
@@ -1365,7 +1366,7 @@ fn stream_exec_driver_happy_eyeballs_cancels_loser_and_recovers_from_dead_lan_pe
         // Configure 1 LAN peer that dies with connection reset right after launch!
         let erased = blaze_own::Erased::new(&counting);
         let peers = { let alloc = erased.handle();
-            must_ok(collect_configured_peers(&["http://10.0.0.44:41729"], None), "peers")
+            must_ok(collect_configured_peers(&["http://10.0.0.44:41729"], None, alloc), "peers")
         };
         let mut transport = InMemoryStreamTransport::new(bundle.payload_bytes());
         let mut store = InMemoryChunkStore::new();

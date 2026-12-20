@@ -557,7 +557,7 @@ impl<'o, 'a> Pen<'o, 'a> {
             return;
         }
         { let alloc = self.out.scratch();
-            self.wrap_prose(text, plain, code, padding);
+            self.wrap_prose(text, plain, code, padding, alloc);
         }
     }
 
@@ -567,7 +567,7 @@ impl<'o, 'a> Pen<'o, 'a> {
         let width = usize::from(self.caps.width.max(1));
         let indent = index_of(self.cols.saturating_add(padding));
         let room = width.saturating_sub(indent);
-        let rest = word_room(rendered.as_str(), room, width);
+        let rest = word_room(rendered.as_str(), room, width, alloc);
         let mut first = true;
         let first_room = if self.cols == 0 { rest } else { room };
         styled_rows(rendered.as_str(), first_room, rest, |line, cols| {
@@ -757,7 +757,7 @@ pub(crate) fn styled_rows(
     emit: impl FnMut(&str, usize),
     alloc: Alloc<'_>,
 ) {
-    layout_rows(text, first, rest, Wrap::Words, emit);
+    layout_rows(text, first, rest, Wrap::Words, emit, alloc);
 }
 
 /// Every space in an edit is data, including at the edges of a row.
@@ -767,7 +767,7 @@ pub(crate) fn wrap_preserving_spaces(
     emit: impl FnMut(&str, usize),
     alloc: Alloc<'_>,
 ) {
-    layout_rows(text, room, room, Wrap::Verbatim, emit);
+    layout_rows(text, room, room, Wrap::Verbatim, emit, alloc);
 }
 
 fn layout_rows(

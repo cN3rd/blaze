@@ -653,7 +653,7 @@ impl<S: StateSchema, A: Allocator + Copy> StateRoot<S, A> {
     /// text (40-60% fewer tokens than JSON).
     pub fn query_tab(&self, q: StateQuery<'_>, alloc: Alloc<'_>) -> Result<cap::String, StateError> {
         let value = self.query(q)?;
-        render_value_tab(&value, blaze_tab::WriteOptions::COMPACT)
+        render_value_tab(&value, blaze_tab::WriteOptions::COMPACT, alloc)
     }
 
     /// Capture a deterministic canonical CBOR [`StateSnapshot`] (`(schema_hash, generation,
@@ -895,7 +895,7 @@ pub fn diff_state_values<A: Allocator + Copy>(
                 kind,
                 before: old.map(|value| value.copy_in(data_alloc)),
                 after: new.map(|value| value.copy_in(data_alloc)),
-                path: { let alloc = storage; diff_pointer(stack.as_slice(), frame.step, suffix) }?,
+                path: { let alloc = storage; diff_pointer(stack.as_slice(), frame.step, suffix, alloc) }?,
             };
             ({ let alloc = storage; out.try_push(entry) }).map_err(|refused| {
                 refused.value.drop_with(storage);
@@ -1005,5 +1005,5 @@ pub fn diff_state_values_tab<A: Allocator + Copy>(
         rows.try_push(Value::Map(row)).map_err(|r| StateError::Alloc(r.why))?;
     }
     let val = Value::List(rows);
-    render_value_tab(&val, blaze_tab::WriteOptions::COMPACT)
+    render_value_tab(&val, blaze_tab::WriteOptions::COMPACT, alloc)
 }

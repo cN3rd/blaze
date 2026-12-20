@@ -113,7 +113,7 @@ impl ChunkPlan<'_> {
 /// Splits UTF-8 source text using [`SplitConfig::DEFAULT`] (64 KiB threshold, 64 KiB chunks).
 pub fn split_source_chunks<'a>(text: &str, alloc: Alloc<'a>) -> Result<ChunkPlan<'a>, ChunkSplitError>
 {
-    split_source_chunks_with(text, SplitConfig::DEFAULT)
+    split_source_chunks_with(text, SplitConfig::DEFAULT, alloc)
 }
 
 /// Splits raw source bytes using [`SplitConfig::DEFAULT`] (64 KiB threshold, 64 KiB chunks).
@@ -122,25 +122,25 @@ pub fn split_source_chunks<'a>(text: &str, alloc: Alloc<'a>) -> Result<ChunkPlan
 /// validation; mega-files validate UTF-8 once via SIMD `blaze_lex::validate` before scanning.
 pub fn split_bytes_chunks<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<ChunkPlan<'a>, ChunkSplitError>
 {
-    split_bytes_chunks_with(bytes, SplitConfig::DEFAULT)
+    split_bytes_chunks_with(bytes, SplitConfig::DEFAULT, alloc)
 }
 
 /// Default thresholds with the source edition's literal rules.
 pub fn split_source_chunks_for_edition<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Result<ChunkPlan<'a>, ChunkSplitError>
 {
-    split_source_chunks_with_options(text, SplitConfig::DEFAULT, crate::skip_options(edition))
+    split_source_chunks_with_options(text, SplitConfig::DEFAULT, crate::skip_options(edition), alloc)
 }
 
 /// Raw bytes with default thresholds and the source edition's literal rules.
 pub fn split_bytes_chunks_for_edition<'a>(bytes: &[u8], edition: Edition, alloc: Alloc<'a>) -> Result<ChunkPlan<'a>, ChunkSplitError>
 {
-    split_bytes_chunks_with_options(bytes, SplitConfig::DEFAULT, crate::skip_options(edition))
+    split_bytes_chunks_with_options(bytes, SplitConfig::DEFAULT, crate::skip_options(edition), alloc)
 }
 
 /// Splits raw source bytes with explicit [`SplitConfig`] thresholds.
 pub fn split_bytes_chunks_with<'a>(bytes: &[u8], cfg: SplitConfig, alloc: Alloc<'a>) -> Result<ChunkPlan<'a>, ChunkSplitError>
 {
-    split_bytes_chunks_with_options(bytes, cfg, SkipOptions::CURRENT)
+    split_bytes_chunks_with_options(bytes, cfg, SkipOptions::CURRENT, alloc)
 }
 
 /// Splits raw bytes with explicit thresholds and literal rules.
@@ -153,17 +153,17 @@ pub fn split_bytes_chunks_with_options<'a>(
     }
     let end = to_u32_offset(bytes.len())?;
     if bytes.len() < cfg.threshold_bytes {
-        return fast_whole_file(end);
+        return fast_whole_file(end, alloc);
     }
     let validated = validate(Cpu::BASELINE, bytes)
         .map_err(|invalid| ChunkSplitError::InvalidUtf8 { valid_up_to: invalid.valid_up_to })?;
-    scan_mega_file(validated.as_str(), end, cfg.target_chunk_bytes, options)
+    scan_mega_file(validated.as_str(), end, cfg.target_chunk_bytes, options, alloc)
 }
 
 /// Splits UTF-8 source text with explicit [`SplitConfig`] thresholds.
 pub fn split_source_chunks_with<'a>(text: &str, cfg: SplitConfig, alloc: Alloc<'a>) -> Result<ChunkPlan<'a>, ChunkSplitError>
 {
-    split_source_chunks_with_options(text, cfg, SkipOptions::CURRENT)
+    split_source_chunks_with_options(text, cfg, SkipOptions::CURRENT, alloc)
 }
 
 /// Splits UTF-8 text with explicit thresholds and literal rules.
@@ -176,9 +176,9 @@ pub fn split_source_chunks_with_options<'a>(
     }
     let end = to_u32_offset(text.len())?;
     if text.len() < cfg.threshold_bytes {
-        return fast_whole_file(end);
+        return fast_whole_file(end, alloc);
     }
-    scan_mega_file(text, end, cfg.target_chunk_bytes, options)
+    scan_mega_file(text, end, cfg.target_chunk_bytes, options, alloc)
 }
 
 fn to_u32_offset(at: usize) -> Result<u32, ChunkSplitError> {
@@ -266,8 +266,8 @@ mod tests {
         ] {
             let options = crate::skip_options(edition);
             { let alloc = heap().alloc();
-                let Ok(plan) = split_source_chunks_with_options(text, cfg, options) else { panic!("{text}") };
-                let Ok(raw) = split_bytes_chunks_with_options(text.as_bytes(), cfg, options) else { panic!("{text}") };
+                let Ok(plan) = split_source_chunks_with_options(text, cfg, options, alloc) else { panic!("{text}") };
+                let Ok(raw) = split_bytes_chunks_with_options(text.as_bytes(), cfg, options, alloc) else { panic!("{text}") };
                 assert_eq!(plan.chunks(), raw.chunks(), "{text}");
                 assert_eq!(plan.len(), count, "{text}");
                 if count == 2 {
@@ -281,7 +281,7 @@ mod tests {
     fn mega_file_keeps_inner_attributes_with_the_first_macro_only() {
         let text = "//! docs\n/*! more */\n#![cfg(all(x, y))]\nm!{}\nn!{}\nfn next() {}";
         let cfg = SplitConfig { threshold_bytes: 0, target_chunk_bytes: 1 };
-        let plan = { let alloc = heap().alloc(); split_source_chunks_with(text, cfg) };
+        let plan = { let alloc = heap().alloc(); split_source_chunks_with(text, cfg, alloc) };
         let Ok(plan) = plan else { panic!("valid macro items") };
         assert_eq!(plan.len(), 3);
         let chunks = plan.chunks();
@@ -295,7 +295,7 @@ mod tests {
         let alloc = heap().alloc();
 
         // Empty file -> 1 empty chunk, fast path, 0 bytes scanned.
-        let empty = { split_source_chunks("") };
+        let empty = { split_source_chunks("", alloc) };
         let empty_plan = empty.map_err(|_| "empty file split failed")?;
         assert!(empty_plan.is_fast_path());
         assert_eq!(empty_plan.bytes_scanned, 0);
@@ -312,7 +312,7 @@ mod tests {
         assert!(small.len() < MEGA_FILE_THRESHOLD_BYTES);
 
         let small_len_u32 = u32::try_from(small.len()).map_err(|_| "fixture exceeds u32")?;
-        let plan = { split_bytes_chunks(small.as_bytes()) };
+        let plan = { split_bytes_chunks(small.as_bytes(), alloc) };
         let plan = plan.map_err(|_| "small file split failed")?;
         assert!(plan.is_fast_path());
         assert_eq!(plan.bytes_scanned, 0);
@@ -380,11 +380,11 @@ mod tests {
     fn mega_file_192kib_splits_and_matches_whole_file_outline_exact() -> Result<(), std::string::String> {
         let alloc = heap().alloc();
         let mega = {
-            build_synthetic_mega_file(192 * 1024).map_err(|err| std::format!("fixture: {err}"))?
+            build_synthetic_mega_file(192 * 1024, alloc).map_err(|err| std::format!("fixture: {err}"))?
         };
         assert!(mega.len() >= 192 * 1024);
 
-        let plan = { split_source_chunks(&mega) };
+        let plan = { split_source_chunks(&mega, alloc) };
         let plan = plan.map_err(|_| "192 KiB mega-file split failed")?;
         assert!(!plan.is_fast_path());
         assert_eq!(plan.bytes_scanned, mega.len());
@@ -427,7 +427,7 @@ mod tests {
         }
 
         let merged = {
-            Assembled::new(chunk_outlines.iter().map(|(base, out)| (*base, out))).to_outline()
+            Assembled::new(chunk_outlines.iter().map(|(base, out)| (*base, out))).to_outline(alloc)
         };
 
         // Exact item sequence, item-relative spans, attributes, surface digest, and record bytes!
@@ -471,7 +471,7 @@ mod tests {
             src.push_str("    acc\n}\n");
             src
         };
-        let plan = { split_source_chunks(&src) };
+        let plan = { split_source_chunks(&src, alloc) };
         let plan = plan.map_err(|_| "single giant item split failed")?;
         assert!(!plan.is_fast_path());
         assert_eq!(plan.len(), 1, "single top-level item must never be split mid-item");
@@ -485,7 +485,7 @@ mod tests {
         let alloc = heap().alloc();
 
         let bad_cfg = SplitConfig { threshold_bytes: 16, target_chunk_bytes: 0 };
-        let res = { split_source_chunks_with("fn a() {}", bad_cfg) };
+        let res = { split_source_chunks_with("fn a() {}", bad_cfg, alloc) };
         match res {
             Ok(_) => {
                 panic!("zero target_chunk_bytes must be rejected");
@@ -501,7 +501,7 @@ mod tests {
             bad_bytes.push(0xFE);
             bad_bytes
         };
-        let utf8_res = { split_bytes_chunks(&bad_bytes) };
+        let utf8_res = { split_bytes_chunks(&bad_bytes, alloc) };
         match utf8_res {
             Ok(_) => {
                 panic!("invalid UTF-8 on mega-file must be rejected");

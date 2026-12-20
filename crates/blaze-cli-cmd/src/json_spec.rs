@@ -141,7 +141,7 @@ pub fn emit_json_spec_fix_box(
             code_lines: &[],
         },
     ];
-    { fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps); }
+    { fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps, alloc); }
     if !rendered.is_empty() {
         err.write_all(cx, rendered.as_bytes()).map_err(JsonSpecError::Out)?;
     }

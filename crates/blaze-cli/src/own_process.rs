@@ -302,7 +302,7 @@ fn fleet_binding(ptr: CasKey, bytes: &[u8], isa: Isa, alloc: Alloc<'_>) -> Resul
         decode_opt_inlined_deps_in(bytes, alloc).ok_or("fleet inline dependencies failed verification")?;
         OPT_DEPS_REC_DOMAIN
     } else {
-        let view = read_record(bytes).map_err(|_| "fleet Tier-1 record failed verification")?;
+        let view = read_record(bytes, alloc).map_err(|_| "fleet Tier-1 record failed verification")?;
         if !cache::opt_target_matches(isa, view.is_x86_64()) {
             return Err("fleet Tier-1 record failed verification");
         }
@@ -6097,7 +6097,7 @@ where
         result
     };
     if let Some(backing) = backing_slot.get() {
-        { backing.source.drain_hit_program_air(hit_program_air); }
+        { backing.source.drain_hit_program_air(hit_program_air, alloc); }
     }
 
     ran
@@ -6128,7 +6128,7 @@ fn persist_tier_up<'r, 'a, 'm, 't, 'id, F: Front, D: Driver>(
         }
         return false;
     };
-    let code_bytes = match read_record(code_bytes) {
+    let code_bytes = match read_record(code_bytes, alloc) {
         Ok(view) => view.verified_bytes(),
         Err(why) => {
             front.defer_error(ParentError::Decode { symbol: sym, why });
@@ -6201,7 +6201,7 @@ where
             cache.insert(CodeSymbol(sym), blzlir_bytes);
             let mut direct_callees = { Scratch::new() };
             {
-                scan_blzlir_direct_callees(blzlir_bytes, MAX_TIER1_CALLEE_PROBES, &mut direct_callees);
+                scan_blzlir_direct_callees(blzlir_bytes, MAX_TIER1_CALLEE_PROBES, &mut direct_callees, alloc);
             }
             for &callee_sym in direct_callees.iter() {
                 if callee_sym.0 == sym || cache.contains(callee_sym) {
@@ -6874,7 +6874,7 @@ where
                             blzlir_cas_keys,
                             alloc,
                         ) {
-                            let proof = read_record(&ready.code_bytes)
+                            let proof = read_record(&ready.code_bytes, alloc)
                                 .map_err(|why| LoopError::Parent(ParentError::Decode { symbol: symbol.0, why }))?
                                 .verified_bytes();
                             let resolved = resolve_opt_values_in(lazy, symbol.0, proof, &mut ready.values)
@@ -7917,7 +7917,7 @@ mod tests {
         };
         let mut bytes = { Scratch::new() };
         {
-            start_list::encode_lines(&cert, head, rows, &mut bytes).must("encode start list");
+            start_list::encode_lines(&cert, head, rows, &mut bytes, alloc).must("encode start list");
         }
         let start_list::Held::Today(today) = start_list::read(bytes.as_slice(), alloc).must("read").under(&cert)
         else {
@@ -8480,7 +8480,7 @@ mod tests {
             compile_blzlir_to_opt_in(blzlir_bytes, machine, &mut worker_frame, &worker_out)
                 .must("opt compilation of arena BLZLIR03 must succeed");
         assert_eq!(blaze_blake3::hash(code_bytes), record_id);
-        let view = read_record(code_bytes).must("sealed opt bzcode10 record");
+        let view = read_record(code_bytes, alloc).must("sealed opt bzcode10 record");
         assert_eq!(view.position_slots(), 0);
         assert!(!view.code().is_empty());
 
@@ -9690,7 +9690,7 @@ mod tests {
         let needs = placed_needs([3; 32], &rows, alloc);
         let bytes = fleet_test_code_record(alloc);
         let record_id = blaze_blake3::hash(&bytes);
-        let code_bytes = read_record(&bytes).must("code").verified_bytes();
+        let code_bytes = read_record(&bytes, alloc).must("code").verified_bytes();
         let mut values = Covariant::new(CapVec::new(), alloc);
         let mut inlined = Covariant::new(CapVec::new(), alloc);
         let prom = PromotedOpt { record_id, code_bytes, inlined_callees: &[callee, callee] };
@@ -9728,8 +9728,8 @@ mod tests {
         let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
         let a = fleet_test_code_record(blaze_own::testing::heap().alloc());
         let b = fleet_test_code_record(blaze_own::testing::heap().alloc());
-        let code_a = read_record(&a).must("code A").verified_bytes();
-        let code_b = read_record(&b).must("code B").verified_bytes();
+        let code_a = read_record(&a, alloc).must("code A").verified_bytes();
+        let code_b = read_record(&b, alloc).must("code B").verified_bytes();
         let erased = blaze_own::Erased::new(&counting);
         BrandedAlloc::scope(erased.handle(), |alloc| {
             let mut table = LinearGuard::new(SymbolTierTable::new(), |t: SymbolTierTable<'_, '_>| {
@@ -10377,7 +10377,7 @@ mod tests {
             assert!(!image_matches_opt(&view, &candidates, alloc, |_| unreachable!()).must("missing promotion"));
             for symbol in [sym, [0xee; 32]] {
                 candidates.insert(symbol, OptOverride::new(
-                    row, &[], read_record(&code).must("candidate").verified_bytes(), &[],
+                    row, &[], read_record(&code, alloc).must("candidate").verified_bytes(), &[],
                 ));
             }
             assert!(image_matches_opt(&view, &candidates, alloc, |_| unreachable!()).must("ignore absent caller"));
@@ -10424,12 +10424,12 @@ mod tests {
                 { body.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); }
                 let mut replacement = Vec::new_in(alloc);
                 blaze_tier::record::encode(&blaze_tier::record::seal(body).must("replacement"), &mut replacement);
-                let proof = read_record(&replacement).must("replacement").verified_bytes();
+                let proof = read_record(&replacement, alloc).must("replacement").verified_bytes();
                 let mut changed = ByHash::new_in(alloc);
                 changed.insert(sym, OptOverride::new(row, &[], proof, &[]));
                 assert!(!image_matches_opt(&view, &changed, alloc, |_| unreachable!()).must("same count, new record"));
                 let mut fresh = LinearGuard::new(SymbolTierTable::new(), |t: SymbolTierTable<'_, '_>| t.drop_with(branded));
-                fresh.record_promoted(branded, sym, record_id, read_record(&code).must("promotion").verified_bytes(), &[sym]);
+                fresh.record_promoted(branded, sym, record_id, read_record(&code, alloc).must("promotion").verified_bytes(), &[sym]);
                 assert_eq!(fresh.promoted_of(&sym).must("promotion").record_id, record_id);
                 fresh.record_promoted(branded, sym, blaze_blake3::hash(&replacement), proof, &[]);
                 assert!(fresh.promoted_of(&sym).must("replacement").inlined_callees.is_empty());
@@ -10969,7 +10969,7 @@ mod tests {
                 tiers.save_opt(sym, || save_opt_cas(&lent, ptr, &code).map(|(_, wrote)| wrote));
                 assert!(tiers.wrote_new_opt);
                 tiers.record_promoted(
-                    branded, sym, blaze_blake3::hash(&code), read_record(&code).must("verified opt").verified_bytes(), &[],
+                    branded, sym, blaze_blake3::hash(&code), read_record(&code, alloc).must("verified opt").verified_bytes(), &[],
                 );
                 let overlay = tiers.overlay.must("attached");
                 assert_eq!(overlay.len, usize::from(n));

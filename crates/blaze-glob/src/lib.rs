@@ -317,7 +317,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     }
 
     fn try_matches(&self, text: &str) -> Result<bool, AllocFailure> {
-        self.match_with(text, |a, n, value| { let alloc = a; cap::Vec::try_from_elem(value, n) })
+        self.match_with(text, |a, n, value| { let alloc = a; cap::Vec::try_from_elem(value, n, alloc) })
     }
 
     fn match_with<E>(

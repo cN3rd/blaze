@@ -289,7 +289,7 @@ pub fn write_tokens(stream: &TokenStream<'_>, out: &mut String, alloc: Alloc<'_>
             out.push(' ');
         }
         glued = glues(token.kind);
-        write_token(stream, token, out);
+        write_token(stream, token, out, alloc);
     }
 }
 

@@ -748,7 +748,7 @@ impl PatternDomainCheck {
         ext: Extensions,
         alloc: Alloc<'a>,
     ) -> Result<DomainMatchCheckReport, DomainCheckError> {
-        Self::check_match_arms_planted(universe, arm_patterns, ext, TypeckDomainPlant::None)
+        Self::check_match_arms_planted(universe, arm_patterns, ext, TypeckDomainPlant::None, alloc)
     }
 
     /// Planted-bug variant of [`Self::check_match_arms`] for `blaze-sim` soundness oracle controls.
@@ -765,15 +765,15 @@ impl PatternDomainCheck {
         let mut dead_arms = crate::scratch_vec::<usize>(alloc);
         let missing_witness = match universe.domain {
             BuiltinDomainKind::IntInterval => {
-                check_intervals(universe.pattern, arm_patterns, parse_int_pat, &mut dead_arms)?
+                check_intervals(universe.pattern, arm_patterns, parse_int_pat, &mut dead_arms, alloc)?
                     .map(DomainWitness::Int)
             }
             BuiltinDomainKind::Semver => {
-                check_intervals(universe.pattern, arm_patterns, parse_semver_pat, &mut dead_arms)?
+                check_intervals(universe.pattern, arm_patterns, parse_semver_pat, &mut dead_arms, alloc)?
                     .map(sem_witness)
             }
             BuiltinDomainKind::Ipv4Cidr => {
-                check_intervals(universe.pattern, arm_patterns, parse_cidr_pat, &mut dead_arms)?
+                check_intervals(universe.pattern, arm_patterns, parse_cidr_pat, &mut dead_arms, alloc)?
                     .map(|addr| DomainWitness::Ipv4(Ipv4Addr::from(addr)))
             }
         };
@@ -841,8 +841,8 @@ impl PatternDomainCheck {
         let mut missing_laws = crate::scratch_vec::<TextHead<64>>(alloc);
 
         {
-            let laws = crate::zir::Guarded::new(extract_trait_laws(view, trait_item), alloc);
-            let proofs = crate::zir::Guarded::new(extract_impl_proofs(view, impl_item), alloc);
+            let laws = crate::zir::Guarded::new(extract_trait_laws(view, trait_item, alloc), alloc);
+            let proofs = crate::zir::Guarded::new(extract_impl_proofs(view, impl_item, alloc), alloc);
             let mut methods = crate::scratch_vec::<ProofMethod<'_>>(alloc);
             for method in proof_methods(view, impl_item, ItemKind::Impl) {
                 methods.try_push(method).map_err(|r| DomainCheckError::Allocation(r.why.into()))?;
@@ -1450,7 +1450,7 @@ mod tests {
         // 2. Match exhaustiveness: `^1.0.0` + `<1.0.0` -> missing witness `Semver(2, 0, 0)`!
         let univ = RefinedDomainTy::new(BuiltinDomainKind::Semver, "*");
         let result = {
-            PatternDomainCheck::check_match_arms(&univ, &["^1.0.0", "<1.0.0"], ext)
+            PatternDomainCheck::check_match_arms(&univ, &["^1.0.0", "<1.0.0"], ext, alloc)
         };
         let Ok(r_missing) = result else { panic!("expected legal patterns") };
         let r_missing = crate::zir::Guarded::new(r_missing, alloc);
@@ -1467,6 +1467,7 @@ mod tests {
                 &univ,
                 &["^1.0.0", "<1.0.0", ">=2.0.0"],
                 ext,
+                alloc,
             )
         };
         let Ok(r_ok) = result else { panic!("expected legal patterns") };
@@ -1477,7 +1478,7 @@ mod tests {
 
         // 4. Putting `>=1.0.0` before `^1.2.0` -> flags arm 1 as shadowed/dead!
         let result = {
-            PatternDomainCheck::check_match_arms(&univ, &[">=1.0.0", "^1.2.0"], ext)
+            PatternDomainCheck::check_match_arms(&univ, &[">=1.0.0", "^1.2.0"], ext, alloc)
         };
         let Ok(r_dead) = result else { panic!("expected legal patterns") };
         let r_dead = crate::zir::Guarded::new(r_dead, alloc);
@@ -1506,6 +1507,7 @@ mod tests {
                 &all_ip,
                 &["0.0.0.0/1", "128.0.0.0/1"],
                 ext,
+                alloc,
             )
         };
         let Ok(full_ip) = result else { panic!("expected legal patterns") };
@@ -1516,7 +1518,7 @@ mod tests {
 
         // 2. Omitting `128.0.0.0/1` -> exact missing witness `128.0.0.0`!
         let result = {
-            PatternDomainCheck::check_match_arms(&all_ip, &["0.0.0.0/1"], ext)
+            PatternDomainCheck::check_match_arms(&all_ip, &["0.0.0.0/1"], ext, alloc)
         };
         let Ok(miss_ip) = result else { panic!("expected legal patterns") };
         let miss_ip = crate::zir::Guarded::new(miss_ip, alloc);
@@ -1530,6 +1532,7 @@ mod tests {
                 &["0.0.0.0/1"],
                 ext,
                 TypeckDomainPlant::SkipExhaustiveWitnessCheck,
+                alloc,
             )
         };
         let Ok(planted_ip) = result else { panic!("expected legal patterns") };
@@ -1546,6 +1549,7 @@ mod tests {
                 &all_i,
                 &["..0", "0..=100", "101.."],
                 ext,
+                alloc,
             )
         };
         let Ok(ok_i) = result else { panic!("expected legal patterns") };
@@ -1563,6 +1567,7 @@ mod tests {
                 &universe,
                 &["0..=3 | 9..=12", "2..=10", "1..=11", "16..=20"],
                 blaze_ext(),
+                alloc,
             )
         };
         let Ok(report) = result else { panic!("expected legal intervals") };
@@ -1665,7 +1670,7 @@ mod tests {
             impl Law for SameClaim { proof fn assoc(x: bool) ensures(x == x) {} }
         "#;
         {
-            let file = success(lower_file(src, Edition::Edition2024, blaze_ext()));
+            let file = success(lower_file(src, Edition::Edition2024, blaze_ext(), alloc));
             let file = crate::zir::Guarded::new(file, alloc);
             let view = file.view();
             let item = |i: usize| ItemIdx(success(blaze_own::blaze_int::len32(i)));
@@ -1674,7 +1679,7 @@ mod tests {
                 .filter_map(|(i, &kind)| (kind == ItemKind::Impl.byte()).then(|| item(i)));
             for expected in [false, false, false, false, false, true] {
                 let witness = impls.next().ok_or("missing impl")?;
-                let report = success(PatternDomainCheck::check_trait_impl_laws(view, law, witness));
+                let report = success(PatternDomainCheck::check_trait_impl_laws(view, law, witness, alloc));
                 let report = crate::zir::Guarded::new(report, alloc);
                 assert_eq!(report.all_discharged, expected, "{witness:?}");
                 assert_eq!(report.discharged.len(), usize::from(expected));
@@ -1721,7 +1726,7 @@ mod tests {
         "#;
 
         {
-            let file = success(lower_file(src, Edition::Edition2024, ext));
+            let file = success(lower_file(src, Edition::Edition2024, ext, alloc));
             let file = crate::zir::Guarded::new(file, alloc);
             let view = file.view();
 
@@ -1738,6 +1743,7 @@ mod tests {
                 view,
                 trait_idx,
                 semver,
+                alloc,
             ));
             let ok = crate::zir::Guarded::new(ok, alloc);
             assert!(ok.all_discharged);
@@ -1750,6 +1756,7 @@ mod tests {
                 view,
                 trait_idx,
                 unproven,
+                alloc,
             ));
             let incomplete = crate::zir::Guarded::new(incomplete, alloc);
             assert!(!incomplete.all_discharged);
@@ -1758,7 +1765,7 @@ mod tests {
             for missing in ["exhaustive_sound", "assoc"] {
                 assert!(incomplete.missing_laws.as_slice().iter().any(|name| name.kept() == missing));
             }
-            let result = PatternDomainCheck::check_trait_impl_laws(view, trait_idx, duplicate)
+            let result = PatternDomainCheck::check_trait_impl_laws(view, trait_idx, duplicate, alloc)
                 .map(|report| crate::zir::Guarded::new(report, alloc));
             assert!(matches!(result, Err(DomainCheckError::DuplicateProof { law_name }) if law_name.kept() == "assoc"));
         }

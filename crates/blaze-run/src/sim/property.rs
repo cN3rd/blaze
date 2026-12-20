@@ -110,7 +110,7 @@ fn replay_rejects_extra_seeds_and_another_cases_progress_without_consuming_the_r
     let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<PropAct>| values.drop_with(alloc));
     let (page, how) = must_ok(child(&spec, Fails::Returns), "initial failure");
     let board = must_ok(Board::open(&page), "first board");
-    { must_ok(property.ended(&board, how, &mut out), "replay"); }
+    { must_ok(property.ended(&board, how, &mut out, alloc), "replay"); }
     let [PropAct::Replay(run)] = out.as_slice() else { panic!("expected one replay") };
     let run = *run;
     out.clear();
@@ -156,7 +156,7 @@ fn drive(given: &[&[u64]], fails: Fails, plant: PropPlant) -> Result<(), Broke> 
     let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<PropAct>| values.drop_with(alloc));
     let (page, how) = child(&spec, fails)?;
     let board = Board::open(&page).map_err(harness)?;
-    { property.ended(&board, how, &mut out).map_err(harness)?; }
+    { property.ended(&board, how, &mut out, alloc).map_err(harness)?; }
     let mut runs: u32 = 0;
     let verdict = loop {
         let [act] = out.as_slice() else {

@@ -359,7 +359,7 @@ impl<'e> KeptEntry<'e> {
 pub fn write_entry<'b>(arena: Arena<'b>, asked: &Asked<'_>, expansion: &Expansion<'_>, maps: &OriginMaps<'_>) -> Result<GuardedVec<'b, u8>, KeptError> {
     let alloc = arena.alloc();
     let columns = {
-        expansion.write_columns()
+        expansion.write_columns(alloc)
     };
     let tokens = expansion.token_record(arena, maps).map_err(|error| KeptError::TokenRecord { error })?;
     let asked_len = narrow(asked.bytes.0.len())?;

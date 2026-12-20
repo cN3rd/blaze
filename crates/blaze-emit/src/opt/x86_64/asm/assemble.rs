@@ -543,7 +543,7 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>, alloc: Alloc<'_>) -
             return Err("a non-numeric label in an x86-64 `asm!` template");
         }
         let num = parse_index(label).map_err(NumberError::why)?;
-        st.define_label(num)?;
+        st.define_label(num, alloc)?;
     };
 
     if mnemonic.first() == Some(&b'.') {
@@ -606,7 +606,7 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>, alloc: Alloc<'_>) -
         let (num, forward) = parse_local_label_ref(rest).map_err(NumberError::why)?
             .ok_or("a conditional jump target other than a local numeric label (`Nf`/`Nb`) in an x86-64 `asm!` template")?;
         let disp_at = x64::jcc_rel32(st.code, cc);
-        st.branch_local(disp_at, num, forward)?;
+        st.branch_local(disp_at, num, forward, alloc)?;
         return Ok(());
     }
 
@@ -620,13 +620,13 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>, alloc: Alloc<'_>) -
                 (false, true) => x64::jmp_rip_got(st.code),
                 (false, false) => x64::jmp_rel32(st.code),
             };
-            st.record_sym(disp_at, sym)?;
+            st.record_sym(disp_at, sym, alloc)?;
             return Ok(());
         }
         if !is_call {
             if let Some((num, forward)) = parse_local_label_ref(rest).map_err(NumberError::why)? {
                 let disp_at = x64::jmp_rel32(st.code);
-                st.branch_local(disp_at, num, forward)?;
+                st.branch_local(disp_at, num, forward, alloc)?;
                 return Ok(());
             }
         }

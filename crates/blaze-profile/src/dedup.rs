@@ -866,7 +866,7 @@ impl<'id> SharedCodeRegistry<'id> {
     ) -> Result<AppHash, ProfileError> {
         let erased = Erased::new(brand.alloc());
         { let alloc = erased.handle();
-            self.install(brand, app_name, target_triple, records)
+            self.install(brand, app_name, target_triple, records, alloc)
         }
     }
 
@@ -1043,6 +1043,7 @@ impl<'id> SharedCodeRegistry<'id> {
                         prev_key_slab_len,
                         incremented_existing.as_slice(),
                         reused_slots.as_slice(),
+                        alloc,
                     );
                     return Err(ProfileError::SlabOverflow);
                 };
@@ -1058,6 +1059,7 @@ impl<'id> SharedCodeRegistry<'id> {
                             prev_key_slab_len,
                             incremented_existing.as_slice(),
                             reused_slots.as_slice(),
+                            alloc,
                         );
                         return Err(ProfileError::SlabOverflow);
                     }
@@ -1071,6 +1073,7 @@ impl<'id> SharedCodeRegistry<'id> {
                             prev_key_slab_len,
                             incremented_existing.as_slice(),
                             reused_slots.as_slice(),
+                            alloc,
                         );
                         return Err(ProfileError::SlabOverflow);
                     }
@@ -1084,6 +1087,7 @@ impl<'id> SharedCodeRegistry<'id> {
                             prev_key_slab_len,
                             incremented_existing.as_slice(),
                             reused_slots.as_slice(),
+                            alloc,
                         );
                         return Err(ProfileError::MonoArgsTooLarge { len: identity.mono_args.len() });
                     }
@@ -1097,6 +1101,7 @@ impl<'id> SharedCodeRegistry<'id> {
                             prev_key_slab_len,
                             incremented_existing.as_slice(),
                             reused_slots.as_slice(),
+                            alloc,
                         );
                         return Err(ProfileError::InvalidTargetChip);
                     }
@@ -1111,6 +1116,7 @@ impl<'id> SharedCodeRegistry<'id> {
                         prev_key_slab_len,
                         incremented_existing.as_slice(),
                         reused_slots.as_slice(),
+                        alloc,
                     );
                     return Err(ProfileError::AllocFailed(cause));
                 }
@@ -1123,6 +1129,7 @@ impl<'id> SharedCodeRegistry<'id> {
                             prev_key_slab_len,
                             incremented_existing.as_slice(),
                             reused_slots.as_slice(),
+                            alloc,
                         );
                         return Err(ProfileError::SlabOverflow);
                     }
@@ -1134,6 +1141,7 @@ impl<'id> SharedCodeRegistry<'id> {
                         prev_key_slab_len,
                         incremented_existing.as_slice(),
                         reused_slots.as_slice(),
+                        alloc,
                     );
                     return Err(ProfileError::AllocFailed(cause));
                 }
@@ -1159,6 +1167,7 @@ impl<'id> SharedCodeRegistry<'id> {
                             prev_key_slab_len,
                             incremented_existing.as_slice(),
                             reused_slots.as_slice(),
+                            alloc,
                         );
                         return Err(ProfileError::AllocFailed(refused.why));
                     }
@@ -1175,6 +1184,7 @@ impl<'id> SharedCodeRegistry<'id> {
                                 prev_key_slab_len,
                                 incremented_existing.as_slice(),
                                 reused_slots.as_slice(),
+                                alloc,
                             );
                             return Err(ProfileError::PageTableOverflow);
                         }
@@ -1190,6 +1200,7 @@ impl<'id> SharedCodeRegistry<'id> {
                             prev_key_slab_len,
                             incremented_existing.as_slice(),
                             reused_slots.as_slice(),
+                            alloc,
                         );
                         return Err(ProfileError::AllocFailed(cause));
                     }
@@ -1214,6 +1225,7 @@ impl<'id> SharedCodeRegistry<'id> {
                 prev_key_slab_len,
                 incremented_existing.as_slice(),
                 reused_slots.as_slice(),
+                alloc,
             );
             return Err(ProfileError::AllocFailed(refused.why));
         }
@@ -1227,6 +1239,7 @@ impl<'id> SharedCodeRegistry<'id> {
                 prev_key_slab_len,
                 incremented_existing.as_slice(),
                 reused_slots.as_slice(),
+                alloc,
             );
             return Err(ProfileError::AllocFailed(refused.why));
         }

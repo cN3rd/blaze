@@ -197,8 +197,8 @@ fn diff<'r, 'a>(before: &'r SizeReport, after: &'r SizeReport, alloc: Alloc<'a>)
     {
         Some(SizeDiff {
             total: Delta { section: "", name: "Total", before: Some(before.total), after: Some(after.total) },
-            sections: diff_rows(&before.sections, &after.sections, true)?,
-            symbols: diff_rows(&before.symbols, &after.symbols, false)?,
+            sections: diff_rows(&before.sections, &after.sections, true, alloc)?,
+            symbols: diff_rows(&before.symbols, &after.symbols, false, alloc)?,
         })
     }
 }
@@ -221,7 +221,7 @@ fn number<'a>(n: u64) -> Value<Alloc<'a>> {
 
 fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, CliError> {
     let text = {
-        bstd::json::to_string_planted(value, bstd::json::WriteOptions::COMPACT, blaze_own::planted::NoPlant)
+        bstd::json::to_string_planted(value, bstd::json::WriteOptions::COMPACT, blaze_own::planted::NoPlant, alloc)
             .map_err(|err| CliError::context("blaze size: could not encode JSON", err))?
     };
     let mut json = guard(text, alloc);
@@ -351,8 +351,8 @@ fn baseline_report<'a>(value: &Value<Alloc<'_>>, alloc: Alloc<'a>) -> Option<Gua
     let format = Format::parse(root.get("format")?.as_str()?)?;
     let mut report = SizeReport::new(total, format, alloc);
     {
-        parse_report_rows(root.get("sections")?, false, &mut report.0.sections)?;
-        parse_report_rows(root.get("top_symbols")?, true, &mut report.0.symbols)?;
+        parse_report_rows(root.get("sections")?, false, &mut report.0.sections, alloc)?;
+        parse_report_rows(root.get("top_symbols")?, true, &mut report.0.symbols, alloc)?;
         let mut names = Scratch::with_capacity(report.0.sections.len());
         names.extend_from_iter(report.0.sections.iter().map(|row| row.name.as_str()));
         names.sort_unstable_by(|a, b| a.cmp(b));

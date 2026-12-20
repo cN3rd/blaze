@@ -44,7 +44,7 @@ fn a_space_cannot_intern_an_out_of_domain_variable() {
     let unix = space.valid_in(arena, &mut bdd).unwrap();
     let alloc = arena.alloc();
     let mut bytes = output::<u8>(alloc);
-    { export(arena, &mut bdd, &space, unix, &mut bytes).unwrap() };
+    { export(arena, &mut bdd, &space, unix, &mut bytes, alloc).unwrap() };
     assert_eq!(import(arena, &mut empty, &space, &bytes), Err(ImportError::Cond(error)));
     assert_eq!(empty.nodes(), 1);
     assert_eq!(space.target_of(&[(Var::new(0), true), (Var::new(0), true)]), Some("host"));
@@ -125,7 +125,7 @@ fn a_witness_reads_as_a_configuration() {
     let f = lower(arena, r#"all(windows, feature = "full", not(test))"#, &space, &mut bdd);
     let alloc = arena.alloc();
     let mut witness = output::<(crate::Var, bool)>(alloc);
-    let found = { bdd.any_sat(arena, f, valid, &mut witness).unwrap() };
+    let found = { bdd.any_sat(arena, f, valid, &mut witness, alloc).unwrap() };
     assert!(found);
     let mut text = FixedString::<2048>::new();
     space.describe(&witness, &mut text).unwrap();
@@ -181,8 +181,8 @@ fn two_builders_in_two_orders_write_equal_bytes() {
     let alloc = arena.alloc();
     let (mut x, mut y) = (output::<u8>(alloc), output::<u8>(alloc));
     {
-        export(arena, &mut bdd_a, &a, fa, &mut x).unwrap();
-        export(arena, &mut bdd_b, &b, fb, &mut y).unwrap();
+        export(arena, &mut bdd_a, &a, fa, &mut x, alloc).unwrap();
+        export(arena, &mut bdd_b, &b, fb, &mut y, alloc).unwrap();
     };
     assert_eq!(x.as_slice(), y.as_slice());
     let unix = a.atom("tokio", Atom::flag("unix")).unwrap();

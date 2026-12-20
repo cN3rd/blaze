@@ -306,11 +306,11 @@ fn wave(w: &mut World<'_>, jobs: &[Job], cut: Option<u64>, alloc: Alloc<'_>) -> 
         let mut cleanup_locks = 0usize;
         for p in procs.iter_mut() {
             if p.store.ready() && p.effects.is_empty() && !matches!(p.step, Step::Done) {
-                next_step(w, p);
+                next_step(w, p, alloc);
                 stepped = true;
             }
             if p.store.broken().is_some() && !matches!(p.step, Step::Done) {
-                next_step(w, p);
+                next_step(w, p, alloc);
                 stepped = true;
             }
             w.sim.submit(&mut p.effects);
@@ -485,7 +485,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, 
     let mut versions = [[0u32; blaze_int::idx(SLOTS)]; blaze_int::Cast::<u64, usize>::narrow_or_stop(CHECKOUTS)];
     let mut problems = cap::Vec::new();
     let short = (8_000_000..8_000_010).collect();
-    wave(&mut w, &[Job::Answer { root: "short".to_owned(), records: short, life_ns: 30 * 60 * 1_000_000_000, fold: false }], None);
+    wave(&mut w, &[Job::Answer { root: "short".to_owned(), records: short, life_ns: 30 * 60 * 1_000_000_000, fold: false }], None, alloc);
     let mut dead_kept = (0, 0);
     let (mut ran, mut waves) = (0u32, 0u32);
     while ran < commands {
@@ -506,7 +506,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, 
         if waves == 5 {
             jobs.push(Job::Dies { records: dead_records() });
         }
-        wave(&mut w, &jobs, None);
+        wave(&mut w, &jobs, None, alloc);
         waves += 1;
         w.sim.advance(MINUTE);
         if waves % 20 == 0 {
@@ -523,11 +523,11 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, 
     // whose flip unlinks what they retired.
     w.sim.advance(Duration::from_nanos(LEASE_NS));
     for i in 0..6 {
-        wave(&mut w, &[Job::Answer { root: format!("final-{i}"), records: Vec::new(), life_ns: ROOT_LIFE_NS, fold: true }], None);
+        wave(&mut w, &[Job::Answer { root: format!("final-{i}"), records: Vec::new(), life_ns: ROOT_LIFE_NS, fold: true }], None, alloc);
         w.sim.advance(Duration::from_secs(1));
     }
     w.sim.advance(Duration::from_nanos(GRACE_NS) + Duration::from_secs(1));
-    wave(&mut w, &[Job::Reclaim], None);
+    wave(&mut w, &[Job::Reclaim], None, alloc);
     unreadable(&mut w, &mut problems);
     let r = must_ok(reader(&mut w), "the reader opens");
     let dead = must_some(w.dead, "a command died holding its lease");
@@ -553,7 +553,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, 
 fn a_thousand_commands_keep_what_roots_reach_wait_on_no_cleanup_and_hold_twice_the_live_bytes() {
     let root = test_root();
     { let alloc = Alloc::of(&root);
-        let out = history(1, Plant::None, 1000, 3, &root);
+        let out = history(1, Plant::None, 1000, 3, &root, alloc);
         assert!(out.errors.is_empty(), "{:?}", out.errors.as_slice());
         assert!(out.problems.is_empty(), "{:?}", out.problems.as_slice());
         assert_eq!(out.waits_on_cleanup, 0, "a command waited on cleanup for the flip lock");
@@ -584,13 +584,13 @@ fn a_thousand_commands_keep_what_roots_reach_wait_on_no_cleanup_and_hold_twice_t
 fn the_oracle_catches_a_skipped_root_a_lease_that_never_expires_and_cleanup_under_the_lock() {
     let root = test_root();
     { let alloc = Alloc::of(&root);
-        let out = history(2, Plant::ReachSkipsRoot, 240, 3, &root);
+        let out = history(2, Plant::ReachSkipsRoot, 240, 3, &root, alloc);
         assert!(out.caught(), "the planted reach that skips a root went unseen");
         println!("cleanup, planted ReachSkipsRoot: caught ({} unreadable, {} errors)", out.problems.len(), out.errors.len());
-        let out = history(3, Plant::LeaseNeverExpires, 240, 3, &root);
+        let out = history(3, Plant::LeaseNeverExpires, 240, 3, &root, alloc);
         assert!(out.dead_lease_left || out.dead_kept.1 > 0, "the planted lease that never expires went unseen");
         println!("cleanup, planted LeaseNeverExpires: caught (the dead holder's lease left: {}, its records left: {})", out.dead_lease_left, out.dead_kept.1);
-        let out = history(4, Plant::SliceFlipsAlone, 240, 4, &root);
+        let out = history(4, Plant::SliceFlipsAlone, 240, 4, &root, alloc);
         assert!(out.waits_on_cleanup > 0, "the planted cleanup flip under the lock went unseen");
         println!("cleanup, planted SliceFlipsAlone: caught ({} waits on cleanup)", out.waits_on_cleanup);
     }
@@ -604,13 +604,13 @@ fn the_oracle_catches_a_skipped_root_a_lease_that_never_expires_and_cleanup_unde
 fn a_commit_a_slice_lands_under_carries_its_records_forward_and_a_skipped_carry_is_caught() {
     let root = test_root();
     { let alloc = Alloc::of(&root);
-        let out = history(5, Plant::None, 600, 4, &root);
+        let out = history(5, Plant::None, 600, 4, &root, alloc);
         assert!(out.errors.is_empty(), "{:?}", out.errors.as_slice());
         assert!(out.problems.is_empty(), "{:?}", out.problems.as_slice());
         assert_eq!(out.swept_under, 0, "a commit was refused as swept under with three other slices at most");
         assert!(out.carried > 0, "no commit carried a record forward: the race was not reached");
         println!("cleanup: {} records carried over 600 commands, 4 at a time, every rooted record read back", out.carried);
-        let out = history(5, Plant::CarrySkipped, 600, 4, &root);
+        let out = history(5, Plant::CarrySkipped, 600, 4, &root, alloc);
         assert!(out.caught(), "the planted commit that skips its carry went unseen");
         println!("cleanup, planted CarrySkipped: caught ({} unreadable, {} errors)", out.problems.len(), out.errors.len());
     }
@@ -636,13 +636,13 @@ fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Frame, alloc: 
         jobs
     }
     for _ in 0..6 {
-        let jobs = jobs_of(&mut rng, &mut versions, false);
-        wave(&mut w, &jobs, None);
+        let jobs = jobs_of(&mut rng, &mut versions, false, alloc);
+        wave(&mut w, &jobs, None, alloc);
         w.sim.advance(MINUTE);
     }
-    let jobs = jobs_of(&mut rng, &mut versions, true);
+    let jobs = jobs_of(&mut rng, &mut versions, true, alloc);
     let at = at.map(|it| w.seen + it);
-    let cut = wave(&mut w, &jobs, at);
+    let cut = wave(&mut w, &jobs, at, alloc);
     drain(&mut w.sim);
     if power {
         w.sim.crash();
@@ -665,7 +665,7 @@ fn torn(plant: Plant) -> (u32, u32) {
         for at in 0..2_000u64 {
             let root = test_root();
             let cut = { let alloc = Alloc::of(&root);
-                let (problems, cut) = cut_history(plant, Some(at), power, &root);
+                let (problems, cut) = cut_history(plant, Some(at), power, &root, alloc);
                 if !problems.is_empty() {
                     bad += 1;
                 }
@@ -686,7 +686,7 @@ fn torn(plant: Plant) -> (u32, u32) {
 fn every_cut_of_a_folded_slice_keeps_what_roots_reach_and_an_early_unlink_is_caught() {
     let root = test_root();
     { let alloc = Alloc::of(&root);
-        let (problems, _) = cut_history(Plant::None, None, false, &root);
+        let (problems, _) = cut_history(Plant::None, None, false, &root, alloc);
         assert!(problems.is_empty(), "the uncut history: {:?}", problems.as_slice());
     }
     let (bad, cuts) = torn(Plant::None);

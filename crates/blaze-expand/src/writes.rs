@@ -263,7 +263,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
 
     /// The summary of `def` read from it alone: its nested calls listed, not folded.
     pub fn of(def: &'d MacroDefinition<'d>, alloc: Alloc<'a>) -> Result<MacroWrites<'d, 'a>, ExpandError> {
-        Ok(Self::of_prepared(&prepare(def)?))
+        Ok(Self::of_prepared(&prepare(def)?, alloc))
     }
 
     /// Like [`Self::of`], reusing the program compiled for expansion. The summary borrows
@@ -336,7 +336,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
     /// Folds every nested call through `callees`, bounded by [`MOST_NESTED`].
     pub fn close<C: Callees<'d>>(&mut self, callees: &C, alloc: Alloc<'a>) -> Result<(), ExpandError> {
         let mut remaining = rules::STEP_BOUND;
-        self.close_at(callees, 0, &mut remaining)
+        self.close_at(callees, 0, &mut remaining, alloc)
     }
 
     fn close_at<C: Callees<'d>>(
@@ -389,7 +389,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
                 *remaining = remaining.checked_sub(cost).ok_or(bound)?;
             }
             let mut sub = MacroWrites::of(def)?;
-            sub.close_at(callees, depth + 1, remaining)?;
+            sub.close_at(callees, depth + 1, remaining, alloc)?;
             if let Some(why) = sub.any {
                 writes.set_any(why);
             }
@@ -463,7 +463,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
     where
         'd: 'w,
     {
-        self.for_call_keeping(input, &|_: &Written<'d>| true, out)
+        self.for_call_keeping(input, &|_: &Written<'d>| true, out, alloc)
     }
 
     /// [`MacroWrites::for_call`] with only the literal names `keep` keeps: the seam a planted
@@ -615,7 +615,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
     fn atoms(&self, from: u32, to: u32, depth: usize, out: &mut MacroWrites<'d, 'a>) -> Guarded<'a, CapVec<Atom>> {
         let mut atoms = guard(CapVec::<Atom>::new(), self.alloc);
         { let alloc = self.alloc;
-            self.atoms_into(from, to, depth, out, &mut atoms.0);
+            self.atoms_into(from, to, depth, out, &mut atoms.0, alloc);
         }
         atoms
     }
@@ -1016,7 +1016,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
     /// One attribute's inside.
     fn attr(&self, atoms: &[Atom], depth: usize, flags: &mut AttrFlags, out: &mut MacroWrites<'d, 'a>) {
         { let alloc = self.alloc;
-            self.attr_in(atoms, depth, flags, out);
+            self.attr_in(atoms, depth, flags, out, alloc);
         }
     }
 
@@ -1168,7 +1168,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
     /// A `use` tree (no `use`, no `;`); `parent`: the segment before its braces.
     fn use_tree(&self, atoms: &[Atom], parent: Option<Seg<'d>>, depth: usize, out: &mut MacroWrites<'d, 'a>) {
         { let alloc = self.alloc;
-            self.use_tree_in(atoms, parent, depth, out);
+            self.use_tree_in(atoms, parent, depth, out, alloc);
         }
     }
 

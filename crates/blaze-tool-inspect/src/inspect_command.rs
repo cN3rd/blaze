@@ -233,7 +233,7 @@ fn load_workspace_context<'f>(
             return Ok(());
         }
         check_name(rel)?;
-        let cleaned = clean_rel_path(rel);
+        let cleaned = clean_rel_path(rel, alloc);
         // An import can expand to many paths with the same missing prefix.
         // Cache misses and over-budget files too, before performing any I/O.
         if cleaned.is_empty() || seen.0.contains(cleaned.as_str()) {
@@ -388,7 +388,7 @@ fn load_workspace_context<'f>(
             }
         } else if !matches!(first, "core" | "alloc" | "std" | "self") {
             // Map Rust crate ident (`blaze_core`, `bstd`) to workspace crate folder (`crates/blaze-core`, `crates/blaze-std`).
-            let folder_name = workspace_crate_folder(first);
+            let folder_name = workspace_crate_folder(first, alloc);
             let mut ws_src = guard(String::with_capacity(7 + folder_name.0.len() + 4), alloc);
             ws_src.0.push_str("crates/");
             ws_src.0.push_str(folder_name.as_str());
@@ -543,7 +543,7 @@ pub(crate) fn run(
 
     let mut raw_bytes = Bytes::new_in(frame, "inspect source");
     let (display_path, is_workspace_rel) = { let alloc = frame.arena().alloc();
-        read_target_source(cx, fs, path_arg, &mut raw_bytes)?
+        read_target_source(cx, fs, path_arg, &mut raw_bytes, alloc)?
     };
     let source = core::str::from_utf8(raw_bytes.as_slice()).map_err(|err| CliError::UsageText(format_usage_text(
         &format_args!("inspect target file is not valid UTF-8: {err}"),
@@ -551,7 +551,7 @@ pub(crate) fn run(
 
     let ctx_refs = { let alloc = frame.arena().alloc();
         if opts.show_docs && is_workspace_rel {
-            load_workspace_context(cx, fs, display_path.as_str(), source, edition, frame)?
+            load_workspace_context(cx, fs, display_path.as_str(), source, edition, frame, alloc)?
         } else {
             Scratch::new()
         }
@@ -587,9 +587,9 @@ mod tests {
         let frame = bstd::mem::Frame::with_reserve(64 << 10, bstd::mem::Tag::Other)?;
         { let alloc = frame.arena().alloc();
             for path in ["/absolute.rs", "../escape.rs", "src/../sibling.rs", r"src\..\escape.rs"] {
-                assert!(clean_rel_path(path).is_empty());
+                assert!(clean_rel_path(path, alloc).is_empty());
             }
-            assert_eq!(clean_rel_path("src/./a//é.rs").as_str(), "src/a/é.rs");
+            assert_eq!(clean_rel_path("src/./a//é.rs", alloc).as_str(), "src/a/é.rs");
         }
         Ok(())
     }

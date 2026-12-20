@@ -434,7 +434,7 @@ pub fn script_can_skip_clang_shelf(
     if !host_tools::granted(&table, unit.name.as_str(), alloc).is_empty() {
         return false;
     }
-    let features = { crate::module::sorted_unit_features(unit) };
+    let features = { crate::module::sorted_unit_features(unit, alloc) };
     let module_dir = match crate::script_unit::module_of_native_inputs(
         store,
         unit.name.as_str(),
@@ -763,7 +763,7 @@ fn create_private_cfg_dir_in<'a>(
             rel.0.push_str(blaze_core::decimal::decimal(seq, &mut [0; 20]));
             rel.0.push('-');
             rel.0.push_str(blaze_core::decimal::decimal(attempt, &mut [0; 20]));
-            let full = join_parts(&[base, "/", rel.0.as_str()]);
+            let full = join_parts(&[base, "/", rel.0.as_str()], alloc);
             let mut builder = DirBuilder::new();
             builder.recursive(false);
             #[cfg(unix)]
@@ -798,7 +798,7 @@ pub(crate) fn create_private_cfg_dir<'a>(
     let home = home.as_deref().and_then(|path| path.to_str()).map(|path| path.trim_end_matches('/'));
     let home_cfg = home
         .filter(|home| home.starts_with('/') && !home.bytes().any(|b| b.is_ascii_whitespace()))
-        .map(|home| { join_parts(&[home, "/", blaze_paths::home::ROOT, "/cfg-tmp"]) });
+        .map(|home| { join_parts(&[home, "/", blaze_paths::home::ROOT, "/cfg-tmp"], alloc) });
     #[cfg(unix)]
     let expected_uid = blaze_sys::posix::thread::geteuid();
     #[cfg(not(unix))]
@@ -811,7 +811,7 @@ pub(crate) fn create_private_cfg_dir<'a>(
         if let Some(dir) = &home_cfg {
             candidates.push((dir.0.as_str(), true));
         }
-        create_private_cfg_dir_in(candidates.as_slice(), tag, expected_uid)
+        create_private_cfg_dir_in(candidates.as_slice(), tag, expected_uid, alloc)
     }
 }
 
@@ -832,8 +832,8 @@ fn stage_linux_clang_cfg<'a>(
     work_guard: &mut RunWorkGuard<'_, 'a>,
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, CapString>, NativeUnitError> {
-    let default_rel = join_parts(&["cfg/", run_key]);
-    let default_dir = join_parts(&[native.work, "/", default_rel.0.as_str()]);
+    let default_rel = join_parts(&["cfg/", run_key], alloc);
+    let default_dir = join_parts(&[native.work, "/", default_rel.0.as_str()], alloc);
     let (stage_base, stage_rel, cfg_dir) = if default_dir.0.as_str().bytes().any(|b| b.is_ascii_whitespace()) {
         let fifo_leaf = native
             .jobs
@@ -843,14 +843,14 @@ fn stage_linux_clang_cfg<'a>(
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.'))
             .unwrap_or("run");
         let short_key = run_key.get(..16).unwrap_or(run_key);
-        let tag = join_parts(&["blaze-clang-cfg-", fifo_leaf, "-", short_key]);
+        let tag = join_parts(&["blaze-clang-cfg-", fifo_leaf, "-", short_key], alloc);
         let (base, rel) = create_private_cfg_dir(tag.0.as_str(), alloc).map_err(|why| NativeUnitError::Files {
             package: pkg_label.to_owned(),
             folder: default_dir.0.as_str().to_owned(),
             why: why.0.as_str().to_owned(),
         })?;
         work_guard.push_external_dir(base.0.as_str(), rel.0.as_str());
-        let full = join_parts(&[base.0.as_str(), "/", rel.0.as_str()]);
+        let full = join_parts(&[base.0.as_str(), "/", rel.0.as_str()], alloc);
         (base, rel, full)
     } else {
         work_guard.push_dir(default_rel.0.as_str());
@@ -866,13 +866,13 @@ fn stage_linux_clang_cfg<'a>(
     let cfg_text = match native.sysroot {
         Sysroot::LinuxHost => {
             let ld_lld_path = {
-                let shelf_ld = join_parts(&[native.shelf, "/bin/ld.lld"]);
+                let shelf_ld = join_parts(&[native.shelf, "/bin/ld.lld"], alloc);
                 if Path::new(shelf_ld.0.as_str()).exists() {
                     Some(shelf_ld)
                 } else {
                     #[cfg(unix)]
-                    let shelf_lld = join_parts(&[native.shelf, "/bin/lld"]);
-                    let staged_ld = join_parts(&[cfg_dir.0.as_str(), "/ld.lld"]);
+                    let shelf_lld = join_parts(&[native.shelf, "/bin/lld"], alloc);
+                    let staged_ld = join_parts(&[cfg_dir.0.as_str(), "/ld.lld"], alloc);
                     #[cfg(unix)]
                     unix_symlink(shelf_lld.0.as_str(), staged_ld.0.as_str())
                         .map_err(|e| failed(format_scratch(alloc, format_args!("could not link ld.lld: {e}")).0.as_str()))?;
@@ -901,15 +901,15 @@ fn stage_linux_clang_cfg<'a>(
                 sha256,
                 |_| Some(sha256),
             )
-            .map_err(|err| { failed(err.format_message().as_str()) })?;
+            .map_err(|err| { failed(err.format_message(alloc).as_str()) })?;
             toolchain::format_pinned_cross_clang_cfg(&verified, shown_maps, shelf, alloc)
         }
         Sysroot::MacosSdk => {
             return Err(failed("stage_linux_clang_cfg called for MacosSdk"));
         }
     };
-    let cfg_path = join_parts(&[cfg_dir.0.as_str(), "/clang.cfg"]);
-    let cfg_rel_file = join_parts(&[stage_rel.0.as_str(), "/clang.cfg"]);
+    let cfg_path = join_parts(&[cfg_dir.0.as_str(), "/clang.cfg"], alloc);
+    let cfg_rel_file = join_parts(&[stage_rel.0.as_str(), "/clang.cfg"], alloc);
     let io = native.fs_root.world();
     let stage_root = subdir_for_abs(native.fs_root, stage_base.0.as_str())
         .map_err(|e| failed(crate::record::home_why_str(&e.why)))?;
@@ -1122,7 +1122,7 @@ pub fn native_outputs<'a>(
     alloc: Alloc<'a>,
 ) -> Result<ScriptRun<'a>, NativeUnitError> {
     let placement = NativePlacement { script, serves, because, target_cfg: graph_unit(graph, serves)?.cfg.as_slice() };
-    { native_outputs_in(setting, graph, placement, tree, root, deps, producers) }
+    { native_outputs_in(setting, graph, placement, tree, root, deps, producers, alloc) }
 }
 
 /// The selected side can override the served unit's cfg without changing the graph.
@@ -1162,7 +1162,7 @@ pub fn source_outputs<'a>(
     let target_cfg = side_cfg.unwrap_or(served.cfg.as_slice());
     let name = unit.name.as_str();
     let version = unit.version.as_str();
-    let features = { crate::module::sorted_unit_features(unit) };
+    let features = { crate::module::sorted_unit_features(unit, alloc) };
     let given = Given {
         package: PackageFacts { name, version, meta: graph.meta_of(unit.package).map(|meta| meta.vars()), links: None },
         seen: root.seen(), features: unit.features.as_slice(), target_cfg, target: inputs.target, host: inputs.host, deps: &[],
@@ -1228,7 +1228,7 @@ pub(crate) fn native_outputs_in<'a>(
             return Ok(run);
         }
     }
-    let features = crate::module::sorted_unit_features(unit);
+    let features = crate::module::sorted_unit_features(unit, alloc);
     let facts = PackageFacts { name, version, meta: graph.meta_of(unit.package).map(|meta| meta.vars()), links: unit.links.as_ref().map(|l| l.as_str()) };
     // Brief N8: the key holds each `links` value in the record's form (the wasm sight: a
     // function of the producers' records alone) and what the producers serve (`views.key`
@@ -1308,16 +1308,16 @@ pub(crate) fn native_outputs_in<'a>(
             };
             let (settings, built) = (text(blaze_apple_sdk::SETTINGS)?, text(blaze_apple_sdk::SYSTEM_VERSION)?);
             let (_, id) = blaze_apple_sdk::identity_of(&settings, &built).map_err(|why| NativeUnitError::Read { path: native.sdk.to_owned(), why: format!("{why}, which a native script's key holds (D69)") })?;
-            join_parts(&["macos-sdk ", &id.to_string()])
+            join_parts(&["macos-sdk ", &id.to_string()], alloc)
         }
         Sysroot::LinuxHost => {
             // `OwnedNativeSetting::sdk_version` covers the complete FHS `/usr` or NixOS split
             // header/lib/gcc/rpath/dynamic-linker content tree (Rule 21).
-            join_parts(&["linux-host ", native.sdk_version])
+            join_parts(&["linux-host ", native.sdk_version], alloc)
         }
         Sysroot::Pinned { sha256 } => {
             let hex = blaze_hex::encode_in(&sha256, alloc);
-            join_parts(&["pinned ", hex.as_str()])
+            join_parts(&["pinned ", hex.as_str()], alloc)
         }
     };
     let compiler = if native.shelf.is_empty() {
@@ -1588,6 +1588,7 @@ pub(crate) fn native_outputs_in<'a>(
             shelf,
             host_tools::runs_out_dir(&tools),
             &mut work_guard,
+            alloc,
         )?)
     } else {
         None
@@ -1661,6 +1662,7 @@ pub(crate) fn native_outputs_in<'a>(
                 ran: &ran,
                 asked: &asked,
             },
+            alloc,
         ),
         None => None,
     };
@@ -1762,14 +1764,14 @@ fn resolve_rerun_path<'a>(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str
             return RerunTarget::OutDir;
         }
         if let Some(rest) = strip_dir_prefix(raw, ws_real) {
-            return normalize_under_workspace("", rest);
+            return normalize_under_workspace("", rest, alloc);
         }
         if let Some(rest) = strip_dir_prefix(raw, "/workspace") {
-            return normalize_under_workspace("", rest);
+            return normalize_under_workspace("", rest, alloc);
         }
         return RerunTarget::Escape;
     }
-    normalize_under_workspace(pkg_rel, raw)
+    normalize_under_workspace(pkg_rel, raw, alloc)
 }
 
 fn covers_package(rel: &str, pkg_rel: &str) -> bool {
@@ -1842,7 +1844,7 @@ pub fn certify_member_reads<'a>(
     input: CertifyInput<'a, '_>,
     alloc: Alloc<'a>,
 ) -> Option<GuardedVec<'a, (&'static str, GuardedString<'a>, Option<ContentId>)>> {
-    { certify_member_reads_in(input) }
+    { certify_member_reads_in(input, alloc) }
 }
 
 type ReadSpec<'a> = (&'static str, GuardedString<'a>, Option<ContentId>);
@@ -1944,7 +1946,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
     if !input.ran.rerun_if_changed.is_empty() {
         let mut candidates = Scratch::new();
         for raw in input.ran.rerun_if_changed.iter() {
-            match resolve_rerun_path(raw.as_str(), input.ws_real, pkg_rel, input.out_dir) {
+            match resolve_rerun_path(raw.as_str(), input.ws_real, pkg_rel, input.out_dir, alloc) {
                 RerunTarget::OutDir => {}
                 RerunTarget::WorkspaceRoot | RerunTarget::Escape => {
                     cleanup_cert_dir(fs_root, &cert_out_dir, alloc);
@@ -2280,7 +2282,7 @@ pub(crate) mod tests {
         let ws = "/repo";
         let pkg = "crates/chainspec";
         let out = "/work/out/abc";
-        let resolved = |raw: &str| { super::resolve_rerun_path(raw, ws, pkg, out) };
+        let resolved = |raw: &str| { super::resolve_rerun_path(raw, ws, pkg, out, alloc) };
         assert!(matches!(resolved("build.rs"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "crates/chainspec/build.rs"));
         assert!(matches!(resolved("src/zone_verifier/pcrs.json"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "crates/chainspec/src/zone_verifier/pcrs.json"));
         assert!(matches!(resolved("../../mainnet-network-identity.json"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "mainnet-network-identity.json"));
@@ -2495,6 +2497,7 @@ pub(crate) mod tests {
                     blaze_build_script::toolchain::Shelf { dir: native.shelf, clang_major: "23" },
                     false,
                     &mut guard,
+                    alloc,
                 )
             })
             .unwrap_or_else(|e| panic!("whitespace home must stage clang.cfg cleanly: {e}"));
@@ -2550,6 +2553,7 @@ pub(crate) mod tests {
                 &[("/tmp", false), (shared_s, false), ("/path with spaces", false), (private_s, false)],
                 "blaze-test-cfg",
                 my_uid,
+                alloc,
             )
         })
         .ok()
@@ -2560,19 +2564,19 @@ pub(crate) mod tests {
 
         // 2. Subsequent call creates a distinct atomic dir without touching the earlier one.
         std::fs::write(created.join("sentinel"), b"keep").required("sentinel");
-        let (base2, rel2) = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", my_uid) }).ok().required("second dir");
+        let (base2, rel2) = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", my_uid, alloc) }).ok().required("second dir");
         assert_eq!(base2.0.as_str(), private_s);
         assert_ne!(rel.0.as_str(), rel2.0.as_str());
         assert_eq!(std::fs::read(created.join("sentinel")).required("sentinel intact"), b"keep");
 
         // 3. A mode-0700 parent owned by a different uid is refused loudly.
         let wrong_uid = my_uid.wrapping_add(1);
-        let uid_err = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", wrong_uid) }).err()
+        let uid_err = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", wrong_uid, alloc) }).err()
             .required("mode-0700 directory owned by another uid must be refused");
         assert!(uid_err.0.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", uid_err.0.as_str());
 
         // 4. When only shared/world-writable or whitespace paths are offered, refuses loudly.
-        let err = ({ super::create_private_cfg_dir_in(&[("/tmp", false), (shared_s, false), ("/has space", false)], "blaze-test-cfg", my_uid) }).err()
+        let err = ({ super::create_private_cfg_dir_in(&[("/tmp", false), (shared_s, false), ("/has space", false)], "blaze-test-cfg", my_uid, alloc) }).err()
             .required("must refuse when no private whitespace-free parent exists");
         assert!(err.0.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", err.0.as_str());
         let _ = std::fs::remove_dir_all(&root);

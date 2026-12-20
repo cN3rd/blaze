@@ -1580,7 +1580,7 @@ fn encode_with_effects_par<'b, H: buckets::HeadNames>(
     alloc: Alloc<'b>,
 ) -> Result<RecordBytes<'b>, ItemsRecordError> {
     {
-        encode_in(names, heads, include_grain, effects, par)
+        encode_in(names, heads, include_grain, effects, par, alloc)
     }
 }
 
@@ -1714,9 +1714,9 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     // Collect and sort all remaining table keys up front so `Strings` can pre-intern every string
     // in exact deterministic first-use order and materialize `strings.bytes` once at its exact
     // deduplicated byte length before any row buffer sits above it on the bump allocator.
-    let items = sorted_keys(tables.texts.keys().copied());
+    let items = sorted_keys(tables.texts.keys().copied(), alloc);
     let items = items.0.as_slice();
-    let owners = sorted_keys(tables.members.keys().copied());
+    let owners = sorted_keys(tables.members.keys().copied(), alloc);
     let owners = owners.0.as_slice();
     let total_members = tables.members.values().try_fold(0usize, |n, list| n.checked_add(list.len()))
         .ok_or(ItemsRecordError::TooBig { what: "members" })?;
@@ -1726,7 +1726,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     langs.0.sort_unstable_by(|a, b| (a.0.as_bytes(), a.1).cmp(&(b.0.as_bytes(), b.1)));
     dedup_sorted(&mut langs.0);
     let langs = langs.0.as_slice();
-    let macros = sorted_keys(tables.macros.keys().copied());
+    let macros = sorted_keys(tables.macros.keys().copied(), alloc);
     let macros = macros.0.as_slice();
     let atoms = names.cfg.atoms();
 
@@ -1852,7 +1852,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     };
 
     let mut intervals = guard(Vec::new(), alloc);
-    let sans_io_files = sans_io::file_indexes(names, &mut intervals.0);
+    let sans_io_files = sans_io::file_indexes(names, &mut intervals.0, alloc);
     let sans_io_files = sans_io_files.0.as_slice();
     let intervals = intervals.0.as_slice();
     let module_sans_io = sans_io::ModuleSansIoCache::new(names, modules, sans_io_files, intervals);
@@ -1948,15 +1948,15 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             ));
         }
         let (modules, trait_ats, trait_lens, self_ats, self_lens, metas, roots, trait_roots, self_roots) = buf.0.columns();
-        let l0 = cols::encode_opt_u64(modules, 0, "impl modules", &mut col_scratch.0, &mut impl_rows)?;
-        let l1 = cols::encode_opt_u64(trait_ats, 0, "impl trait paths", &mut col_scratch.0, &mut impl_rows)?;
-        let l2 = cols::encode_opt_u64(trait_lens, 0, "impl trait lengths", &mut col_scratch.0, &mut impl_rows)?;
-        let l3 = cols::encode_opt_u64(self_ats, 0, "impl self paths", &mut col_scratch.0, &mut impl_rows)?;
-        let l4 = cols::encode_opt_u64(self_lens, 0, "impl self lengths", &mut col_scratch.0, &mut impl_rows)?;
-        let l5 = cols::encode_opt_u64(metas, 0, "impl meta", &mut col_scratch.0, &mut impl_rows)?;
-        let l6 = cols::encode_opt_u64(roots, 0, "impl roots", &mut col_scratch.0, &mut impl_rows)?;
-        let l7 = cols::encode_opt_id(trait_roots, "impl trait roots", &mut col_scratch.0, &mut impl_rows)?;
-        let l8 = cols::encode_opt_id(self_roots, "impl self roots", &mut col_scratch.0, &mut impl_rows)?;
+        let l0 = cols::encode_opt_u64(modules, 0, "impl modules", &mut col_scratch.0, &mut impl_rows, alloc)?;
+        let l1 = cols::encode_opt_u64(trait_ats, 0, "impl trait paths", &mut col_scratch.0, &mut impl_rows, alloc)?;
+        let l2 = cols::encode_opt_u64(trait_lens, 0, "impl trait lengths", &mut col_scratch.0, &mut impl_rows, alloc)?;
+        let l3 = cols::encode_opt_u64(self_ats, 0, "impl self paths", &mut col_scratch.0, &mut impl_rows, alloc)?;
+        let l4 = cols::encode_opt_u64(self_lens, 0, "impl self lengths", &mut col_scratch.0, &mut impl_rows, alloc)?;
+        let l5 = cols::encode_opt_u64(metas, 0, "impl meta", &mut col_scratch.0, &mut impl_rows, alloc)?;
+        let l6 = cols::encode_opt_u64(roots, 0, "impl roots", &mut col_scratch.0, &mut impl_rows, alloc)?;
+        let l7 = cols::encode_opt_id(trait_roots, "impl trait roots", &mut col_scratch.0, &mut impl_rows, alloc)?;
+        let l8 = cols::encode_opt_id(self_roots, "impl self roots", &mut col_scratch.0, &mut impl_rows, alloc)?;
         cols::patch_dir(&mut impl_rows, dir_at, [l0, l1, l2, l3, l4, l5, l6, l7, l8])?;
     }
 
@@ -2109,18 +2109,18 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             }
         }
         let (modules, codes, outlines, name_ats, metas, starts, lens, header_starts, header_lens, impl_rows, abi_ats, abi_lens) = buf.0.columns();
-        let l0 = cols::encode_opt_u64(modules, 0, "item modules", &mut col_scratch.0, &mut item_rows)?;
-        let l1 = cols::encode_opt_u64(codes, 0, "item text codes", &mut col_scratch.0, &mut item_rows)?;
-        let l2 = cols::encode_opt_u64(outlines, 0, "item outlines", &mut col_scratch.0, &mut item_rows)?;
-        let l3 = cols::encode_opt_u64(name_ats, 0, "item name offsets", &mut col_scratch.0, &mut item_rows)?;
-        let l4 = cols::encode_opt_u64(metas, 0, "item meta", &mut col_scratch.0, &mut item_rows)?;
-        let l5 = cols::encode_opt_u64(starts, 0, "item text starts", &mut col_scratch.0, &mut item_rows)?;
-        let l6 = cols::encode_opt_u64(lens, 0, "item text lengths", &mut col_scratch.0, &mut item_rows)?;
-        let l7 = cols::encode_opt_u64(header_starts, u64::from(NONE), "item header starts", &mut col_scratch.0, &mut item_rows)?;
-        let l8 = cols::encode_opt_u64(header_lens, 0, "item header lengths", &mut col_scratch.0, &mut item_rows)?;
-        let l9 = cols::encode_opt_u64(impl_rows, u64::from(NONE), "item impl rows", &mut col_scratch.0, &mut item_rows)?;
-        let l10 = cols::encode_opt_u64(abi_ats, 0, "item ABI offsets", &mut col_scratch.0, &mut item_rows)?;
-        let l11 = cols::encode_opt_u64(abi_lens, 0, "item ABI lengths", &mut col_scratch.0, &mut item_rows)?;
+        let l0 = cols::encode_opt_u64(modules, 0, "item modules", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l1 = cols::encode_opt_u64(codes, 0, "item text codes", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l2 = cols::encode_opt_u64(outlines, 0, "item outlines", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l3 = cols::encode_opt_u64(name_ats, 0, "item name offsets", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l4 = cols::encode_opt_u64(metas, 0, "item meta", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l5 = cols::encode_opt_u64(starts, 0, "item text starts", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l6 = cols::encode_opt_u64(lens, 0, "item text lengths", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l7 = cols::encode_opt_u64(header_starts, u64::from(NONE), "item header starts", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l8 = cols::encode_opt_u64(header_lens, 0, "item header lengths", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l9 = cols::encode_opt_u64(impl_rows, u64::from(NONE), "item impl rows", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l10 = cols::encode_opt_u64(abi_ats, 0, "item ABI offsets", &mut col_scratch.0, &mut item_rows, alloc)?;
+        let l11 = cols::encode_opt_u64(abi_lens, 0, "item ABI lengths", &mut col_scratch.0, &mut item_rows, alloc)?;
         let l12 = if !names.files.is_empty() {
             let mut offsets = guard(Vec::with_capacity(names.files.len().saturating_add(1)), alloc);
             let mut total = 0u32;
@@ -2237,12 +2237,12 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     }
     if members > 0 {
         let (codes, outlines, name_ats, metas, starts, lens) = member_buf.0.columns();
-        let l0 = cols::encode_opt_u64(codes, 0, "member text codes", &mut col_scratch.0, &mut member_rows)?;
-        let l1 = cols::encode_opt_u64(outlines, 0, "member outlines", &mut col_scratch.0, &mut member_rows)?;
-        let l2 = cols::encode_opt_u64(name_ats, 0, "member name offsets", &mut col_scratch.0, &mut member_rows)?;
-        let l3 = cols::encode_opt_u64(metas, 0, "member meta", &mut col_scratch.0, &mut member_rows)?;
-        let l4 = cols::encode_opt_u64(starts, 0, "member text starts", &mut col_scratch.0, &mut member_rows)?;
-        let l5 = cols::encode_opt_u64(lens, 0, "member text lengths", &mut col_scratch.0, &mut member_rows)?;
+        let l0 = cols::encode_opt_u64(codes, 0, "member text codes", &mut col_scratch.0, &mut member_rows, alloc)?;
+        let l1 = cols::encode_opt_u64(outlines, 0, "member outlines", &mut col_scratch.0, &mut member_rows, alloc)?;
+        let l2 = cols::encode_opt_u64(name_ats, 0, "member name offsets", &mut col_scratch.0, &mut member_rows, alloc)?;
+        let l3 = cols::encode_opt_u64(metas, 0, "member meta", &mut col_scratch.0, &mut member_rows, alloc)?;
+        let l4 = cols::encode_opt_u64(starts, 0, "member text starts", &mut col_scratch.0, &mut member_rows, alloc)?;
+        let l5 = cols::encode_opt_u64(lens, 0, "member text lengths", &mut col_scratch.0, &mut member_rows, alloc)?;
         cols::patch_dir(&mut member_rows, member_dir_at, [l0, l1, l2, l3, l4, l5])?;
     } else {
         member_rows.clear();
@@ -3938,7 +3938,7 @@ impl<'a> ItemsRecord<'a> {
         let files = &names.files[..names.files.len().min(self.files())];
         let mut texts = GuardedVec::with_capacity_in(files.len(), self.alloc);
         texts.extend(files.iter().map(|file| file.text.as_bytes()));
-        let digests = { let alloc = self.alloc; FileItemsId::of_each(&texts) };
+        let digests = { let alloc = self.alloc; FileItemsId::of_each(&texts, alloc) };
         // The zipped prefix is bounded by the record's u32 file count.
         for ((&source, digest), index) in files.iter().zip(digests).zip(0u32..) {
             let saw = id_at(self.bytes, self.row(T_FILES, idx(index)));
@@ -4996,7 +4996,7 @@ extern "system" { pub fn host_call(); }
                 text
             });
             let texts: StdVec<&[u8]> = files.iter().map(|file| file.as_slice()).collect();
-            let batch = { let alloc = heap; FileItemsId::of_each(&texts) };
+            let batch = { let alloc = heap; FileItemsId::of_each(&texts, alloc) };
             if batch.len() != texts.len() {
                 return Err(Broke::Oracle("the batch gave another count of digests".into()));
             }

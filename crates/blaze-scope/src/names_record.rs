@@ -430,7 +430,7 @@ fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> 
     pad(&mut enum_rows)?;
     pad(&mut strings)?;
     let root = names.crate_root.0.write(arena.alloc()).map_err(NamesRecordError::Write)?;
-    let failed = failed_section(arena, names)?;
+    let failed = failed_section(arena, names, alloc)?;
 
     // Compute exact section offsets and total blob capacity via zero-allocation
     // `ScopeBuilder::encoded_len()`, then stream every module scope directly into `out` reusing a
@@ -473,7 +473,7 @@ fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> 
                 let off = out.len().saturating_sub(blob_at);
                 #[cfg(test)]
                 let written = { let alloc = arena.alloc();
-                    write_planted(*m, &done.scope.0, &mut planted_once, &mut scope_buf, &mut out)
+                    write_planted(*m, &done.scope.0, &mut planted_once, &mut scope_buf, &mut out, alloc)
                 };
                 #[cfg(not(test))]
                 let written = done.scope.0.write_into(&mut scope_buf, &mut out, arena.alloc());

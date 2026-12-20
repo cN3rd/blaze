@@ -427,7 +427,7 @@ pub(crate) fn plan_views<'h, P: ViewPlan>(outlined: &[Outlined<'_>], skipped: &[
             if let (Kind::BodyCheck, Locate::Source(source)) = (part.name.kind, part.locate) {
                 let cut = crate::engine_plan_cfg::part_cut(cuts.as_ref(), part);
                 match reach {
-                    Some(reach) => { let alloc = alloc.local(); reach.views_into(one.name, cut, &mut views); },
+                    Some(reach) => { let alloc = alloc.local(); reach.views_into(one.name, cut, &mut views, alloc); },
                     None => views.clear(),
                 }
                 let source = crate::engine_tasks::edition_source(source, one.edition);
@@ -2433,7 +2433,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                 owed_in.sort_unstable();
                 owed_in.dedup();
             }
-            let mine = { let alloc = worker_g; list_owed_files(records, &items, &owed_in) };
+            let mine = { let alloc = worker_g; list_owed_files(records, &items, &owed_in, alloc) };
             let cfg_version = NamesSource::has_feature(records, 0, "cfg_version").unwrap_or(false);
             let cfg = NamesSource::cfg_atoms(records, 0).map(|atoms| blaze_scope::task::Cfg::from_atoms(atoms, worker_g).with_cfg_version(cfg_version));
             let written_index = row.written_index(worker_g);
@@ -2619,7 +2619,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                     entry_called.clear();
                     if let Ok((_, keys_from, keys_to)) = found {
                         let keys = took_buf.keys.get(keys_from..keys_to).unwrap_or(&[]);
-                        { let alloc = worker_g; asked_keys(records, keys, &mut entry_called); }
+                        { let alloc = worker_g; asked_keys(records, keys, &mut entry_called, alloc); }
                         if !block_locals.is_empty() {
                             let krate = items.key();
                             block_queue.clear();
@@ -2874,7 +2874,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                     let own_view = match (ctx.owed_reach, job.own_rank) {
                                         (Some(plan), Some(rank)) => {
                                             let cut = file_cuts.as_ref().map_or(crate::engine_plan_cfg::Cut::HOLDS, |cuts| cuts.of(item.range.start));
-                                            let view = { let alloc = worker_g; plan.view_in(file_name, cut, rank, &mut views) };
+                                            let view = { let alloc = worker_g; plan.view_in(file_name, cut, rank, &mut views, alloc) };
                                             match view {
                                                 Some(v) => v,
                                                 None => continue,
@@ -8866,7 +8866,7 @@ impl<'f> BodiesStage<'f> {
                                 });
                             for part in record.parts.iter().filter(|part| matches!((part.name.kind, part.locate), (Kind::BodyCheck, Locate::Source(_)))) {
                                 let cut = crate::engine_plan_cfg::part_cut(cuts.as_ref(), part);
-                                { let alloc = erased.handle(); reach.views_into(file, cut, &mut views); }
+                                { let alloc = erased.handle(); reach.views_into(file, cut, &mut views, alloc); }
                                 if views.len() < 2 {
                                     continue;
                                 }
@@ -8909,7 +8909,7 @@ impl<'f> BodiesStage<'f> {
             let mut found = None;
             for part in record.parts.iter().filter(|part| matches!((part.name.kind, part.locate), (Kind::BodyCheck, Locate::Source(_)))) {
                 let cut = crate::engine_plan_cfg::part_cut(cuts.as_ref(), part);
-                { let alloc = erased.handle(); reach.views_into(file, cut, &mut views); }
+                { let alloc = erased.handle(); reach.views_into(file, cut, &mut views, alloc); }
                 for i in 0..views.len() {
                     if at_view(part.name, Production::view_of(&views, i)) == name {
                         if views.len() < 2 {

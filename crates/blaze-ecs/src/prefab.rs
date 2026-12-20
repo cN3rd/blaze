@@ -174,7 +174,7 @@ impl<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -> Out> AnyTemplateApply<'a>
             return Ok(());
         };
         let computed = (self.compute)(prop_ref);
-        world.set_immediate(target, computed)
+        world.set_immediate(target, computed, alloc)
     }
 }
 
@@ -227,5 +227,5 @@ pub(crate) fn push_template_rule<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -
         slot_name: dismiss(name),
         applier: Some(applier),
     };
-    push_linear_in(rules, rule)
+    push_linear_in(rules, rule, alloc)
 }

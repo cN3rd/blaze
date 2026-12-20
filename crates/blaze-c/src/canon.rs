@@ -607,6 +607,7 @@ pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>, all
     // Named records, enums (anonymous ones by their first constant), typedefs.
     let named_records = crate::scoped(sorted(
         &model.records, DeclKind::Record, |row| row.name, |row| Ok((ns(row.ns)?, nm(row.name)?)),
+        alloc,
     )?);
     let enum_order = crate::scoped(sorted(&model.enums, DeclKind::Enum, |row| row.name, |row| {
         let first = if row.name == NONE && row.consts_len != 0 {
@@ -615,9 +616,11 @@ pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>, all
             NONE
         };
         Ok((ns(row.ns)?, nm(row.name)?, first))
-    })?);
+    },
+    alloc)?);
     let typedef_order = crate::scoped(sorted(
         &model.typedefs, DeclKind::Typedef, |row| row.name, |row| Ok((ns(row.ns)?, nm(row.name)?)),
+        alloc,
     )?);
     // Sort declarations with the definition first, then by place. Parameter
     // spelling breaks ties in the merge below.
@@ -632,8 +635,9 @@ pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>, all
     }
     let var_order = crate::scoped(sorted(
         &model.vars, DeclKind::Variable, |row| row.name, |row| Ok((ns(row.ns)?, nm(row.name)?)),
+        alloc,
     )?);
-    let macro_order = crate::scoped(sorted(&model.macros, DeclKind::Macro, |row| row.name, |row| nm(row.name))?);
+    let macro_order = crate::scoped(sorted(&model.macros, DeclKind::Macro, |row| row.name, |row| nm(row.name), alloc)?);
     let mut unexpressed_order = crate::scoped(Vec::with_capacity(model.unexpressed.len()));
     for (k, row) in model.unexpressed.iter().enumerate() {
         let header = opt(&header_map, row.header, "a header")?;

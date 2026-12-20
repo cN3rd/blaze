@@ -1486,7 +1486,7 @@ where
         solver.solve(root, &mut src)
     } else {
         // Only scan the root to collect bounded arguments, skipping unrelated callees.
-        solver.ensure_known(root, &mut src)
+        solver.ensure_known(root, &mut src, alloc)
     };
     match result {
         Ok(Answer::Have(())) => {}
@@ -1512,7 +1512,7 @@ where
         }
     }
 
-    let arg_violations = match check_bound_args(root_bound_args.0.as_slice(), |i| solver.summary(i)) {
+    let arg_violations = match check_bound_args(root_bound_args.0.as_slice(), |i| solver.summary(i), alloc) {
         Ok(vs) => Covariant::new(vs, alloc),
         Err(unsolved) => return EffectCheckOutcome::Error(EffectCheckError::UnsolvedBoundArg(unsolved)),
     };
@@ -1525,10 +1525,10 @@ where
     let mut findings = Covariant::new(CapVec::with_capacity(count.min(4096)), alloc);
     if let Some((declared, violation)) = declared_violation {
         let written = (owner_summary.declared != ItemRow::Unmarked).then_some(declared);
-        findings.push(format_declared_finding(root, written, violation, solver, provider));
+        findings.push(format_declared_finding(root, written, violation, solver, provider, alloc));
     }
     for v in arg_violations.iter() {
-        findings.push(format_arg_finding(root, *v, solver, provider));
+        findings.push(format_arg_finding(root, *v, solver, provider, alloc));
     }
     EffectCheckOutcome::Violations(findings)
 }
@@ -1659,26 +1659,26 @@ fn format_declared_finding<'a, P: EffectProvider>(
     provider.format_inst(root, &mut msg);
     msg.push_str("` violates ");
     match written {
-        Some(declared) => format_declared(declared, &mut msg),
+        Some(declared) => format_declared(declared, &mut msg, alloc),
         None => msg.push_str("implicit pure row `/ {}`"),
     }
     msg.push_str(": ");
     match violation.error {
         EffectError::UndeclaredEffects { missing } => {
             msg.push_str("performs undeclared `");
-            format_effect_row(missing, &mut msg);
+            format_effect_row(missing, &mut msg, alloc);
             msg.push('`');
         }
         EffectError::UnfulfilledEffects { extra } => {
             msg.push_str("declared `");
-            format_effect_row(extra, &mut msg);
+            format_effect_row(extra, &mut msg, alloc);
             msg.push_str("` never occurs (stale mark)");
         }
         other @ (EffectError::FnPtrEffectMismatch { .. } | EffectError::FnHeaderIncompatible) => {
             let _ = write!(msg, "{other}");
         }
     }
-    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg);
+    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg, alloc);
     EffectFinding {
         span,
         word: violation.word,
@@ -1708,9 +1708,9 @@ fn format_arg_finding<'a, P: EffectProvider>(
         "` @{}..{}: argument #{} violates parameter bound `",
         violation.arg.at.lo, violation.arg.at.hi, violation.arg.arg
     );
-    format_effect_row(violation.arg.bound, &mut msg);
+    format_effect_row(violation.arg.bound, &mut msg, alloc);
     msg.push_str("` with disallowed `");
-    format_effect_row(violation.extra, &mut msg);
+    format_effect_row(violation.extra, &mut msg, alloc);
     msg.push('`');
     match violation.arg.value {
         Target::Body(inst) | Target::Allocator(inst) => {
@@ -1720,16 +1720,16 @@ fn format_arg_finding<'a, P: EffectProvider>(
         }
         Target::Row { row, from } => {
             msg.push_str(" (argument has `");
-            format_effect_row(row, &mut msg);
+            format_effect_row(row, &mut msg, alloc);
             msg.push_str("` from ");
-            format_row_from(from, &mut msg);
+            format_row_from(from, &mut msg, alloc);
             msg.push(')');
         }
         Target::Unseen(why) => {
             let _ = write!(msg, " ({why})");
         }
     }
-    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg);
+    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg, alloc);
     EffectFinding {
         span: violation.arg.at,
         word: violation.extra.first().and_then(EffectSet::bit).unwrap_or(EffectSet::PURE),
@@ -1747,7 +1747,7 @@ fn format_declared(declared: Declared, out: &mut Covariant<'_, String>, alloc: A
         }
     };
     out.push('`');
-    format_effect_row(row, out);
+    format_effect_row(row, out, alloc);
     out.push('`');
 }
 
@@ -1781,7 +1781,7 @@ fn format_chain<'a, P: EffectProvider>(
         }
         provider.format_inst(step.body, out);
         let _ = write!(out, " @{}..{} (", step.witness.at.lo, step.witness.at.hi);
-        format_cause(step.witness.cause, provider, out);
+        format_cause(step.witness.cause, provider, out, alloc);
         if matches!(step.witness.cause, Cause::Unseen(Unseen::NoBody)) {
             if let Some(refusal) = provider.body_refusal(step.body) {
                 let _ = write!(out, ": {refusal}");
@@ -1802,7 +1802,7 @@ fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: 
                 let _ = write!(out, " (via param #{param})");
             }
         }
-        Cause::Row(from) => format_row_from(from, out),
+        Cause::Row(from) => format_row_from(from, out, alloc),
         Cause::Unseen(why) => {
             let _ = write!(out, "{why}");
         }
@@ -1884,7 +1884,7 @@ mod unmarked_tests {
                 (Declared::Exact(EffectSet::CAPABILITY_MASK), "`using (alloc, fs, net) / {}`"),
             ] {
                 let mut out = Covariant::new(String::new(), alloc);
-                format_declared(declared, &mut out);
+                format_declared(declared, &mut out, alloc);
                 assert_eq!(out.as_str(), expected);
             }
         }
@@ -2016,6 +2016,7 @@ mod unmarked_tests {
             let summary = FnEffectSummary::unmarked(&[], PTys::EMPTY);
             let outcome = check_body_effects_with_solver(
                 &mut solver, EffectInst::item(OWNER), &[], summary, edition, &NoCallees, &mut bodies,
+                alloc,
             );
             (outcome, bodies.requested)
         }

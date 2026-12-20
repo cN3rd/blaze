@@ -870,7 +870,7 @@ pub fn route<'a>(
     if matches!(plan.what, Planned::Identity) {
         // Rendering and lexing an identity expansion loses hygiene and joint spacing.
         let mut out = {
-            crate::record::new_produced(call.input.clone_in(alloc), Reads::new_in(alloc))
+            crate::record::new_produced(call.input.clone_in(alloc), Reads::new_in(alloc), alloc)
         };
         for at in 0..out.tokens.len() {
             out.origins.push(TokenOrigin::Input(u32::try_from(at).map_err(|_| bug(PatchStep::Emit))?));
@@ -988,7 +988,7 @@ fn emit(plan: &Plan<'_>, input: &TokenStream<'_>) -> Option<String> {
 
 fn lex_to_produced<'a>(code: &str, edition: Edition, alloc: Alloc<'a>) -> Result<Produced<'a>, blaze_expand::LexError> {
     let tokens = lex(code, edition, alloc)?;
-    let mut out = { crate::record::new_produced(tokens, Reads::new_in(alloc)) };
+    let mut out = { crate::record::new_produced(tokens, Reads::new_in(alloc), alloc) };
     for _ in 0..out.tokens.len() {
         out.origins.push(TokenOrigin::Made(Transparency::Transparent));
     }
@@ -4369,7 +4369,7 @@ fn walk_paste(stream: &TokenStream<'_>, mut visit: impl FnMut(usize, usize) -> O
 /// Copy untouched tokens verbatim. A text round trip changes spacing, spans and origins.
 fn emit_paste<'a>(stream: &TokenStream<'_>, pasted: &[String], alloc: Alloc<'a>) -> Option<Produced<'a>> {
     let mut out = {
-        crate::record::new_produced(TokenStream::new_in(alloc), Reads::new_in(alloc))
+        crate::record::new_produced(TokenStream::new_in(alloc), Reads::new_in(alloc), alloc)
     };
     let mut groups = pasted.iter();
     walk_paste(stream, |start, end| {

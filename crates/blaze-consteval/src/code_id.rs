@@ -690,7 +690,7 @@ impl CrateInputs {
     /// In-memory names expose complete expansion outputs by macro call.
     pub fn expansions(&mut self, rows: &mut [(ContentId, ContentId)], alloc: Alloc<'_>) -> Option<()> {
         self.hash.update(b"x");
-        let result = { write_rows(&mut self.hash, rows) };
+        let result = { write_rows(&mut self.hash, rows, alloc) };
         self.valid &= result.is_some();
         result
     }
@@ -718,7 +718,7 @@ pub fn closure(
     }
     let mut hash = Hasher::new("blaze code identity resolved closure 1");
     hash.update(&owner.0.to_le_bytes()).part(definition.as_bytes()).id(&home);
-    ({ write_rows(&mut hash, crates) })?;
+    ({ write_rows(&mut hash, crates, alloc) })?;
     let id = hash.finish();
     (id.0 != [0; 32]).then_some(id)
 }

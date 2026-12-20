@@ -57,7 +57,7 @@ fn code(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
-    { encoded_record(&sealed) }
+    { encoded_record(&sealed, alloc) }
 }
 
 /// A datum: `place`, align 8, `bytes`, and `words` as (offset, target or own, addend).
@@ -74,7 +74,7 @@ fn datum(place: Place, bytes: &[u8], words: &[(u32, Option<Target>, i64)], alloc
         }
     }
     let sealed = d.seal().expect("the datum seals");
-    { encoded_datum(&sealed) }
+    { encoded_datum(&sealed, alloc) }
 }
 
 fn encoded_datum<'a>(sealed: &SealedDatum<'_>, alloc: Alloc<'a>) -> Guarded<'a, cap::Vec<u8>> {
@@ -430,7 +430,7 @@ fn a_written_static_is_placed_in_the_data_area() {
     let alloc = blaze_own::testing::heap().alloc();
     let zeroed = {
         let sealed = Datum::new_in(Place::Zeroed { len: 64 }, 4, alloc).seal().expect("the zeroed datum seals");
-        { encoded_datum(&sealed) }
+        { encoded_datum(&sealed, alloc) }
     };
     let seen = run([(S, datum(Place::Writable, HELLO, &[], alloc)), (T, zeroed)], false);
     assert_eq!(seen.result, Ok(()), "the run placed both statics and f");
@@ -473,7 +473,7 @@ fn vtable_code(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
-    { encoded_record(&sealed) }
+    { encoded_record(&sealed, alloc) }
 }
 
 /// A vtable is a read-only datum the parent sends as `Data` before its first namer (the Reference,
@@ -598,7 +598,7 @@ fn tls_code(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
-    { encoded_record(&sealed) }
+    { encoded_record(&sealed, alloc) }
 }
 
 /// Step 4: the parent's `ThreadLocals` makes the descriptor (the key with the ender's thunk as

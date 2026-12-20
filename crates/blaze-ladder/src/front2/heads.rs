@@ -3740,7 +3740,7 @@ fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, sig: &FnSig<'_>, alloc
             dest.push(match resolve(k, shift) { Ok(slot) => slot, Err(why) => return Ok(Err(why.into())) });
         }
         let mut params = LifetimeParams::new_in(count, alloc);
-        let bounded = bounded_lifetimes(v, sig.own)?;
+        let bounded = bounded_lifetimes(v, sig.own, alloc)?;
         for (i, (&(nm, _), &bound)) in sig.own.iter().zip(bounded.0.iter()).enumerate() {
             if used.0.get(&nm).is_some() && !bound {
                 if let Err(why) = params.set_late(head_offset(n.container, i)?) { return Ok(Err(why.into())); }
@@ -6400,7 +6400,7 @@ impl<'n> Store<'n> {
                 };
                 if asserted {
                     let checked = { let alloc = self.work_alloc();
-                        self.check_covariance(names, keys, key, &v, &row, parents)
+                        self.check_covariance(names, keys, key, &v, &row, parents, alloc)
                     };
                     if let Some(need) = checked.map_err(|why| HeadError::item(key, why))? {
                         frame.pending_adt = Some((Box::new(row), self_ty));
@@ -9778,10 +9778,10 @@ impl<'n> Store<'n> {
         let param_rows = v.rows(list)?;
         // The final slot holds the output only while interning the fn pointer.
         let mut inputs = OwnedVec::with_capacity_in(param_rows.len() + 1, alloc);
-        let input_names = { tc::extract_param_names_from_zir(v) }
+        let input_names = { tc::extract_param_names_from_zir(v, alloc) }
             .map_err(|why| Why::Program(format!("cannot read parameter names: {why:?}").into_boxed_str(), Range::new(0, 0)))?;
         let input_names = Covariant::new(input_names, alloc);
-        let positional_opt_out = { tc::extract_param_positional_opt_out_from_zir(v) }
+        let positional_opt_out = { tc::extract_param_positional_opt_out_from_zir(v, alloc) }
             .map_err(|why| Why::Program(format!("cannot read positional opt-outs: {why:?}").into_boxed_str(), Range::new(0, 0)))?;
         let positional_opt_out = Covariant::new(positional_opt_out, alloc);
         for (k, &n) in param_rows.iter().enumerate() {

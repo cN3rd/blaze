@@ -291,7 +291,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let template = if symbolic {
             None
         } else {
-            Some(self.encode_format_template(expr, uses)?)
+            Some(self.encode_format_template(expr, uses, alloc)?)
         };
 
         // Argument expressions are evaluated once, left to right, before any constructor.
@@ -305,7 +305,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                  AdjustKind::Borrow { mutbl: Mutbl::Not, raw: false, .. }]
                 if !chain.is_empty() && chain.iter().all(|kind| matches!(kind, AdjustKind::Deref { .. }))
             );
-            let value = self.adjusted_operand(arg, if dual { adjusts.prefix(1) } else { adjusts })?;
+            let value = self.adjusted_operand(arg, if dual { adjusts.prefix(1) } else { adjusts }, alloc)?;
             let value = self.freeze(value, arg)?;
             let count = if dual {
                 CountRef::Pending(arg, adjusts.suffix(1))
@@ -320,38 +320,38 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             // expression identity and argument provenance until native lowering has its bytes.
             let mark = self.expr_scratch.0.operands.len();
             for &use_ in uses {
-                let (reference, pointee) = self.format_argument_ref(&mut refs, use_)?;
+                let (reference, pointee) = self.format_argument_ref(&mut refs, use_, alloc)?;
                 if use_.trait_ == FmtTrait::Count {
-                    let ty = self.air_type(pointee)?;
-                    let reference = self.to_place(reference, expr)?;
+                    let ty = self.air_type(pointee, alloc)?;
+                    let reference = self.to_place(reference, expr, alloc)?;
                     let count = self.project(reference, Proj::Deref, ty)?;
                     let max = self.constant(ty, ConstKind::Scalar { bits: u128::from(u16::MAX) })?;
-                    let fits = self.test_value(expr, BinOp::Le, Operand::Copy(count), max)?;
-                    self.assert(expr, fits, true, AssertKind::User, &[])?;
+                    let fits = self.test_value(expr, BinOp::Le, Operand::Copy(count), max, alloc)?;
+                    self.assert(expr, fits, true, AssertKind::User, &[], alloc)?;
                 }
                 self.expr_scratch.0.operands.push(reference);
             }
-            let args = self.commit_operands(mark)?;
+            let args = self.commit_operands(mark, alloc)?;
             return self.assign(dest, Value::FormatArgs { template: expr.0, args }, self.span(expr));
         };
 
         let ty = self.place_row(dest)?.ty;
         let (template_index, args_index) = self.format_field_indices(ty)?;
-        let template_field = self.format_pointer_field(ty, template_index)?;
-        let args_field = self.format_pointer_field(ty, args_index)?;
+        let template_field = self.format_pointer_field(ty, template_index, alloc)?;
+        let args_field = self.format_pointer_field(ty, args_index, alloc)?;
         let template_ptr = self.constant(template_field.pointer, ConstKind::Bytes(template))?;
         let args_ptr = if uses.is_empty() {
             // `Arguments::from_str` tags the byte length with a set low bit.
-            let word = self.new_type(PNode::Uint(UintTy::Usize))?;
+            let word = self.new_type(PNode::Uint(UintTy::Usize), alloc)?;
             let len = u128::from(template.end - template.start);
             let tagged = self.constant(word, ConstKind::Scalar { bits: (len << 1) | 1 })?;
-            self.cast_value(expr, tagged, args_field.pointer, CastKind::FromExposedAddr)?
+            self.cast_value(expr, tagged, args_field.pointer, CastKind::FromExposedAddr, alloc)?
         } else {
-            self.format_argument_array(expr, uses, &mut refs, args_field)?
+            self.format_argument_array(expr, uses, &mut refs, args_field, alloc)?
         };
 
-        let template = self.format_pointer_value(expr, template_field, template_ptr)?;
-        let args = self.format_pointer_value(expr, args_field, args_ptr)?;
+        let template = self.format_pointer_value(expr, template_field, template_ptr, alloc)?;
+        let args = self.format_pointer_value(expr, args_field, args_ptr, alloc)?;
         let operands = if template_index < args_index { [template, args] } else { [args, template] };
         let operands = self.ops(&operands)?;
         self.assign(dest, Value::Aggregate { kind: AggregateKind::Adt(0), ty, operands }, self.span(expr))
@@ -373,7 +373,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         for piece in pieces {
             match *piece {
                 FmtPiece::Text(text) if uses.is_empty() => self.air.0.data.extend_from_slice(text.as_bytes()),
-                FmtPiece::Text(text) => encode_text(text, &mut self.air.0.data)?,
+                FmtPiece::Text(text) => encode_text(text, &mut self.air.0.data, alloc)?,
                 FmtPiece::Arg { spec } => {
                     let options = parse_spec(spec).map_err(|why| self.unsupported(expr, why.what()))?;
                     let count = counts_of(options);
@@ -386,7 +386,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         return Err(mismatch());
                     }
                     remaining = rest;
-                    encode_placeholder(options, &mut next_count, &mut self.air.0.data)?;
+                    encode_placeholder(options, &mut next_count, &mut self.air.0.data, alloc)?;
                 }
             }
         }
@@ -410,7 +410,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             match arg.count {
                 CountRef::Ready(value) => value,
                 CountRef::Pending(expr, adjusts) => {
-                    let value = self.apply_adjustments(expr, arg.value, adjusts)?;
+                    let value = self.apply_adjustments(expr, arg.value, adjusts, alloc)?;
                     arg.count = CountRef::Ready(value);
                     value
                 }
@@ -434,7 +434,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     ) -> Result<Operand, BuildError> {
         let adt = self.adts.fmt_argument_adt()
             .ok_or(BuildError::NoLangFn { expr: Some(expr), name: "format_argument" })?;
-        let argument_ty = self.air_type(args_field.pointee)?;
+        let argument_ty = self.air_type(args_field.pointee, alloc)?;
         let PNode::Adt(item, _) = self.node(argument_ty)? else {
             return Err(malformed("a format argument array without its ADT element type"));
         };
@@ -446,22 +446,23 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             return Err(malformed("a format argument ADT without its struct layout"));
         };
         for field in 0..variant.fields.len {
-            self.field_type(argument_ty, 0, field)?;
+            self.field_type(argument_ty, 0, field, alloc)?;
         }
 
         let len = ix(uses.len())?;
-        let word = self.new_type(PNode::Uint(UintTy::Usize))?;
+        let word = self.new_type(PNode::Uint(UintTy::Usize), alloc)?;
         let len_ty = self.new_type(PNode::ConstValue {
             ty: self.ground_row(word)?,
             bits: u128::from(len),
-        })?;
-        let array_ty = self.new_type(PNode::Array(args_field.pointee, self.ground_row(len_ty)?))?;
+        },
+        alloc)?;
+        let array_ty = self.new_type(PNode::Array(args_field.pointee, self.ground_row(len_ty)?), alloc)?;
         let array = self.temp(array_ty, expr)?;
         let in_order = uses.iter().filter(|u| u.trait_ != FmtTrait::Count)
             .chain(uses.iter().filter(|u| u.trait_ == FmtTrait::Count));
         let element = |offset| Proj::ConstIndex { offset, min_length: len, from_end: false };
         for (index, &use_) in in_order.enumerate() {
-            let (reference, pointee) = self.format_argument_ref(refs, use_)?;
+            let (reference, pointee) = self.format_argument_ref(refs, use_, alloc)?;
             let name = argument_new_name(use_.trait_);
             let item = self.adts.fmt_argument_new(use_.trait_)
                 .ok_or(BuildError::NoLangFn { expr: Some(expr), name })?;
@@ -474,9 +475,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 self.subst.ground.intern_list(&[pointee])
                     .map_err(BuildError::Erasure)?
             };
-            let constructor = self.direct_callee(item, args, true)?;
+            let constructor = self.direct_callee(item, args, true, alloc)?;
             let result = self.project(array, element(ix(index)?), argument_ty)?;
-            self.emit_call(constructor, &[reference], &[], Some(result), expr)?;
+            self.emit_call(constructor, &[reference], &[], Some(result), expr, alloc)?;
         }
         let first = self.project(array, element(0), argument_ty)?;
         let pointer = self.temp(args_field.pointer, expr)?;
@@ -508,14 +509,14 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
 
     fn format_pointer_field(&mut self, owner: AirTy, field: u32, alloc: Alloc<'a>) -> Result<PointerField, BuildError>
 {
-        let ty = self.field_type(owner, 0, field)?;
+        let ty = self.field_type(owner, 0, field, alloc)?;
         let pointer = if let PNode::Adt(item, _) = self.node(ty)? {
             // The pinned library wraps each pointer in `NonNull`.
             let row = self.adts.adt(item).ok_or(BuildError::NoAdt { adt: item })?;
             if row.kind != AdtKind::Struct || !matches!(row.variants, [variant] if variant.fields.len == 1) {
                 return Err(malformed("a format field without its single pointer"));
             }
-            self.field_type(ty, 0, 0)?
+            self.field_type(ty, 0, 0, alloc)?
         } else {
             ty
         };

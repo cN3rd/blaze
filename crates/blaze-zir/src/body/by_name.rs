@@ -739,7 +739,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     .filter(|path| !path.is_empty()).ok_or(Refused::Unknown(NoMacro::NotAPath))?;
                 let (path_start, path_end) = (path.start, path.end);
                 let mut child_path = string(alloc);
-                { push_path_text(&current.input, path_start, path_end, &mut child_path) };
+                { push_path_text(&current.input, path_start, path_end, &mut child_path, alloc) };
                 let inner = token_range(&current.input, crate::wide(n.args.start), crate::wide(n.args.end), true)
                     .ok_or(Refused::Failed(Failure::NoDelimiters))?;
                 let mut args = current
@@ -805,7 +805,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                 Ok(Expanded::Expansion(exp)) => {
                     self.join_reads(&exp.reads).map_err(Refused::ReadList)?;
                     if let Some(diagnostic) = exp.diagnostics.iter().find(|d| d.is_error()) {
-                        let text = { diagnostic_text(diagnostic, &exp.notes) };
+                        let text = { diagnostic_text(diagnostic, &exp.notes, alloc) };
                         return Err(Refused::Failed(Failure::Diagnostic { diagnostic: *diagnostic, text }));
                     }
                     let tokens = if exp.holes.is_empty() {
@@ -826,7 +826,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                                 return Err(Refused::Failed(Failure::EagerAgain { depth: current.depth }));
                             }
                             let mut next_path = string(alloc);
-                            { push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path) };
+                            { push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path, alloc) };
                             let mut next_args = tokens
                                 .copy_in(next_call.open + 1..next_call.close, self.alloc)
                                 .map_err(|e| Refused::Failed(Failure::Stream(e)))?;

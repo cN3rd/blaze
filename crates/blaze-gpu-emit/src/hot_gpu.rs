@@ -533,7 +533,7 @@ pub fn compile_shader_blob(
     if let Some(layout) = opts.uniform_layout {
         layout.validate(opts.uniform_schema_hash)?;
     }
-    let safe = verify_safe_gpu_air(module, verified, func_idx, opts.safety_policy)?;
+    let safe = verify_safe_gpu_air(module, verified, func_idx, opts.safety_policy, alloc)?;
     let safety_cert = *safe.cert();
     let [x, y, z] = opts.workgroup_size;
     let emit_opts = GpuEmitOpts::new()
@@ -543,17 +543,17 @@ pub fn compile_shader_blob(
 
     let source_bytes = match opts.target {
         ShaderTarget::Wgsl => {
-            emit_wgsl(module, safe.verified(), safe.func_idx(), emit_opts)?.into_bytes()
+            emit_wgsl(module, safe.verified(), safe.func_idx(), emit_opts, alloc)?.into_bytes()
         }
         ShaderTarget::Msl => {
-            emit_msl(module, safe.verified(), safe.func_idx(), emit_opts)?.into_bytes()
+            emit_msl(module, safe.verified(), safe.func_idx(), emit_opts, alloc)?.into_bytes()
         }
         ShaderTarget::Spirv => {
             let spv = LinearGuard::new(
-                emit_spirv(module, safe.verified(), safe.func_idx(), emit_opts)?,
+                emit_spirv(module, safe.verified(), safe.func_idx(), emit_opts, alloc)?,
                 move |v: crate::SpirvModule| v.drop_with(alloc),
             );
-            validate_spirv(spv.as_words())?;
+            validate_spirv(spv.as_words(), alloc)?;
             let mut bytes = Vec::try_with_capacity(core::mem::size_of_val(spv.as_words()))
                 .map_err(EmitError::Allocation)?;
             for &word in spv.as_words() {
@@ -569,7 +569,7 @@ pub fn compile_shader_blob(
                 .with_entry_name(opts.entry_point)
                 .with_target(opts.ptx_target)
                 .with_workgroup_size(x, y, z);
-            emit_ptx(module, safe.verified(), safe.func_idx(), ptx_opts)?.into_bytes()
+            emit_ptx(module, safe.verified(), safe.func_idx(), ptx_opts, alloc)?.into_bytes()
         }
     };
 
@@ -588,7 +588,7 @@ pub fn compile_shader_blob(
         move |s: String| s.drop_with(alloc),
     );
     let uniform_layout = match opts.uniform_layout {
-        Some(spec) => Some(UniformLayoutSnapshot::from_spec(spec).map_err(EmitError::Allocation)?),
+        Some(spec) => Some(UniformLayoutSnapshot::from_spec(spec, alloc).map_err(EmitError::Allocation)?),
         None => None,
     };
 
@@ -874,7 +874,7 @@ fn diff_uniform_snapshots(
     );
     if let (Some(ol), Some(nl)) = (old_layout, new_layout) {
         let mut pairs = LinearGuard::new(
-            pair_snapshots(ol.fields.as_slice(), nl.fields.as_slice(), |f| f.name.as_str())?,
+            pair_snapshots(ol.fields.as_slice(), nl.fields.as_slice(), |f| f.name.as_str(), alloc)?,
             move |v: Vec<SnapshotPair<(usize, &UniformFieldOwned)>>| v.drop_with(alloc),
         );
         // Report fields in declaration order, with removals last.
@@ -927,7 +927,7 @@ pub fn diff_shader_blobs(
     new: &[CompiledShaderBlob],
     alloc: Alloc<'_>,
 ) -> Result<ShaderDelta, AllocFailure> {
-    diff_shader_and_const_blobs(old, new, &[], &[])
+    diff_shader_and_const_blobs(old, new, &[], &[], alloc)
 }
 
 /// Computes the minimal, deterministically sorted [`ShaderDelta`] across both compiled GPU shaders
@@ -940,7 +940,7 @@ pub fn diff_shader_and_const_blobs(
     alloc: Alloc<'_>,
 ) -> Result<ShaderDelta, AllocFailure> {
     let plan = LinearGuard::new(
-        pair_snapshots(old_shaders, new_shaders, |s| s.shader_id)?,
+        pair_snapshots(old_shaders, new_shaders, |s| s.shader_id, alloc)?,
         move |v: Vec<SnapshotPair<(usize, &CompiledShaderBlob)>>| v.drop_with(alloc),
     );
     let mut unchanged_shaders = 0u32;
@@ -957,6 +957,7 @@ pub fn diff_shader_and_const_blobs(
                         nb.uniform_schema_hash,
                         ob.uniform_layout.as_ref(),
                         nb.uniform_layout.as_ref(),
+                        alloc,
                     )?)
                 } else if ob.content_hash != nb.content_hash {
                     ShaderChangeKind::HotSwapLive
@@ -989,7 +990,7 @@ pub fn diff_shader_and_const_blobs(
     drop(plan);
 
     let plan = LinearGuard::new(
-        pair_snapshots(old_consts, new_consts, |c| c.const_id)?,
+        pair_snapshots(old_consts, new_consts, |c| c.const_id, alloc)?,
         move |v: Vec<SnapshotPair<(usize, &ComptimeConstBlob)>>| v.drop_with(alloc),
     );
     let mut const_changes = LinearGuard::new(
@@ -1066,7 +1067,7 @@ mod tests {
                 align: 4,
                 fields: &fields,
             };
-            let snapshot = super::UniformLayoutSnapshot::from_spec(&spec);
+            let snapshot = super::UniformLayoutSnapshot::from_spec(&spec, alloc);
             assert!(snapshot.is_err());
             snapshot.drop_with(handle);
         }
@@ -1110,7 +1111,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let pairs = pair_snapshots(&[3, 1, 3, 4], &[3, 2, 3], |value| *value)?;
+            let pairs = pair_snapshots(&[3, 1, 3, 4], &[3, 2, 3], |value| *value, alloc)?;
             assert_eq!(pairs.as_slice(), &[
                 SnapshotPair::Removed((1, &1)),
                 SnapshotPair::Present { old: None, new: (1, &2) },
@@ -1141,6 +1142,7 @@ mod tests {
                 ),
                 (AirGpuTy::State, Uniformity::Uniform, EffectMask::PURE),
             ],
+            alloc,
         );
         let buf = m.region_params(root)[0];
         let uni = m.region_params(root)[1];
@@ -1152,6 +1154,7 @@ mod tests {
             Uniformity::Divergent,
             NumericPolicy::STRICT,
             &[(AirGpuTy::U32, Uniformity::Divergent, EffectMask::PURE)],
+            alloc,
         );
         let idx0 = m.push_node(
             NodeKind::ConstU32(0),
@@ -1159,6 +1162,7 @@ mod tests {
             Uniformity::Uniform,
             NumericPolicy::STRICT,
             &[(AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE)],
+            alloc,
         );
         let u_ld = m.push_node(
             NodeKind::Load { buf: uni, idx: m.node_outputs(idx0)[0], state: s0 },
@@ -1169,6 +1173,7 @@ mod tests {
                 (AirGpuTy::I32, Uniformity::Uniform, EffectMask::PURE),
                 (AirGpuTy::State, Uniformity::Uniform, EffectMask::READ_MEM),
             ],
+            alloc,
         );
         let u_val = m.node_outputs(u_ld)[0];
         let s1 = m.node_outputs(u_ld)[1];
@@ -1179,6 +1184,7 @@ mod tests {
             Uniformity::Uniform,
             NumericPolicy::STRICT,
             &[(AirGpuTy::I32, Uniformity::Uniform, EffectMask::PURE)],
+            alloc,
         );
         let sum = m.push_node(
             NodeKind::Binary { op: BinaryOp::Add, lhs: u_val, rhs: m.node_outputs(k)[0] },
@@ -1186,6 +1192,7 @@ mod tests {
             Uniformity::Uniform,
             NumericPolicy::STRICT,
             &[(AirGpuTy::I32, Uniformity::Uniform, EffectMask::PURE)],
+            alloc,
         );
         let st = m.push_node(
             NodeKind::Store {
@@ -1198,10 +1205,11 @@ mod tests {
             Uniformity::Divergent,
             NumericPolicy::STRICT,
             &[(AirGpuTy::State, Uniformity::Divergent, EffectMask::WRITE_MEM)],
+            alloc,
         );
         let s2 = m.node_outputs(st)[0];
-        m.seal_region(root, &[gid, idx0, u_ld, k, sum, st], &[s2]);
-        m.push_func("compute_main", root, true, [64, 1, 1]);
+        m.seal_region(root, &[gid, idx0, u_ld, k, sum, st], &[s2], alloc);
+        m.push_func("compute_main", root, true, [64, 1, 1], alloc);
         m
     }
 
@@ -1260,13 +1268,13 @@ mod tests {
                 fields: &u_fields_v2_changed,
             };
 
-            let m_unchanged = LinearGuard::new(make_compute_shader(10), |m| m.drop_with(handle));
-            let m_edited_v1 = LinearGuard::new(make_compute_shader(20), |m| m.drop_with(handle));
-            let m_edited_v2 = LinearGuard::new(make_compute_shader(99), |m| m.drop_with(handle));
+            let m_unchanged = LinearGuard::new(make_compute_shader(10, alloc), |m| m.drop_with(handle));
+            let m_edited_v1 = LinearGuard::new(make_compute_shader(20, alloc), |m| m.drop_with(handle));
+            let m_edited_v2 = LinearGuard::new(make_compute_shader(99, alloc), |m| m.drop_with(handle));
 
-            let v_unchanged = verify_module(&m_unchanged)?;
-            let v_edited_v1 = verify_module(&m_edited_v1)?;
-            let v_edited_v2 = verify_module(&m_edited_v2)?;
+            let v_unchanged = verify_module(&m_unchanged, alloc)?;
+            let v_edited_v1 = verify_module(&m_edited_v1, alloc)?;
+            let v_edited_v2 = verify_module(&m_edited_v2, alloc)?;
 
             // Build snapshot 1 (2 shaders: one WGSL unchanged, one MSL edited)
             let b_wgsl_old = compile_shader_blob(
@@ -1284,6 +1292,7 @@ mod tests {
                     safety_policy: GpuSafetyPolicy::default(),
                     ptx_target: PtxTarget::Sm80,
                 },
+                alloc,
             )?;
             let b_wgsl_old = LinearGuard::new(b_wgsl_old, |blob| blob.drop_with(handle));
             let b_msl_old = compile_shader_blob(
@@ -1301,6 +1310,7 @@ mod tests {
                     safety_policy: GpuSafetyPolicy::default(),
                     ptx_target: PtxTarget::Sm80,
                 },
+                alloc,
             )?;
             let b_msl_old = LinearGuard::new(b_msl_old, |blob| blob.drop_with(handle));
 
@@ -1320,6 +1330,7 @@ mod tests {
                     safety_policy: GpuSafetyPolicy::default(),
                     ptx_target: PtxTarget::Sm80,
                 },
+                alloc,
             )?;
             let b_wgsl_new = LinearGuard::new(b_wgsl_new, |blob| blob.drop_with(handle));
             let b_msl_new_compat = compile_shader_blob(
@@ -1337,6 +1348,7 @@ mod tests {
                     safety_policy: GpuSafetyPolicy::default(),
                     ptx_target: PtxTarget::Sm80,
                 },
+                alloc,
             )?;
             let b_msl_new_compat = LinearGuard::new(b_msl_new_compat, |blob| blob.drop_with(handle));
 
@@ -1365,6 +1377,7 @@ mod tests {
                 new_compat_blobs.as_slice(),
                 core::slice::from_ref(&*lut_old),
                 core::slice::from_ref(&*lut_new),
+                alloc,
             )
             .map_err(EmitError::Allocation)?;
             assert_eq!(delta.unchanged_shaders, 1, "unchanged WGSL shader must not be re-uploaded");
@@ -1394,12 +1407,14 @@ mod tests {
                     safety_policy: GpuSafetyPolicy::default(),
                     ptx_target: PtxTarget::Sm80,
                 },
+                alloc,
             )?;
             let b_msl_new_incompat = LinearGuard::new(b_msl_new_incompat, |blob| blob.drop_with(handle));
 
             let incompat_delta = diff_shader_blobs(
                 &old_blobs.as_slice()[1..2],
                 core::slice::from_ref(&*b_msl_new_incompat),
+                alloc,
             )
             .map_err(EmitError::Allocation)?;
             assert!(!incompat_delta.all_live_hot_swappable());

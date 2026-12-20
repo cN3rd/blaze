@@ -2922,7 +2922,7 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
         if edge.pred == m_block {
             continue;
         }
-        let Some(target) = eval_block_for_edge(view, cfg, m_block, edge, global_vals, local_buf) else {
+        let Some(target) = eval_block_for_edge(view, cfg, m_block, edge, global_vals, local_buf, alloc) else {
             continue;
         };
         if target.block == m_block {
@@ -3604,7 +3604,7 @@ pub fn thread_jumps<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Fun
                 continue;
             }
             let chosen = { let alloc = wave_alloc;
-                eval_block_terminator(&v, &cfg, b, &global_vals, &mut local_buf)
+                eval_block_terminator(&v, &cfg, b, &global_vals, &mut local_buf, alloc)
             };
             if let Some(chosen) = chosen {
                 set_at(&mut fold_jumps, term, chosen);
@@ -3680,6 +3680,7 @@ pub fn thread_jumps<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Fun
                 &mut local_buf,
                 &mut post_scratch,
                 cfg_alloc,
+                alloc,
             ) };
             let Some(plan) = plan else {
                 continue;

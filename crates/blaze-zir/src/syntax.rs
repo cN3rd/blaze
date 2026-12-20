@@ -392,9 +392,9 @@ mod tests {
             {
                 let eager = guard(ZirFile::parse(source).map_err(|_| "parse comptime function")?, alloc);
                 assert_eq!(eager.item_count(), 1, "{source}");
-                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE)
+                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE, alloc)
                     .map_err(|_| "outline comptime function")?, alloc);
-                let body = guard(outline.lower_body(ItemIdx(0)).map_err(|_| "parse deferred body")?, alloc);
+                let body = guard(outline.lower_body(ItemIdx(0), alloc).map_err(|_| "parse deferred body")?, alloc);
                 assert!(!body.view().tags.is_empty(), "{source}");
             }
         }
@@ -411,12 +411,12 @@ mod tests {
             "fn f(a: Foo<A> | B, comptime x: u32) { let _ = type::make(); }",
         ] {
             {
-                let eager = guard(lower::parse(source, parser::Edition::CURRENT, Extensions::ERROR_UNIONS, Disabled, false)
+                let eager = guard(lower::parse(source, parser::Edition::CURRENT, Extensions::ERROR_UNIONS, Disabled, false, alloc)
                     .map_err(|_| "parse function with error union")?, alloc);
                 assert_eq!(eager.item_count(), 1, "{source}");
-                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::ERROR_UNIONS)
+                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::ERROR_UNIONS, alloc)
                     .map_err(|_| "outline function with error union")?, alloc);
-                let body = guard(outline.lower_body(ItemIdx(0)).map_err(|_| "parse deferred body")?, alloc);
+                let body = guard(outline.lower_body(ItemIdx(0), alloc).map_err(|_| "parse deferred body")?, alloc);
                 assert!(!body.view().tags.is_empty(), "{source}");
             }
         }
@@ -436,9 +436,9 @@ mod tests {
             {
                 let eager = guard(ZirFile::parse(source), alloc);
                 assert!(matches!(&*eager, Err(ParseError::Syntax { .. })), "{source}");
-                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE)
+                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE, alloc)
                     .map_err(|_| "outline function with closure in array length")?, alloc);
-                let body = guard(outline.lower_body(ItemIdx(0)), alloc);
+                let body = guard(outline.lower_body(ItemIdx(0), alloc), alloc);
                 assert!(matches!(&*body, Err(ParseError::Syntax { .. })), "{source}");
             }
         }
@@ -456,7 +456,7 @@ mod tests {
             {
                 let eager = guard(ZirFile::parse(source), alloc);
                 assert!(matches!(&*eager, Err(ParseError::Syntax { .. })), "{source}");
-                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE)
+                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE, alloc)
                     .map_err(|_| "recover after missing return type")?, alloc);
                 assert_eq!(outline.item_name_text(1), "Next", "{source}");
             }

@@ -204,7 +204,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
     let mut queue = LinearGuard::new(VecDeque::new(), |q: VecDeque<usize>| q.drop_with(alloc));
     let mut reachable_all = crate::scratch(alloc);
     reachable_all.resize(pkg_count, false);
-    reachable_from(lock, &roots, &is_root_mask, None, None, &mut reachable_all, &mut queue);
+    reachable_from(lock, &roots, &is_root_mask, None, None, &mut reachable_all, &mut queue, alloc);
     let mut remaining = crate::scratch(alloc);
     remaining.resize(pkg_count, false);
 
@@ -276,7 +276,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
 
         // Exact exclusive transitive count: third-party packages `v != idx` reachable in the
         // full graph that become unreachable when `idx` is removed.
-        reachable_from(lock, &roots, &is_root_mask, Some(idx), None, &mut remaining, &mut queue);
+        reachable_from(lock, &roots, &is_root_mask, Some(idx), None, &mut remaining, &mut queue, alloc);
         let exclusive_transitive_count = lock
             .packages
             .iter()
@@ -316,7 +316,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
     }
 
     // Exact aggregate reduction when swapping all matched direct workspace dependencies.
-    reachable_from(lock, &roots, &is_root_mask, None, Some(&matched_direct_mask), &mut remaining, &mut queue);
+    reachable_from(lock, &roots, &is_root_mask, None, Some(&matched_direct_mask), &mut remaining, &mut queue, alloc);
     let (eliminable_total_crates, eliminable_transitive_crates) = lock
         .packages
         .iter()
@@ -502,7 +502,7 @@ mod tests {
     use super::*;
 
     fn report_for(lock: &Lock<'_>, members: &[&str]) -> LinearGuard<BatteryAuditReport, fn(BatteryAuditReport)> {
-        let report = { let alloc = blaze_own::testing::heap().alloc(); audit_batteries(lock, members) };
+        let report = { let alloc = blaze_own::testing::heap().alloc(); audit_batteries(lock, members, alloc) };
         LinearGuard::new(report, |it: BatteryAuditReport| it.drop_with(blaze_own::testing::heap().alloc()))
     }
 

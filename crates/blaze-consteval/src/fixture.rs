@@ -824,7 +824,7 @@ impl World {
         let view = lowered.view();
         let mut tys = PortableTys::new_in(alloc);
         let body = {
-            to_typeck(&view, ItemKey(0), &mut tys, &mut Names { adts: &self.tables.adt_names }).map_err(Skip::Convert)?
+            to_typeck(&view, ItemKey(0), &mut tys, &mut Names { adts: &self.tables.adt_names }, alloc).map_err(Skip::Convert)?
         };
         let t = body
             .stmts
@@ -1120,7 +1120,7 @@ impl World {
         let text = String::from_str_in(view.item(), alloc);
         let mut tys = PortableTys::new_in(alloc);
         let body = {
-            to_typeck(view, key, &mut tys, &mut Names { adts: &self.tables.adt_names }).map_err(Skip::Convert)?
+            to_typeck(view, key, &mut tys, &mut Names { adts: &self.tables.adt_names }, alloc).map_err(Skip::Convert)?
         };
         let lits = LitTable::of(view, &body)?;
         Ok(PendingBody { text, body, tys, lits })

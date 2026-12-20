@@ -112,7 +112,7 @@ pub(super) fn check(
     if !view.scope.blaze_edition {
         return Ok(());
     }
-    let local = super::local_macro_masks(view)?;
+    let local = super::local_macro_masks(view, alloc)?;
     let mut scratch = Scratch {
         signatures: Vec::new(), params: Vec::new(), blocks: Vec::new(), non_calls: Vec::new(),
         closures: ClosureBounds::new(), associated: Vec::new(), shadows: Vec::new(),
@@ -253,7 +253,7 @@ fn scan<'a>(
             continue;
         }
         if !view.is_ident(i, "fn") {
-            bindings(view, i, limit, closures, shadows, non_calls)?;
+            bindings(view, i, limit, closures, shadows, non_calls, alloc)?;
             continue;
         }
         let Some(name) = view.path_ident(i + 1) else { continue };
@@ -275,7 +275,7 @@ fn scan<'a>(
             outcome?;
         }
         let first = params.len();
-        let Some(has_self) = parameters(view, open, close, params)? else {
+        let Some(has_self) = parameters(view, open, close, params, alloc)? else {
             params.truncate(first);
             // An unsupported pattern may hide a competing signature.
             if (open + 1..close).any(|at| view.is_ident(at, "self")) {
@@ -303,7 +303,7 @@ fn scan<'a>(
     if params.iter().any(|p| p.ambiguous) {
         // Activate bindings in scope order, so an initializer can call the
         // original function even when it contains its own nested bindings.
-        module_scopes(view, modules)?;
+        module_scopes(view, modules, alloc)?;
         shadows.sort_unstable_by_key(|shadow| (shadow.start, core::cmp::Reverse(shadow.end)));
         let mut pending = 0;
         let mut glob = None;
@@ -399,7 +399,7 @@ fn scan<'a>(
                         plan: if i < macro_end {
                             Plan::None
                         } else {
-                            replacement(fix_buf, insert, &[view.str_at(param.name), ": "])?
+                            replacement(fix_buf, insert, &[view.str_at(param.name), ": "], alloc)?
                         },
                     })?;
                 }
@@ -493,7 +493,7 @@ fn bindings<'a>(
         let Some(eq) = field_separator(view, i + 1, semi, b'=') else { return Ok(()) };
         non_calls.try_push(i + 1..eq)?;
         bind(view, i + 1, top_colon(view, i + 1, eq).unwrap_or(eq), semi, limit, shadows)?;
-    } else if let Some((body, last)) = closures.at(view, i, limit)? {
+    } else if let Some((body, last)) = closures.at(view, i, limit, alloc)? {
         non_calls.try_push(i..body)?;
         each_part(view, i + 1, body - 1, |from, to| {
             {

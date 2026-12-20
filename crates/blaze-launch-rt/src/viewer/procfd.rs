@@ -206,7 +206,7 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
                     Err(error) if error.kind() == io::ErrorKind::NotFound && v6 => continue,
                     Err(error) => return Err(io_refused(call, pid, &error)),
                 };
-                proc_net_sockets(bytes.as_slice(), proto, v6, wanted.as_slice(), &mut sockets.get_mut().0).map_err(|_| refused(call, pid, Errno::Inval))?;
+                proc_net_sockets(bytes.as_slice(), proto, v6, wanted.as_slice(), &mut sockets.get_mut().0, alloc).map_err(|_| refused(call, pid, Errno::Inval))?;
             }
         }
         sockets.as_mut_slice().sort_unstable_by_key(|&(inode, _)| inode);

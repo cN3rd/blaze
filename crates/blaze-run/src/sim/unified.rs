@@ -98,7 +98,7 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
         tests.declare_unified(old);
         assert_eq!(tests.verdict(old.test()), Some(Verdict::Passed));
         let mut out = guard(cap::Vec::new(), alloc);
-        tests.affected_dispatches(&[], &mut out.0);
+        tests.affected_dispatches(&[], &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[unit]);
         let updated = old.with_shrink_runs(17);
         tests.declare_unified(updated);
@@ -108,15 +108,15 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
         assert_eq!(tests.kind_of(old.test()), Some(UnifiedTestKind::Property));
         assert_eq!(tests.verdict(old.test()), None);
         let mut ids = guard(cap::Vec::new(), alloc);
-        tests.affected(&[], &mut ids.0);
+        tests.affected(&[], &mut ids.0, alloc);
         assert_eq!(ids.0.as_slice(), &[new.test(), updated.test(), legacy]);
-        tests.affected_dispatches(&[], &mut out.0);
+        tests.affected_dispatches(&[], &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[unit, new, updated, unit]);
         assert!(tests.record_unified(updated, Verdict::Passed, &[]));
         let recorded = TestId([5; 32]);
         tests.record(recorded, Verdict::Passed, &[changed]);
         assert_eq!(tests.kind_of(recorded), Some(UnifiedTestKind::Unit));
-        tests.affected_dispatches(&[changed, changed], &mut out.0);
+        tests.affected_dispatches(&[changed, changed], &mut out.0, alloc);
         let affected = UnifiedDispatch::from_facts(recorded, UNIT);
         assert_eq!(out.0.as_slice(), &[unit, new, updated, unit, new, unit, affected]);
     }
@@ -133,7 +133,7 @@ fn legacy_record_cannot_settle_a_redeclared_simulation() {
         suite.record(TEST, Verdict::Passed, &[code]);
         assert_eq!(suite.verdict(TEST), None);
         let mut out = guard(cap::Vec::new(), alloc);
-        suite.affected_dispatches(&[], &mut out.0);
+        suite.affected_dispatches(&[], &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[STRICT]);
     }
 }
@@ -152,7 +152,7 @@ fn stale_unit_completion_cannot_settle_a_redeclared_simulation() {
         assert!(!tests.record_unified(unit, Verdict::Passed, &entered));
         assert_eq!(tests.verdict(TEST), None);
         let mut out = guard(cap::Vec::new(), alloc);
-        tests.affected_dispatches(&[], &mut out.0);
+        tests.affected_dispatches(&[], &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[strict]);
         assert!(tests.record_unified(strict, Verdict::Passed, &entered));
         assert_eq!(tests.verdict(TEST), Some(Verdict::Passed));

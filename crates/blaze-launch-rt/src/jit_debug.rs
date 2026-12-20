@@ -351,7 +351,7 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
             }
             if i64::from(place.line) != row {
                 line.try_push(c::DW_LNS_ADVANCE_LINE).map_err(|err| JitError::Allocation(err.why))?;
-                ileb(line, i64::from(place.line) - row)?;
+                ileb(line, i64::from(place.line) - row, alloc)?;
                 row = i64::from(place.line);
             }
             if place.column != column {
@@ -406,19 +406,19 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
     let mut out_owner = guard(cap::Vec::try_with_capacity(total).map_err(JitError::Allocation)?, alloc);
     let out = &mut out_owner.get_mut().0;
     out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    u16le(out, c::ET_EXEC);
-    u16le(out, em);
-    u32le(out, 1);
-    u64le(out, 0);
-    u64le(out, 0);
-    u64le(out, crate::wide(shoff));
-    u32le(out, 0);
-    u16le(out, u16::try_from(c::EHDR).map_err(|_| too_large)?);
-    u16le(out, 0);
-    u16le(out, 0);
-    u16le(out, u16::try_from(c::SHDR).map_err(|_| too_large)?);
-    u16le(out, 8);
-    u16le(out, 7);
+    u16le(out, c::ET_EXEC, alloc);
+    u16le(out, em, alloc);
+    u32le(out, 1, alloc);
+    u64le(out, 0, alloc);
+    u64le(out, 0, alloc);
+    u64le(out, crate::wide(shoff), alloc);
+    u32le(out, 0, alloc);
+    u16le(out, u16::try_from(c::EHDR).map_err(|_| too_large)?, alloc);
+    u16le(out, 0, alloc);
+    u16le(out, 0, alloc);
+    u16le(out, u16::try_from(c::SHDR).map_err(|_| too_large)?, alloc);
+    u16le(out, 8, alloc);
+    u16le(out, 7, alloc);
     for (&offset, part) in offsets.iter().zip(parts.iter()) {
         out.resize(offset, 0);
         out.extend_from_slice(part);
@@ -437,16 +437,16 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         (c::SHT_STRTAB, 0, 0, names_off, crate::wide(c::SHSTRTAB.len()), 0, 0, 1, 0),
     ];
     for (name, &(kind, flags, addr, offset, size, link, sh_info, align, entsize)) in c::NAME_AT.into_iter().zip(headers.iter()) {
-        u32le(out, name);
-        u32le(out, kind);
-        u64le(out, flags);
-        u64le(out, addr);
-        u64le(out, offset);
-        u64le(out, size);
-        u32le(out, link);
-        u32le(out, sh_info);
-        u64le(out, align);
-        u64le(out, entsize);
+        u32le(out, name, alloc);
+        u32le(out, kind, alloc);
+        u64le(out, flags, alloc);
+        u64le(out, addr, alloc);
+        u64le(out, offset, alloc);
+        u64le(out, size, alloc);
+        u32le(out, link, alloc);
+        u32le(out, sh_info, alloc);
+        u64le(out, align, alloc);
+        u64le(out, entsize, alloc);
     }
     Ok(out_owner.dismiss().0)
 }

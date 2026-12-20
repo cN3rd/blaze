@@ -581,7 +581,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                 },
                 Flow::Argument(pool) => {
                     match fact {
-                        Fact::Local(m) => self.expose(pool, m)?,
+                        Fact::Local(m) => self.expose(pool, m, alloc)?,
                         Fact::Region { .. } => self.link(self.external, Flow::Argument(pool))?,
                     }
                     self.insert(pool, opaque(fact))?;
@@ -819,7 +819,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
             for row in body.statements.get(block.stmts.range()).ok_or(Exit::LIMIT)? {
                 if let Some((dest, value)) = assignment(body, row.kind)? {
                     let from = self.slot()?;
-                    self.value_flows(value, from)?;
+                    self.value_flows(value, from, alloc)?;
                     self.store(dest, from)?;
                 } else {
                     match row.kind {
@@ -831,19 +831,19 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                             let args = operands(body, witness_args)?
                                 .chain(operands(body, using_args)?)
                                 .chain(operands(body, args)?);
-                            self.call_flows(Some(callee), args, dest)?;
+                            self.call_flows(Some(callee), args, dest, alloc)?;
                         }
                         StmtKind::Intrinsic { callee, args, dest, .. } => {
-                            self.call_flows(Some(callee), operands(body, args)?, dest)?
+                            self.call_flows(Some(callee), operands(body, args)?, dest, alloc)?
                         }
                         StmtKind::TailCall { callee, args } => {
-                            self.call_flows(Some(callee), operands(body, args)?, None)?
+                            self.call_flows(Some(callee), operands(body, args)?, None, alloc)?
                         }
                         StmtKind::Suspend { kind: SuspendKind::Do { operand, dest }, .. } => {
-                            self.call_flows(None, core::iter::once(operand), Some(dest))?;
+                            self.call_flows(None, core::iter::once(operand), Some(dest), alloc)?;
                         }
                         StmtKind::DropPlace { place, .. } => {
-                            self.drop_flows(place, None, DropStyle::Ordinary)?;
+                            self.drop_flows(place, None, DropStyle::Ordinary, alloc)?;
                         }
                         StmtKind::DropWith { place, ctx, is_bump_alloc, needs_drop, .. } => {
                             let style = DropStyle::Contextual {
@@ -851,7 +851,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                                 is_bump_alloc,
                                 needs_drop,
                             };
-                            self.drop_flows(place, Some(ctx), style)?;
+                            self.drop_flows(place, Some(ctx), style, alloc)?;
                         }
                         StmtKind::Nop | StmtKind::Assign { .. } | StmtKind::TwoPhaseActivate(_)
                         | StmtKind::LoadPlace { .. } | StmtKind::StorePlace { .. }
@@ -957,7 +957,7 @@ pub fn scan<F: EffectFacts>(
     facts: &F,
     alloc: Alloc<'_>,
 ) -> Result<Answer<Scan<F::Inst>, F::Need>, ScanError<F::Error>> {
-    finish_got(scan_inner(body, facts))
+    finish_got(scan_inner(body, facts, alloc))
 }
 
 fn scan_inner<F: EffectFacts>(
@@ -976,7 +976,7 @@ fn scan_inner<F: EffectFacts>(
         .saturating_add(body.asm_outputs.len())
         .saturating_mul(128);
     let slot_count = locals.checked_add(1).ok_or(Exit::LIMIT)?;
-    let Ok(places) = Vec::try_from_elem(None, body.places.len()) else {
+    let Ok(places) = Vec::try_from_elem(None, body.places.len(), alloc) else {
         return Err(Exit::LIMIT);
     };
     let places = guard(places, alloc);
@@ -1036,23 +1036,23 @@ fn scan_inner<F: EffectFacts>(
         }
     }
     let ssa = guard(build_ssa_consts::<F>(body)?, alloc);
-    let cfg = guard(compute_reachable(body, facts, &ssa)?, alloc);
+    let cfg = guard(compute_reachable(body, facts, &ssa, alloc)?, alloc);
     w.settle(&cfg.reachable)?;
     let summary = guard(air::summarize::<F>(body)?, alloc);
     let recursion = guard(recursion::RecursionCtx::new::<F>(body, &ssa, &cfg, &summary)?, alloc);
-    let Ok(safe) = Vec::try_from_elem(false, body.blocks.len()) else {
+    let Ok(safe) = Vec::try_from_elem(false, body.blocks.len(), alloc) else {
         return Err(Exit::LIMIT);
     };
     let mut safe = guard(safe, alloc);
-    let cycle = loops::unproved_cycle(body, facts, &cfg, &mut safe, &summary)?;
+    let cycle = loops::unproved_cycle(body, facts, &cfg, &mut safe, &summary, alloc)?;
 
     let mut drops = w.drops.iter().copied();
-    let Ok(via_slots) = Vec::try_from_elem(None, hops.len()) else {
+    let Ok(via_slots) = Vec::try_from_elem(None, hops.len(), alloc) else {
         return Err(Exit::LIMIT);
     };
     let mut via_slots = guard(via_slots, alloc);
     let roots = hops.len().checked_add(1).ok_or(Exit::LIMIT)?;
-    let Ok(latest) = Vec::try_from_elem(0usize, roots) else {
+    let Ok(latest) = Vec::try_from_elem(0usize, roots, alloc) else {
         return Err(Exit::LIMIT);
     };
     let mut subs = guard(SubBuf {
@@ -1079,7 +1079,7 @@ fn scan_inner<F: EffectFacts>(
         for row in rows {
             let at = row.span;
             if let Some((_, value)) = assignment(body, row.kind)? {
-                value_events(&w, value, at, &mut out, &mut via_slots, &mut subs.remaining)?;
+                value_events(&w, value, at, &mut out, &mut via_slots, &mut subs.remaining, alloc)?;
                 continue;
             }
             match row.kind {
@@ -1089,7 +1089,7 @@ fn scan_inner<F: EffectFacts>(
                         contextual: using_args,
                         explicit: args,
                     };
-                    call_events(&w, callee, args, at, &mut subs, &mut out, &recursion, b)?;
+                    call_events(&w, callee, args, at, &mut subs, &mut out, &recursion, b, alloc)?;
                 }
                 StmtKind::Intrinsic { callee, args, .. } | StmtKind::TailCall { callee, args } => {
                     let args = CallOperands {
@@ -1097,15 +1097,15 @@ fn scan_inner<F: EffectFacts>(
                         contextual: Range::EMPTY,
                         explicit: args,
                     };
-                    call_events(&w, callee, args, at, &mut subs, &mut out, &recursion, b)?;
+                    call_events(&w, callee, args, at, &mut subs, &mut out, &recursion, b, alloc)?;
                 }
                 StmtKind::DropPlace { place, .. } => {
                     let target = drops.next().ok_or(Exit::LIMIT)?;
-                    drop_events(&w, place, None, target, at, &mut subs, &mut out)?;
+                    drop_events(&w, place, None, target, at, &mut subs, &mut out, alloc)?;
                 }
                 StmtKind::DropWith { place, ctx, .. } => {
                     let target = drops.next().ok_or(Exit::LIMIT)?;
-                    drop_events(&w, place, Some(ctx), target, at, &mut subs, &mut out)?;
+                    drop_events(&w, place, Some(ctx), target, at, &mut subs, &mut out, alloc)?;
                 }
                 StmtKind::Assert { cond, expected, msg, .. } => {
                     operand_events(&w, cond, at, &mut out)?;
@@ -1228,7 +1228,7 @@ fn call_events<F: EffectFacts>(
         if needs_subs && !matches!(ty, Some(PortableTy::FnDef { .. } | PortableTy::FnPtr { .. })) {
             let first = u32::from(matches!(ty, Some(PortableTy::Closure { .. })));
             offsets = first..=1;
-            arg_subs_of(w, op, 0, subs)?;
+            arg_subs_of(w, op, 0, subs, alloc)?;
         }
     }
     // Recovering a function item for callback bounds does not turn a value
@@ -1257,7 +1257,7 @@ fn call_events<F: EffectFacts>(
         if needs_subs {
             for offset in offsets.clone() {
                 let arg = param.checked_add(offset).ok_or(Exit::LIMIT)?;
-                arg_subs_of(w, op, arg, subs)?;
+                arg_subs_of(w, op, arg, subs, alloc)?;
             }
         }
         if infer_params && param < u16::BITS && recursion::smaller(recursion, w.facts, block, op, param)? {
@@ -1272,7 +1272,7 @@ fn call_events<F: EffectFacts>(
     }
     let measure = if smaller == 0 { measure } else { RecursionMeasure::StrictlySmallerParams(smaller) };
     subs.rows.sort_unstable();
-    record_target(target, at, measure, &subs.rows, out).map_err(Exit::Err)
+    record_target(target, at, measure, &subs.rows, out, alloc).map_err(Exit::Err)
 }
 
 fn drop_events<F: EffectFacts>(
@@ -1287,17 +1287,17 @@ fn drop_events<F: EffectFacts>(
 ) -> Step<(), F> {
     if let Some(target) = target {
         if matches!(target, Target::Row { .. } | Target::Unseen(_)) {
-            return record_target(target, at, RecursionMeasure::None, &[], out).map_err(Exit::Err);
+            return record_target(target, at, RecursionMeasure::None, &[], out, alloc).map_err(Exit::Err);
         }
         let address = w.places.get(place.index()).copied().flatten().ok_or(Exit::LIMIT)?.address;
         subs.rows.clear();
-        subs_from_facts(w, w.values(address)?, 0, Some(Mode::Excl), subs)?;
+        subs_from_facts(w, w.values(address)?, 0, Some(Mode::Excl), subs, alloc)?;
         if let Some(local) = context {
             let hop = w.shape(w.body.locals.get(local.index()).ok_or(Exit::LIMIT)?.ty)?.hop();
-            subs_from_facts(w, w.values(local.index())?, 1, hop, subs)?;
+            subs_from_facts(w, w.values(local.index())?, 1, hop, subs, alloc)?;
         }
         subs.rows.sort_unstable();
-        record_target(target, at, RecursionMeasure::None, &subs.rows, out).map_err(Exit::Err)?;
+        record_target(target, at, RecursionMeasure::None, &subs.rows, out, alloc).map_err(Exit::Err)?;
     }
     Ok(())
 }
@@ -1344,7 +1344,7 @@ fn arg_subs_of<F: EffectFacts>(
 ) -> Step<(), F> {
     let f = w.operand_facts(op)?;
     let hop = w.shape(operand_ty(w.body, op).ok_or(Exit::LIMIT)?)?.hop();
-    subs_from_facts(w, f, arg, hop, into)
+    subs_from_facts(w, f, arg, hop, into, alloc)
 }
 
 /// Substitutions from a value's pointer facts, `hop` the value's own pointer hop (`None` for a
@@ -1372,7 +1372,7 @@ fn subs_from_facts<F: EffectFacts>(
             }
             Fact::Region { root, mode, how: How::Exact | How::Whole } => {
                 external = true;
-                push_sub(into, Sub { arg, root, floor: mode })?
+                push_sub(into, Sub { arg, root, floor: mode }, alloc)?
             }
             Fact::Region { root, mode, how: How::Opaque } => {
                 external = true;
@@ -1382,7 +1382,7 @@ fn subs_from_facts<F: EffectFacts>(
                     Some(h) => mode.join(h),
                     None => mode,
                 };
-                push_sub(into, Sub { arg, root, floor })?;
+                push_sub(into, Sub { arg, root, floor }, alloc)?;
             }
         }
     }
@@ -1393,7 +1393,7 @@ fn subs_from_facts<F: EffectFacts>(
         for f in contents {
             if let Fact::Region { root, mode, .. } = *f {
                 external = true;
-                push_sub(into, Sub { arg, root, floor: mode })?;
+                push_sub(into, Sub { arg, root, floor: mode }, alloc)?;
             }
         }
     }
@@ -1403,7 +1403,7 @@ fn subs_from_facts<F: EffectFacts>(
         let mut reached = None;
         for &fact in contents {
             match fact {
-                Fact::Region { root, mode, .. } => push_sub(into, Sub { arg, root, floor: mode })?,
+                Fact::Region { root, mode, .. } => push_sub(into, Sub { arg, root, floor: mode }, alloc)?,
                 Fact::Local(m) => {
                     let group = w.root(idx(m))?;
                     if reached.is_some_and(|previous| previous != group) {
@@ -1419,7 +1419,7 @@ fn subs_from_facts<F: EffectFacts>(
                 into.remaining = into.remaining.checked_sub(values.len()).ok_or(Exit::LIMIT)?;
                 for &fact in values {
                     if let Fact::Region { root, mode, .. } = fact {
-                        push_sub(into, Sub { arg, root, floor: mode })?;
+                        push_sub(into, Sub { arg, root, floor: mode }, alloc)?;
                     }
                 }
             }
@@ -1531,10 +1531,10 @@ fn value_events<F: EffectFacts>(
                             // Into this body's own local: memory it owns, not `state`.
                             Fact::Local(_) => {}
                             Fact::Region { root, mode, how: How::Exact | How::Whole } => {
-                                out.state_in(Region { root, mode }, wit, via_slots)?
+                                out.state_in(Region { root, mode }, wit, via_slots, alloc)?
                             }
                             Fact::Region { root, mode, how: How::Opaque } => {
-                                out.state_in(Region { root, mode: mode.join(hop) }, wit, via_slots)?;
+                                out.state_in(Region { root, mode: mode.join(hop) }, wit, via_slots, alloc)?;
                             }
                         }
                     }
@@ -1587,11 +1587,11 @@ fn compute_reachable<F: EffectFacts>(
     alloc: Alloc<'_>,
 ) -> Step<Reachable, F> {
     let blocks = body.blocks.len();
-    let Ok(reachable) = Vec::try_from_elem(false, blocks) else {
+    let Ok(reachable) = Vec::try_from_elem(false, blocks, alloc) else {
         return Err(Exit::LIMIT);
     };
     let reachable = guard(reachable, alloc);
-    let Ok(selected) = Vec::try_from_elem(None, blocks) else {
+    let Ok(selected) = Vec::try_from_elem(None, blocks, alloc) else {
         return Err(Exit::LIMIT);
     };
     let mut cfg = guard(Reachable {
@@ -1702,7 +1702,7 @@ fn build_ssa_consts<F: EffectFacts>(
     alloc: Alloc<'_>,
 ) -> Step<Vec<Option<Option<Value>>>, F> {
     let locals = body.locals.len();
-    let Ok(defs) = Vec::try_from_elem(None, locals) else {
+    let Ok(defs) = Vec::try_from_elem(None, locals, alloc) else {
         return Err(Exit::LIMIT);
     };
     let mut defs = guard(defs, alloc);

@@ -429,6 +429,7 @@ fn recorded_answers_a_second_time_without_the_inner_executor() {
             cap::Vec::new(),
             cap::Vec::new(),
             cap::Vec::new(),
+            alloc,
         )
         .unwrap_or_else(|why| panic!("the request: {:?}", guard(why, alloc)));
         let request = guard(request, alloc);
@@ -541,8 +542,8 @@ fn a_deferred_compile_keeps_each_version_of_a_rewritten_source() {
 #[test]
 fn compiler_probe_cwd_validation_accepts_out_dir_subdirs_and_rejects_escapes() {
     let alloc = blaze_own::testing::heap().alloc();
-    let relative = |cwd: &str, base: &str| { guest_dir_under_rel(cwd, base) };
-    let classify = |cwd: &str, mount: &str, out_dir: &str| { classify_probe_cwd(cwd, mount, out_dir) };
+    let relative = |cwd: &str, base: &str| { guest_dir_under_rel(cwd, base, alloc) };
+    let classify = |cwd: &str, mount: &str, out_dir: &str| { classify_probe_cwd(cwd, mount, out_dir, alloc) };
     let mount = "/package";
     let out_dir = "/target/debug/build/aws-lc-sys-0123456789abcdef/out";
 

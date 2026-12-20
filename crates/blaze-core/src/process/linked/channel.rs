@@ -734,11 +734,11 @@ mod tests {
 
         // Build a 512 KiB parent->child batch of length-prefixed frames (8 x 64 KiB) and a
         // 256 KiB child->parent batch (4 x 64 KiB).
-        let parent_out = { message_batch(8, 1) };
+        let parent_out = { message_batch(8, 1, alloc) };
         let expected_parent_len = parent_out.len();
         assert_eq!(whole_messages(&parent_out), expected_parent_len);
 
-        let child_out = { message_batch(4, 0xA0) };
+        let child_out = { message_batch(4, 0xA0, alloc) };
         let expected_child_len = child_out.len();
 
         let deadline = Deadline::after(clock.now(), Duration::from_secs(10));

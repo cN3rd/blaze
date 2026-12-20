@@ -124,9 +124,9 @@ fn git_view_never_passes_through_a_linked_folder() {
         view.list("inner", &mut names);
         assert!(names.iter().map(|name| name.as_str()).eq(["f", "last"]));
         let mut bytes = crate::guarded::Scratch::new();
-        assert!(!view.read_range("link/secret", 0, 7, &mut bytes));
-        assert!(!view.read_range("inner/last", 0, 7, &mut bytes));
-        assert!(view.read_range("inner/f", 0, 6, &mut bytes));
+        assert!(!view.read_range("link/secret", 0, 7, &mut bytes, alloc));
+        assert!(!view.read_range("inner/last", 0, 7, &mut bytes, alloc));
+        assert!(view.read_range("inner/f", 0, 6, &mut bytes, alloc));
         assert_eq!(&bytes[..], b"inside");
     }
 }
@@ -140,7 +140,7 @@ fn streaming_git_answer_matches_the_record_encoding() {
             stderr: "failure\n",
         };
         let mut bytes = crate::guarded::Scratch::new();
-        answer.digest_bytes(&mut bytes);
+        answer.digest_bytes(&mut bytes, alloc);
         assert_eq!(crate::script_sandbox::answer_digest(&answer), crate::script_sandbox::file_answer(&bytes));
     }
 }

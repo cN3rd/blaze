@@ -115,7 +115,7 @@ pub(super) fn add_macro_side<'a>(
     if macros.is_empty() {
         return Ok(());
     }
-    let Some((side, cfg_base)) = side_toolchain(view, crates)? else {
+    let Some((side, cfg_base)) = side_toolchain(view, crates, alloc)? else {
         for &at in macros.iter() {
             refused.push(RefusedCrate {
                 krate: at_of[at],
@@ -158,7 +158,7 @@ pub(super) fn add_macro_side<'a>(
         }
         let name = u.crate_name.as_str();
         let base = numbered("/package/", u.package.0, alloc);
-        let root = joined_root(&base, u.root.as_str()).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
+        let root = joined_root(&base, u.root.as_str(), alloc).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
         let implicit = macro_crates.unit_implicit(u);
         let mut deps = GuardedVec::new_in(alloc);
         // A dependency's proc macro stays depless: its records come from the module store.
@@ -195,7 +195,7 @@ pub(super) fn add_macro_side<'a>(
             origin: Origin::Unit(UnitId(u32::try_from(at).map_err(|_| UnitsError::DependencyNotKept {
                 krate: name, kind: kind_name(&u.kind), dep: u.name.as_str(), dep_kind: "unit outside the u32 index space", dep_for_host: u.for_host,
             })?)),
-            key: side_key(unit_key(u, lock.package(u.package).source_text.as_str())),
+            key: side_key(unit_key(u, lock.package(u.package).source_text.as_str(), alloc)),
             edition: edition_of(u.edition.syntax),
             implicit,
             root,

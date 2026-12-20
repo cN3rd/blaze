@@ -299,10 +299,10 @@ mod tests {
             for len in 0..encoded.len() {
                 assert!(matches!(decode(&encoded[..len], &mut output), Err(Error::Length | Error::Model | Error::State)));
             }
-            let mut bad = encoded.clone_in();
+            let mut bad = encoded.clone_in(alloc);
             bad[3..5].fill(0);
             assert_eq!(decode(&bad, &mut output), Err(Error::Model));
-            let mut bad = encoded.clone_in();
+            let mut bad = encoded.clone_in(alloc);
             bad[23..27].fill(0);
             assert_eq!(decode(&bad, &mut output), Err(Error::State));
             let mut bad = encoded;

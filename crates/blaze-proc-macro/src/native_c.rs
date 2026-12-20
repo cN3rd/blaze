@@ -661,7 +661,7 @@ impl CCompiler for ShelfClang<'_> {
     const KIND: CompilerKind = CompilerKind::ShelfClang;
 
     fn compile<'a>(&mut self, unit: &Compile<'_, '_>, alloc: Alloc<'a>) -> Result<Compiled<'a>, Refused<'a>> {
-        { self.compile_in(unit) }
+        { self.compile_in(unit, alloc) }
     }
 }
 
@@ -711,7 +711,7 @@ impl ShelfClang<'_> {
                 continue;
             }
             has_sysroot |= arg.starts_with("-isysroot") || arg.starts_with(CLANG_SYSROOT_EQ.trim_end_matches('='));
-            held.push(self.host_arg(arg)?);
+            held.push(self.host_arg(arg, alloc)?);
         }
         if skip_value {
             return Err(refused(alloc, &["missing value for a clang dependency flag"]));
@@ -725,11 +725,11 @@ impl ShelfClang<'_> {
             }
             Sysroot::LinuxHost => {
                 if !has_sysroot {
-                    push_linux_sysroot_flags(self.sdk.host, &mut held);
+                    push_linux_sysroot_flags(self.sdk.host, &mut held, alloc);
                 }
             }
             Sysroot::Pinned { .. } => {
-                push_pinned_sysroot_flags(self.target, self.sdk.host, unit.args.as_slice(), &mut held);
+                push_pinned_sysroot_flags(self.target, self.sdk.host, unit.args.as_slice(), &mut held, alloc);
             }
         }
         // The maps last: a later map wins where two match (clang applies them last first).
@@ -805,7 +805,7 @@ impl ShelfClang<'_> {
         files.clear_output().map_err(|fault| refused(alloc, &["the task folder could not be emptied: ", self.task_out, ": ", &format!("{fault:?}")]))?;
         let report = RelPath::new(DEPFILE, blaze_roots::Limits::SHIPPED.most_path).map_err(|e| refused(alloc, &["the depfile's name: ", &format!("{e:?}")]))?;
         // The first run's depfile is the compile's read list (the preprocessor's, when two).
-        let reads = match self.run_clang(&first, roots, &mounts, &files, ReportSpec::Program { file: report, parser: &Depfile })? {
+        let reads = match self.run_clang(&first, roots, &mounts, &files, ReportSpec::Program { file: report, parser: &Depfile }, alloc)? {
             Ok(reads) => reads,
             Err(failed) => return Ok(failed),
         };
@@ -817,7 +817,7 @@ impl ShelfClang<'_> {
         // The assembler's run reads the preprocessor's text in the task folder alone (the output
         // root; no package root, so the whole-roots report names nothing).
         if !second.is_empty() {
-            if let Err(failed) = self.run_clang(&second, roots, &mounts, &files, ReportSpec::WholeRoots)? {
+            if let Err(failed) = self.run_clang(&second, roots, &mounts, &files, ReportSpec::WholeRoots, alloc)? {
                 return Ok(failed);
             }
         }
@@ -1098,7 +1098,7 @@ mod tests {
         let flags = |sdk_host: &str| {
             let out = {
                 let mut out = crate::guarded::Scratch::new();
-                push_linux_sysroot_flags(sdk_host, &mut out);
+                push_linux_sysroot_flags(sdk_host, &mut out, alloc);
                 out
             };
             out.iter().map(|s| s.0.as_str().to_owned()).collect::<std::vec::Vec<_>>()

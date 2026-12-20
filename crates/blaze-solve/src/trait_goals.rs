@@ -435,7 +435,7 @@ fn step_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, impl_: Def) -> Result<
     if !cx.scratch.off.prematch {
         let (alloc, work, _) = cx.scratch.prematch_buffers();
         let matched = {
-            crate::prefilter::header_may_match(&*cx.tys, gargs, h.portable, h.args, work)?
+            crate::prefilter::header_may_match(&*cx.tys, gargs, h.portable, h.args, work, alloc)?
         };
         if !matched {
             cx.scratch.stats.impl_prematch_rejected += 1;

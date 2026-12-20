@@ -215,7 +215,7 @@ pub fn verify_termination(
     program: &SctProgram<'_>,
     alloc: Alloc<'_>,
 ) -> Result<TerminatingLoopProof, SctFailure> {
-    verify_termination_planted(program, NoPlant)
+    verify_termination_planted(program, NoPlant, alloc)
 }
 
 /// Size-Change Termination verifier with planted-bug seam for `blaze-sim` controls.
@@ -301,6 +301,7 @@ pub fn verify_termination_planted(
                 offset, from: spec.from, to: spec.to, from_arity, to_arity,
             },
             max_graphs, &mut work,
+            alloc,
         )?;
     }
 
@@ -327,6 +328,7 @@ pub fn verify_termination_planted(
                     rhs.to_arity,
                     &mut scratch,
                     &mut work,
+                    alloc,
                 )?;
                 let hdr = GraphHeader {
                     offset: u32::try_from(cells.len()).map_err(|_| SctFailure::SizeOverflow)?,
@@ -336,6 +338,7 @@ pub fn verify_termination_planted(
                 insert_graph(
                     &mut headers, &mut cells, &mut order, scratch.as_slice(),
                     hdr, max_graphs, &mut work,
+                    alloc,
                 )?;
             }
         }
@@ -356,6 +359,7 @@ pub fn verify_termination_planted(
                 hdr.to_arity,
                 &mut scratch,
                 &mut work,
+                alloc,
             )?;
             if scratch.as_slice() == g_slice {
                 idempotent_cycles_checked += 1; // At most max_graphs distinct cycles.

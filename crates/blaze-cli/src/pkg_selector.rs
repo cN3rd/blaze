@@ -220,7 +220,7 @@ impl WorkspaceGraph {
     }
 
     fn changed_packages(&self, paths: &[Text], alloc: Alloc<'static>) -> PackageSet {
-        let mut changed = self.empty_set();
+        let mut changed = self.empty_set(alloc);
         for path in paths {
             let mut dir = path.as_str().trim_start_matches("./");
             loop {
@@ -248,7 +248,7 @@ impl WorkspaceGraph {
                 pending.push(i);
             }
         }
-        let mut reached = self.empty_set();
+        let mut reached = self.empty_set(alloc);
         let mut cursor = 0;
         while let Some(&next) = pending.get(cursor) {
             cursor += 1;
@@ -334,7 +334,7 @@ impl Expr<'_> {
     ) -> PackageSet {
         match self {
             Self::Pattern(pattern) => {
-                let mut selected = graph.empty_set();
+                let mut selected = graph.empty_set(alloc);
                 for (i, pkg) in graph.packages.iter().enumerate() {
                     selected[i] = glob_match(pattern, pkg.name.as_str());
                 }
@@ -343,7 +343,7 @@ impl Expr<'_> {
             Self::Changed => Covariant::new(Vec::from_slice(changed), alloc),
             Self::Dependencies { reverse, input } => {
                 let seeds = input.evaluate(graph, changed);
-                graph.traverse(seeds.as_slice(), *reverse)
+                graph.traverse(seeds.as_slice(), *reverse, alloc)
             }
             Self::Set(op, left, right) => {
                 let mut selected = left.evaluate(graph, changed);
@@ -376,7 +376,7 @@ impl<'a> SelectorParser<'a> {
             remaining_nodes: 256,
             uses_changed: false,
         };
-        let expr = parser.expression(0)?;
+        let expr = parser.expression(0, alloc)?;
         if !parser.rest.trim().is_empty() {
             return Err(parser.error("unexpected trailing tokens"));
         }
@@ -433,7 +433,7 @@ impl<'a> SelectorParser<'a> {
             }
             self.node()?;
             self.rest = &self.rest[1..];
-            let right = self.expression(precedence + 1)?;
+            let right = self.expression(precedence + 1, alloc)?;
             left = Expr::Set(
                 op,
                 Covariant::new(Box::new(left), alloc),
@@ -446,7 +446,7 @@ impl<'a> SelectorParser<'a> {
     fn atom(&mut self, alloc: Alloc<'static>) -> Result<Expr<'a>, CliError> {
         self.node()?;
         if self.eat('(') {
-            let grouped = self.expression(0)?;
+            let grouped = self.expression(0, alloc)?;
             self.close()?;
             return Ok(grouped);
         }
@@ -482,7 +482,7 @@ impl<'a> SelectorParser<'a> {
                 Ok(Expr::Pattern(pattern))
             }
             "deps" | "rdeps" => {
-                let input = self.expression(0)?;
+                let input = self.expression(0, alloc)?;
                 self.close()?;
                 Ok(Expr::Dependencies {
                     reverse: bare == "rdeps",
@@ -517,11 +517,11 @@ fn expand_member_patterns(
     let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
     let mut member_dirs = Scratch::new();
     for raw in raw_members.iter() {
-        let pattern = member_pattern(raw.as_str())?;
+        let pattern = member_pattern(raw.as_str(), alloc)?;
         let explicit = !pattern.parts.iter().any(Pattern::has_metachars);
         for dir in pattern.expand(cx, root, tree)?.into_items() {
             if explicit || !is_excluded(dir.as_str()) {
-                add_member_dir(&mut member_dirs, indices, dir, explicit)?;
+                add_member_dir(&mut member_dirs, indices, dir, explicit, alloc)?;
             }
         }
     }
@@ -583,12 +583,12 @@ fn load_workspace_graph(
     let (has_workspace, raw_members, raw_excludes, inherited_paths) =
         Document::with_parsed(root_toml, Limits::CARGO, alloc, |doc| {
             let workspace = doc.root().get("workspace");
-            let inherited_paths = workspace_paths(workspace);
-            graph.add_package("", doc.root(), &inherited_paths)?;
+            let inherited_paths = workspace_paths(workspace, alloc);
+            graph.add_package("", doc.root(), &inherited_paths, alloc)?;
             Ok::<_, CliError>((
                 workspace.is_some(),
-                workspace_patterns(workspace, "members")?,
-                workspace_patterns(workspace, "exclude")?,
+                workspace_patterns(workspace, "members", alloc)?,
+                workspace_patterns(workspace, "exclude", alloc)?,
                 inherited_paths,
             ))
         })
@@ -596,12 +596,13 @@ fn load_workspace_graph(
     if has_workspace {
         let mut excludes = Scratch::with_capacity(raw_excludes.len());
         for raw in raw_excludes.iter() {
-            excludes.push(member_pattern(raw.as_str())?);
+            excludes.push(member_pattern(raw.as_str(), alloc)?);
         }
         let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
         let mut indices = guard(Map::new(), alloc);
         let mut member_dirs = expand_member_patterns(
             cx, root, tree, raw_members.as_slice(), excludes.as_slice(), &mut indices.0,
+            alloc,
         )?;
 
         let mut loader = None;
@@ -613,7 +614,7 @@ fn load_workspace_graph(
             for package in &graph.packages[scanned_packages..] {
                 for dir in package.deps.iter() {
                     if !is_excluded(dir.as_str()) {
-                        add_member_dir(&mut member_dirs, &mut indices.0, dir.clone(), true)?;
+                        add_member_dir(&mut member_dirs, &mut indices.0, dir.clone(), true, alloc)?;
                     }
                 }
             }
@@ -634,7 +635,7 @@ fn load_workspace_graph(
             let mut on_file = |idx: usize, toml: &str| {
                 read[idx] = true;
                 match Document::with_parsed(toml, Limits::CARGO, alloc, |doc| {
-                    graph.add_package(pending[idx].dir.as_str(), doc.root(), &inherited_paths)
+                    graph.add_package(pending[idx].dir.as_str(), doc.root(), &inherited_paths, alloc)
                 }) {
                     Ok(result) => result,
                     Err(error) => Err(invalid_manifest(path_refs[idx], toml, &error)),
@@ -797,7 +798,7 @@ impl MemberPattern<'_> {
             let mut next = Covariant::new(Vec::new(), alloc);
             for dir in dirs.into_items() {
                 if !part.has_metachars() {
-                    next.push(join_dir(dir, part.as_str()));
+                    next.push(join_dir(dir, part.as_str(), alloc));
                     continue;
                 }
                 let mut add_dir = |name: &str| -> Result<(), CliError> {
@@ -805,7 +806,7 @@ impl MemberPattern<'_> {
                         if next.len() >= MAX_WORKSPACE_MEMBERS {
                             return Err(member_limit());
                         }
-                        next.push(join_dir(dir.clone(), name));
+                        next.push(join_dir(dir.clone(), name, alloc));
                     }
                     Ok(())
                 };
@@ -1116,15 +1117,15 @@ pub(crate) fn expand_package_specs<'f>(
         }
 
         let mut read_buf = Bytes::new_in(frame, "pkg_selector manifest read");
-        let graph = load_workspace_graph(cx, root, &mut read_buf)?;
+        let graph = load_workspace_graph(cx, root, &mut read_buf, alloc)?;
         let changed = if uses_changed {
             let paths = detect_changed_files(cx, root, frame, alloc)?;
-            graph.changed_packages(paths.as_slice())
+            graph.changed_packages(paths.as_slice(), alloc)
         } else {
-            graph.empty_set()
+            graph.empty_set(alloc)
         };
 
-        let mut selected = graph.empty_set();
+        let mut selected = graph.empty_set(alloc);
         for expr in expressions.iter() {
             let result = expr.evaluate(&graph, changed.as_slice());
             for (a, &b) in selected.iter_mut().zip(result.iter()) {

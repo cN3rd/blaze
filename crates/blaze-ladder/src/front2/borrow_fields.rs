@@ -124,7 +124,7 @@ pub(crate) fn freeze_field_regions<'n, 'a, S: NamesSource<'n>>(
             return Err(Why::Unsupported("a field's region column is not laid over the field's erased type", v.site(v.type_range(written_ty)?)?));
         }
         let row = {
-            field_row(tys, field.ty, &arity, col.as_slice(), lifetimes, |region| list.push(region))
+            field_row(tys, field.ty, &arity, col.as_slice(), lifetimes, |region| list.push(region), alloc)
         };
         match row {
             Ok(()) => {
@@ -306,7 +306,7 @@ pub fn copy_args_of<'n, 'a, S: NamesSource<'n>>(
 ) -> Result<Option<(u32, u32)>, FactUnread> {
     let mut scratch = Covariant::new(Vec::new(), alloc);
     let known = {
-        copy_requirements(r, langs, adt, copy_answered, &mut scratch)?
+        copy_requirements(r, langs, adt, copy_answered, &mut scratch, alloc)?
     };
     if !known {
         return Ok(None);
@@ -339,7 +339,7 @@ fn copy_requirements<'n, S: NamesSource<'n>>(
         let lib = r.keys.library_in(r.names, imp).ok_or(FactUnread::Unmade { item: imp, why: AdtUnmade::NoLibraryKey, what: "a `Copy` impl's head" })?;
         super::ensure_fact(r, imp, Want::Impl(lib), "a `Copy` impl's head")?;
     }
-    Ok(read_copy_impl(&*r.store, langs, adt, imp, need)?.is_some())
+    Ok(read_copy_impl(&*r.store, langs, adt, imp, need, alloc)?.is_some())
 }
 
 /// [`copy_args_of`]'s read of `Copy` impl `imp` of `adt`: `Ok(None)` for a form the rule does
@@ -675,7 +675,7 @@ fn is_uncond_copy<'n, 'a, S: NamesSource<'n>>(
 ) -> Result<bool, FactUnread> {
     scratch.clear();
     {
-        Ok(copy_requirements(r, langs, adt, copy_answered, scratch)?
+        Ok(copy_requirements(r, langs, adt, copy_answered, scratch, alloc)?
             && scratch.iter().all(|&needs_copy| !needs_copy))
     }
 }
@@ -1076,7 +1076,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                     { field_tys.push((f.ty, v_idx, f_idx)) };
                     let mut hb = MOST_DROP_NODES;
                     {
-                        hash_pty_for_drop(tys, f.ty, &mut fhash, &mut hb, &mut ty_stack);
+                        hash_pty_for_drop(tys, f.ty, &mut fhash, &mut hb, &mut ty_stack, alloc);
                     }
                     if lifetimes > 0 {
                         match reader.field(key, v_idx, f_idx) {
@@ -1274,7 +1274,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                         let Some(target) = nodes.iter().find(|n| n.key == nested) else {
                             uncond = true;
                             {
-                                collect_strict_params(tys, t, generics, &mut strict_params, &mut strict_stack);
+                                collect_strict_params(tys, t, generics, &mut strict_params, &mut strict_stack, alloc);
                             }
                             continue;
                         };
@@ -1298,7 +1298,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                             let is_strict = j >= 64 || (target_strict & (1u64 << j)) != 0;
                             if is_strict {
                                 {
-                                    collect_strict_params(tys, arg, generics, &mut strict_params, &mut strict_stack);
+                                    collect_strict_params(tys, arg, generics, &mut strict_params, &mut strict_stack, alloc);
                                 }
                             } else if target_has_drop || target_uncond || (target_params & (1u64 << j)) != 0 {
                                 // `#[may_dangle]` on `Drop` or structural glue: recurse into `arg`.
@@ -1313,7 +1313,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                     | tc::PNode::ExAuto(..) | tc::PNode::Foreign(..)) | Err(_) => {
                         uncond = true;
                         {
-                            collect_strict_params(tys, t, generics, &mut strict_params, &mut strict_stack);
+                            collect_strict_params(tys, t, generics, &mut strict_params, &mut strict_stack, alloc);
                         }
                     }
                 }
@@ -1378,7 +1378,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                                 let mut cur = c_start;
                                 let mut ok = true;
                                 for &el in es {
-                                    let Some(n) = ({ subtree_region_count(tys, el, &arity, &mut strict_stack) }) else {
+                                    let Some(n) = ({ subtree_region_count(tys, el, &arity, &mut strict_stack, alloc) }) else {
                                         ok = false;
                                         break;
                                     };
@@ -1426,7 +1426,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                                 let mut cur = c_start + t_lts;
                                 let mut ok = true;
                                 for (j, &arg) in es.iter().enumerate() {
-                                    let Some(n) = ({ subtree_region_count(tys, arg, &arity, &mut strict_stack) }) else {
+                                    let Some(n) = ({ subtree_region_count(tys, arg, &arity, &mut strict_stack, alloc) }) else {
                                         ok = false;
                                         break;
                                     };
@@ -1666,7 +1666,7 @@ fn bind_imp_lt_slot(
     if let Some(entry) = imp_lt_map.as_mut_slice().get_mut(pi) {
         match *entry {
             None => *entry = Some(slot),
-            Some(prev) => push_slot_eq(obs, prev, slot),
+            Some(prev) => push_slot_eq(obs, prev, slot, alloc),
         }
         true
     } else {
@@ -2052,7 +2052,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 for &a in al {
                                     let mut hb = MOST_DROP_NODES;
                                     { let alloc = self.alloc;
-                                        hash_pty_structural(stys, a, &mut h, &mut hb, &mut hstack);
+                                        hash_pty_structural(stys, a, &mut h, &mut hb, &mut hstack, alloc);
                                     }
                                     if ok {
                                         match self.copy_from_table(stys, a, Some(&subst), 0, &mut budget) {
@@ -2091,7 +2091,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 for &a in al {
                                     let mut hb = MOST_DROP_NODES;
                                     { let alloc = self.alloc;
-                                        hash_pty_structural(stys, a, &mut h, &mut hb, &mut hstack);
+                                        hash_pty_structural(stys, a, &mut h, &mut hb, &mut hstack, alloc);
                                     }
                                     if ok {
                                         match self.copy_from_table(stys, a, Some(&subst), 0, &mut budget) {
@@ -2105,7 +2105,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 }
                                 let mut hb = MOST_DROP_NODES;
                                 { let alloc = self.alloc;
-                                    hash_pty_structural(stys, term, &mut h, &mut hb, &mut hstack);
+                                    hash_pty_structural(stys, term, &mut h, &mut hb, &mut hstack, alloc);
                                 }
                                 let regs = s_regs();
                                 if ok {
@@ -2218,7 +2218,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                         for &arg in al {
                                             let mut hb = MOST_DROP_NODES;
                                             { let alloc = self.alloc;
-                                                hash_pty_structural(stys, arg, &mut h, &mut hb, &mut hstack);
+                                                hash_pty_structural(stys, arg, &mut h, &mut hb, &mut hstack, alloc);
                                             }
                                             if ok {
                                                 match self.copy_from_table(stys, arg, Some(&subst), 0, &mut budget) {
@@ -2257,7 +2257,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                         for &arg in al {
                                             let mut hb = MOST_DROP_NODES;
                                             { let alloc = self.alloc;
-                                                hash_pty_structural(stys, arg, &mut h, &mut hb, &mut hstack);
+                                                hash_pty_structural(stys, arg, &mut h, &mut hb, &mut hstack, alloc);
                                             }
                                             if ok {
                                                 match self.copy_from_table(stys, arg, Some(&subst), 0, &mut budget) {
@@ -2271,7 +2271,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                         }
                                         let mut hb = MOST_DROP_NODES;
                                         { let alloc = self.alloc;
-                                            hash_pty_structural(stys, term, &mut h, &mut hb, &mut hstack);
+                                            hash_pty_structural(stys, term, &mut h, &mut hb, &mut hstack, alloc);
                                         }
                                         let regs = a_regs();
                                         if ok {
@@ -2529,7 +2529,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             for f in row.fields.iter() {
                 let mut hb = MOST_DROP_NODES;
                 { let alloc = self.alloc;
-                    hash_pty_structural(stys, f.ty, &mut h, &mut hb, &mut stack);
+                    hash_pty_structural(stys, f.ty, &mut h, &mut hb, &mut stack, alloc);
                 }
             }
         }
@@ -2997,14 +2997,14 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             let mut stack = Covariant::new(Vec::new(), self.alloc);
             let mut hb = MOST_DROP_NODES;
             { let alloc = self.alloc;
-                hash_pty_structural(stys, head.self_ty, &mut h, &mut hb, &mut stack);
+                hash_pty_structural(stys, head.self_ty, &mut h, &mut hb, &mut stack, alloc);
             }
             if let Ok(ta) = stys.list(head.trait_args.list()) {
                 h.u32(u32::try_from(ta.len()).unwrap_or(u32::MAX));
                 for &t in ta {
                     let mut hb = MOST_DROP_NODES;
                     { let alloc = self.alloc;
-                        hash_pty_structural(stys, t, &mut h, &mut hb, &mut stack);
+                        hash_pty_structural(stys, t, &mut h, &mut hb, &mut stack, alloc);
                     }
                 }
             }
@@ -3038,14 +3038,14 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             let mut stack = Covariant::new(Vec::new(), self.alloc);
             let mut hb = MOST_DROP_NODES;
             { let alloc = self.alloc;
-                hash_pty_structural(stys, head.self_ty, &mut h, &mut hb, &mut stack);
+                hash_pty_structural(stys, head.self_ty, &mut h, &mut hb, &mut stack, alloc);
             }
             if let Ok(ta) = stys.list(head.trait_args.list()) {
                 h.u32(u32::try_from(ta.len()).unwrap_or(u32::MAX));
                 for &t in ta {
                     let mut hb = MOST_DROP_NODES;
                     { let alloc = self.alloc;
-                        hash_pty_structural(stys, t, &mut h, &mut hb, &mut stack);
+                        hash_pty_structural(stys, t, &mut h, &mut hb, &mut stack, alloc);
                     }
                 }
             }
@@ -3055,7 +3055,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 h.u64(name.0);
                 let mut hb = MOST_DROP_NODES;
                 { let alloc = self.alloc;
-                    hash_pty_structural(stys, ty, &mut h, &mut hb, &mut stack);
+                    hash_pty_structural(stys, ty, &mut h, &mut hb, &mut stack, alloc);
                 }
                 if let Ok(acol) = reader.impl_assoc(imp, name) {
                     h.tag(1);
@@ -3115,7 +3115,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 for &a in al {
                                     let mut hb = MOST_DROP_NODES;
                                     { let alloc = self.alloc;
-                                        hash_pty_structural(stys, a, &mut h, &mut hb, &mut stack);
+                                        hash_pty_structural(stys, a, &mut h, &mut hb, &mut stack, alloc);
                                     }
                                 }
                             }
@@ -3129,20 +3129,20 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 for &a in al {
                                     let mut hb = MOST_DROP_NODES;
                                     { let alloc = self.alloc;
-                                        hash_pty_structural(stys, a, &mut h, &mut hb, &mut stack);
+                                        hash_pty_structural(stys, a, &mut h, &mut hb, &mut stack, alloc);
                                     }
                                 }
                             }
                             let mut hb = MOST_DROP_NODES;
                             { let alloc = self.alloc;
-                                hash_pty_structural(stys, term, &mut h, &mut hb, &mut stack);
+                                hash_pty_structural(stys, term, &mut h, &mut hb, &mut stack, alloc);
                             }
                         }
                         tc::PClause::TypeOutlives { ty, region } => {
                             h.tag(4);
                             let mut hb = MOST_DROP_NODES;
                             { let alloc = self.alloc;
-                                hash_pty_structural(stys, ty, &mut h, &mut hb, &mut stack);
+                                hash_pty_structural(stys, ty, &mut h, &mut hb, &mut stack, alloc);
                             }
                             hash_region(&mut h, region);
                         }
@@ -3397,9 +3397,9 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                         for (j, &reg) in sc.iter().enumerate() {
                             let Some(&cj) = slot_pos.as_slice().get(j) else { return false };
                             match reg {
-                                Region::Static => { push_slot_eq(obs, None, Some(cj)) },
+                                Region::Static => { push_slot_eq(obs, None, Some(cj), alloc) },
                                 Region::Param(p) => {
-                                    if !({ bind_imp_lt_slot(lt_map, obs, p, Some(cj)) }) {
+                                    if !({ bind_imp_lt_slot(lt_map, obs, p, Some(cj), alloc) }) {
                                         return false;
                                     }
                                 }
@@ -3452,13 +3452,13 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                     let mut ok = true;
                                     for (&imp_r, &req_slot) in trait_regs.iter().zip(mapped.iter()) {
                                         match imp_r {
-                                            Region::Static => { let alloc = self.alloc; push_slot_eq(&mut header_obs, None, req_slot) },
+                                            Region::Static => { let alloc = self.alloc; push_slot_eq(&mut header_obs, None, req_slot, alloc) },
                                             Region::Param(p) => {
                                                 if used_fallback && sc.contains(&imp_r) {
                                                     ok = false;
                                                     break;
                                                 }
-                                                if !({ let alloc = self.alloc; bind_imp_lt_slot(&mut imp_lt_map, &mut header_obs, p, req_slot) }) {
+                                                if !({ let alloc = self.alloc; bind_imp_lt_slot(&mut imp_lt_map, &mut header_obs, p, req_slot, alloc) }) {
                                                     ok = false;
                                                     break;
                                                 }
@@ -3649,7 +3649,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                             let Some(s0) = prev_base.checked_add(k) else { return false };
                                             let Some(s1) = base.checked_add(k) else { return false };
                                             { let alloc = self.alloc;
-                                                push_slot_eq(obs, Some(s0), Some(s1));
+                                                push_slot_eq(obs, Some(s0), Some(s1), alloc);
                                             }
                                         }
                                     }
@@ -5163,12 +5163,12 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                     let mut assoc_ok = true;
                                     for (&ar, &want_slot) in asl.iter().zip(term_mapped.iter()) {
                                         match ar {
-                                            Region::Static => { let alloc = self.alloc; push_slot_eq(&mut assoc_obs, None, want_slot) },
+                                            Region::Static => { let alloc = self.alloc; push_slot_eq(&mut assoc_obs, None, want_slot, alloc) },
                                             Region::Param(p) => {
                                                 if let Some(mapped_slot) =
                                                     usize::try_from(p).ok().and_then(|pi| imp_lt_map.as_slice().get(pi).copied().flatten())
                                                 {
-                                                    { let alloc = self.alloc; push_slot_eq(&mut assoc_obs, mapped_slot, want_slot) };
+                                                    { let alloc = self.alloc; push_slot_eq(&mut assoc_obs, mapped_slot, want_slot, alloc) };
                                                 } else {
                                                     assoc_ok = false;
                                                     break;
@@ -6580,7 +6580,8 @@ mod field_row_tests {
                 {
                     out.push(region);
                 }
-            })?;
+            },
+            alloc)?;
         }
         Ok(out.iter().copied().collect())
     }

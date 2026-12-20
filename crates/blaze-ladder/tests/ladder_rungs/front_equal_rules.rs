@@ -1791,7 +1791,7 @@ pub extern "C" fn __rust_enable_lse() {}
         let mut walk = blaze_ladder::body_ids::Walk::new_in(a);
         let mut main_name = blaze_ladder::body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), a);
         { let alloc = a;
-            blaze_ladder::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut main_name).must("encode main");
+            blaze_ladder::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut main_name, alloc).must("encode main");
         }
         let main_row = walk.root::<RunError>((main_key, &main_name), 256).must("root main");
         let init_row = walk.root_static::<RunError>(rust_lse_init_key, 256).must("root RUST_LSE_INIT");

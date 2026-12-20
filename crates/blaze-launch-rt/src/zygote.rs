@@ -944,7 +944,7 @@ fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report
             Step::Signals => signals(),
             Step::Descriptors => descriptors(report, output, alloc),
             Step::TempFolder { path } => {
-                let Some(text) = c_text(path) else {
+                let Some(text) = c_text(path, alloc) else {
                     setup_failed(row, &step, i32::from(Errno::Overflow.raw()));
                 };
                 temp_path = guard(text, alloc);
@@ -1238,7 +1238,7 @@ fn sandbox(profile: &str, temp: &[u8], alloc: Alloc<'_>) -> Option<i32> {
     {
         {
         let _ = temp;
-        let Some(text) = c_text(profile) else {
+        let Some(text) = c_text(profile, alloc) else {
             return Some(i32::from(Errno::Overflow.raw()));
         };
         let text = guard(text, alloc);

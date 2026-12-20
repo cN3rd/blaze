@@ -416,7 +416,7 @@ impl<'a> ReadLog<'a> {
             Ok((item, list)) => {
                 let mut name = guard(CapVec::new(), scratch);
                 { let alloc = scratch;
-                    if let Err(why) = encode_instance_into(item, list, ground, &mut name.0) {
+                    if let Err(why) = encode_instance_into(item, list, ground, &mut name.0, alloc) {
                         return self.stop(ReadsError::Symbol { kind, item, why });
                     }
                 }
@@ -507,7 +507,7 @@ impl<'a> ReadLog<'a> {
             { let alloc = scratch;
                 bytes.push(a.kind.wire_byte());
                 bytes.extend_from_slice(&a.extra.to_le_bytes());
-                encode_instance_into(a.item, list, ground.view(), &mut bytes)
+                encode_instance_into(a.item, list, ground.view(), &mut bytes, alloc)
                     .map_err(|why| ReadsError::Symbol { kind: a.kind, item: a.item, why })?;
                 let q_start = u32::try_from(question_start).map_err(|_| ReadsError::TooMany)?;
                 let q_len = u32::try_from(bytes.len() - question_start).map_err(|_| ReadsError::TooMany)?;
@@ -765,7 +765,7 @@ pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>, scratch: All
         term_head(out, root);
     } else {
         { let alloc = scratch;
-            term_nodes(out, t, types, children, remaining)?;
+            term_nodes(out, t, types, children, remaining, alloc)?;
         }
     }
     out.node(TERM_END);
@@ -1419,7 +1419,7 @@ impl Adts for Recorded<'_, '_> {
         let read: Read<&[u8], Refused> = match &result {
             Ok(instance) => {
                 { let alloc = self.log.alloc;
-                    if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name.0) {
+                    if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name.0, alloc) {
                         self.log.stop(ReadsError::Symbol { kind, item: instance.item, why });
                         return result;
                     }

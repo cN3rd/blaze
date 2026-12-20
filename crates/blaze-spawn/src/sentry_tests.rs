@@ -855,6 +855,7 @@ fn sentry_from_spawn_request_integrates_with_spawn_answer() {
             list([Input::File { path: s("/package/main.c"), digest: cid(77) }]),
             list([s("/out")]),
             list([]),
+            alloc,
         )
     }
     .expect("canonical SpawnRequest");
@@ -867,7 +868,7 @@ fn sentry_from_spawn_request_integrates_with_spawn_answer() {
         host_mtime_ns: 1700000000,
         host_origin_path: "/host/any/main.c",
     }];
-    let mut sentry = { DeterministicSentry::from_request(&req, &mounts) }
+    let mut sentry = { DeterministicSentry::from_request(&req, &mounts, alloc) }
         .expect("sentry from SpawnRequest");
     req.drop_with(alloc);
 
@@ -907,14 +908,14 @@ fn sentry_from_spawn_request_integrates_with_spawn_answer() {
     let failures = blaze_own::testing::FailAt::at(blaze_own::testing::Counting::new(heap()), 2);
     let owner = blaze_own::Erased::new(&failures);
     { let alloc = owner.handle();
-        if let Ok(rows) = sentry.collect_written() {
+        if let Ok(rows) = sentry.collect_written(alloc) {
             rows.drop_with_alloc_elems(owner.handle());
             panic!("expected refused file payload");
         }
         failures.inner().assert_empty();
         // The sorted references and result table precede the owned path.
         failures.fail_at(failures.seen() + 2);
-        if let Ok(rows) = sentry.read_log().canonical_entries() {
+        if let Ok(rows) = sentry.read_log().canonical_entries(alloc) {
             rows.drop_with_alloc_elems(owner.handle());
             panic!("expected refused read path");
         }
@@ -926,8 +927,8 @@ fn sentry_from_spawn_request_integrates_with_spawn_answer() {
             Status::Code(0),
             list([]),
             list([]),
-            sentry.collect_written().expect("written files"),
-            sentry.read_log().canonical_entries().expect("read log entries"),
+            sentry.collect_written(alloc).expect("written files"),
+            sentry.read_log().canonical_entries(alloc).expect("read log entries"),
         )
     }
     .expect("canonical SpawnAnswer from Sentry outputs and ReadLog");

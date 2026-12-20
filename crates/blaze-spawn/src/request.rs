@@ -284,7 +284,7 @@ impl SpawnRequest {
                 path: String::from_str("names must be nonempty without `=`, and neither names nor values may contain NUL"),
             });
         }
-        if let Some(name) = sort_once(env.as_mut_slice(), |(name, _)| name.as_str()) {
+        if let Some(name) = sort_once(env.as_mut_slice(), |(name, _)| name.as_str(), alloc) {
             return Err(RequestError::EnvTwice { name });
         }
         for (name, value) in fixed_env() {
@@ -297,16 +297,16 @@ impl SpawnRequest {
                 Err(at) => env.insert_shift(at, (String::from_str(name), String::from_str(value))),
             }
         }
-        if let Some(name) = sort_once(request.tools.as_mut_slice(), |tool| tool.name.as_str()) {
+        if let Some(name) = sort_once(request.tools.as_mut_slice(), |tool| tool.name.as_str(), alloc) {
             return Err(RequestError::ToolTwice { name });
         }
-        if let Some(path) = sort_once(request.reads.as_mut_slice(), |input| input.path()) {
+        if let Some(path) = sort_once(request.reads.as_mut_slice(), |input| input.path(), alloc) {
             return Err(RequestError::ReadTwice { path });
         }
-        if let Some(path) = sort_once(request.writes.as_mut_slice(), |path| path.as_str()) {
+        if let Some(path) = sort_once(request.writes.as_mut_slice(), |path| path.as_str(), alloc) {
             return Err(RequestError::WriteTwice { path });
         }
-        if let Some(path) = sort_once(request.present.as_mut_slice(), |(path, _)| path.as_str()) {
+        if let Some(path) = sort_once(request.present.as_mut_slice(), |(path, _)| path.as_str(), alloc) {
             return Err(RequestError::PresentTwice { path });
         }
         if let Some((what, path)) = request.ill_formed_path() {
@@ -411,7 +411,7 @@ impl SpawnRequest {
             return Err(Malformed::NotCanonical { field: "machine" });
         }
         let userland = take.id()?;
-        let program = take_tool(&mut take, "program")?;
+        let program = take_tool(&mut take, "program", alloc)?;
         let mut request = LinearGuard::new(
             Self {
                 step, personality, machine, userland, program,
@@ -420,7 +420,7 @@ impl SpawnRequest {
             },
             |request| request.drop_with(alloc),
         );
-        take.record_list(&mut request.tools, |take| { take_tool(take, "tools") })?;
+        take.record_list(&mut request.tools, |take| { take_tool(take, "tools", alloc) })?;
         take.record_list(&mut request.args, |take| {
             let arg = take.str("args")?;
             if arg.contains('\0') {
@@ -434,7 +434,7 @@ impl SpawnRequest {
             if !valid_env_entry(name, value) {
                 return Err(Malformed::NotCanonical { field: "env" });
             }
-            decode_pair(name, value)
+            decode_pair(name, value, alloc)
         })?;
         request.cwd.try_push_str(take.str("cwd")?).map_err(Malformed::Allocation)?;
         request.stdin.try_extend_from_slice(take.bytes()?).map_err(Malformed::Allocation)?;
@@ -509,7 +509,7 @@ fn take_tool(take: &mut Take<'_>, field: &'static str, alloc: Alloc<'_>) -> Resu
     }
     let digest = take.array::<32>()?;
     let guest_path = take.str(field)?;
-    let (name, guest_path) = decode_pair(name, guest_path)?;
+    let (name, guest_path) = decode_pair(name, guest_path, alloc)?;
     Ok(Tool { name, digest, guest_path })
 }
 

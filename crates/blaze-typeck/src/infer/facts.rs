@@ -1678,7 +1678,7 @@ impl<'a> FactCache<'a> {
             if !expanded {
                 { let alloc = self.alloc; self.work.value_mut().try_push((n, true)).map_err(|r| crate::error::table_alloc(r.why))?; }
                 self.kids.value_mut().clear();
-                { let alloc = self.alloc; crate::portable::node_children(c.t, node, self.kids.value_mut())?; }
+                { let alloc = self.alloc; crate::portable::node_children(c.t, node, self.kids.value_mut(), alloc)?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());
@@ -1863,7 +1863,7 @@ impl<'a> FactCache<'a> {
         arity: &dyn Arity,
         scope: &mut RegionScope<'_>,
     ) -> Result<STy, Stop> {
-        let (s, pos) = { let alloc = self.alloc; self.ty_regions_iter(c, root, slots, arity, scope) }?;
+        let (s, pos) = { let alloc = self.alloc; self.ty_regions_iter(c, root, slots, arity, scope, alloc) }?;
         if pos != slots.len() {
             let walked = u32::try_from(pos).unwrap_or(u32::MAX);
             let len = u32::try_from(slots.len()).unwrap_or(u32::MAX);
@@ -3001,7 +3001,7 @@ impl<'a> FactCache<'a> {
         reads: &mut Reads<'w, '_, W>,
     ) -> Result<(), Stop> {
         let mut ordered = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc; super::hidden_body_nodes(q, h, reads, &mut ordered)?; }
+        { let alloc = self.alloc; super::hidden_body_nodes(q, h, reads, &mut ordered, alloc)?; }
         for &(q, h) in ordered.iter() {
             let c = self.table(q, h.types);
             let n = h.ty.0;

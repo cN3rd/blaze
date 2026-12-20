@@ -677,7 +677,7 @@ impl OsrRegistry {
         if code_base == 0 || code_len == 0 || record_bytes.is_empty() {
             return false;
         }
-        let verified = match read_record(record_bytes) {
+        let verified = match read_record(record_bytes, alloc) {
             Ok(view) if crate::wide(view.code().len()) == code_len => Some(view.verified_bytes()),
             Ok(_) => return false,
             Err(_) if ptr::eq(self, &GLOBAL_OSR_REGISTRY) => return false,

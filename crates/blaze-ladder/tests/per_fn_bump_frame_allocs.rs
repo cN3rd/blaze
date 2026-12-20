@@ -321,7 +321,7 @@ fn per_fn_make_uses_bump_frame_not_global_heap() {
         let list = must_ok(ground.intern_list(&[ty]), "intern list");
         { let alloc = a;
             let mut buf = EntryBuffer::new(CapVec::new(), a);
-            must_ok(encode_instance_into(mix_key, list, ground.view(), &mut buf), "encode");
+            must_ok(encode_instance_into(mix_key, list, ground.view(), &mut buf, alloc), "encode");
             encoded_names.push(buf);
         }
     }
@@ -330,7 +330,7 @@ fn per_fn_make_uses_bump_frame_not_global_heap() {
         let list = must_ok(ground.intern_list(&[ty]), "intern list");
         { let alloc = a;
             let mut buf = EntryBuffer::new(CapVec::new(), a);
-            must_ok(encode_instance_into(mix_key, list, ground.view(), &mut buf), "encode");
+            must_ok(encode_instance_into(mix_key, list, ground.view(), &mut buf, alloc), "encode");
             encoded_names.push(buf);
         }
     }

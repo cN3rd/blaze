@@ -171,7 +171,7 @@ impl<'a> CheckedBodyEntry<'a> {
         let hash = ContentId::of("blaze-bootstrap body text 1", text.as_bytes());
         // Count and extract in one pass. Only the exact column lengths and spelling
         // bytes survive in the body arena, including for sparse literal tables.
-        let rows = { let alloc = scratch; OwnedLits::from_body(&zir, &tc_body) }?;
+        let rows = { let alloc = scratch; OwnedLits::from_body(&zir, &tc_body, alloc) }?;
         let mut lits = OwnedLits::empty(alloc);
         {
             // Keep completed columns guarded even if a later allocation fails.
@@ -202,7 +202,7 @@ impl<'a> CheckedBodyEntry<'a> {
         {
             use blaze_typeck::{CoroutineWitness, InteriorIs};
 
-            let exec = { let alloc = scratch; blaze_typeck::project_exec(&bv, &checked) }
+            let exec = { let alloc = scratch; blaze_typeck::project_exec(&bv, &checked, alloc) }
                 .map_err(BuildError::Erasure)?;
             if let Some(exec) = exec {
                 let exec_body = exec.body();

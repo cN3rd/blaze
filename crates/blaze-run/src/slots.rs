@@ -434,7 +434,7 @@ impl<'id> Slots<'id> {
         if self.threads.capacity() / 2 > self.threads.len() {
             self.threads.shrink_to_fit();
         }
-        let waiting = self.threads.clone_in();
+        let waiting = self.threads.clone_in(alloc);
         self.batches.push(Batch { stamp, body, waiting });
     }
 

@@ -155,7 +155,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         out: &mut Vec<u8, B>,
     ) -> Result<(), WriteError> {
         let erased = Erased::new(out.allocator().clone());
-        { let alloc = erased.handle(); self.begin_into(path, make, size, out) }
+        { let alloc = erased.handle(); self.begin_into(path, make, size, out, alloc) }
     }
 
     pub(crate) fn begin_into(
@@ -190,6 +190,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         let mut full = cap::Vec::new();
         let verified = normalize(
             path.as_bytes(), u32::MAX, &mut full, self.plant, WriteWhy::Path, WriteWhy::Alloc,
+            alloc,
         ).map_err(fail)?;
         if verified.bytes().is_empty() {
             return Err(fail(WriteWhy::Path(PathWhy::Empty)));
@@ -245,15 +246,15 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         let next = if split.is_none() || long_link || big {
             let mut records = cap::Vec::new();
             if split.is_none() {
-                pax_record(b"path", &full, &mut records).map_err(fail)?;
+                pax_record(b"path", &full, &mut records, alloc).map_err(fail)?;
             }
             if long_link {
-                pax_record(b"linkpath", target, &mut records).map_err(fail)?;
+                pax_record(b"linkpath", target, &mut records, alloc).map_err(fail)?;
             }
             if big {
                 let mut digits = [0u8; 20];
                 let text = decimal(size, &mut digits);
-                pax_record(b"size", text, &mut records).map_err(fail)?;
+                pax_record(b"size", text, &mut records, alloc).map_err(fail)?;
             }
             let records_len = records.len().widen_to::<u64>();
             let pax = header(b"", PAX_NAME, b'x', 0o644, records_len, b"").map_err(fail)?;
@@ -345,7 +346,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         out: &mut Vec<u8, B>,
     ) -> Result<(), WriteError> {
         let erased = Erased::new(out.allocator().clone());
-        { let alloc = erased.handle(); self.entry_into(path, make, bytes, out) }
+        { let alloc = erased.handle(); self.entry_into(path, make, bytes, out, alloc) }
     }
 
     pub(crate) fn entry_into(

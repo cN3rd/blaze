@@ -618,7 +618,7 @@ fn parse_server_error<'a>(
                             code = Some(guard(CapString::from_str(decoded.as_str()), alloc));
                         }
                         Field::Detail => {
-                            detail = sanitize_single_line(decoded.as_str());
+                            detail = sanitize_single_line(decoded.as_str(), alloc);
                         }
                         Field::None | Field::Error => {}
                     }
@@ -648,7 +648,7 @@ fn format_http_error<'a>(
     token: &RedactedToken,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, CapString> {
-    let err = parse_server_error(body, token);
+    let err = parse_server_error(body, token, alloc);
     let code = err.code.as_ref().map(|s| s.0.as_str());
     let detail = err.detail.as_ref().map(|s| s.0.as_str());
     let safe_org = if token.appears_in(org) { "[REDACTED]" } else { org };
@@ -818,6 +818,7 @@ fn login_fix(cx: &Cx, out: &Out, caps: Caps, alloc: Alloc<'_>) -> Result<Status,
                 ],
             },
             caps,
+            alloc,
         );
     }
     out.write_all(cx, rendered.as_bytes())?;
@@ -910,7 +911,7 @@ fn command_with_transport_and_stdin(
         }
         (Some(expr), None) => expr,
         (None, Some(path)) => {
-            { read_script_file(cx, fs, path, &token, frame, &mut raw_expr.0)?; }
+            { read_script_file(cx, fs, path, &token, frame, &mut raw_expr.0, alloc)?; }
             raw_expr.0.as_str()
         }
         (Some(_), Some(_)) => {
@@ -955,7 +956,7 @@ fn command_with_transport_and_stdin(
 
     if reply.status != 200 {
         let rendered = {
-            format_http_error(reply.status, reply.body.as_slice(), org, &request.token)
+            format_http_error(reply.status, reply.body.as_slice(), org, &request.token, alloc)
         };
         out.line(cx, rendered.0.as_str())?;
         return Ok(Status::FAILED);

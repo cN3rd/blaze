@@ -549,7 +549,7 @@ pub fn build_migration_prompt_tab<A: Allocator + Copy>(
     let sampled = truncate_sample_value(live_sample, max_sample_rows, data_alloc)?;
     let _ = doc.insert(OwnString::try_from_str_in("sample_state", data_alloc)?, sampled);
 
-    render_value_tab(&Value::Map(doc), blaze_tab::WriteOptions::PRETTY)
+    render_value_tab(&Value::Map(doc), blaze_tab::WriteOptions::PRETTY, alloc)
 }
 
 enum SampleFrame<'a, A: Allocator> {

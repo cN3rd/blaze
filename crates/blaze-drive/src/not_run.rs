@@ -61,7 +61,7 @@ impl core::fmt::Display for NotRunError {
 /// for `n` failures regardless of chain depth.
 /// Release the returned groups with `drop_with_alloc_elems(alloc)` to free each waited list.
 pub fn by_cause(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<NotRun>, NotRunError> {
-    let sorted = { waited_pairs(failures) }?;
+    let sorted = { waited_pairs(failures, alloc) }?;
     let pairs = LinearGuard::new(sorted, |v: Vec<(Cause, Name)>| v.drop_with(alloc));
     let mut result = LinearGuard::new(Vec::new(), |v: Vec<NotRun>| v.drop_with_alloc_elems(alloc));
     for &(cause, name) in pairs.iter() {

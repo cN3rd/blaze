@@ -158,9 +158,9 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
     let Input { lock, members, outside, pins, settings, database, trees, index, today } = input;
     let mut findings = LinearGuard::new(CapVec::new(), |v: CapVec<Finding>| v.drop_with_alloc_elems(alloc));
     let mut not_checked = crate::scratch(alloc);
-    let packages = LinearGuard::new(ordered_packages(lock), |v: CapVec<_>| v.drop_with(alloc));
+    let packages = LinearGuard::new(ordered_packages(lock, alloc), |v: CapVec<_>| v.drop_with(alloc));
     let parent = LinearGuard::new(
-        parents(lock, &packages, members, &mut not_checked),
+        parents(lock, &packages, members, &mut not_checked, alloc),
         |v: CapVec<_>| v.drop_with(alloc),
     );
     let mut pinned_facts = crate::scratch(alloc);
@@ -190,7 +190,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
     };
 
     // Sources.
-    let (refused, pinned) = check_packages(&packages, outside, pins, settings, trees);
+    let (refused, pinned) = check_packages(&packages, outside, pins, settings, trees, alloc);
     let refused = LinearGuard::new(refused, |v: CapVec<_>| v.drop_with(alloc));
     let mut pinned = LinearGuard::new(pinned, |v: CapVec<_>| v.drop_with(alloc));
     for why in refused.iter() {

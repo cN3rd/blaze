@@ -279,7 +279,7 @@ pub struct Known {
 /// Arguments that do not describe a try-compile contribute no answer. The shipped rows
 /// are checked by `pinned_rows_read_as_try_compiles` (tests.rs).
 pub fn pinned_rows<'a>(target: &str, known: &[Known], alloc: Alloc<'a>) -> GuardedVec<'a, Row> {
-    let mut rows = GuardedVec::from_iter(known.iter().filter_map(|k| pinned_row(target, k)));
+    let mut rows = GuardedVec::from_iter(known.iter().filter_map(|k| pinned_row(target, k, alloc)));
     rows.sort_unstable_by_key(|row| row.key);
     rows
 }

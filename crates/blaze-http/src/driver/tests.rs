@@ -201,7 +201,7 @@ impl Server {
         };
         let len: usize = parts.next()?.parse().ok()?;
         { let alloc = a().local();
-            let mut sent = body_of(len);
+            let mut sent = body_of(len, alloc);
             if cut {
                 sent.truncate(len / 2);
             }
@@ -344,7 +344,7 @@ fn run(seed: u64, faults: Faults, plant: Plant, alloc: Alloc<'_>) -> Result<(), 
     let mut effects = std::vec::Vec::new();
     server.listen(&mut effects);
     sim.submit(&mut effects);
-    let asked = requests();
+    let asked = requests(alloc);
     for (i, (url, _)) in (0u64..).zip(asked.iter()) {
         core.ask(RequestId(i), Request::get(url, a()), None);
     }
@@ -922,7 +922,7 @@ fn collecting_a_full_window_resumes_reads_before_poll() {
     let mut wire = std::vec::Vec::new();
     { let alloc = a().local();
         let mut zipped = blaze_own::Vec::new_in(a());
-        let plain = body_of(crate::WINDOW);
+        let plain = body_of(crate::WINDOW, alloc);
         must_ok(
             blaze_deflate::gzip(&plain, blaze_deflate::Level::Default, a(), &mut zipped),
             "compress a window of test data",
@@ -985,7 +985,7 @@ fn a_request_through_the_stepped_driver_is_read_whole_through_its_answer() {
                     }
                 }
             }
-            let expected = body_of(10);
+            let expected = body_of(10, alloc);
             assert_eq!(status, Some(200), "seed {seed}");
             assert_eq!(body, expected, "seed {seed}");
             assert!(matches!(answer.next(THERE), Ok(None)), "seed {seed}: the answer read past its end");
@@ -1044,7 +1044,7 @@ fn a_peer_that_closes_mid_response_is_the_typed_error() {
                 matches!(&failed.kind, Kind::Io { step: Step::Body, host, port: 8080, .. } if host.as_str() == "127.0.0.1"),
                 "seed {seed}: it failed with {failed:?}"
             );
-            let expected = body_of(1000);
+            let expected = body_of(1000, alloc);
             assert!(body.len() <= 500 && expected.starts_with(&body), "seed {seed}: it read {} bytes of the half sent", body.len());
         }
     }

@@ -131,7 +131,7 @@ pub fn encode_slab_record_with_oid(
             kind: ErrorKind::ChecksumMismatch,
         });
     }
-    { let alloc = out.alloc(); encode_slab_record(oid, kind, body, compression, out) }
+    { let alloc = out.alloc(); encode_slab_record(oid, kind, body, compression, out, alloc) }
 }
 
 fn encode_slab_record(
@@ -147,7 +147,7 @@ fn encode_slab_record(
         file: GitFile::Slab, at: 0, kind: ErrorKind::Malformed,
     })?.copy_from_slice(&oid.0);
     let (raw_len, stored_len, _) =
-        write_record(&mut hdr, kind, body, compression, GitFile::Slab, out)?;
+        write_record(&mut hdr, kind, body, compression, GitFile::Slab, out, alloc)?;
     Ok(EncodedSlabRecord { oid, raw_len, stored_len })
 }
 
@@ -305,7 +305,7 @@ impl<'a> SlabWriter<'a> {
         let rec = { let alloc = self.buf.alloc();
             self.entries.try_reserve(1)
                 .map_err(|why| GitError::allocation(GitFile::SlabIndex, self.entries.len(), why))?;
-            encode_slab_record(oid, kind, body, self.compression, &mut self.buf)?
+            encode_slab_record(oid, kind, body, self.compression, &mut self.buf, alloc)?
         };
         self.raw_bytes_total = self.raw_bytes_total.saturating_add(u64::from(rec.raw_len));
         self.stored_bytes_total = self.stored_bytes_total.saturating_add(u64::from(rec.stored_len));
@@ -714,7 +714,7 @@ pub fn encode_slab_index(
     out: &mut Scratch<'_, u8>,
 ) -> Result<u32, GitError> {
     { let alloc = out.alloc();
-        encode_slab_index_into(entries, out)
+        encode_slab_index_into(entries, out, alloc)
     }
 }
 
@@ -911,7 +911,7 @@ pub fn encode_reftable(
     out: &mut Scratch<'_, u8>,
 ) -> Result<(), GitError> {
     { let alloc = out.alloc();
-        encode_reftable_into(head, refs, out)
+        encode_reftable_into(head, refs, out, alloc)
     }
 }
 
@@ -1423,6 +1423,7 @@ pub fn encode_commit_graph(
                 parents: &commit.parents,
             }),
             out,
+            alloc,
         )
     }
 }
@@ -1643,7 +1644,7 @@ pub fn build_commit_graph_from_store<'a, S: ObjectStore<'a> + ?Sized>(
     out: &mut Scratch<'a, u8>,
 ) -> Result<u32, GitError> {
     { let alloc = out.alloc();
-        build_commit_graph_from_store_into(store, out)
+        build_commit_graph_from_store_into(store, out, alloc)
     }
 }
 
@@ -1653,13 +1654,13 @@ fn build_commit_graph_from_store_into<'a, S: ObjectStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<u32, GitError> {
     let mut oids = Scratch::new();
-    store.list_oids_into(&mut oids)?;
+    store.list_oids_into(&mut oids, alloc)?;
     let mut obj_buf = Scratch::new();
     let mut commits = Scratch::new();
     let mut remaining = MAX_GRAPH_PARENTS;
     let budget = GitError { file: GitFile::CommitGraph, at: 0, kind: ErrorKind::BudgetExceeded };
     for &oid in oids.iter() {
-        let Some(kind) = store.read_object_into(&oid, &mut obj_buf)? else {
+        let Some(kind) = store.read_object_into(&oid, &mut obj_buf, alloc)? else {
             return Err(GitError {
                 file: GitFile::CommitGraph, at: 0, kind: ErrorKind::ObjectMissing(oid),
             });
@@ -1699,5 +1700,6 @@ fn build_commit_graph_from_store_into<'a, S: ObjectStore<'a> + ?Sized>(
             oid: *oid, tree: *tree, commit_time: *commit_time, parents,
         }),
         out,
+        alloc,
     )
 }

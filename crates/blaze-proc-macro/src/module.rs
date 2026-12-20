@@ -467,7 +467,7 @@ pub fn package_files_digest_in<A: core::alloc::Allocator>(dir: &Path, alloc: A) 
     let frame = bstd::mem::Frame::new(bstd::mem::Tag::Other)
         .map_err(|error| io_err(dir, IoError::new(ErrorKind::OutOfMemory, error)))?;
     let scratch = blaze_own::Erased::new(&frame);
-    let files = { let alloc = scratch.handle(); walk_package_entries(dir)? };
+    let files = { let alloc = scratch.handle(); walk_package_entries(dir, alloc)? };
     let mut hasher = FilesHasher::new();
     let mut chunk = [0u8; 64 * 1024];
     for (rel_bytes, full_path) in files.iter() {
@@ -484,7 +484,7 @@ pub fn package_files_digest_in<A: core::alloc::Allocator>(dir: &Path, alloc: A) 
 /// filenames instead of corrupting them lossily; callers computing a package's digest should use
 /// [`package_files_digest_in`] directly.
 pub fn package_files<'a>(dir: &Path, alloc: Alloc<'a>) -> Result<GuardedVec<'a, (String, GuardedVec<'a, u8>)>, ModuleError> {
-    let files = walk_package_entries(dir)?;
+    let files = walk_package_entries(dir, alloc)?;
     let mut out = GuardedVec::with_capacity(files.len());
     let mut chunk = [0u8; 64 * 1024];
     for (rel_bytes, path) in files.iter() {
@@ -545,7 +545,7 @@ pub(crate) fn classify_unit_features(
     if unit.features.len() < want_sorted_dedup.len() {
         return FeatureMatch::Missing;
     }
-    let got = sorted_unit_features(unit);
+    let got = sorted_unit_features(unit, alloc);
     if got.len() < want_sorted_dedup.len() {
         return FeatureMatch::Missing;
     }
@@ -623,7 +623,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             if u.package != package || u.kind != blaze_unit_graph::UnitKind::ProcMacro {
                 continue;
             }
-            match classify_unit_features(u, want_feats.as_slice()) {
+            match classify_unit_features(u, want_feats.as_slice(), alloc) {
                 FeatureMatch::Missing => {}
                 FeatureMatch::Exact => {
                     exact_idx.get_or_insert(i);
@@ -711,7 +711,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
                 }
                 append_inputs(row, script);
                 { let alloc = scratch_alloc;
-                    for feature in sorted_unit_features(script).iter() {
+                    for feature in sorted_unit_features(script, alloc).iter() {
                         format_into(row, format_args!(" script-feature:{}:{feature}", feature.len()));
                     }
                 }
@@ -727,7 +727,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
         visit_unit(&mut edition.0, root_u, &mut visited, &mut stack)?;
         rows.push(edition);
         if matches!(matched_root, MatchedRoot::Superset(_)) {
-            let rfeats = sorted_unit_features(root_u);
+            let rfeats = sorted_unit_features(root_u, alloc);
             let mut row = guard(CapString::from_str("root-unit-features "), scratch_alloc);
             for (i, f) in rfeats.iter().enumerate() {
                 if i > 0 {
@@ -739,7 +739,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
         }
         while let Some(idx) = stack.pop() {
             let u = unit_graph.units.get(idx).ok_or_else(missing_root)?;
-            let ufeats = sorted_unit_features(u);
+            let ufeats = sorted_unit_features(u, alloc);
             use blaze_unit_graph::UnitKind;
             let kind_word = match u.kind {
                 UnitKind::ProcMacro => "proc-macro",
@@ -1629,7 +1629,7 @@ mod header_tests {
         assert_eq!(files_digest(&mut unsorted), oracle);
 
         // `package_files` + `files_digest` must match oracle.
-        let mut collected = { package_files(&dir).required("package_files") };
+        let mut collected = { package_files(&dir, alloc).required("package_files") };
         assert_eq!(files_digest(collected.as_mut_slice()), oracle);
 
         // `FilesHasher::finish_hex_in` and `package_files_digest_in` must match oracle as well.
@@ -1672,7 +1672,7 @@ mod header_tests {
             oracle,
             "package_files_digest_in must sort and hash colliding non-UTF-8 names by raw relative bytes"
         );
-        let files = { package_files(&dir) };
+        let files = { package_files(&dir, alloc) };
         assert!(files.is_err(), "package_files must refuse non-UTF-8 paths instead of lossy replacement");
         let _ = fs::remove_dir_all(&dir);
     }

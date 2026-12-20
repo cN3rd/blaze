@@ -59,7 +59,7 @@ fn textual_table<'n, 'o, N: crate::Name>(scope: &'n ScopeBuilder<'_, N>, alloc: 
         // Never empty: an entry is made with its first place.
         let (first, last) = (at[0], at[at.len() - 1]);
         let t = &scope.textual[idx(last)];
-        b.textual(cell, t.name.as_ref(), def_of(t), t.expansion, last, first);
+        b.textual(cell, t.name.as_ref(), def_of(t), t.expansion, last, first, alloc);
     }
     for m in scope.marks.iter() {
         b.mark(m.child, m.len);
@@ -78,7 +78,7 @@ fn textual_table<'n, 'o, N: crate::Name>(scope: &'n ScopeBuilder<'_, N>, alloc: 
                 let end = marks.partition_point(|m| m.0 <= pair[1]);
                 let t = &scope.textual[idx(j)];
                 for &(_, child) in &marks[start..end] {
-                    b.textual(textual_cut_key(child, t.name.as_ref()).0, t.name.as_ref(), def_of(t), t.expansion, j, at[0]);
+                    b.textual(textual_cut_key(child, t.name.as_ref()).0, t.name.as_ref(), def_of(t), t.expansion, j, at[0], alloc);
                 }
             }
         }
@@ -195,11 +195,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 continue;
             }
             let scope = { self.scope(&ix, key) };
-            let mut tables = { self.module_tables(m, &anon[idx(m)]) }
+            let mut tables = { self.module_tables(m, &anon[idx(m)], alloc) }
                 .map_err(|error| TablesError { module: key, error })?;
             if let Some((s, _)) = scope.as_ref() {
                 u32::try_from(s.0.textual.len()).map_err(|_| TablesError { module: key, error: BuildError::TooLarge { table: "textual" } })?;
-                tables.textual = { textual_table(&s.0) };
+                tables.textual = { textual_table(&s.0, alloc) };
             }
             visit(tables).map_err(|error| TablesError { module: key, error })?;
         }
@@ -225,12 +225,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             // depth and from any module (one table a crate, D116 point 6).
             if origin == Origin::MacroExport {
                 if let Some(table) = exported.as_mut() {
-                    table.0.def(cell, ns, name, def, vis, origin, depth);
+                    table.0.def(cell, ns, name, def, vis, origin, depth, alloc);
                     continue;
                 }
             }
             let table = if depth == 0 { &mut outline } else { made.get_or_insert_with(|| links(Table::Made)) };
-            table.0.def(cell, ns, name, def, vis, origin, depth);
+            table.0.def(cell, ns, name, def, vis, origin, depth, alloc);
             if ns == Namespace::Types && def.kind == DefKind::Trait {
                 imports.trait_in_scope(def.key);
             }
@@ -249,7 +249,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 let it = &self.items[idx(j)];
                 let depth = self.depth_u16(it.at);
                 let table = if depth == 0 { &mut outline } else { made.get_or_insert_with(|| links(Table::Made)) };
-                table.0.path(cell, ns, name, self.table_kind(j)?, it.segments.iter().map(|s| s.as_ref()), it.vis, Origin::Import, depth);
+                table.0.path(cell, ns, name, self.table_kind(j)?, it.segments.iter().map(|s| s.as_ref()), it.vis, Origin::Import, depth, alloc);
             }
             for &j in ids.iter() {
                 let it = &self.items[idx(j)];
@@ -277,7 +277,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             let it = &self.items[idx(j)];
             let depth = self.depth_u16(it.at);
             let table = if depth == 0 { &mut outline } else { made.get_or_insert_with(|| links(Table::Made)) };
-            table.0.glob_path(self.table_kind(j)?, it.segments.iter().map(|s| s.as_ref()), it.vis, depth);
+            table.0.glob_path(self.table_kind(j)?, it.segments.iter().map(|s| s.as_ref()), it.vis, depth, alloc);
             match (md.edges.get(&it.index), it.outcome) {
                 (Some(&(source, _)), _) => imports.glob_source(self.modules[idx(source)].key),
                 (None, Some(Outcome::Failed(why))) => imports.finding(it.index, it.seg, why),

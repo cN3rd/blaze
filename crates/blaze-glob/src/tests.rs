@@ -279,7 +279,7 @@ impl Tree for Mem {
 fn assert_walk(tree: &Mem, pattern: &str, want: &[&str]) {
     let erased = Erased::new(Root::default());
     let a = erased.handle();
-    let entries = { let alloc = a; glob_in(tree, pattern).unwrap() };
+    let entries = { let alloc = a; glob_in(tree, pattern, alloc).unwrap() };
     let entries = LinearGuard::new(entries, move |v| v.drop_with_alloc_elems(a));
     let paths = entries.iter().map(|entry| {
         entry.status.as_ref().unwrap();
@@ -294,7 +294,7 @@ fn directory_errors_keep_the_path_and_do_not_stop_siblings() {
     tree.denied = Some("/w/a");
     let erased = Erased::new(Root::default());
     let a = erased.handle();
-    let entries = { let alloc = a; glob_in(&tree, "/w/*/*").unwrap() };
+    let entries = { let alloc = a; glob_in(&tree, "/w/*/*", alloc).unwrap() };
     let entries = LinearGuard::new(entries, move |v| v.drop_with_alloc_elems(a));
     let [denied, found] = entries.as_slice() else { panic!("expected one error and one match") };
     assert_eq!(denied.path.as_str(), "/w/a");
@@ -324,7 +324,7 @@ fn drive_relative_walk_keeps_the_drive_working_directory() {
     assert_walk(&Mem::of(&["C:/"]), "C:**/file", &[]);
     let erased = Erased::new(Root::default());
     let a = erased.handle();
-    let invalid = { let alloc = a; glob_in(&tree, "C:**/é[") };
+    let invalid = { let alloc = a; glob_in(&tree, "C:**/é[", alloc) };
     match invalid {
         Err(WalkError::Pattern(error)) => {
             assert_eq!(error, PatternError { pos: 6, refusal: Refusal::InvalidRange });

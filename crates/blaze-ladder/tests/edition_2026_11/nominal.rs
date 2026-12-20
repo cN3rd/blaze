@@ -29,7 +29,7 @@ fn comptime_fn_struct_from_binds_fields_to_type_arguments() {
         type::struct_from(.{ first: T, second: U })
     }";
     let file = {
-        Covariant::new(must_ok(lower_file(source, BLAZE.rust(), BLAZE.default_extensions()), "Pair"), alloc)
+        Covariant::new(must_ok(lower_file(source, BLAZE.rust(), BLAZE.default_extensions(), alloc), "Pair"), alloc)
     };
     let mut cfg = CrateCfg::atoms_only(&[]);
     let signature = must_ok(file.lower_item_signature(0, &mut cfg, alloc), "Pair signature");
@@ -72,12 +72,12 @@ fn comptime_fn_struct_from_binds_fields_to_type_arguments() {
     });
     {
         let mut eval = Covariant::new(ComptimeTypeEvaluator::new(), alloc);
-        let byte = must_ok(eval.arena.prim(PrimType::U8), "u8");
-        let word = must_ok(eval.arena.prim(PrimType::U32), "u32");
+        let byte = must_ok(eval.arena.prim(PrimType::U8, alloc), "u8");
+        let word = must_ok(eval.arena.prim(PrimType::U32, alloc), "u32");
         let args = [ConstVal::Type(byte), ConstVal::Type(word)];
         let expr = ComptimeTypeExpr::BuildStruct { repr: StructRepr::Rust, fields: &fields };
         let function = TypeKey::of_named("app::Pair");
-        let value = must_ok(eval.eval_type_fn(function, &args, expr, ComptimeTypeLimits::default()),
+        let value = must_ok(eval.eval_type_fn(function, &args, expr, ComptimeTypeLimits::default(), alloc),
             "evaluate Pair");
         let ConstVal::Type(pair) = value else { panic!("expected a type result") };
         assert_eq!(eval.arena.field_type(pair, "first"), Ok(byte));
@@ -103,11 +103,12 @@ fn comptime_fn_struct_from_binds_fields_to_type_arguments() {
         let byte_ty = must_ok(portable.intern(PNode::Uint(UintTy::U8)), "portable u8");
         let word_ty = must_ok(portable.intern(PNode::Uint(UintTy::U32)), "portable u32");
         let mut types = Covariant::new(ComptimeTypes::new(portable.view(), &|_| false), alloc);
-        let mut resolver = Covariant::new(must_ok(ComptimeTypeResolver::with_builtins(), "resolver"), alloc);
+        let mut resolver = Covariant::new(must_ok(ComptimeTypeResolver::with_builtins(alloc), "resolver"), alloc);
         let registered = must_ok(types.intern_from_resolver(&mut resolver, Some(BLAZE), key, def, |id| {
             [(PrimType::U8, byte_ty), (PrimType::U32, word_ty)].into_iter()
                 .find_map(|(prim, ty)| (id == ContentId(prim.type_key().0)).then_some(ty))
-        }), "publish evaluated Pair");
+        },
+        alloc), "publish evaluated Pair");
         let adt = must_some(types.adt(registered.item), "published Pair");
         let [a, b] = adt.fields else { panic!("expected both published fields") };
         assert_eq!((a.ty, b.ty), (byte_ty, word_ty));
@@ -125,17 +126,18 @@ fn required_and_key_of_publish_nominal_struct_and_enum() {
     {
         let src = b"type Pair = Required<Input>; type Tag = KeyOf<Pair>;";
         let file = Covariant::new(
-            must_ok(lower_file(src, BLAZE.rust(), BLAZE.default_extensions()), "type aliases"), alloc,
+            must_ok(lower_file(src, BLAZE.rust(), BLAZE.default_extensions(), alloc), "type aliases"), alloc,
         );
-        let mut resolver = Covariant::new(must_ok(ComptimeTypeResolver::with_builtins(), "resolver"), alloc);
-        let scalar = must_ok(resolver.arena.prim(PrimType::U32), "u32");
-        let optional = must_ok(resolver.arena.option_of(scalar), "Option<u32>");
+        let mut resolver = Covariant::new(must_ok(ComptimeTypeResolver::with_builtins(alloc), "resolver"), alloc);
+        let scalar = must_ok(resolver.arena.prim(PrimType::U32, alloc), "u32");
+        let optional = must_ok(resolver.arena.option_of(scalar, alloc), "Option<u32>");
         let input = must_ok(resolver.arena.register_source_struct(
             "Input", TypeKey::of_named("app::Input"), StructRepr::Rust,
             &[FieldDesc::pub_field("first", optional), FieldDesc::pub_field("second", scalar)],
+            alloc,
         ), "reflected input");
         let pair = Covariant::new(
-            must_ok(resolver.resolve_type_expr_alias(file.view(), ItemIdx(0)), "Required<Input>"), alloc,
+            must_ok(resolver.resolve_type_expr_alias(file.view(), ItemIdx(0), alloc), "Required<Input>"), alloc,
         );
         let ResolvedComptimeType::Struct(record) = &*pair else { panic!("expected a struct") };
         assert_eq!(record.slab.file.item_name_text(0), "Pair");
@@ -149,6 +151,7 @@ fn required_and_key_of_publish_nominal_struct_and_enum() {
         let def = ComptimeTypeDef::Struct(SynthStructDef { repr: SynthRepr::Rust, fields: &fields });
         let built = must_ok(types.intern_resolved(
             &mut resolver, Some(BLAZE), &pair, input_args, def, |id| (id == scalar_key).then_some(word),
+            alloc,
         ), "build Pair");
         let adt = must_some(types.adt(record.item_key), "Pair by typeck key");
         assert_eq!(adt.kind, AdtKind::Struct);
@@ -158,7 +161,7 @@ fn required_and_key_of_publish_nominal_struct_and_enum() {
         assert_eq!((second.name, second.ty), (Name::of("second"), word));
 
         let tag = Covariant::new(
-            must_ok(resolver.resolve_type_expr_alias(file.view(), ItemIdx(1)), "KeyOf<Pair>"), alloc,
+            must_ok(resolver.resolve_type_expr_alias(file.view(), ItemIdx(1), alloc), "KeyOf<Pair>"), alloc,
         );
         let ResolvedComptimeType::KeyOfEnum(keys) = &*tag else { panic!("expected an enum") };
         let pair_args = comptime_args_digest(must_some(resolver.arena.key_of(record.ty), "Pair key"), &[]);
@@ -168,6 +171,7 @@ fn required_and_key_of_publish_nominal_struct_and_enum() {
         let def = ComptimeTypeDef::Enum(SynthEnumDef { repr: SynthRepr::U8, variants: &variants });
         let tag_built = must_ok(types.intern_resolved(
             &mut resolver, Some(BLAZE), &tag, pair_args, def, |_| None,
+            alloc,
         ), "build Tag");
         assert_ne!(built.item, tag_built.item);
         let tag_adt = must_some(types.adt(keys.item_key), "Tag by typeck key");

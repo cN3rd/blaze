@@ -936,7 +936,7 @@ impl<'a> PackFetchMachine<'a> {
         if let Some(keys) = needed_keys {
             // Bound scratch by verified rows even for a large, duplicate-heavy filter.
             let mut selected = LinearGuard::new(
-                { CapVec::try_from_elem(false, pack.record_count()) }
+                { CapVec::try_from_elem(false, pack.record_count(), alloc) }
                     .map_err(PackFetchError::Allocation)?,
                 |v| v.drop_with(alloc),
             );

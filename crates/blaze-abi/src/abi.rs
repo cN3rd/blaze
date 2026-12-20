@@ -523,7 +523,7 @@ pub fn plan_module_abi<'a>(
         }
 
         let (stack_saved, sret_saved) = {
-            assign_slots(input.view, plan, max_fast_gpr, max_fast_fp, max_fast_ret)
+            assign_slots(input.view, plan, max_fast_gpr, max_fast_fp, max_fast_ret, alloc)
         };
         stats.stack_args_eliminated += stack_saved;
         stats.sret_eliminated += sret_saved;
@@ -932,6 +932,7 @@ fn assign_slots(
                         &mut total_ret_fps,
                         &mut custom_ret_spilled,
                         return_slots,
+                        alloc,
                     );
                 }
             } else {
@@ -946,6 +947,7 @@ fn assign_slots(
                     &mut total_ret_fps,
                     &mut custom_ret_spilled,
                     return_slots,
+                    alloc,
                 );
             }
         }

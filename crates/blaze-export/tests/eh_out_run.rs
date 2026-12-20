@@ -203,7 +203,7 @@ fn eh_out_exported_program_lands_and_exits_42() -> TestResult<()> {
     };
     let alloc = blaze_own::testing::heap().alloc();
     let mut file = guard_bytes(Vec::new());
-    ({ export_records(&program, Platform::MacosArm64, &mut file) })?;
+    ({ export_records(&program, Platform::MacosArm64, &mut file, alloc) })?;
     let code = run_exported(&file[..], "eh-out-run")?;
     assert_eq!(code, Some(42), "the exported program ended with {code:?}, not by main's landing");
     println!("eh_out: the exported program unwound from thrower into main's landing and exited 42");
@@ -571,7 +571,7 @@ fn rust_tls_exported_program_runs_multithreaded_and_exits_42() -> TestResult<()>
         producer: None,
     };
     let mut file_v2 = guard_bytes(Vec::new());
-    ({ export_records(&prog_v2, Platform::MacosArm64, &mut file_v2) })?;
+    ({ export_records(&prog_v2, Platform::MacosArm64, &mut file_v2, alloc) })?;
     let code_v2 = run_exported(&file_v2[..], "rust-tls-v2")?;
     assert_eq!(code_v2, Some(42), "bzcode10 exported TLS program ended with {code_v2:?}");
     Ok(())

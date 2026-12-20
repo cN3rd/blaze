@@ -648,7 +648,7 @@ impl<'h> SuiteCache<'h> {
             let record = entry_record(entry).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
             let mut values = Covariant::new(Vec::new(), self.tables);
             let lands = { let alloc = self.tables;
-                run_parent::record_publication(symbol.0, record, head.personality.is_none(), &mut values, || Ok(self.names))?
+                run_parent::record_publication(symbol.0, record, head.personality.is_none(), &mut values, || Ok(self.names), alloc)?
             };
             if lands && head.personality.is_none() {
                 return Err(ParentError::NoPersonality { function: None, path: None, symbol: symbol.0 });
@@ -716,7 +716,7 @@ impl<'h> SuiteCache<'h> {
         let record = entry_record(entry).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
         let mut values = Covariant::new(Vec::new(), self.tables);
         let lands = { let alloc = self.tables;
-            run_parent::record_publication(symbol.0, record, head.personality.is_none(), &mut values, || Ok(self.names))?
+            run_parent::record_publication(symbol.0, record, head.personality.is_none(), &mut values, || Ok(self.names), alloc)?
         };
         if lands && head.personality.is_none() {
             let path = self.shown_of(tabled).and_then(|s| s.path().map(Into::into));
@@ -1596,6 +1596,7 @@ impl<'h> SuiteCache<'h> {
                     &mut any_unkeyed,
                     &mut datums_purity,
                     &mut datums_purity_detail,
+                    alloc,
                 )
             };
             let Some(entry) = gathered? else {
@@ -1765,7 +1766,7 @@ impl<'h> SuiteCache<'h> {
             if entry.lands && head.personality.is_none() {
                 continue;
             }
-            let code_view = read_record(entry.bytes.as_slice())
+            let code_view = read_record(entry.bytes.as_slice(), alloc)
                 .map_err(|why| crate::boot_image::BootImageError::DecodeCode { symbol: sym, why })?;
 
             let mut names_tls_desc = false;
@@ -1877,7 +1878,7 @@ impl<'h> SuiteCache<'h> {
         build_image(head, inputs.as_slice(), geom, false, scratch, out_image)?;
         let image = out_image.get(start..).ok_or_else(|| crate::boot_image::BootImageError::BadSection { what: "warm image" })?;
         let view = ImageView::read(image)?;
-        { let alloc = scratch; encode_boot_frontier(&self.walk, &view, out_frontier); }
+        { let alloc = scratch; encode_boot_frontier(&self.walk, &view, out_frontier, alloc); }
         Ok(inputs.len())
     }
 
@@ -1892,7 +1893,7 @@ impl<'h> SuiteCache<'h> {
         frontier_bytes: &[u8],
         scratch: Alloc<'_>,
     ) -> Result<bool, ParentError> {
-        let Some(rows) = ({ let alloc = scratch; decode_boot_frontier(frontier_bytes) }) else {
+        let Some(rows) = ({ let alloc = scratch; decode_boot_frontier(frontier_bytes, alloc) }) else {
             return Ok(false);
         };
         let mut walk_rows = { let alloc = scratch; CapScratch::with_capacity(rows.len()) };
@@ -2211,6 +2212,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
                 &mut any_unkeyed,
                 &mut datums_purity,
                 &mut datums_purity_detail,
+                alloc,
             )
         };
         let Some(entry) = gathered? else {

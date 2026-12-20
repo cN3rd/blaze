@@ -141,7 +141,7 @@ struct Shdr {
 
 /// Reads one ELF64 AArch64 relocatable object in place.
 pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadError> {
-    read_for(Platform::LinuxArm64, bytes)
+    read_for(Platform::LinuxArm64, bytes, alloc)
 }
 
 /// Reads one ELF64 relocatable object in place for `platform` (`EM_AARCH64` for
@@ -340,13 +340,13 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     for h in headers.iter() {
         match h.kind {
             SHT_GROUP => {
-                let group = read_group(bytes, h, symtab, symbols, &section_of, sections)?;
+                let group = read_group(bytes, h, symtab, symbols, &section_of, sections, alloc)?;
                 groups.try_push(group).map_err(|refused| {
                     refused.value.drop_with(alloc);
                     ReadError::Alloc(refused.why)
                 })?;
             }
-            SHT_RELA => read_relas(platform, bytes, h, symtab, symbols, &section_of, sections, &headers, relocs)?,
+            SHT_RELA => read_relas(platform, bytes, h, symtab, symbols, &section_of, sections, &headers, relocs, alloc)?,
             _ => {}
         }
     }

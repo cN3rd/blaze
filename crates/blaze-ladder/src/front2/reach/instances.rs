@@ -362,7 +362,7 @@ impl Instances {
                 principals.0.extend_from_slice(inits.open.as_slice());
                 principals.0.sort_unstable();
                 dedup_sorted(&mut principals.0);
-                !supertrait_closure(r, principals.0.as_slice(), &mut open.0)
+                !supertrait_closure(r, principals.0.as_slice(), &mut open.0, alloc)
             }
         });
         open.0.sort_unstable();

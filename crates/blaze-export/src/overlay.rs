@@ -370,7 +370,7 @@ impl<'a, 'b> OverlayManifest<'a, 'b> {
             let record_len = usize::try_from(r.u32()?)
                 .map_err(|cause| OverlayCodecError::Integer { what: "record length", cause })?;
             let record_bytes = r.take(record_len)?;
-            let record = read_record(record_bytes)
+            let record = read_record(record_bytes, alloc)
                 .map_err(|error| OverlayCodecError::InvalidRecord { symbol, error })?;
             if record.is_x86_64() != platform.is_x86_64() {
                 return Err(OverlayCodecError::ArchMismatch { symbol });
@@ -767,7 +767,7 @@ pub fn plan_overlay_application<'a>(
     overlay_exec_base: u64,
     alloc: Alloc<'a>,
 ) -> Result<OverlayPlan<'a>, OverlayApplyError> {
-    { plan_overlay(manifest, slots, image_base_addr, overlay_exec_base) }
+    { plan_overlay(manifest, slots, image_base_addr, overlay_exec_base, alloc) }
 }
 
 fn plan_overlay<'a>(

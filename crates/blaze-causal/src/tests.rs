@@ -48,7 +48,7 @@ fn heap() -> Alloc<'static> {
 
 fn assert_cone(graph: &CausalGraph<Alloc<'_>>, task_idx: u32, expected: &[u32]) {
     let alloc = heap();
-    let cone = { must_ok(graph.impact_cone(task_idx), "compute impact cone") };
+    let cone = { must_ok(graph.impact_cone(task_idx, alloc), "compute impact cone") };
     let cone = LinearGuard::new(cone, |v| v.drop_with(alloc));
     assert_eq!(cone.as_slice(), expected);
 }
@@ -93,11 +93,11 @@ fn query_buffers_release_every_partial_allocation() {
     let events = must_ok(blaze_own::testing::every_failure(&heap(), |provider| {
         let arena = blaze_own::Erased::new(provider);
         { let alloc = arena.handle();
-            let roots = graph.top_roots(1)?;
+            let roots = graph.top_roots(1, alloc)?;
             roots.free();
-            let cells = graph.overbroad_cells(1)?;
+            let cells = graph.overbroad_cells(1, alloc)?;
             cells.free();
-            let cone = graph.impact_cone(0)?;
+            let cone = graph.impact_cone(0, alloc)?;
             cone.free();
         }
         Ok::<_, blaze_own::AllocFailure>(())
@@ -202,7 +202,7 @@ fn forest_top_roots_tie_breaking_and_stage_cutoffs() {
     let graph = attribute_causal_forest(&[r0, c1, r2, c3, c4, r5, c6, r7], alloc);
 
     let top_all = {
-        LinearGuard::new(must_ok(graph.top_roots(10), "rank roots"), |v| v.drop_with(alloc))
+        LinearGuard::new(must_ok(graph.top_roots(10, alloc), "rank roots"), |v| v.drop_with(alloc))
     };
     assert_eq!(top_all.len(), 4);
     assert_eq!(top_all[0].root_idx, 7);
@@ -211,12 +211,12 @@ fn forest_top_roots_tie_breaking_and_stage_cutoffs() {
     assert_eq!(top_all[3].root_idx, 5);
 
     let top2 = {
-        LinearGuard::new(must_ok(graph.top_roots(2), "rank roots"), |v| v.drop_with(alloc))
+        LinearGuard::new(must_ok(graph.top_roots(2, alloc), "rank roots"), |v| v.drop_with(alloc))
     };
     assert_eq!(top2.len(), 2);
     assert_eq!((top2[0].root_idx, top2[1].root_idx), (7, 2));
     let empty = {
-        LinearGuard::new(must_ok(graph.top_roots(0), "rank roots"), |v| v.drop_with(alloc))
+        LinearGuard::new(must_ok(graph.top_roots(0, alloc), "rank roots"), |v| v.drop_with(alloc))
     };
     assert!(empty.is_empty());
 
@@ -308,7 +308,7 @@ fn imported_root_labels_must_agree_along_the_entire_path() {
         if forge_root {
             rows[0].root_label = blaze_own::String::from_str_in("other", alloc);
         }
-        let imported = { CausalGraph::from_rows(rows) };
+        let imported = { CausalGraph::from_rows(rows, alloc) };
         assert!(!imported.is_valid());
         assert_eq!(imported.shortest_path_to(0).is_empty(), forge_root);
         assert!(imported.shortest_path_to(1).is_empty());
@@ -332,7 +332,7 @@ fn imported_cycles_and_invalid_indices_cannot_fabricate_paths() {
     rows[6].task_idx = u32::MAX;
     rows[7].parent_idx = 5;
     rows[7].depth = u32::MAX;
-    let imported = { CausalGraph::from_rows(rows) };
+    let imported = { CausalGraph::from_rows(rows, alloc) };
     assert!(!imported.is_valid());
     assert!(imported.row(4).is_none());
     assert!(imported.row(6).is_none());
@@ -341,7 +341,7 @@ fn imported_cycles_and_invalid_indices_cannot_fabricate_paths() {
     assert_cone(&imported, 0, &[]);
     assert_cone(&imported, 5, &[]);
     let roots = {
-        LinearGuard::new(must_ok(imported.top_roots(8), "rank roots"), |v| v.drop_with(alloc))
+        LinearGuard::new(must_ok(imported.top_roots(8, alloc), "rank roots"), |v| v.drop_with(alloc))
     };
     assert_eq!(roots.len(), 1);
     assert_eq!(roots[0].root_idx, 5);
@@ -384,7 +384,7 @@ fn label(args: fmt::Arguments<'_>) -> FixedString<32> {
 
 #[test]
 fn overbroad_cells_ranks_script_rg_hashing_235_files_first() {
-    { let alloc = heap(); check_overbroad_cells() }
+    { let alloc = heap(); check_overbroad_cells(alloc) }
 }
 
 fn check_overbroad_cells(alloc: Alloc<'_>) {
@@ -476,7 +476,7 @@ fn check_overbroad_cells(alloc: Alloc<'_>) {
     assert_eq!(rg_row.wasted_descendants, 235);
     assert_eq!(rg_row.subtree_dur_ns, 240_000_000);
 
-    let cells = LinearGuard::new(must_ok(graph.overbroad_cells(10), "query overbroad cells"), |v| v.drop_with(alloc));
+    let cells = LinearGuard::new(must_ok(graph.overbroad_cells(10, alloc), "query overbroad cells"), |v| v.drop_with(alloc));
     assert_eq!(cells.len(), 2);
     assert_eq!(cells[0].definer_label.as_str(), "Script(rg)");
     assert_eq!(cells[0].cell_kind.as_str(), "script_out");
@@ -560,7 +560,7 @@ fn tab_preserves_control_characters_and_literal_looking_text() {
 
 #[test]
 fn parquet_round_trip_preserves_all_25_columns_and_metadata() {
-    { let alloc = heap(); check_parquet_round_trip() }
+    { let alloc = heap(); check_parquet_round_trip(alloc) }
 }
 
 fn check_parquet_round_trip(alloc: Alloc<'_>) {
@@ -611,7 +611,7 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
         page_rows: 1,
         ..blaze_parquet::Options::DEFAULT
     };
-    let grouped = must_ok(crate::write_causal_parquet_with_options(&graph, &meta, options), "write causal parquet");
+    let grouped = must_ok(crate::write_causal_parquet_with_options(&graph, &meta, options, alloc), "write causal parquet");
     let grouped = LinearGuard::new(grouped, |v| v.drop_with(alloc));
     let (group_meta, group_graph) = must_ok(read_causal_parquet(grouped.as_slice(), alloc), "read causal parquet");
     assert_eq!(group_meta, meta);
@@ -632,7 +632,7 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
         Err(CausalParquetError::InvalidMeta { key: "blaze.causal.total_tasks" })
     ));
     // Encode malformed fixtures directly to exercise the independent reader checks.
-    let bytes = must_ok(encode_causal_parquet(&graph, &inconsistent, defaults), "encode causal parquet");
+    let bytes = must_ok(encode_causal_parquet(&graph, &inconsistent, defaults, alloc), "encode causal parquet");
     assert!(matches!(
         read_causal_parquet(bytes.as_slice(), alloc),
         Err(CausalParquetError::InvalidMeta { key: "blaze.causal.total_tasks" })
@@ -649,12 +649,12 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
             "subtree_dur_ns" => rows[0].subtree_dur_ns = 0,
             _ => unreachable!(),
         }
-        let imported = CausalGraph::from_rows(rows);
+        let imported = CausalGraph::from_rows(rows, alloc);
         assert!(matches!(
             write_causal_parquet(&imported, &meta, alloc),
             Err(CausalParquetError::Parquet(blaze_parquet::ParquetError::Corrupt { .. }))
         ), "{column}");
-        let bytes = must_ok(encode_causal_parquet(&imported, &meta, defaults), "encode causal parquet");
+        let bytes = must_ok(encode_causal_parquet(&imported, &meta, defaults, alloc), "encode causal parquet");
         assert!(matches!(
             read_causal_parquet(bytes.as_slice(), alloc),
             Err(CausalParquetError::Parquet(blaze_parquet::ParquetError::Corrupt { .. }))
@@ -685,7 +685,7 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
         write_causal_parquet(&empty_graph, &bad_meta, alloc),
         Err(CausalParquetError::UnsupportedSchema)
     ));
-    let bytes = must_ok(encode_causal_parquet(&empty_graph, &bad_meta, defaults), "encode causal parquet");
+    let bytes = must_ok(encode_causal_parquet(&empty_graph, &bad_meta, defaults, alloc), "encode causal parquet");
     assert_eq!(
         must_err(read_causal_parquet(bytes.as_slice(), alloc), "reject unsupported schema"),
         CausalParquetError::UnsupportedSchema
@@ -919,7 +919,7 @@ fn check_causal_forest(
             }));
         }
         if row.parent_idx < 0 {
-            let cone = must_ok(graph.impact_cone(row.task_idx), "compute impact cone");
+            let cone = must_ok(graph.impact_cone(row.task_idx, alloc), "compute impact cone");
             let got_len = cone.len();
             cone.drop_with(alloc);
             if got_len != want_fanout_total.widen_to::<usize>() {
@@ -933,7 +933,7 @@ fn check_causal_forest(
     }
 
     // 3. Verify `top_roots` deterministic ordering.
-    let top = must_ok(graph.top_roots_planted(n, plant), "rank roots");
+    let top = must_ok(graph.top_roots_planted(n, plant, alloc), "rank roots");
     for at in 1..top.len() {
         let prev = &top[at - 1];
         let curr = &top[at];
@@ -953,10 +953,10 @@ fn check_causal_forest(
 
 #[test]
 fn dst_causal_forest_agrees_with_oracle() {
-    blaze_sim::check(Config::cases(256), |tape| { let alloc = heap(); check_causal_forest(tape, NoPlant) });
+    blaze_sim::check(Config::cases(256), |tape| { let alloc = heap(); check_causal_forest(tape, NoPlant, alloc) });
 }
 
 #[test]
 fn dst_every_causal_plant_is_caught_by_its_invariant() {
-    controls(Config::cases(256), |tape, plant: CausalPlant| { let alloc = heap(); check_causal_forest(tape, plant) });
+    controls(Config::cases(256), |tape, plant: CausalPlant| { let alloc = heap(); check_causal_forest(tape, plant, alloc) });
 }

@@ -3754,7 +3754,7 @@ fn finish<'a>(pool: NamesPool<'_>, task: &EngineTask, krate: &str, shown_from: &
                     (true, None)
                 } else if let Some(map) = items_map.as_ref() {
                     let matched = { let alloc = bump.alloc();
-                        map.shadowed_outlines_for_path(&file_outlined.path, &shadowed, &mut expr_outlines)
+                        map.shadowed_outlines_for_path(&file_outlined.path, &shadowed, &mut expr_outlines, alloc)
                     };
                     match matched {
                         Some(true) => (true, Some(expr_outlines.as_slice())),
@@ -5157,11 +5157,11 @@ pub(crate) mod schedule_test {
         let items_map = ShadowedItemsMap::open(&rg_items, "/", bump).expect("open rg items map");
         let mut outlines = { crate::guarded::Scratch::new() };
         {
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/main.rs", &shadowed, &mut outlines), Some(false), "main.rs must have zero shadowed outlines");
+            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/main.rs", &shadowed, &mut outlines, alloc), Some(false), "main.rs must have zero shadowed outlines");
             assert!(outlines.is_empty());
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/mod.rs", &shadowed, &mut outlines), Some(false), "doc/mod.rs must have zero shadowed outlines");
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines), Some(false), "sibling.rs must have zero shadowed outlines");
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines), Some(true), "doc/help.rs must have shadowed outlines");
+            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/mod.rs", &shadowed, &mut outlines, alloc), Some(false), "doc/mod.rs must have zero shadowed outlines");
+            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines, alloc), Some(false), "sibling.rs must have zero shadowed outlines");
+            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines, alloc), Some(true), "doc/help.rs must have shadowed outlines");
         }
 
         let heap = blaze_own::testing::heap();
@@ -5174,7 +5174,7 @@ pub(crate) mod schedule_test {
         assert_eq!(reads.len(), 1, "only help_fn (body_holds_items=true) in doc/help.rs must record definition_cell");
 
         {
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help/child.rs", &shadowed, &mut outlines), Some(true), "child.rs must have shadowed outlines");
+            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help/child.rs", &shadowed, &mut outlines, alloc), Some(true), "child.rs must have shadowed outlines");
         }
         let child_outline = blaze_zir::file_items::outline(child_src, Edition::E2021, alloc);
         let child_bytes = child_outline.to_file_items(child_src, ContentId::of(crate::sweep::FILE_DOMAIN, child_src.as_bytes()), alloc).expect("child file_items");
@@ -5198,7 +5198,7 @@ pub(crate) mod schedule_test {
 
         let inline_map = ShadowedItemsMap::open(&inline_items, "/", bump).expect("open inline items map");
         {
-            assert_eq!(inline_map.shadowed_outlines_for_path(b"inline/lib.rs", &inline_shadowed, &mut outlines), Some(true));
+            assert_eq!(inline_map.shadowed_outlines_for_path(b"inline/lib.rs", &inline_shadowed, &mut outlines, alloc), Some(true));
         }
         let inline_outline = blaze_zir::file_items::outline(inline_src, Edition::E2021, alloc);
         let inline_bytes = inline_outline.to_file_items(inline_src, ContentId::of(crate::sweep::FILE_DOMAIN, inline_src.as_bytes()), alloc).expect("inline file_items");
@@ -5477,7 +5477,7 @@ mod proc_macro_reads_tests {
     #[test]
     fn macro_module_input_and_proc_macro_source_key_cover_module_state() {
         let heap = blaze_own::testing::heap();
-        let bytes = { let alloc = heap.alloc(); encode_test_list() };
+        let bytes = { let alloc = heap.alloc(); encode_test_list(alloc) };
         let list = blaze_world::crate_list::CrateList::open(bytes.as_slice()).expect("valid test CrateList");
         let mm = Name::new(Kind::MacroModule, crate::macros::subject_of("askama_macros", "0.15.6"));
         let task = Name::new(Kind::CrateScope, ContentId([0x11; 32]));

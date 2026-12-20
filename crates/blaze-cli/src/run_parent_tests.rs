@@ -55,7 +55,7 @@ fn list_head() -> StartHead {
 fn listed<'a>(lines: &[Line], alloc: Alloc<'a>) -> CapScratch<'a, u8> {
     {
         let mut bytes = CapScratch::new();
-        start_list::encode_lines(&LISTED, list_head(), lines, &mut bytes).expect("a small list");
+        start_list::encode_lines(&LISTED, list_head(), lines, &mut bytes, alloc).expect("a small list");
         bytes
     }
 }
@@ -830,7 +830,7 @@ fn a_list_under_todays_certificate_starts_cold() {
     let gone = Row { symbol: symbol_of(B), key: CodeKey(blaze_ids::ContentId([0xb; 32])), record: RecordId([0xee; 32]) };
     rows.push(Line::Code(gone));
     let mut bytes = { CapScratch::new() };
-    ({ start_list::encode_lines(&LISTED, line, &rows, &mut bytes) }).expect("two rows");
+    ({ start_list::encode_lines(&LISTED, line, &rows, &mut bytes, alloc) }).expect("two rows");
     let start_list::Held::Today(placed) = start_list::read(bytes.as_slice(), alloc).expect("a list").under(&LISTED) else { panic!("today's list read as another's") };
 
     starts.set(0);
@@ -1804,7 +1804,7 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     let Line::Code(main_row) = rows[0] else { panic!("expected code row for MAIN") };
     let Line::Code(a_row) = rows[1] else { panic!("expected code row for A") };
     let mut bytes = { CapScratch::new() };
-    ({ start_list::encode_lines(&LISTED, old_head, &rows, &mut bytes) }).expect("encoded list");
+    ({ start_list::encode_lines(&LISTED, old_head, &rows, &mut bytes, alloc) }).expect("encoded list");
 
     // Read under a DIFFERENT certificate -> Held::Other(symbols).
     let other_cert = start_list::Certificate::for_tests([0x99; 32]);
@@ -3208,7 +3208,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     };
     let encode = |lines: &[Line]| {
         let mut bytes = { CapScratch::new() };
-        ({ start_list::encode_lines(&LISTED, head, lines, &mut bytes) }).expect("encode baseline list");
+        ({ start_list::encode_lines(&LISTED, head, lines, &mut bytes, alloc) }).expect("encode baseline list");
         bytes
     };
     let other_producer = LtoProducerId::from_parts([0x17; 32], b"changed driver", b"test");

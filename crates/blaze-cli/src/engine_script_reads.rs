@@ -1222,7 +1222,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             }
             { let alloc = self.scratch;
                 bytes.clear();
-                status_answer(GuardedString::from_str(answer.text.as_str())).digest_bytes(&mut bytes);
+                status_answer(GuardedString::from_str(answer.text.as_str())).digest_bytes(&mut bytes, alloc);
             }
             let record = status_answer_key(*digest);
             store.put(cx, record, &bytes)?;

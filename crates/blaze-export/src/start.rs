@@ -252,7 +252,7 @@ fn tls_init_record(symbol: Symbol, tls: TlsRuntime, platform: Platform, alloc: A
                 RET,                   // 68
             ];
             let sites = [(8, desc), (16, ender), (44, desc)];
-            made_a64(symbol, &code, &sites, Some((24, "pthread_key_create")))
+            made_a64(symbol, &code, &sites, Some((24, "pthread_key_create")), alloc)
         }
         Platform::LinuxArm64 => {
             let code = [
@@ -271,7 +271,7 @@ fn tls_init_record(symbol: Symbol, tls: TlsRuntime, platform: Platform, alloc: A
                 RET,                   // 48
             ];
             let sites = [(8, desc), (16, ender)];
-            made_a64(symbol, &code, &sites, Some((24, "pthread_key_create")))
+            made_a64(symbol, &code, &sites, Some((24, "pthread_key_create")), alloc)
         }
         Platform::LinuxX86_64 => {
             let code: [u8; 32] = [
@@ -290,7 +290,7 @@ fn tls_init_record(symbol: Symbol, tls: TlsRuntime, platform: Platform, alloc: A
                 (7, RelocKind::Pc32, desc, -4),
                 (14, RelocKind::Pc32, ender, -4),
             ];
-            made_x64(symbol, &code, &relocs, Some((20, RelocKind::GotPc32, "pthread_key_create", -4)))
+            made_x64(symbol, &code, &relocs, Some((20, RelocKind::GotPc32, "pthread_key_create", -4)), alloc)
         }
         Platform::WindowsX86_64 | Platform::WindowsArm64 => {
             Err(ExportError::WindowsTlsUnsupported { platform })
@@ -303,7 +303,7 @@ fn tls_init_record(symbol: Symbol, tls: TlsRuntime, platform: Platform, alloc: A
 /// ELF (`DT_INIT_ARRAY`) run it automatically during `dlopen`.
 pub(crate) fn tls_init_only(tls: TlsRuntime, platform: Platform, alloc: Alloc<'_>) -> Result<(Symbol, Vec<u8>), ExportError> {
     let init_sym = start_symbol("tls_init");
-    let bytes = tls_init_record(init_sym, tls, platform)?;
+    let bytes = tls_init_record(init_sym, tls, platform, alloc)?;
     Ok((init_sym, bytes))
 }
 
@@ -330,12 +330,12 @@ fn wrapper_a64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<
                 RET,             // 52
             ];
             let sites = [(16, func(init)), (36, func(main))];
-            made_a64(symbol, &code, &sites, None).map(Some)
+            made_a64(symbol, &code, &sites, None, alloc).map(Some)
         }
         (Entry::Hosted { start }, Some(_) | None) => Err(ExportError::Hosted { start }),
         (Entry::RustMain { main }, None) => {
             let code = [STP_FP_LR, MOV_FP_SP, ADRP_X16, LDR_X16, BLR_X16, MOV_W0_0, LDP_FP_LR, RET];
-            made_a64(symbol, &code, &[(8, func(main))], None).map(Some)
+            made_a64(symbol, &code, &[(8, func(main))], None, alloc).map(Some)
         }
         (Entry::RustMain { main }, Some(init)) => {
             let code = [
@@ -352,14 +352,14 @@ fn wrapper_a64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<
                 RET,       // 40
             ];
             let sites = [(8, func(init)), (20, func(main))];
-            made_a64(symbol, &code, &sites, None).map(Some)
+            made_a64(symbol, &code, &sites, None, alloc).map(Some)
         }
         (Entry::LangStart { lang_start, main }, None) => {
             let code = [
                 STP_FP_LR, MOV_FP_SP, MOV_X2_X1, SXTW_X1_W0, ADRP_X0, LDR_X0, MOV_W3_0, ADRP_X16, LDR_X16, BLR_X16, LDP_FP_LR, RET,
             ];
             let sites = [(16, func(main)), (28, func(lang_start))];
-            made_a64(symbol, &code, &sites, None).map(Some)
+            made_a64(symbol, &code, &sites, None, alloc).map(Some)
         }
         (Entry::LangStart { lang_start, main }, Some(init)) => {
             let code = [
@@ -381,7 +381,7 @@ fn wrapper_a64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<
                 RET,             // 60
             ];
             let sites = [(12, func(init)), (32, func(main)), (44, func(lang_start))];
-            made_a64(symbol, &code, &sites, None).map(Some)
+            made_a64(symbol, &code, &sites, None, alloc).map(Some)
         }
     }
 }
@@ -410,7 +410,7 @@ fn wrapper_x64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<
                 (21, RelocKind::Pc32, func(init), -4),
                 (38, RelocKind::Pc32, func(main), -4),
             ];
-            made_x64(symbol, &code, &relocs, None).map(Some)
+            made_x64(symbol, &code, &relocs, None, alloc).map(Some)
         }
         (Entry::Hosted { start }, Some(_) | None) => Err(ExportError::Hosted { start }),
         (Entry::RustMain { main }, None) => {
@@ -422,7 +422,7 @@ fn wrapper_x64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<
                 0x5D, // pop rbp
                 0xC3, // ret
             ];
-            made_x64(symbol, &code, &[(5, RelocKind::Pc32, func(main), -4)], None).map(Some)
+            made_x64(symbol, &code, &[(5, RelocKind::Pc32, func(main), -4)], None, alloc).map(Some)
         }
         (Entry::RustMain { main }, Some(init)) => {
             let code: [u8; 18] = [
@@ -438,7 +438,7 @@ fn wrapper_x64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<
                 (5, RelocKind::Pc32, func(init), -4),
                 (10, RelocKind::Pc32, func(main), -4),
             ];
-            made_x64(symbol, &code, &relocs, None).map(Some)
+            made_x64(symbol, &code, &relocs, None, alloc).map(Some)
         }
         (Entry::LangStart { lang_start, main }, None) => {
             let code: [u8; 26] = [
@@ -456,7 +456,7 @@ fn wrapper_x64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<
                 (13, RelocKind::Pc32, func(main), -4),
                 (20, RelocKind::Pc32, func(lang_start), -4),
             ];
-            made_x64(symbol, &code, &relocs, None).map(Some)
+            made_x64(symbol, &code, &relocs, None, alloc).map(Some)
         }
         (Entry::LangStart { lang_start, main }, Some(init)) => {
             let code: [u8; 45] = [
@@ -479,7 +479,7 @@ fn wrapper_x64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<
                 (32, RelocKind::Pc32, func(main), -4),
                 (39, RelocKind::Pc32, func(lang_start), -4),
             ];
-            made_x64(symbol, &code, &relocs, None).map(Some)
+            made_x64(symbol, &code, &relocs, None, alloc).map(Some)
         }
     }
 }
@@ -503,7 +503,7 @@ fn wrapper_win64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Allo
                 (5, RelocKind::Pc32, func(init), -4),
                 (14, RelocKind::Pc32, func(main), -4),
             ];
-            made_x64(symbol, &code, &relocs, None).map(Some)
+            made_x64(symbol, &code, &relocs, None, alloc).map(Some)
         }
         (Entry::Hosted { start }, Some(_) | None) => Err(ExportError::Hosted { start }),
         (Entry::RustMain { main }, None) => {
@@ -514,7 +514,7 @@ fn wrapper_win64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Allo
                 0x48, 0x83, 0xC4, 0x28, // add rsp, 0x28
                 0xC3, // ret
             ];
-            made_x64(symbol, &code, &[(5, RelocKind::Pc32, func(main), -4)], None).map(Some)
+            made_x64(symbol, &code, &[(5, RelocKind::Pc32, func(main), -4)], None, alloc).map(Some)
         }
         (Entry::RustMain { main }, Some(init)) => {
             let code: [u8; 21] = [
@@ -529,7 +529,7 @@ fn wrapper_win64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Allo
                 (5, RelocKind::Pc32, func(init), -4),
                 (10, RelocKind::Pc32, func(main), -4),
             ];
-            made_x64(symbol, &code, &relocs, None).map(Some)
+            made_x64(symbol, &code, &relocs, None, alloc).map(Some)
         }
         (Entry::LangStart { lang_start, main }, None) => {
             let code: [u8; 29] = [
@@ -546,7 +546,7 @@ fn wrapper_win64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Allo
                 (7, RelocKind::Pc32, func(main), -4),
                 (20, RelocKind::Pc32, func(lang_start), -4),
             ];
-            made_x64(symbol, &code, &relocs, None).map(Some)
+            made_x64(symbol, &code, &relocs, None, alloc).map(Some)
         }
         (Entry::LangStart { lang_start, main }, Some(init)) => {
             let code: [u8; 34] = [
@@ -565,7 +565,7 @@ fn wrapper_win64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Allo
                 (12, RelocKind::Pc32, func(main), -4),
                 (25, RelocKind::Pc32, func(lang_start), -4),
             ];
-            made_x64(symbol, &code, &relocs, None).map(Some)
+            made_x64(symbol, &code, &relocs, None, alloc).map(Some)
         }
     }
 }
@@ -722,7 +722,7 @@ fn static_pie_start_x64(symbol: Symbol, c_main: Symbol, alloc: Alloc<'_>) -> Res
 /// The `bzcode10` start records `entry` needs on `platform` (ARM64 macOS/Linux and x86-64 Linux),
 /// defaulting to [`ElfLinkMode::DynamicGlibc`] on Linux.
 pub fn start(entry: Entry, tls: Option<TlsRuntime>, platform: Platform, alloc: Alloc<'_>) -> Result<Start, ExportError> {
-    start_with_mode(entry, tls, platform, ElfLinkMode::DynamicGlibc)
+    start_with_mode(entry, tls, platform, ElfLinkMode::DynamicGlibc, alloc)
 }
 
 /// The `bzcode10` start records `entry` needs on `platform` under Linux ELF link mode `elf_mode`.
@@ -741,7 +741,7 @@ pub fn start_with_mode(
     let mut wrapper_init = None;
     if let Some(tls) = tls {
         let init_sym = start_symbol("tls_init");
-        records.push((init_sym, tls_init_record(init_sym, tls, platform)?));
+        records.push((init_sym, tls_init_record(init_sym, tls, platform, alloc)?));
         match platform {
             Platform::MacosArm64 => tls_init_mod = Some(init_sym),
             Platform::LinuxArm64 | Platform::LinuxX86_64 => wrapper_init = Some(init_sym),
@@ -753,10 +753,10 @@ pub fn start_with_mode(
     let wrapper_symbol = start_symbol("wrapper");
     let wrapper_bytes = match platform {
         Platform::MacosArm64 | Platform::LinuxArm64 | Platform::WindowsArm64 => {
-            wrapper_a64(wrapper_symbol, entry, wrapper_init)?
+            wrapper_a64(wrapper_symbol, entry, wrapper_init, alloc)?
         }
-        Platform::LinuxX86_64 => wrapper_x64(wrapper_symbol, entry, wrapper_init)?,
-        Platform::WindowsX86_64 => wrapper_win64(wrapper_symbol, entry, wrapper_init)?,
+        Platform::LinuxX86_64 => wrapper_x64(wrapper_symbol, entry, wrapper_init, alloc)?,
+        Platform::WindowsX86_64 => wrapper_win64(wrapper_symbol, entry, wrapper_init, alloc)?,
     };
     let c_main = match wrapper_bytes {
         Some(bytes) => {
@@ -773,13 +773,13 @@ pub fn start_with_mode(
                 MOV_X29_0, MOV_X30_0, MOV_X5_X0, LDR_X1_SP, ADD_X2_SP_8, MOV_X6_SP, ADRP_X0, LDR_X0, MOV_X3_0, MOV_X4_0, ADRP_X16,
                 LDR_X16, BLR_X16, BRK_0,
             ];
-            let bytes = made_a64(start_sym, &code, &[(24, func(c_main))], Some((40, "__libc_start_main")))?;
+            let bytes = made_a64(start_sym, &code, &[(24, func(c_main))], Some((40, "__libc_start_main")), alloc)?;
             records.push((start_sym, bytes));
             start_sym
         }
         (Platform::LinuxArm64, ElfLinkMode::StaticPie) => {
             let start_sym = start_symbol("_start_static_pie");
-            let bytes = static_pie_start_a64(start_sym, c_main)?;
+            let bytes = static_pie_start_a64(start_sym, c_main, alloc)?;
             records.push((start_sym, bytes));
             start_sym
         }
@@ -804,13 +804,14 @@ pub fn start_with_mode(
                 &code,
                 &[(23, RelocKind::Pc32, func(c_main), -4)],
                 Some((29, RelocKind::GotPc32, "__libc_start_main", -4)),
+                alloc,
             )?;
             records.push((start_sym, bytes));
             start_sym
         }
         (Platform::LinuxX86_64, ElfLinkMode::StaticPie) => {
             let start_sym = start_symbol("_start_static_pie");
-            let bytes = static_pie_start_x64(start_sym, c_main)?;
+            let bytes = static_pie_start_x64(start_sym, c_main, alloc)?;
             records.push((start_sym, bytes));
             start_sym
         }
@@ -830,6 +831,7 @@ pub fn start_with_mode(
                 &code,
                 &[(9, RelocKind::Pc32, func(c_main), -4)],
                 Some((17, RelocKind::GotPc32, "ExitProcess", -4)),
+                alloc,
             )?;
             records.push((start_sym, bytes));
             start_sym
@@ -849,7 +851,7 @@ pub fn start_with_mode(
                 BLR_X16,   // 36
                 BRK_0,     // 40: unreachable
             ];
-            let bytes = made_a64(start_sym, &code, &[(16, func(c_main))], Some((28, "ExitProcess")))?;
+            let bytes = made_a64(start_sym, &code, &[(16, func(c_main))], Some((28, "ExitProcess")), alloc)?;
             records.push((start_sym, bytes));
             start_sym
         }

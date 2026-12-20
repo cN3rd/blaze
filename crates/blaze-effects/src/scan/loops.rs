@@ -111,9 +111,9 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
     }
     let mut graph = guard(Graph { succs: Vec::new(), preds: Vec::new() }, alloc);
     graph.populate::<F>(body, cfg)?;
-    let Ok(visits) = Vec::try_from_elem(Visit::Fresh, n) else { return Err(Exit::LIMIT) };
+    let Ok(visits) = Vec::try_from_elem(Visit::Fresh, n, alloc) else { return Err(Exit::LIMIT) };
     let mut visits = guard(visits, alloc);
-    let Ok(inside) = Vec::try_from_elem(false, n) else { return Err(Exit::LIMIT) };
+    let Ok(inside) = Vec::try_from_elem(false, n, alloc) else { return Err(Exit::LIMIT) };
     let mut inside = guard(inside, alloc);
     let mut incoming = guard(Vec::new(), alloc);
     let mut active = guard(Vec::<usize>::new(), alloc);
@@ -187,6 +187,7 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
                     if depth == MAX_LOOP_DEPTH || header.is_none()
                         || !termination::bounded(
                             body, facts, h, members, &inside, &graph, &mut incoming, safe, summary,
+                            alloc,
                         )?
                     {
                         let block = body.blocks.get(h).ok_or(Exit::LIMIT)?;

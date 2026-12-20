@@ -583,7 +583,7 @@ impl ProofProducer for ResourceSolver {
         query: &Self::Query,
         alloc: Alloc<'_>,
     ) -> Result<KernelProof, Self::Error> {
-        let proof = self.emit_proof(&query.boundary)?;
+        let proof = self.emit_proof(&query.boundary, alloc)?;
         Ok(KernelProof::Resource(proof))
     }
 }

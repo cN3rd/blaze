@@ -154,7 +154,7 @@ pub(crate) fn item_path<'a, 'n: 'a, S: NamesSource<'n>>(
     out: &mut dyn FnMut(&str),
 ) -> bool {
     { let alloc = store.work_alloc();
-        write_item_path(names, keys, store, item, out)
+        write_item_path(names, keys, store, item, out, alloc)
     }
 }
 
@@ -197,13 +197,13 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
             }
             Piece::ImplHeader(header) => write_impl_shown(header, &mut ImplWriter(buf, alloc)),
             Piece::Path(at) => {
-                if !expand_path(names, keys, store, tys, at, stack) {
+                if !expand_path(names, keys, store, tys, at, stack, alloc) {
                     return false;
                 }
             }
             Piece::Ty(t) => {
                 seq.clear();
-                if !expand_ty(names, keys, tys, t, buf, seq) {
+                if !expand_ty(names, keys, tys, t, buf, seq, alloc) {
                     return false;
                 }
                 for &p in seq.iter().rev() {
@@ -267,7 +267,7 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
                 return false;
             };
             stack.push(Piece::Text(">"));
-            push_ty_args_rev(stack, trait_args);
+            push_ty_args_rev(stack, trait_args, alloc);
             stack.push(Piece::Path(trait_));
             stack.push(Piece::Text(" as "));
             stack.push(Piece::Ty(imp.self_ty));
@@ -472,7 +472,7 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
         PNode::Adt(item, l) | PNode::FnDef(item, l) => {
             let Ok(parts) = tys.list(l) else { return false };
             seq.push(Piece::Path(item));
-            push_ty_args_seq(seq, parts);
+            push_ty_args_seq(seq, parts, alloc);
         }
         PNode::Closure { owner, .. } | PNode::Coroutine { owner, .. } => {
             seq.push(Piece::Path(owner));

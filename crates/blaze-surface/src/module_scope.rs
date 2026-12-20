@@ -1220,7 +1220,7 @@ impl<'alloc, 'a> ScopeBuilder<'alloc, &'a str> {
         let errors = view.errors();
         out.errors.reserve(errors.len());
         for error in errors {
-            out.errors.push(error.into_owned_path());
+            out.errors.push(error.into_owned_path(alloc));
         }
         out.textual.extend_from_iter(view.textual());
         out.marks.extend_from_iter(view.marks());
@@ -1545,7 +1545,7 @@ mod prefix_probe {
             });
             builder.errors.push(ScopeError::Import {
                 site: UseSite { expansion: None, index: 0 },
-                path: Path::from_segments(crate::path::PathKind::Plain, ["missing_mod", "missing_item"]),
+                path: Path::from_segments(crate::path::PathKind::Plain, ["missing_mod", "missing_item"], alloc),
                 segment: 1,
                 why: Unresolved::NotFound,
             });

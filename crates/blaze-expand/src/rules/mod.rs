@@ -533,7 +533,7 @@ fn closes<'f>(
     frame: &'f Frame,
 ) -> Result<Guarded<'f, CapVec<u32>>, ExpandError> {
     { let alloc = Alloc::of(frame);
-        closes_in(stream, source)
+        closes_in(stream, source, alloc)
     }
 }
 
@@ -1042,7 +1042,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     /// stack); past [`DEPTH_BOUND`] it stops.
     fn read(&mut self, c: Cur<'f>, mode: Mode, depth: usize) -> Result<(), Stop> {
         { let alloc = Alloc::of(self.frame);
-            self.read_in(c, mode, depth)
+            self.read_in(c, mode, depth, alloc)
         }
     }
 

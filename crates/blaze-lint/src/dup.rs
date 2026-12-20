@@ -319,7 +319,7 @@ fn mix64(mut x: u64) -> u64 {
 pub fn fingerprint_file<'a>(file_id: u32, text: &str, min_tokens: u32, alloc: Alloc<'a>) -> LintOutput<'a, Vec<FnFingerprint>> {
     {
         let mut out = LintOutput::keep(Vec::new(), alloc);
-        fingerprint_file_into(file_id, text, min_tokens, out.columns_mut());
+        fingerprint_file_into(file_id, text, min_tokens, out.columns_mut(), alloc);
         out
     }
 }
@@ -368,7 +368,7 @@ fn fingerprint_file_into(
         if body_tokens >= min_tokens {
             locals.clear();
             active.clear();
-            seed_params(&toks[params], text, &mut locals);
+            seed_params(&toks[params], text, &mut locals, alloc);
             for (id, binding) in locals.iter().enumerate() {
                 let _previous = active.insert((binding.word, id), ());
             }
@@ -402,7 +402,7 @@ fn fingerprint_file_into(
                     depth -= 1;
                 }
                 if tok.ident() {
-                    if let Some(id) = local_id(&toks, text, j, depth, &mut locals, &active) {
+                    if let Some(id) = local_id(&toks, text, j, depth, &mut locals, &active, alloc) {
                         let id = crate::low_u32(id);
                         hasher.update(&[0]).update(&id.to_le_bytes());
                         norm_ids.push(mix64(0xCAFE_BABE ^ u64::from(id)));
@@ -476,7 +476,7 @@ pub fn find_duplicates<'a>(fingerprints: &[FnFingerprint], alloc: Alloc<'a>) -> 
     {
         // scripts/dups returns this buffer directly to its caller.
         let mut out = LintOutput::keep(Vec::new(), alloc);
-        find_duplicates_into(fingerprints, |finding| out.columns_mut().push(finding));
+        find_duplicates_into(fingerprints, |finding| out.columns_mut().push(finding), alloc);
         out.columns_mut().sort_unstable_by(|a, b| {
             b.wasted_tokens
                 .cmp(&a.wasted_tokens)
@@ -711,7 +711,7 @@ fn span_limit_keeps_complete_functions_and_health_findings() {
         let fps = fingerprint_file(0, prefix, 1, alloc);
         assert_eq!(fps.len(), 1);
         assert_eq!(fps[0].range.of(src), first);
-        let health = analyze_health(prefix, HealthLimits::DEFAULT);
+        let health = analyze_health(prefix, HealthLimits::DEFAULT, alloc);
         assert_eq!(health.len(), 1);
         assert_eq!(health[0].kind, HealthKind::RedundantBoolIf);
         assert_eq!(health[0].range.of(src), "{ true } else { false }");
@@ -726,7 +726,7 @@ fn braced_using_is_not_the_function_body() {
         let src = "pub comptime fn f(x: T) -> type using { io: Io } { x.match { A => U, B => V } }";
         let fps = fingerprint_file(0, src, 1, alloc);
         assert_eq!(fps.first().map(|fp| fp.range.of(src)), src.strip_prefix("pub comptime "));
-        let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT });
+        let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT }, alloc);
         assert_eq!(health.len(), 1);
         assert_eq!(health.first().map(|f| f.metric), Some(1));
         health.free();
@@ -747,7 +747,7 @@ fn signature_comparisons_leave_the_function_body_visible() {
         ] {
             let fps = fingerprint_file(0, src, 1, alloc);
             assert_eq!(fps.first().map(|fp| fp.range.of(src)), Some(src));
-            let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT });
+            let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT }, alloc);
             assert_eq!(health.first().map(|f| f.metric), Some(1));
             health.free();
         }
@@ -768,7 +768,8 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
         }
         let health = analyze_health(src.as_str(), HealthLimits {
             max_nesting: 1, max_fn_tokens: u32::MAX, ..HealthLimits::DEFAULT
-        });
+        },
+        alloc);
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::DeepNesting).count(), 2048);
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::RedundantBoolIf).count(), 1);
         health.free();
@@ -784,7 +785,7 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
             src.push_str("fn f<");
         }
         assert!(fingerprint_file(0, src.as_str(), 1, alloc).is_empty());
-        let health = analyze_health(src.as_str(), HealthLimits::DEFAULT);
+        let health = analyze_health(src.as_str(), HealthLimits::DEFAULT, alloc);
         assert!(health.is_empty());
         health.free();
         src.free();

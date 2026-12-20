@@ -695,7 +695,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             out.dedup();
             edges.push(out);
         }
-        let components = { strong_components(&edges) }?;
+        let components = { strong_components(&edges, alloc) }?;
         // Each expansion's fragment by its call's key: what a textual digest names it by.
         let mut expansion_of: HashMap<FragId, ItemKey, Alloc<'a>> = HashMap::new_in(alloc);
         for it in self.items.iter() {

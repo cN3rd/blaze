@@ -424,7 +424,7 @@ fn push_bounded_str(
 
 fn push_word_sep(out: &mut CompactString, alloc: Alloc<'_>) -> Result<(), TtsError> {
     if !out.is_empty() && !out.as_str().ends_with(' ') {
-        push_bounded_str(out, " ")?;
+        push_bounded_str(out, " ", alloc)?;
     }
     Ok(())
 }
@@ -437,8 +437,8 @@ fn push_word(
     if word.is_empty() {
         return Ok(());
     }
-    push_word_sep(out)?;
-    push_bounded_str(out, word)
+    push_word_sep(out, alloc)?;
+    push_bounded_str(out, word, alloc)
 }
 
 const ONES: [&str; 20] = [
@@ -515,19 +515,19 @@ fn expand_u32_words(
     let thousands = (n / 1_000) % 1_000;
     let rest = n % 1_000;
     if billions > 0 {
-        expand_under_1000(billions, out)?;
+        expand_under_1000(billions, out, alloc)?;
         push_word(out, "billion")?;
     }
     if millions > 0 {
-        expand_under_1000(millions, out)?;
+        expand_under_1000(millions, out, alloc)?;
         push_word(out, "million")?;
     }
     if thousands > 0 {
-        expand_under_1000(thousands, out)?;
+        expand_under_1000(thousands, out, alloc)?;
         push_word(out, "thousand")?;
     }
     if rest > 0 {
-        expand_under_1000(rest, out)?;
+        expand_under_1000(rest, out, alloc)?;
     }
     Ok(())
 }
@@ -588,20 +588,20 @@ fn expand_numeric_token(
     }
     let int_part = integer.as_bytes();
     if let Some(val) = parse_u32_ascii(int_part) {
-        expand_u32_words(val, out)?;
+        expand_u32_words(val, out, alloc)?;
     } else {
-        expand_digit_by_digit(int_part, out)?;
+        expand_digit_by_digit(int_part, out, alloc)?;
     }
     if let Some(frac) = fraction {
         push_word(out, "point")?;
-        expand_digit_by_digit(frac.as_bytes(), out)?;
+        expand_digit_by_digit(frac.as_bytes(), out, alloc)?;
     }
 
     if !suffix_str.is_empty() {
         if let Some(expanded) = expand_abbreviation(suffix_str) {
             push_word(out, expanded)?;
         } else {
-            push_lowercase_word(suffix_str, out)?;
+            push_lowercase_word(suffix_str, out, alloc)?;
         }
     }
     Ok(true)
@@ -654,11 +654,11 @@ fn push_lowercase_word(
     for &b in word.as_bytes() {
         if b.is_ascii_alphabetic() || b == b'\'' {
             if first {
-                push_word_sep(out)?;
+                push_word_sep(out, alloc)?;
                 first = false;
             }
             let mut buf = [0u8; 4];
-            push_bounded_str(out, char::from(b.to_ascii_lowercase()).encode_utf8(&mut buf))?;
+            push_bounded_str(out, char::from(b.to_ascii_lowercase()).encode_utf8(&mut buf), alloc)?;
         }
     }
     Ok(())
@@ -699,25 +699,25 @@ pub fn normalize_text(input: &str, alloc: Alloc<'_>) -> Result<CompactString, Tt
         if !core_tok.is_empty() {
             if let Some(expanded) = expand_abbreviation(core_tok) {
                 push_word(&mut out, expanded)?;
-            } else if expand_numeric_token(core_tok, &mut out)? {
+            } else if expand_numeric_token(core_tok, &mut out, alloc)? {
                 // Already emitted number (and optional attached unit).
             } else if core_tok.contains('-') {
                 // Hyphenated compound word -> speak each component.
                 for part in core_tok.split('-') {
                     if let Some(exp) = expand_abbreviation(part) {
                         push_word(&mut out, exp)?;
-                    } else if !expand_numeric_token(part, &mut out)? {
-                        push_lowercase_word(part, &mut out)?;
+                    } else if !expand_numeric_token(part, &mut out, alloc)? {
+                        push_lowercase_word(part, &mut out, alloc)?;
                     }
                 }
             } else {
-                push_lowercase_word(core_tok, &mut out)?;
+                push_lowercase_word(core_tok, &mut out, alloc)?;
             }
         }
 
         if let Some(p) = trailing_punct {
             let mut buf = [0u8; 4];
-            push_bounded_str(&mut out, p.encode_utf8(&mut buf))?;
+            push_bounded_str(&mut out, p.encode_utf8(&mut buf), alloc)?;
         }
     }
 
@@ -1181,7 +1181,7 @@ pub fn plan_utterance(
     let pitch_range = f32_clamp(opts.pitch_range, 0.05, 0.70);
     let speech_rate = f32_clamp(opts.speech_rate, 0.5, 2.0);
 
-    let normalized_text = LinearGuard::new(normalize_text(text)?, |s| s.drop_with(alloc));
+    let normalized_text = LinearGuard::new(normalize_text(text, alloc)?, |s| s.drop_with(alloc));
     let mut raw_phonemes = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
     let mut planned = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
 
@@ -1197,7 +1197,8 @@ pub fn plan_utterance(
         target_f0_hz: 0.0,
         energy: 0.0,
         tone: BoundaryTone::Continuation,
-    })?;
+    },
+    alloc)?;
 
     let mut clause_start_idx = planned.len();
 
@@ -1215,7 +1216,7 @@ pub fn plan_utterance(
 
         if !word_part.is_empty() {
             raw_phonemes.clear();
-            word_to_phonemes(word_part, &mut raw_phonemes)?;
+            word_to_phonemes(word_part, &mut raw_phonemes, alloc)?;
             for &(ph, st) in raw_phonemes.as_slice() {
                 let dur = scale_duration_frames(ph.base_frames(), st, false, speech_rate);
                 let energy = if ph.is_vowel() {
@@ -1236,7 +1237,8 @@ pub fn plan_utterance(
                     target_f0_hz: if ph.is_voiced() { base_f0 } else { 0.0 },
                     energy,
                     tone: BoundaryTone::StatementFall,
-                })?;
+                },
+                alloc)?;
             }
         }
 
@@ -1257,7 +1259,8 @@ pub fn plan_utterance(
                 target_f0_hz: 0.0,
                 energy: 0.0,
                 tone,
-            })?;
+            },
+            alloc)?;
             clause_start_idx = planned.len();
         } else if tokens.peek().is_some() {
             // Brief inter-word micro-gap for crisp word boundaries.
@@ -1268,7 +1271,8 @@ pub fn plan_utterance(
                 target_f0_hz: 0.0,
                 energy: 0.0,
                 tone: BoundaryTone::Continuation,
-            })?;
+            },
+            alloc)?;
         }
     }
 
@@ -1293,7 +1297,8 @@ pub fn plan_utterance(
             target_f0_hz: 0.0,
             energy: 0.0,
             tone: BoundaryTone::StatementFall,
-        })?;
+        },
+        alloc)?;
     }
 
     // Expand planned phonemes into per-10ms ProsodyFrames.

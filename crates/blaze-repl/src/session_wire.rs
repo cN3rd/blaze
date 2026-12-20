@@ -155,7 +155,7 @@ pub fn session_snapshot_rel(
     name: &str,
     alloc: Alloc<'_>,
 ) -> Result<CompactString, &'static str> {
-    session_path(ws_hex, name, ".blzrepl")
+    session_path(ws_hex, name, ".blzrepl", alloc)
 }
 
 /// Relative path beneath `~/.blaze/` for the optional private `0600` Unix socket:
@@ -165,7 +165,7 @@ pub fn session_socket_rel(
     name: &str,
     alloc: Alloc<'_>,
 ) -> Result<CompactString, &'static str> {
-    session_path(ws_hex, name, ".sock")
+    session_path(ws_hex, name, ".sock", alloc)
 }
 
 /// Validate decoded source before dispatching an eval that may reset the session.
@@ -319,7 +319,7 @@ pub fn decode_session_request(
     frame: &[u8],
     alloc: Alloc<'_>,
 ) -> Result<SessionRequest, CompactString> {
-    let frame = session_line(frame)?;
+    let frame = session_line(frame, alloc)?;
     let val = read_frame(frame, 1).map_err(|err| {
         CompactString::from_str(blaze_own::text::format(alloc, core::format_args!("{err}")).as_str())
     })?;
@@ -456,7 +456,7 @@ pub fn decode_session_reply(
     frame: &[u8],
     alloc: Alloc<'_>,
 ) -> Result<SessionReply, CompactString> {
-    let frame = session_line(frame)?;
+    let frame = session_line(frame, alloc)?;
     let val = read_frame(frame, 4).map_err(|err| {
         CompactString::from_str(blaze_own::text::format(alloc, core::format_args!("{err}")).as_str())
     })?;
@@ -466,7 +466,7 @@ pub fn decode_session_reply(
         let reply = match f.cursor("kind")?.one_of(&["eval", "pong", "closed", "error"])? {
             0 => {
                 let rc = f.cursor("response")?;
-                SessionReply::Eval(decode_eval_response(&rc)?)
+                SessionReply::Eval(decode_eval_response(&rc, alloc)?)
             }
             1 => SessionReply::Pong {
                 turn: f.take("turn")?,

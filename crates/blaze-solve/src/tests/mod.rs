@@ -269,14 +269,14 @@ fn params_reached_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = Scratch::new_in(alloc);
         let (scratch_alloc, _, work) = scratch.params_buffers();
-        let new = { let alloc = scratch_alloc; crate::builtin::params_reached(p, &roots, which, &mut actual, work) };
+        let new = { let alloc = scratch_alloc; crate::builtin::params_reached(p, &roots, which, &mut actual, work, alloc) };
         if format!("{old:?}") != format!("{new:?}") || old.is_ok() && expected != actual {
             return Err(Broke::Oracle(format!("portable reachability differs: old {old:?} {expected:?}, new {new:?} {actual:?}")));
         }
 
         let bad = [Ty(len.truncate_to::<u32>())];
         let old_bad = old_params_reached(p, &bad, which, &mut expected);
-        let new_bad = { let alloc = scratch_alloc; crate::builtin::params_reached(p, &bad, which, &mut actual, work) };
+        let new_bad = { let alloc = scratch_alloc; crate::builtin::params_reached(p, &bad, which, &mut actual, work, alloc) };
         if format!("{old_bad:?}") != format!("{new_bad:?}") {
             return Err(Broke::Oracle(format!("malformed portable index differs: old {old_bad:?}, new {new_bad:?}")));
         }
@@ -456,12 +456,12 @@ fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::Sol
     let mut canon = Canon::new_in(alloc);
     let mut words = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
     let mut dec = Decode::new_in(alloc);
-    ({ canon.term_into(&tys, &mut words.0, rec_a) })?;
+    ({ canon.term_into(&tys, &mut words.0, rec_a, alloc) })?;
     assert_eq!(dec.run(&mut tys, &words.0)?, None);
     assert_eq!(tys.kind(rec_a), TyKind::Record(0x1111_2222_3333_4444, 0, elems));
     words.0.clear();
     canon.clear();
-    ({ canon.term_into(&tys, &mut words.0, uni) })?;
+    ({ canon.term_into(&tys, &mut words.0, uni, alloc) })?;
     let mut dec2 = Decode::new_in(alloc);
     assert_eq!(dec2.run(&mut tys, &words.0)?, None);
     Ok(())

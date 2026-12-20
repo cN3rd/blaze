@@ -357,7 +357,7 @@ pub fn synthesize_linux_landlock<'id, A: Allocator>(
     };
     let mut plan = crate::Scoped::new(plan, alloc);
     let erased = Erased::new(alloc.alloc());
-    { let alloc = erased.handle(); collect_landlock_rules(policy, &mut plan)?; }
+    { let alloc = erased.handle(); collect_landlock_rules(policy, &mut plan, alloc)?; }
     Ok(plan.into_inner())
 }
 
@@ -383,7 +383,7 @@ fn collect_landlock_rules(
                 let path = FixedPath::from_canonical(rule.executable.as_str())?;
                 Ok(LandlockPathRule { path, access_rights: LANDLOCK_ACCESS_FS_EXECUTE })
             });
-        collect_rules(&mut plan.path_rules, paths.chain(executables))?;
+        collect_rules(&mut plan.path_rules, paths.chain(executables), alloc)?;
 
         // A companion filter cannot grant a port Landlock already denied.
         // Delegate the entire direction, including any singleton rules.
@@ -404,7 +404,7 @@ fn collect_landlock_rules(
             }
             Some(Ok(LandlockNetPortRule { port: rule.port.start, access_rights }))
         });
-        collect_rules(&mut plan.net_port_rules, ports)?;
+        collect_rules(&mut plan.net_port_rules, ports, alloc)?;
     }
 
     let shadow = if policy.enforce_builtin_denies {
@@ -419,6 +419,7 @@ fn collect_landlock_rules(
     collect_rules(
         &mut plan.strict_deny_paths,
         shadow.into_iter().chain(denies).map(Ok).chain(denied_exec),
+        alloc,
     )
 }
 

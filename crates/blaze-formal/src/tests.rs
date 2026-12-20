@@ -432,12 +432,12 @@ fn sct_closure_requires_full_frontier_and_dense_work_budget() {
         for limit in [0, 1, 2, 3, 4] {
             program.max_closure_graphs = limit;
             assert_eq!(
-                verify_termination(&program),
+                verify_termination(&program, alloc),
                 Err(SctFailure::ClosureLimitExceeded { limit })
             );
         }
         program.max_closure_graphs = 5;
-        let Ok(proof) = verify_termination(&program) else {
+        let Ok(proof) = verify_termination(&program, alloc) else {
             panic!("mixed strict and weak closure");
         };
         assert_eq!(proof.closure_size(), 5);
@@ -446,13 +446,13 @@ fn sct_closure_requires_full_frontier_and_dense_work_budget() {
         let empty_loop = [CallSpec { from: FuncId(0), to: FuncId(0), arcs: &[] }];
         let nullary = SctProgram { arities: &[0], calls: &empty_loop, max_closure_graphs: 1 };
         assert_eq!(
-            verify_termination(&nullary),
+            verify_termination(&nullary, alloc),
             Err(SctFailure::NonTerminatingCycle { func: FuncId(0) })
         );
         let huge = SctProgram { arities: &[u16::MAX], ..nullary };
-        assert_eq!(verify_termination(&huge), Err(SctFailure::SizeOverflow));
+        assert_eq!(verify_termination(&huge, alloc), Err(SctFailure::SizeOverflow));
         let cubic = SctProgram { arities: &[512], ..nullary };
-        assert_eq!(verify_termination(&cubic), Err(SctFailure::SizeOverflow));
+        assert_eq!(verify_termination(&cubic, alloc), Err(SctFailure::SizeOverflow));
     }
     counting.assert_empty();
 }
@@ -494,7 +494,7 @@ fn sct_ackermann_mutual_recursion_swap_and_non_terminating_refusals() {
             calls: &ack_calls,
             max_closure_graphs: DEFAULT_MAX_CLOSURE_GRAPHS,
         };
-        let Ok(ack_proof) = verify_termination(&ack_prog) else {
+        let Ok(ack_proof) = verify_termination(&ack_prog, alloc) else {
             panic!("Ackermann terminates");
         };
         assert_eq!(ack_proof.func_count(), 1);
@@ -515,7 +515,7 @@ fn sct_ackermann_mutual_recursion_swap_and_non_terminating_refusals() {
             calls: &mutual_calls,
             max_closure_graphs: DEFAULT_MAX_CLOSURE_GRAPHS,
         };
-        let Ok(mutual_proof) = verify_termination(&mutual_prog) else {
+        let Ok(mutual_proof) = verify_termination(&mutual_prog, alloc) else {
             panic!("mutual even/odd terminates");
         };
         assert_eq!(mutual_proof.func_count(), 2);
@@ -540,7 +540,7 @@ fn sct_ackermann_mutual_recursion_swap_and_non_terminating_refusals() {
             calls: &swap_ok_calls,
             max_closure_graphs: DEFAULT_MAX_CLOSURE_GRAPHS,
         };
-        assert!(verify_termination(&swap_ok).is_ok());
+        assert!(verify_termination(&swap_ok, alloc).is_ok());
 
         // (d) Non-terminating swap loop `f(x, y) -> f(y, x)` MUST be refused!
         let swap_inf = [
@@ -562,7 +562,7 @@ fn sct_ackermann_mutual_recursion_swap_and_non_terminating_refusals() {
             max_closure_graphs: DEFAULT_MAX_CLOSURE_GRAPHS,
         };
         assert_eq!(
-            verify_termination(&swap_bad),
+            verify_termination(&swap_bad, alloc),
             Err(SctFailure::NonTerminatingCycle { func: FuncId(0) })
         );
 
@@ -582,7 +582,7 @@ fn sct_ackermann_mutual_recursion_swap_and_non_terminating_refusals() {
             max_closure_graphs: DEFAULT_MAX_CLOSURE_GRAPHS,
         };
         assert!(matches!(
-            verify_termination(&bad_mut),
+            verify_termination(&bad_mut, alloc),
             Err(SctFailure::NonTerminatingCycle { .. })
         ));
     }
@@ -614,13 +614,13 @@ fn tv_ub_requires_the_entire_path_and_preserves_guard_implication() {
         let mut hoisted = blocks;
         hoisted[0].term = branch(1, 2);
         let dst = FuncIr { blocks: &hoisted, ..src };
-        assert_eq!(eval_ir(&src, &[0, 1]), EvalOutcome::Value(0));
-        assert_eq!(eval_ir(&dst, &[0, 1]), EvalOutcome::Ub);
-        assert_eq!(validate_transform(&src, &dst), Err(TvRejection::IntroducedUb));
-        let Ok(narrowed) = validate_transform(&dst, &src) else {
+        assert_eq!(eval_ir(&src, &[0, 1], alloc), EvalOutcome::Value(0));
+        assert_eq!(eval_ir(&dst, &[0, 1], alloc), EvalOutcome::Ub);
+        assert_eq!(validate_transform(&src, &dst, alloc), Err(TvRejection::IntroducedUb));
+        let Ok(narrowed) = validate_transform(&dst, &src, alloc) else {
             panic!("stronger guard removes UB");
         };
-        let Ok(unchanged) = validate_transform(&dst, &dst) else {
+        let Ok(unchanged) = validate_transform(&dst, &dst, alloc) else {
             panic!("identity");
         };
         assert_ne!(narrowed.after_digest(), unchanged.after_digest());
@@ -638,20 +638,20 @@ fn tv_rejects_redefinition_bad_dead_edges_and_exhausted_walks() {
         let ret = IrBlock { inst_start: 0, inst_len: 1, term: Terminator::Return(ValId(0)) };
         let duplicate = [IrBlock { term: Terminator::Jump(BlockId(1)), ..ret }, ret];
         let ir = FuncIr { param_count: 0, insts: &ops, blocks: &duplicate, entry: BlockId(0) };
-        assert_eq!(validate_transform(&ir, &ir), Err(TvRejection::InvalidIr));
-        assert_eq!(eval_ir(&ir, &[]), EvalOutcome::Invalid);
+        assert_eq!(validate_transform(&ir, &ir, alloc), Err(TvRejection::InvalidIr));
+        assert_eq!(eval_ir(&ir, &[], alloc), EvalOutcome::Invalid);
         let dead_edge = [IrBlock {
             term: Terminator::Branch { cond: ValId(0), then_bb: BlockId(2), else_bb: BlockId(1) },
             ..ret
         }, IrBlock { inst_len: 0, ..ret }];
         let malformed = FuncIr { blocks: &dead_edge, ..ir };
-        assert_eq!(validate_transform(&malformed, &malformed), Err(TvRejection::InvalidIr));
-        assert_eq!(eval_ir(&malformed, &[]), EvalOutcome::Invalid);
+        assert_eq!(validate_transform(&malformed, &malformed, alloc), Err(TvRejection::InvalidIr));
+        assert_eq!(eval_ir(&malformed, &[], alloc), EvalOutcome::Invalid);
 
         let cycle = [IrBlock { inst_start: 0, inst_len: 0, term: Terminator::Jump(BlockId(0)) }];
         let looping = FuncIr { blocks: &cycle, ..ir };
-        assert_eq!(validate_transform(&looping, &looping), Err(TvRejection::DepthExceeded));
-        assert_eq!(eval_ir(&looping, &[]), EvalOutcome::Invalid);
+        assert_eq!(validate_transform(&looping, &looping, alloc), Err(TvRejection::DepthExceeded));
+        assert_eq!(eval_ir(&looping, &[], alloc), EvalOutcome::Invalid);
 
         // Twenty independent branches fit the depth bound but have 2^20 paths.
         // Each layer's two blocks both branch into the next pair.
@@ -670,7 +670,7 @@ fn tv_rejects_redefinition_bad_dead_edges_and_exhausted_walks() {
         }
         layers[0].inst_len = 20;
         let wide = FuncIr { param_count: 20, insts: &params, blocks: &layers, entry: BlockId(0) };
-        assert_eq!(validate_transform(&wide, &wide), Err(TvRejection::DepthExceeded));
+        assert_eq!(validate_transform(&wide, &wide, alloc), Err(TvRejection::DepthExceeded));
 
         // One block can still exhaust the recursive linear normalizer.
         // Each distinct parameter adds a level to the canonical sum.
@@ -685,7 +685,7 @@ fn tv_rejects_redefinition_bad_dead_edges_and_exhausted_walks() {
         }
         let block = [IrBlock { inst_start: 0, inst_len: 67, term: Terminator::Return(ValId(66)) }];
         let deep = FuncIr { param_count: 34, insts: &sum, blocks: &block, entry: BlockId(0) };
-        assert_eq!(validate_transform(&deep, &deep), Err(TvRejection::DepthExceeded));
+        assert_eq!(validate_transform(&deep, &deep, alloc), Err(TvRejection::DepthExceeded));
     }
     counting.assert_empty();
 }
@@ -735,7 +735,7 @@ fn tv_validates_sound_optimizations_and_catches_buggy_rewrites() {
             entry: BlockId(0),
         };
 
-        let Ok(proof) = validate_transform(&before, &after) else {
+        let Ok(proof) = validate_transform(&before, &after, alloc) else {
             panic!("valid strength reduction");
         };
         assert_eq!(proof.before_digest(), digest_ir(&before));
@@ -778,7 +778,7 @@ fn tv_validates_sound_optimizations_and_catches_buggy_rewrites() {
             blocks: &db_after_blocks,
             entry: BlockId(0),
         };
-        assert!(validate_transform(&db_before, &db_after).is_ok());
+        assert!(validate_transform(&db_before, &db_after, alloc).is_ok());
 
         // (c) UB refinement: `AddNsw(x, y)` -> `Add(x, y)` is VALID (removes UB),
         //     but `Add(x, y)` -> `AddNsw(x, y)` is INVALID (`IntroducedUb`)!
@@ -788,8 +788,8 @@ fn tv_validates_sound_optimizations_and_catches_buggy_rewrites() {
         let nsw_fn = FuncIr { param_count: 2, insts: &nsw_insts, blocks: &one_blk, entry: BlockId(0) };
         let wrap_fn =
             FuncIr { param_count: 2, insts: &wrap_insts, blocks: &one_blk, entry: BlockId(0) };
-        assert!(validate_transform(&nsw_fn, &wrap_fn).is_ok());
-        assert_eq!(validate_transform(&wrap_fn, &nsw_fn), Err(TvRejection::IntroducedUb));
+        assert!(validate_transform(&nsw_fn, &wrap_fn, alloc).is_ok());
+        assert_eq!(validate_transform(&wrap_fn, &nsw_fn, alloc), Err(TvRejection::IntroducedUb));
 
         // (d) Unsafe LICM hoisting of `SDiv(a, b)` out of `if b != 0` guard MUST be caught!
         let licm_src_insts = [
@@ -833,10 +833,10 @@ fn tv_validates_sound_optimizations_and_catches_buggy_rewrites() {
             blocks: &licm_bad_blocks,
             entry: BlockId(0),
         };
-        assert_eq!(validate_transform(&licm_src, &licm_bad), Err(TvRejection::IntroducedUb));
+        assert_eq!(validate_transform(&licm_src, &licm_bad, alloc), Err(TvRejection::IntroducedUb));
         // Concrete confirmation on `(10, 0)`: source returns `Value(0)`, hoisted hits `Ub`!
-        assert_eq!(eval_ir(&licm_src, &[10, 0]), EvalOutcome::Value(0));
-        assert_eq!(eval_ir(&licm_bad, &[10, 0]), EvalOutcome::Ub);
+        assert_eq!(eval_ir(&licm_src, &[10, 0], alloc), EvalOutcome::Value(0));
+        assert_eq!(eval_ir(&licm_bad, &[10, 0], alloc), EvalOutcome::Ub);
 
         // Even an unused result must preserve signed division and shift safety.
         let zero = [IrOp::Const(0)];
@@ -850,8 +850,8 @@ fn tv_validates_sound_optimizations_and_catches_buggy_rewrites() {
         ] {
             let ops = [IrOp::Const(0), IrOp::Const(i64::MIN), IrOp::Const(rhs), op];
             let target = FuncIr { insts: &ops, blocks: &block, ..total };
-            assert_eq!(eval_ir(&target, &[]), EvalOutcome::Ub);
-            assert_eq!(validate_transform(&total, &target), Err(TvRejection::IntroducedUb));
+            assert_eq!(eval_ir(&target, &[], alloc), EvalOutcome::Ub);
+            assert_eq!(validate_transform(&total, &target, alloc), Err(TvRejection::IntroducedUb));
         }
 
         // (e) Value mismatch rewrite (`x * 3` -> `x << 2`) MUST be caught!
@@ -861,7 +861,7 @@ fn tv_validates_sound_optimizations_and_catches_buggy_rewrites() {
             FuncIr { param_count: 1, insts: &mul3_insts, blocks: &one_blk, entry: BlockId(0) };
         let shl2_fn =
             FuncIr { param_count: 1, insts: &shl2_insts, blocks: &one_blk, entry: BlockId(0) };
-        assert_eq!(validate_transform(&mul3_fn, &shl2_fn), Err(TvRejection::ValueMismatch));
+        assert_eq!(validate_transform(&mul3_fn, &shl2_fn, alloc), Err(TvRejection::ValueMismatch));
     }
     counting.assert_empty();
 }
@@ -902,7 +902,7 @@ fn cegar_refines_spurious_trace_to_safety_and_finds_genuine_counterexample() {
             bad: &bad_safe,
             config: CegarConfig::DEFAULT,
         };
-        let Ok(outcome) = verify_cegar(&safe_sys) else {
+        let Ok(outcome) = verify_cegar(&safe_sys, alloc) else {
             panic!("CEGAR must converge");
         };
         match outcome {
@@ -933,7 +933,7 @@ fn cegar_refines_spurious_trace_to_safety_and_finds_genuine_counterexample() {
             bad: &bad_unsafe,
             config: CegarConfig::DEFAULT,
         };
-        let Ok(u_outcome) = verify_cegar(&unsafe_sys) else {
+        let Ok(u_outcome) = verify_cegar(&unsafe_sys, alloc) else {
             panic!("CEGAR must find witness");
         };
         match u_outcome {
@@ -959,7 +959,7 @@ fn cegar_refines_spurious_trace_to_safety_and_finds_genuine_counterexample() {
                 crate::CegarError::RefinementLimitExceeded { iterations: 0 },
             ),
         ] {
-            match verify_cegar(&CegarSystem { config, ..unsafe_sys }) {
+            match verify_cegar(&CegarSystem { config, ..unsafe_sys }, alloc) {
                 Err(err) => assert_eq!(err, expected),
                 Ok(result) => {
                     result.drop_with(handle);
@@ -992,7 +992,7 @@ fn cegar_binds_transitions_and_validates_unreachable_operands() {
                 config: CegarConfig { max_trace_len: 0, ..CegarConfig::DEFAULT },
             };
             // Both loops close at the initial cube x <= 1 with no new node.
-            let Ok(outcome) = verify_cegar(&system) else { panic!("inductive boundary") };
+            let Ok(outcome) = verify_cegar(&system, alloc) else { panic!("inductive boundary") };
             match outcome {
                 CegarOutcome::Safe(proof) => {
                     if value == 0 {
@@ -1027,7 +1027,7 @@ fn cegar_binds_transitions_and_validates_unreachable_operands() {
             bad: &bad,
             config: CegarConfig { max_abstract_states: 2, ..CegarConfig::DEFAULT },
         };
-        match verify_cegar(&capped) {
+        match verify_cegar(&capped, alloc) {
             Err(err) => assert_eq!(err, crate::CegarError::StateLimitExceeded { limit: 2 }),
             Ok(result) => {
                 result.drop_with(handle);
@@ -1044,7 +1044,7 @@ fn cegar_binds_transitions_and_validates_unreachable_operands() {
             bad: &bad,
             config: CegarConfig::DEFAULT,
         };
-        match verify_cegar(&system) {
+        match verify_cegar(&system, alloc) {
             Err(err) => assert_eq!(
                 err,
                 crate::CegarError::Domain(crate::FormalError::VarOutOfRange { var: 1, count: 1 })
@@ -1067,7 +1067,7 @@ fn cegar_binds_transitions_and_validates_unreachable_operands() {
             bad: &[],
             config: CegarConfig::DEFAULT,
         };
-        match verify_cegar(&wide) {
+        match verify_cegar(&wide, alloc) {
             Err(err) => assert_eq!(err, crate::CegarError::Domain(crate::FormalError::SizeOverflow)),
             Ok(result) => {
                 result.drop_with(handle);
@@ -1329,7 +1329,7 @@ fn stutter_catchup_must_preserve_choices_and_report_a_failing_edge() {
             labels: &[ObsLabel(0), ObsLabel(1), ObsLabel(2), ObsLabel(0)],
             edges: &split,
         };
-        let Ok(outcome) = verify_stuttering_simulation(&implementation, &spec) else {
+        let Ok(outcome) = verify_stuttering_simulation(&implementation, &spec, alloc) else {
             panic!("split");
         };
         match outcome {
@@ -1339,7 +1339,7 @@ fn stutter_catchup_must_preserve_choices_and_report_a_failing_edge() {
         let restored = [(a, b), (a, StateId(3)), (StateId(3), c), (StateId(3), b)];
         let complete = Lts { edges: &restored, ..spec };
         assert!(matches!(
-            verify_stuttering_simulation(&implementation, &complete),
+            verify_stuttering_simulation(&implementation, &complete, alloc),
             Ok(StutterOutcome::Refines(_))
         ));
     }
@@ -1360,17 +1360,17 @@ fn stutter_rejects_unmatched_cycles_and_exhausted_products() {
         };
         let finite = Lts { edges: &[(StateId(0), StateId(1))], ..cycle };
         assert!(matches!(
-            verify_stuttering_simulation(&cycle, &finite),
+            verify_stuttering_simulation(&cycle, &finite, alloc),
             Ok(StutterOutcome::Refuted(_))
         ));
         assert!(matches!(
-            verify_stuttering_simulation(&cycle, &cycle),
+            verify_stuttering_simulation(&cycle, &cycle, alloc),
             Ok(StutterOutcome::Refines(_))
         ));
         let labels = [ObsLabel(0); 8193];
         let large = Lts { state_count: 8193, labels: &labels, ..cycle };
         assert!(matches!(
-            verify_stuttering_simulation(&large, &large),
+            verify_stuttering_simulation(&large, &large, alloc),
             Err(crate::StutterError::Domain(crate::FormalError::LimitExceeded { .. }))
         ));
     }
@@ -1411,7 +1411,7 @@ fn stutter_vectorized_refines_scalar_and_refuses_livelock_or_wrong_result() {
             labels: &vec_labels,
             edges: &vec_edges,
         };
-        let Ok(res) = verify_stuttering_simulation(&vec_impl, &spec) else {
+        let Ok(res) = verify_stuttering_simulation(&vec_impl, &spec, alloc) else {
             panic!("check");
         };
         match res {
@@ -1444,7 +1444,7 @@ fn stutter_vectorized_refines_scalar_and_refuses_livelock_or_wrong_result() {
             labels: &prep_labels,
             edges: &prep_edges,
         };
-        let Ok(outcome) = verify_stuttering_simulation(&prep_impl, &short_spec) else {
+        let Ok(outcome) = verify_stuttering_simulation(&prep_impl, &short_spec, alloc) else {
             panic!("prep");
         };
         match outcome {
@@ -1463,7 +1463,7 @@ fn stutter_vectorized_refines_scalar_and_refuses_livelock_or_wrong_result() {
             labels: &live_labels,
             edges: &live_edges,
         };
-        let Ok(outcome) = verify_stuttering_simulation(&live_impl, &short_spec) else {
+        let Ok(outcome) = verify_stuttering_simulation(&live_impl, &short_spec, alloc) else {
             panic!("livelock");
         };
         match outcome {
@@ -1484,7 +1484,7 @@ fn stutter_vectorized_refines_scalar_and_refuses_livelock_or_wrong_result() {
             edges: &bad_edges,
         };
         assert!(matches!(
-            verify_stuttering_simulation(&bad_impl, &spec),
+            verify_stuttering_simulation(&bad_impl, &spec, alloc),
             Ok(StutterOutcome::Refuted(_))
         ));
     }
@@ -1705,7 +1705,7 @@ fn run_sct_soundness_oracle(
             max_closure_graphs: DEFAULT_MAX_CLOSURE_GRAPHS,
         };
 
-        let result = { let alloc = erased.handle(); verify_termination_planted(&prog, plant) };
+        let result = { let alloc = erased.handle(); verify_termination_planted(&prog, plant, alloc) };
         if result.is_ok() {
             // Concrete termination oracle: simulate worst-case non-negative integer execution
             // starting from small non-negative inputs `(p0, p1)` taking matching outgoing calls!
@@ -1810,12 +1810,12 @@ fn run_all_controls_oracle(
         let before = FuncIr { param_count: 2, insts: &wrap_insts, blocks: &blk, entry: BlockId(0) };
         let after = FuncIr { param_count: 2, insts: &nsw_insts, blocks: &blk, entry: BlockId(0) };
         let erased = Erased::new(&counting);
-        let result = { let alloc = erased.handle(); validate_transform_planted(&before, &after, plant) };
+        let result = { let alloc = erased.handle(); validate_transform_planted(&before, &after, plant, alloc) };
         if result.is_ok() {
             // Confirm concrete UB introduction witness!
             let k = tape.int_in(1i64..=10, "overflow_delta");
-            let s_out = { let alloc = erased.handle(); eval_ir(&before, &[i64::MAX, k]) };
-            let t_out = { let alloc = erased.handle(); eval_ir(&after, &[i64::MAX, k]) };
+            let s_out = { let alloc = erased.handle(); eval_ir(&before, &[i64::MAX, k], alloc) };
+            let t_out = { let alloc = erased.handle(); eval_ir(&after, &[i64::MAX, k], alloc) };
             if matches!(s_out, EvalOutcome::Value(_)) && t_out == EvalOutcome::Ub {
                 return Err(Broken::Oracle(Shown(FormalBroken::TvAcceptedUbIntroduction)));
             }

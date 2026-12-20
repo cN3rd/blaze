@@ -798,7 +798,7 @@ impl<'a> Readers<'a> {
         { let alloc = self.alloc.local();
             self.keys.push(id);
             self.items.extend_from_slice(slice);
-            self.ends.push_end(self.items.len());
+            self.ends.push_end(self.items.len(), alloc);
         }
     }
 
@@ -879,14 +879,14 @@ impl<'a> Readers<'a> {
             for &(cell, reader) in pairs {
                 if self.keys.last() != Some(&cell) {
                     if !self.keys.is_empty() {
-                        self.ends.push_end(self.items.len());
+                        self.ends.push_end(self.items.len(), alloc);
                     }
                     self.keys.push(cell);
                 }
                 self.items.push(reader);
             }
             if !self.keys.is_empty() {
-                self.ends.push_end(self.items.len());
+                self.ends.push_end(self.items.len(), alloc);
             }
         }
         self.reindex();
@@ -930,9 +930,9 @@ impl<'a> Readers<'a> {
         { let alloc = cap;
             out.keys.try_reserve_exact(cells)?;
             out.items.try_reserve_exact(pairs.len())?;
-            let ends = IndexVec::try_column(cells, u32::try_from(pairs.len()).is_ok())?;
+            let ends = IndexVec::try_column(cells, u32::try_from(pairs.len()).is_ok(), alloc)?;
             replace_linear(&mut out.ends, ends).drop_with(cap);
-            let index = IndexVec::try_column(slots, Self::compact_slots(cells))?;
+            let index = IndexVec::try_column(slots, Self::compact_slots(cells), alloc)?;
             replace_linear(&mut out.slots, index).drop_with(cap);
         }
         Ok(out.fill_sorted(pairs))
@@ -970,7 +970,7 @@ impl<'a> Readers<'a> {
                     next.items.extend_from_iter(delta.iter().filter_map(|(reader, added)| added.then_some(reader)));
                     if next.items.len() != start {
                         next.keys.push(id);
-                        next.ends.push_end(next.items.len());
+                        next.ends.push_end(next.items.len(), alloc);
                     }
                 }
             }
@@ -1926,7 +1926,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             },
         );
         let cap = alloc.local();
-        let prior_tasks = guard_column({ let alloc = cap; engine.view.owed_tasks()? }, cap);
+        let prior_tasks = guard_column({ let alloc = cap; engine.view.owed_tasks(alloc)? }, cap);
         for planned in prior_tasks.iter() {
             engine.has_prior_rows = true;
             let names = owed_before.entry(NameKey(planned.file)).or_insert_with(CapVec::new);
@@ -1947,7 +1947,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             for (file, plan) in edit.files.iter() {
                 let owed: &[Name] = owed_before.get(&NameKey(*file)).map_or(&[], |names| names.as_slice());
                 if plan.is_empty() {
-                    let old_names = guard_column({ let alloc = cap; engine.view.take_file(*file) }?, cap);
+                    let old_names = guard_column({ let alloc = cap; engine.view.take_file(*file, alloc) }?, cap);
                     if !old_names.is_empty() {
                         engine.has_prior_rows = true;
                         for name in old_names.iter() {
@@ -2023,7 +2023,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 }
             }
         }
-        let owed = guard_column({ let alloc = cap; engine.view.owed_tasks()? }, cap);
+        let owed = guard_column({ let alloc = cap; engine.view.owed_tasks(alloc)? }, cap);
         for planned in owed.iter() {
             let planned = engine.planned.get(&planned.name).copied().unwrap_or(*planned);
             engine.candidate(planned, None)?;
@@ -2351,10 +2351,10 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// once, sorted by name, and merged with the prior readers in one pass.
     fn readers_into(&mut self, id: CellId, out: &mut CapVec<Name>) -> Result<(), EngineError> {
         self.base_readers_into(id, out)?;
-        { let alloc = self.alloc.local(); self.index.edits_of(id, &mut self.scratch.edits)?; }
+        { let alloc = self.alloc.local(); self.index.edits_of(id, &mut self.scratch.edits, alloc)?; }
         let stale = self.plant == Plant::ReadersStale;
         { let alloc = self.alloc.local();
-            merge_readers(out, self.scratch.edits.iter().copied().filter(|&(_, added)| !stale || added))?;
+            merge_readers(out, self.scratch.edits.iter().copied().filter(|&(_, added)| !stale || added), alloc)?;
         }
         Ok(())
     }
@@ -2362,7 +2362,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     fn base_readers_into(&self, id: CellId, out: &mut CapVec<Name>) -> Result<(), EngineError> {
         out.clear();
         if self.has_prior_rows || self.plant != Plant::None {
-            { let alloc = self.alloc.local(); self.view.last_readers_into(id, out)?; }
+            { let alloc = self.alloc.local(); self.view.last_readers_into(id, out, alloc)?; }
             // Dense handle order need not be name order.
             canonicalize(out, Alloc::from(self.alloc), |&name| name_order(name))?;
             out.dedup();
@@ -2509,7 +2509,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
 
     /// The rows `name`'s row read a cell of, each once, sorted, into `out`.
     pub fn producers_into(&self, name: Name, out: &mut CapVec<Name>, alloc: Alloc<'_>) -> Result<(), EngineError> {
-        self.view.producers_into(name, out)
+        self.view.producers_into(name, out, alloc)
     }
 
     /// Whether the made row `made` is read by a row other than itself that the scope runs and
@@ -2911,7 +2911,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             return Err(EngineError::OutOfTurn);
         }
         let cap = self.alloc.local();
-        let mut old = guard_column({ let alloc = cap; self.view.take_file(file) }?, cap);
+        let mut old = guard_column({ let alloc = cap; self.view.take_file(file, alloc) }?, cap);
         self.merge_error = Some(EngineError::OutOfTurn);
         let result = self.retire_file(&mut old);
         self.merge_error = result.err();
@@ -3566,7 +3566,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut woken = guarded_column(0, self.alloc.local());
         if let Some(bits) = effective_mask {
             { let alloc = self.alloc.local();
-                self.view.wake_with_mask_from_readers(crate::overlay::CellDelta::masked(id, bits), &readers, &mut woken)?;
+                self.view.wake_with_mask_from_readers(crate::overlay::CellDelta::masked(id, bits), &readers, &mut woken, alloc)?;
             }
         }
         let mut woken_at = 0usize;
@@ -3730,7 +3730,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
             if row.facts.file != name && has_grown {
                 let cap = self.alloc.local();
-                let grown = guard_column({ let alloc = cap; self.view.take_file(name) }?, cap);
+                let grown = guard_column({ let alloc = cap; self.view.take_file(name, alloc) }?, cap);
                 for one in grown.iter() {
                     self.view.unowe(*one);
                     if self.planned.get(one).is_some_and(|p| p.file == name) {
@@ -3788,7 +3788,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
             if row.facts.file != name {
                 let cap = self.alloc.local();
-                let grown = guard_column({ let alloc = cap; self.view.take_file(name) }?, cap);
+                let grown = guard_column({ let alloc = cap; self.view.take_file(name, alloc) }?, cap);
                 for one in grown.iter() {
                     self.view.unowe(*one);
                     self.planned.remove(one);
@@ -4079,7 +4079,7 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         // The owed rows held (invariant 13): each owed task whose row is under today's key. The
         // owed set is small by construction (read whole by `Overlay::new_in`): one lookup each.
         // Today's key is the plan's this request gave, else the plan the task was owed with.
-        let owed_tasks = guard_column({ let alloc = cap; self.view.owed_tasks()? }, cap);
+        let owed_tasks = guard_column({ let alloc = cap; self.view.owed_tasks(alloc)? }, cap);
         let mut owed_rows = 0u32;
         for owed in owed_tasks.iter() {
             let planned = self.planned.get(&owed.name).copied().unwrap_or(*owed);
@@ -4510,9 +4510,9 @@ mod readers_csr_tests {
         let mut readers = Readers::new_in(alloc);
         let ends = &mut readers.ends;
         let last = usize::try_from(u32::MAX).require("64-bit host");
-        { let alloc = alloc.local(); ends.push_end(last) }
+        { let alloc = alloc.local(); ends.push_end(last, alloc) }
         assert!(matches!(&*ends, IndexVec::U32(_)));
-        { let alloc = alloc.local(); ends.push_end(last + 1) }
+        { let alloc = alloc.local(); ends.push_end(last + 1, alloc) }
         assert!(matches!(&*ends, IndexVec::Usize(_)));
         assert_eq!(ends.get(0), Some(last));
         assert_eq!(ends.get(1), Some(last + 1));

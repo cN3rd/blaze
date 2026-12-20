@@ -48,7 +48,7 @@ pub fn encode_ids<const W: usize>(rows: &[[u8; W]], #[blaze::consumes] out: &mut
         let code = u64::from(code);
         codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code });
     }
-    let _ = encode_ints(&codes, IntPolicy::CONSTANT, out)?;
+    let _ = encode_ints(&codes, IntPolicy::CONSTANT, out, alloc)?;
     Ok(out.len() - start)
 }
 

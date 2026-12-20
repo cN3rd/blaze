@@ -973,7 +973,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                     kept: Ok(()),
                     output: output.as_ref().map(|bytes| crate::test_cache::pass_output_key(bytes).0.0),
                 });
-                let asks = { current.keep_asks(ended) };
+                let asks = { current.keep_asks(ended, alloc) };
                 let owner = current.owner(test)?;
                 {
                     current.changes.push(Change { suite: owner, test, last: Some(Last::Passed { address }), micros: ended.ran.micros, asks: Some(asks) });
@@ -1002,7 +1002,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                         } else {
                             { let alloc = self.alloc; out.push(Effect::Print { text }); }
                         }
-                        let asks = { current.keep_asks(ended) };
+                        let asks = { current.keep_asks(ended, alloc) };
                         let owner = current.owner(test)?;
                         {
                             current.changes.push(Change { suite: owner, test, last: Some(Last::Failed), micros: ended.ran.micros, asks: Some(asks) });
@@ -1016,7 +1016,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                     }
                     (Outcome::Failed { .. }, None) => return Err(LoopError::Verdict { test }),
                     (Outcome::Passed { kept: Err(why), .. }, Some(ended)) => {
-                        let asks = { current.keep_asks(ended) };
+                        let asks = { current.keep_asks(ended, alloc) };
                         let owner = current.owner(test)?;
                         {
                             current.changes.push(Change { suite: owner, test, last: Some(Last::NotKept(why)), micros: ended.ran.micros, asks: Some(asks) });
@@ -1260,10 +1260,10 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     fn close(&self, text: &mut Scratch<'a, u8>, matched_none: bool, check_errors: u32) -> Result<(), LoopError> {
         let style = self.config.style;
         let json = style.format == Format::Json;
-        let mut last = { let alloc = self.alloc; pop_last_line(text)? };
+        let mut last = { let alloc = self.alloc; pop_last_line(text, alloc)? };
         let trailing_note = if !json && is_not_kept_note(last.as_slice()) {
             let note = last;
-            last = { let alloc = self.alloc; pop_last_line(text)? };
+            last = { let alloc = self.alloc; pop_last_line(text, alloc)? };
             Some(note)
         } else {
             None
@@ -1280,7 +1280,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             let from = from.as_bytes();
             if let Some(found) = last.windows(from.len()).position(|w| w == from) {
                 // `from` replaced by `to` in place: the tail after it kept, the two joined around `to`.
-                { let alloc = self.alloc; replace_marker(&mut last, found, from.len(), to.as_bytes()); }
+                { let alloc = self.alloc; replace_marker(&mut last, found, from.len(), to.as_bytes(), alloc); }
             } else if matched_none {
                 return Err(LoopError::SummaryShape);
             }
@@ -1394,9 +1394,9 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         let not_run = refused.len();
         match style.format {
             Format::Text => {
-                let last = { let alloc = self.alloc; pop_last_line(&mut text)? };
+                let last = { let alloc = self.alloc; pop_last_line(&mut text, alloc)? };
                 let trailing_note = if is_not_kept_note(last.as_slice()) {
-                    let _ = { let alloc = self.alloc; pop_last_line(&mut text)? };
+                    let _ = { let alloc = self.alloc; pop_last_line(&mut text, alloc)? };
                     Some(last)
                 } else {
                     None
@@ -1430,10 +1430,10 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 }
             }
             Format::Json => {
-                let mut last = { let alloc = self.alloc; pop_last_line(&mut text)? };
+                let mut last = { let alloc = self.alloc; pop_last_line(&mut text, alloc)? };
                 let from = b"\"result\":\"ok\"";
                 if let Some(found) = last.windows(from.len()).position(|w| w == from) {
-                    { let alloc = self.alloc; replace_marker(&mut last, found, from.len(), b"\"result\":\"incomplete\""); }
+                    { let alloc = self.alloc; replace_marker(&mut last, found, from.len(), b"\"result\":\"incomplete\"", alloc); }
                 }
                 { let alloc = self.alloc; text.extend_from_slice(last.as_slice()); }
                 fmt::write(&mut Text(&mut text, self.alloc), format_args!("{{\"event\":\"stopped\",\"had_outcome\":{had}}}\n"))

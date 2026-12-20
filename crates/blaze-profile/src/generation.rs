@@ -646,7 +646,7 @@ impl<'id> GenerationLog<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let mut seen = LinearGuard::new(
-            { let alloc = handle; BitCol::try_from_elem(false, self.nodes.len())? },
+            { let alloc = handle; BitCol::try_from_elem(false, self.nodes.len(), alloc)? },
             |bits| bits.drop_with(handle),
         );
         let mut stack = Frontier::new(None);
@@ -788,7 +788,7 @@ impl<'id> GenerationLog<'id> {
         let result = (|| {
             let mut root = self.parent_root(parent);
             for (name, value) in updates {
-                let (next, changed) = self.edit(brand.brand(), start, root, name, value)?;
+                let (next, changed) = self.edit(brand.brand(), start, root, name, value, alloc)?;
                 if !changed && expected.is_some() {
                     return Err(ProfileError::WireUnsortedBindings);
                 }
@@ -813,7 +813,7 @@ impl<'id> GenerationLog<'id> {
             Ok(())
         })();
         if result.is_err() {
-            self.truncate_pools(start, leaf_start)?;
+            self.truncate_pools(start, leaf_start, alloc)?;
         }
         result
     }
@@ -935,7 +935,7 @@ impl<'id> GenerationLog<'id> {
             } else {
                 let peer = current.ok_or(ProfileError::WireUnsortedBindings)?;
                 let children = if side(name, split) == 0 { [leaf, peer] } else { [peer, leaf] };
-                self.branch(None, Branch { bit: split, children })?
+                self.branch(None, Branch { bit: split, children }, alloc)?
             }
         } else {
             let Some((&parent_index, rest)) = ancestors.split_last() else {
@@ -952,7 +952,7 @@ impl<'id> GenerationLog<'id> {
                 .and_then(|node| node.branch).ok_or(ProfileError::WireUnsortedBindings)?;
             *branch.children.get_mut(side(name, branch.bit))
                 .ok_or(ProfileError::WireUnsortedBindings)? = child;
-            child = self.branch((i >= start).then_some(i), branch)?;
+            child = self.branch((i >= start).then_some(i), branch, alloc)?;
         }
         Ok((Some(child), true))
     }
@@ -1017,7 +1017,7 @@ impl<'id> GenerationLog<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let canonical = LinearGuard::new(
-            { let alloc = handle; canonicalize_dir_path(dir)? },
+            { let alloc = handle; canonicalize_dir_path(dir, alloc)? },
             |s| s.drop_with(handle),
         );
 
@@ -1066,7 +1066,7 @@ impl<'id> GenerationLog<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let canonical = LinearGuard::new(
-            { let alloc = handle; canonicalize_dir_path(dir)? },
+            { let alloc = handle; canonicalize_dir_path(dir, alloc)? },
             |s| s.drop_with(handle),
         );
 
@@ -1102,7 +1102,7 @@ impl<'id> GenerationLog<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let canonical = LinearGuard::new(
-            { let alloc = handle; canonicalize_dir_path(cwd)? },
+            { let alloc = handle; canonicalize_dir_path(cwd, alloc)? },
             |s| s.drop_with(handle),
         );
 
@@ -1316,7 +1316,7 @@ impl<'id> GenerationLog<'id> {
         for g in survivors.as_mut_slice() {
             g.root = g.root.map(remap).transpose()?;
         }
-        self.truncate_pools(node_count, leaf_count)?;
+        self.truncate_pools(node_count, leaf_count, alloc)?;
         replace_linear(&mut self.gen_index, LinearGuard::dismiss(index)).free(brand);
         replace_linear(&mut self.generations, LinearGuard::dismiss(survivors)).drop_with(alloc);
         Ok(removed)
@@ -1367,7 +1367,7 @@ impl<'id> GenerationLog<'id> {
         alloc: Alloc<'_>,
     ) -> Result<(), ProfileError> {
         validate_identifier(command_name)?;
-        let canonical = LinearGuard::new(canonicalize_dir_path(dir)?, |s| s.drop_with(alloc));
+        let canonical = LinearGuard::new(canonicalize_dir_path(dir, alloc)?, |s| s.drop_with(alloc));
         if canonical.as_str() != dir {
             return Err(ProfileError::InvalidPath);
         }

@@ -1282,7 +1282,7 @@ mod tests {
     };
 
     fn scan<'a>(src: &str, alloc: Alloc<'a>) -> Guarded<'a, Vec<SourceFinding>> {
-        { guard(scan_source_for_unsafe(src), alloc) }
+        { guard(scan_source_for_unsafe(src, alloc), alloc) }
     }
 
     #[test]

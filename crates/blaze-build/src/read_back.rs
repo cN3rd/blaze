@@ -338,7 +338,7 @@ pub fn read_back<A: Allocator + Clone>(
             PNode::Float(_) => return Err(refused("a float")),
             PNode::Array(..) | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Adt(..) => {
                 parts.clear();
-                ({ let alloc = arena; layouts.field_types(p.ty, cx, &mut parts) })?;
+                ({ let alloc = arena; layouts.field_types(p.ty, cx, &mut parts, alloc) })?;
                 // The fields of the variant the record holds, and that variant's layout.
                 let (first, vid, tbi) = match l.variants {
                     Variants::Single { index: 0 } => (0, id, p.tbi),

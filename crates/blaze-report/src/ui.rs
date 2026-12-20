@@ -149,7 +149,7 @@ pub fn visible_width(text: &str) -> usize {
 pub fn wrap_words(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -> String {
     let heap = blaze_own::Erased::new(std::alloc::Global);
     { let alloc = heap.handle();
-        wrap_in(text, max_cols, first_prefix, hang_prefix)
+        wrap_in(text, max_cols, first_prefix, hang_prefix, alloc)
     }
 }
 

@@ -420,7 +420,7 @@ fn materialize_positionless_patches_line_and_column_slots() {
     let heap = blaze_own::testing::heap();
 
     let encoded = position_record(alloc, 0x1234, 10);
-    let raw_view = must_ok(read_record(encoded.as_slice()), "read");
+    let raw_view = must_ok(read_record(encoded.as_slice(), alloc), "read");
     assert_eq!(raw_view.position_slots(), 2);
 
     let mut calls = 0usize;
@@ -528,7 +528,7 @@ fn code_touches_tls_detects_space_tls_and_getter() {
     let mut plain = TierEmitted::new_in(alloc);
     { plain.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); }
     let plain_bytes = encode_record(&must_ok(seal_record(plain), "seal"), alloc);
-    let plain_view = must_ok(read_record(plain_bytes.as_slice()), "read");
+    let plain_view = must_ok(read_record(plain_bytes.as_slice(), alloc), "read");
     assert!(!code_touches_tls(&plain_view, getter, desc));
 
     let mut with_tls = TierEmitted::new_in(alloc);
@@ -538,7 +538,7 @@ fn code_touches_tls_detects_space_tls_and_getter() {
     }
     must_ok(declare_record(&mut with_tls, &TestBuildDeclares), "declare");
     let tls_bytes = encode_record(&must_ok(seal_record(with_tls), "seal"), alloc);
-    let tls_view = must_ok(read_record(tls_bytes.as_slice()), "read");
+    let tls_view = must_ok(read_record(tls_bytes.as_slice(), alloc), "read");
     assert!(code_touches_tls(&tls_view, getter, desc));
 }
 
@@ -858,7 +858,7 @@ fn parallel_assemble_helpers_match_serial_materialize_and_datum_bit_identically(
     let AssembledRecord::Materialized(par_bytes) = par_rec else {
         panic!("position-bearing record must materialize");
     };
-    let par_view = must_ok(read_record(par_bytes.as_slice()), "read par");
+    let par_view = must_ok(read_record(par_bytes.as_slice(), alloc), "read par");
     assert_eq!(par_view.code(), serial_view.code());
     assert_eq!(par_view.relro(), serial_view.relro());
     assert_eq!(par_view.position_slots(), 0);
@@ -2093,7 +2093,7 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
         .zip(encoded.iter())
         .map(|(&symbol, bytes)| RecordFunction {
             symbol,
-            record: must_ok(read_record(bytes.as_slice()), "view"),
+            record: must_ok(read_record(bytes.as_slice(), alloc), "view"),
             tier: Tier::Fast,
         })
         .collect();
@@ -2141,11 +2141,11 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
             let mut out_1 = { crate::guarded::Scratch::new() };
             let mut out_4 = { crate::guarded::Scratch::new() };
             let (exp_1, _) = must_ok(
-                { blaze_export::export_records_par(&prog, platform, &mut out_1, &runner_1) },
+                { blaze_export::export_records_par(&prog, platform, &mut out_1, &runner_1, alloc) },
                 "1-worker export_records_par",
             );
             let (exp_4, _) = must_ok(
-                { blaze_export::export_records_par(&prog, platform, &mut out_4, &runner_4) },
+                { blaze_export::export_records_par(&prog, platform, &mut out_4, &runner_4, alloc) },
                 "4-worker export_records_par",
             );
             assert_eq!(exp_1, exp_4);
@@ -2190,7 +2190,7 @@ fn dst_result<T, #[blaze::linear] E: fmt::Display>(
 #[test]
 fn lir_stub_write_before_publish_crash_resume_and_gc_dst() {
     { let alloc = blaze_own::testing::heap().alloc();
-        run_lir_stub_write_before_publish_dst();
+        run_lir_stub_write_before_publish_dst(alloc);
     }
 }
 
@@ -2679,7 +2679,7 @@ fn lpt_assemble_dispatch_order_places_largest_first_with_deterministic_symbol_ti
         },
     ];
 
-    let order = { lpt_assemble_dispatch_order(&inputs) };
+    let order = { lpt_assemble_dispatch_order(&inputs, alloc) };
     // Row 3 (256B) first, then tie between row 2 (32B, sym_lo) before row 1 (32B, sym_hi),
     // then row 0 (8B) last.
     assert_eq!(order.as_slice(), &[3, 2, 1, 0]);
@@ -2725,7 +2725,7 @@ fn make_unbuilt_stub_record_resets_row_scratch_and_returns_decodable_shared_reco
             Ok(bytes) => bytes,
             Err(e) => panic!("stub record: {e}"),
         };
-        let view = must_ok(read_record(bytes.as_slice()), "decode stub RecordView");
+        let view = must_ok(read_record(bytes.as_slice(), alloc), "decode stub RecordView");
         assert_eq!(view.position_slots(), 0);
         assert_eq!(view.code().len(), 14 * 4);
         let reason = crate::unbuilt_stub::reason(bytes.as_slice());
@@ -2936,7 +2936,7 @@ fn jit_root_budget_commits_boot_tables_once() {
 #[test]
 fn export_walk_blzlir02_survives_mid_walk_concurrent_gc_without_missing_built_lir() {
     { let alloc = blaze_own::testing::heap().alloc();
-        run_export_walk_concurrent_gc_dst();
+        run_export_walk_concurrent_gc_dst(alloc);
     }
 }
 
@@ -3273,7 +3273,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
     assert_eq!(dep_typed_toolchain.as_slice(), &[clean_key]);
     let fetched = must_some(must_ok(lent.get(&clean_key), "read saved opt key"), "opt key present");
     assert!(ReservedTag::Code.is(fetched.tag));
-    let decoded = must_ok(read_record(fetched.bytes), "decode stored x86-64 bzcode10");
+    let decoded = must_ok(read_record(fetched.bytes, alloc), "decode stored x86-64 bzcode10");
     assert!(decoded.is_x86_64());
     assert_eq!(decoded.position_slots(), 0);
 
@@ -3310,7 +3310,7 @@ fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_r
     let rec_bytes = encode_record(&must_ok(seal_record(rec), "seal"), alloc);
     let funcs = [RecordFunction {
         symbol: sym,
-        record: must_ok(read_record(rec_bytes.as_slice()), "view"),
+        record: must_ok(read_record(rec_bytes.as_slice(), alloc), "view"),
         tier: Tier::Fast,
     }];
     let prog_a = RecordsProgramIn {
@@ -3331,7 +3331,7 @@ fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_r
     };
     let mut exe_out = { crate::guarded::Scratch::new() };
     let (_exported, slot_table) = must_ok({
-        blaze_export::export_records_with_slots(&prog_a, Platform::MacosArm64, &mut exe_out)
+        blaze_export::export_records_with_slots(&prog_a, Platform::MacosArm64, &mut exe_out, alloc)
     }, "export with slots");
     let slot_bytes = must_ok({ must_some(slot_table, "slot table").encode() }, "encode BLZSLT01");
     let slot_bytes = blaze_ladder::Covariant::new(slot_bytes, alloc);
@@ -3456,8 +3456,8 @@ fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
                 &helper_records[0], &helper_records[0], &helper_records[1], &helper_records[2],
             ].into_iter().enumerate() {
                 let functions = [
-                    RecordFunction { symbol: main, record: must_ok(read_record(main_record.as_slice()), "main record"), tier: Tier::Fast },
-                    RecordFunction { symbol: helper, record: must_ok(read_record(helper_record.as_slice()), "helper record"), tier: Tier::Fast },
+                    RecordFunction { symbol: main, record: must_ok(read_record(main_record.as_slice(), alloc), "main record"), tier: Tier::Fast },
+                    RecordFunction { symbol: helper, record: must_ok(read_record(helper_record.as_slice(), alloc), "helper record"), tier: Tier::Fast },
                 ];
                 let program = RecordsProgramIn {
                     name: "aot_image",
@@ -3613,7 +3613,7 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     let mut plain_x64 = TierEmitted::new_in(alloc);
     { plain_x64.code.push(0xC3); }
     let plain_bytes = encode_record(&must_ok(seal_x86_64_record(plain_x64), "seal plain x64"), alloc);
-    assert!(!code_touches_tls(&must_ok(read_record(plain_bytes.as_slice()), "view"), getter, desc));
+    assert!(!code_touches_tls(&must_ok(read_record(plain_bytes.as_slice(), alloc), "view"), getter, desc));
 
     let mut getter_x64 = TierEmitted::new_in(alloc);
     {
@@ -3622,7 +3622,7 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     }
     must_ok(declare_record(&mut getter_x64, &TestBuildDeclares), "declare");
     let getter_bytes = encode_record(&must_ok(seal_x86_64_record(getter_x64), "seal getter x64"), alloc);
-    assert!(code_touches_tls(&must_ok(read_record(getter_bytes.as_slice()), "view"), getter, desc));
+    assert!(code_touches_tls(&must_ok(read_record(getter_bytes.as_slice(), alloc), "view"), getter, desc));
 
     let mut desc_x64 = TierEmitted::new_in(alloc);
     {
@@ -3631,7 +3631,7 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     }
     must_ok(declare_record(&mut desc_x64, &TestBuildDeclares), "declare");
     let desc_bytes = encode_record(&must_ok(seal_x86_64_record(desc_x64), "seal desc x64"), alloc);
-    assert!(code_touches_tls(&must_ok(read_record(desc_bytes.as_slice()), "view"), getter, desc));
+    assert!(code_touches_tls(&must_ok(read_record(desc_bytes.as_slice(), alloc), "view"), getter, desc));
 }
 #[test]
 fn export_target_completeness_reuses_typing_and_checks_dead_bodies() {

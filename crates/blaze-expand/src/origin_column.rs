@@ -430,7 +430,7 @@ impl<'a> OriginColumn<'a> {
         let mut pending = LinearGuard::new(out, |bytes: &mut Vec<u8>| bytes.truncate(start));
         let output = alloc;
         { let alloc = self.rows.1;
-            self.write_in(|bytes| { let alloc = output; pending.extend_from_slice(bytes) })?;
+            self.write_in(|bytes| { let alloc = output; pending.extend_from_slice(bytes) }, alloc)?;
         }
         let _ = LinearGuard::dismiss(pending);
         Ok(())

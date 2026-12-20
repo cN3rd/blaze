@@ -82,7 +82,7 @@ fn soa_preserves_both_columns_on_refusal() {
                     return Err(r.why);
                 }
             }
-            let copy = rows.try_clone_in()?;
+            let copy = rows.try_clone_in(alloc)?;
             assert_eq!(copy.columns(), rows.columns());
             copy.free();
             // Shrinking a slab allocates a fresh layout with different column offsets.
@@ -129,7 +129,7 @@ fn row_item_and_end_refusals_roll_back_before_scatter() {
                 }
             }
             let pairs = [(1, 11u32), (0, 22), (1, 33)];
-            let buckets = cap::Buckets::<u32, 2>::try_from_tagged_slice(&pairs)?;
+            let buckets = cap::Buckets::<u32, 2>::try_from_tagged_slice(&pairs, alloc)?;
             assert_eq!(buckets.bucket(1), &[11, 33]);
             buckets.free();
             Ok(())

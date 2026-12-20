@@ -1468,7 +1468,7 @@ fn feed_cfg_attrs(
 
 /// Feeds a terminated `#[cfg]` / `#[cfg_attr]` slot into `feed`.
 fn feed_cfg_slot(text: &str, range: Range, feed: &mut impl FnMut(&[u8]), alloc: Alloc<'_>) {
-    feed_cfg_attrs(text, range, feed);
+    feed_cfg_attrs(text, range, feed, alloc);
     feed(&[0]);
 }
 
@@ -1577,8 +1577,8 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
                 feed(&[1]);
                 let Ok(index) = usize::try_from(b) else { return true };
                 if let Some(block) = nested.blocks.get(index) {
-                    feed_cfg_slot(text, block.attrs, feed);
-                    feed_cfg_slot(text, block.elem_attrs, feed);
+                    feed_cfg_slot(text, block.attrs, feed, alloc);
+                    feed_cfg_slot(text, block.elem_attrs, feed, alloc);
                 }
             }
             DigestEvent::Close => {
@@ -1598,12 +1598,13 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
                     // Only a statement call may declare an item in this block.
                     if let Some((recs, count)) = std_expr_call_shape(text, call) {
                         feed(&[4, u8::from(call.expr)]);
-                        feed_cfg_slot(text, call.attrs, feed);
-                        feed_cfg_slot(text, call.elem_attrs, feed);
+                        feed_cfg_slot(text, call.attrs, feed, alloc);
+                        feed_cfg_slot(text, call.elem_attrs, feed, alloc);
                         feed_cfg_slot(
                             text,
                             Range { start: call.range.start, end: call.path.start },
                             feed,
+                            alloc,
                         );
                         feed(&[u8::try_from(count).unwrap_or(u8::MAX)]);
                         for rec in recs.get(..count).unwrap_or(&[]).iter() {
@@ -1618,8 +1619,8 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
                         }
                     } else {
                         feed(&[5, u8::from(call.expr)]);
-                        feed_cfg_slot(text, call.attrs, feed);
-                        feed_cfg_slot(text, call.elem_attrs, feed);
+                        feed_cfg_slot(text, call.attrs, feed, alloc);
+                        feed_cfg_slot(text, call.elem_attrs, feed, alloc);
                         let Some(own) = call.range.get(text) else { return true };
                         feed(own.as_bytes());
                     }
@@ -1632,8 +1633,8 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
     feed(&[6]);
     feed(&u32::try_from(nested.head_calls.len()).unwrap_or(u32::MAX).to_le_bytes());
     for &call in nested.head_calls.iter() {
-        feed_cfg_slot(text, call.attrs, feed);
-        feed_cfg_slot(text, call.elem_attrs, feed);
+        feed_cfg_slot(text, call.attrs, feed, alloc);
+        feed_cfg_slot(text, call.elem_attrs, feed, alloc);
         let Some(own) = call.range.get(text) else { return true };
         feed(own.as_bytes());
     }
@@ -1669,9 +1670,9 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
         let mut append = |bytes: &[u8]| {
             hash.update(bytes);
         };
-        let stmt = feed_cfg_attrs(text, block.attrs, &mut append);
+        let stmt = feed_cfg_attrs(text, block.attrs, &mut append, alloc);
         append(&[0]);
-        let elem = feed_cfg_attrs(text, block.elem_attrs, &mut append);
+        let elem = feed_cfg_attrs(text, block.elem_attrs, &mut append, alloc);
         append(&[0]);
         inherited.push(if stmt || elem { hash.finalize() } else { parent });
     }
@@ -2045,7 +2046,7 @@ pub fn may_declare_through<'t>(text: &'t str, callee: &mut dyn FnMut(&[&'t str])
 
 /// The blocks of `text` (one item's whole text) and the item statements in them.
 pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> Nested<'a> {
-    scan_at(text, 0)
+    scan_at(text, 0, alloc)
 }
 
 /// [`scan`] of a text `depth` item bodies deep: then each `fn`, `const` and `static` found is
@@ -5559,7 +5560,8 @@ mod tests {
                 } else if part == b"a" || part == b"b" || part == b"c" {
                     leaves += 1;
                 }
-            })
+            },
+            alloc)
         };
         assert!(gated);
         assert_eq!((outer, inner, leaves), (1, 1, 3));
@@ -5574,7 +5576,8 @@ mod tests {
             let whole = {
                 super::digest_body_blocks(text, &mut |part| {
                     { bytes.extend_from_slice(part) }
-                })
+                },
+                alloc)
             };
             assert!(!whole);
             bytes
@@ -5638,9 +5641,9 @@ mod tests {
         assert!(out.items[2].body_writes && !out.items[2].surface);
 
         let leaf = "fn f() { fn b() {} }";
-        let before = { super::scan_at(leaf, 63) };
+        let before = { super::scan_at(leaf, 63, alloc) };
         assert!(!before.items[0].body_writes && !before.surface_by_text);
-        let capped = { super::scan_at(leaf, 64) };
+        let capped = { super::scan_at(leaf, 64, alloc) };
         assert!(capped.items[0].body_writes && capped.surface_by_text);
     }
 

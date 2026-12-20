@@ -414,7 +414,7 @@ pub fn compute_block_layout_with_pgo<'a>(
 
             // Stage 2: Principled BlockFreq & flat CSR edge-weight solver.
             let freq = &mut layout.freq;
-            solve_frequencies_and_edges(view, &cfg, branch_weights, freq);
+            solve_frequencies_and_edges(view, &cfg, branch_weights, freq, alloc);
 
             // Stage 3: Newell–Pupyrev Ext-TSP basic-block chain merging (with O(V log V + E) fallback).
             let order = &mut layout.order;
@@ -424,9 +424,9 @@ pub fn compute_block_layout_with_pgo<'a>(
                 // by the same edge budget as a full graph of binary branches.
                 && freq.edge_dst.len() <= 2 * MAX_EXT_TSP_BLOCKS
             {
-                ext_tsp_order(&cfg, freq, order)
+                ext_tsp_order(&cfg, freq, order, alloc)
             } else {
-                greedy_trace_order(&cfg, freq, order)
+                greedy_trace_order(&cfg, freq, order, alloc)
             };
 
             // Post-condition: mark any multi-pred (`>= 3` preds) bottom-tested `Op::Br` loop latch that
@@ -1394,6 +1394,7 @@ fn solve_frequencies_and_edges(
             branch_weights,
             &mut edge_slot,
             &mut tmp_edges,
+            alloc,
         );
         for &(dst, prob) in tmp_edges.iter() {
             edge_dst.push(dst);
@@ -1713,7 +1714,7 @@ fn evaluate_edge_merge(
         if !merge_mode_valid(mode, x_has_entry, y_has_entry, has_split_x, has_split_y, allow_split) {
             continue;
         }
-        build_merge_cand(mode, bx, by, split_x, split_y, cand);
+        build_merge_cand(mode, bx, by, split_x, split_y, cand, alloc);
         let s = score_sequence(cand.as_slice(), cfg, freq, block_pos, block_off);
         let gain = i128::try_from(s).unwrap_or(i128::MAX).saturating_sub(base_i128);
         if gain > best_gain {
@@ -1888,8 +1889,8 @@ fn ext_tsp_order(
             let vx = at_u32(chain_ver, cx);
             let vy = at_u32(chain_ver, cy);
             if edge.cached_cx != cx || edge.cached_cy != cy || edge.stamp_x != vx || edge.stamp_y != vy {
-                materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x);
-                materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y);
+                materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x, alloc);
+                materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y, alloc);
                 let split_x = at_usize(pos_in_chain, edge.u).saturating_add(1);
                 let split_y = at_usize(pos_in_chain, edge.v);
                 let base_score = at_u128(chain_score, cx).saturating_add(at_u128(chain_score, cy));
@@ -1904,6 +1905,7 @@ fn ext_tsp_order(
                     &mut cand,
                     block_pos,
                     block_off,
+                    alloc,
                 );
                 edge.cached_cx = cx;
                 edge.cached_cy = cy;
@@ -1945,11 +1947,11 @@ fn ext_tsp_order(
         if cx == cy || cx == usize::MAX || cy == usize::MAX {
             continue;
         }
-        materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x);
-        materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y);
+        materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x, alloc);
+        materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y, alloc);
         let split_x = at_usize(pos_in_chain, chosen.u).saturating_add(1);
         let split_y = at_usize(pos_in_chain, chosen.v);
-        build_merge_cand(chosen.best_mode, buf_x.as_slice(), buf_y.as_slice(), split_x, split_y, &mut cand);
+        build_merge_cand(chosen.best_mode, buf_x.as_slice(), buf_y.as_slice(), split_x, split_y, &mut cand, alloc);
         let new_score = score_sequence(cand.as_slice(), cfg, freq, block_pos, block_off);
 
         // Keep `cx` as the merged chain identifier (or `cy` if `cy == 0` so entry stays on chain 0).

@@ -320,7 +320,7 @@ pub fn written_path<'n>(
 pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Scratch<'n, WrittenBy<'n>> {
     let crate_key = NamesSource::crate_key(records, 0);
     let blocks = match crate_key {
-        Some(krate) => { block_stops(records, krate, listed) },
+        Some(krate) => { block_stops(records, krate, listed, alloc) },
         None => { Scratch::new() },
     };
     let harness_call = crate_key.map(blaze_scope::task::proc_macro_harness_call);
@@ -478,7 +478,7 @@ impl InBlocksError {
 /// cannot be walked, is no block's and is not here ([`written_by`] says where it is).
 pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Result<Scratch<'n, InBlock<'n>>, InBlocksError> {
     let krate = NamesSource::crate_key(records, 0).ok_or(InBlocksError::NoCrateKey)?;
-    let blocks = { block_stops(records, krate, listed) };
+    let blocks = { block_stops(records, krate, listed, alloc) };
     let stop = |at: ItemKey| blocks.binary_search_by(|b| b.0.cmp(&at)).is_ok();
     // Each body of a block: (its key, the body whose block it is in, it, skip_self, stmt_block, is_free_inside).
     // A free fn/const/static in a block is skipped (already checked by its enclosing body's

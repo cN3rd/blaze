@@ -510,6 +510,7 @@ impl<A: Allocator + Copy> VfsTxGate<A> {
                                 &self.live_sample,
                                 self.max_sample_rows,
                                 self.alloc,
+                                alloc,
                             )
                         };
                         let prompt_tab = match prompt {

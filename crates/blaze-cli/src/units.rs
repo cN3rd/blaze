@@ -3206,7 +3206,7 @@ version = \"0.1.0\"
         let alloc = blaze_own::testing::heap().alloc();
         let mut headline = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
         let mut label = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-        let name = { say(Area::Cli, STD_NOT_BSTD, &["legacy", "2024"], &mut headline.0, &mut label.0) }.must("wording renders with 2 args");
+        let name = { say(Area::Cli, STD_NOT_BSTD, &["legacy", "2024"], &mut headline.0, &mut label.0, alloc) }.must("wording renders with 2 args");
         assert_eq!(name, "std-not-bstd");
         assert!(headline.as_str().contains("`legacy`"), "headline: {}", headline.as_str());
         assert!(headline.as_str().contains("`2024`"), "headline: {}", headline.as_str());
@@ -3358,7 +3358,7 @@ version = \"0.1.0\"
             let alloc = blaze_own::testing::heap().alloc();
             let mut headline = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
             let mut label = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-            let name = { say(Area::Cli, rule, &["app", "serde"], &mut headline.0, &mut label.0) }.must("wording renders with 2 args");
+            let name = { say(Area::Cli, rule, &["app", "serde"], &mut headline.0, &mut label.0, alloc) }.must("wording renders with 2 args");
             assert_eq!(name, "external-crate-dep");
             assert!(headline.as_str().contains("`app`"), "headline: {}", headline.as_str());
             assert!(headline.as_str().contains("`serde`"), "headline: {}", headline.as_str());

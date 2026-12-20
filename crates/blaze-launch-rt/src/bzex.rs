@@ -1486,7 +1486,7 @@ mod sealed {
         let base = start / page;
         let pages = (start + view.area_bytes().len()).div_ceil(page) - base;
         let alloc = crate::PROCESS_ALLOC.handle();
-        let bits = { blaze_own::cap::BitCol::try_from_elem(false, pages) }
+        let bits = { blaze_own::cap::BitCol::try_from_elem(false, pages, alloc) }
             .map_err(|_| BzexError::BadSection { what: "cannot allocate patch page bitmap" })?;
         let mut marked = crate::guarded::guard(bits, alloc);
         for i in 0..view.fix_count() {

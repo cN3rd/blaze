@@ -98,7 +98,7 @@ fn overbroad_cells_value<'a, A: Allocator + Copy>(
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<Value<Alloc<'a>>, AllocFailure> {
-    let cells = LinearGuard::new(graph.overbroad_cells(limit)?, |v| v.drop_with(alloc));
+    let cells = LinearGuard::new(graph.overbroad_cells(limit, alloc)?, |v| v.drop_with(alloc));
     let mut list = Vec::with_capacity_in(cells.len().min(crate::graph::INITIAL_ROWS), alloc);
     for cell in cells.iter() {
         let mut row = Map::with_capacity_in(7, alloc);
@@ -126,7 +126,7 @@ pub fn top_roots_to_value<'a, A: Allocator + Copy>(
     if !graph.is_valid() {
         return report_error("invalid causal forest");
     }
-    match ranked_roots_value(graph, limit) {
+    match ranked_roots_value(graph, limit, alloc) {
         Ok(value) => value,
         Err(failure) => query_error(failure),
     }
@@ -137,7 +137,7 @@ fn ranked_roots_value<'a, A: Allocator + Copy>(
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<Value<Alloc<'a>>, AllocFailure> {
-    let roots = LinearGuard::new(graph.top_roots(limit)?, |v| v.drop_with(alloc));
+    let roots = LinearGuard::new(graph.top_roots(limit, alloc)?, |v| v.drop_with(alloc));
     let mut list = Vec::with_capacity_in(roots.len().min(crate::graph::INITIAL_ROWS), alloc);
     for root in roots.iter() {
         let mut row = Map::with_capacity_in(11, alloc);
@@ -163,7 +163,7 @@ pub fn render_top_roots_tab<'a, A: Allocator + Copy>(
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = { top_roots_to_value(graph, limit) };
+    let value = { top_roots_to_value(graph, limit, alloc) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }
 
@@ -178,8 +178,8 @@ pub fn wasted_to_value<'a, A: Allocator + Copy>(
     }
     let stages = graph.stage_cutoffs();
     let mut map = Map::with_capacity_in(2, alloc);
-    map.insert(key("stages"), stage_cutoffs_value(&stages));
-    let cells = match overbroad_cells_value(graph, limit) {
+    map.insert(key("stages"), stage_cutoffs_value(&stages, alloc));
+    let cells = match overbroad_cells_value(graph, limit, alloc) {
         Ok(cells) => cells,
         Err(failure) => return query_error(failure),
     };
@@ -193,7 +193,7 @@ pub fn render_wasted_tab<'a, A: Allocator + Copy>(
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = { wasted_to_value(graph, limit) };
+    let value = { wasted_to_value(graph, limit, alloc) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }
 
@@ -221,8 +221,8 @@ pub fn path_to_value<'a, A: Allocator + Copy>(
         row.insert(key("cause"), text(hop.cause_kind.as_str()));
         row.insert(key("definer_label"), text(hop.definer_label.as_str()));
         row.insert(key("cell_kind"), text(hop.cell_kind.as_str()));
-        row.insert(key("was_digest"), digest_val(hop.was_digest));
-        row.insert(key("now_digest"), digest_val(hop.now_digest));
+        row.insert(key("was_digest"), digest_val(hop.was_digest, alloc));
+        row.insert(key("now_digest"), digest_val(hop.now_digest, alloc));
         row.insert(key("dur_ns"), u64_val(hop.dur_ns));
         row.insert(key("identical"), Value::Bool(hop.identical));
         list.push(Value::Map(row));
@@ -236,7 +236,7 @@ pub fn render_path_tab<'a, A: Allocator + Copy>(
     task_idx: u32,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = { path_to_value(graph, task_idx) };
+    let value = { path_to_value(graph, task_idx, alloc) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }
 
@@ -290,12 +290,12 @@ pub fn summary_to_value<'a, A: Allocator + Copy>(
     map.insert(key("failed_tasks"), u32_val(failed_count));
     map.insert(key("total_dur_ns"), u64_val(total_dur_ns));
     map.insert(key("wasted_dur_ns"), u64_val(wasted_dur_ns));
-    map.insert(key("stages"), stage_cutoffs_value(&stages));
-    let roots = match ranked_roots_value(graph, top_limit) {
+    map.insert(key("stages"), stage_cutoffs_value(&stages, alloc));
+    let roots = match ranked_roots_value(graph, top_limit, alloc) {
         Ok(roots) => roots,
         Err(failure) => return query_error(failure),
     };
-    let cells = match overbroad_cells_value(graph, top_limit) {
+    let cells = match overbroad_cells_value(graph, top_limit, alloc) {
         Ok(cells) => cells,
         Err(failure) => return query_error(failure),
     };
@@ -320,6 +320,6 @@ pub fn render_summary_tab_with_limit<'a, A: Allocator + Copy>(
     top_limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = { summary_to_value(graph, meta, top_limit) };
+    let value = { summary_to_value(graph, meta, top_limit, alloc) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }

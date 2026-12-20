@@ -248,7 +248,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
                 Err(_) => return None,
             }
         };
-        { let alloc = self.alloc; self.module_waits(searched, name) }
+        { let alloc = self.alloc; self.module_waits(searched, name, alloc) }
     }
 
     /// Whether `name` looked up in `module` waits: the module, or one its globs reach in this

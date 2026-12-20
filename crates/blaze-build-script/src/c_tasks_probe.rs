@@ -700,7 +700,7 @@ impl<'b> CanonicalProbe<'b, '_> {
     /// into the script's guest paths in a single left-to-right pass, unescaping `$$` -> literal
     /// `$` so literal text like `$OUT_DIR` or `$IN0.c` emitted by Clang is preserved verbatim.
     pub fn unspell(&self, text: &str, spawn: &Spawn<'_>, alloc: Alloc<'b>) -> GuardedString<'b> {
-        let pairs = { spellings(&self.paths, spawn) };
+        let pairs = { spellings(&self.paths, spawn, alloc) };
         let mut out = GuardedString::new_in(alloc);
         let mut at = 0usize;
         'scan: while let Some(rest) = text.get(at..) {
@@ -1130,7 +1130,7 @@ pub fn canonicalize<'b, 's>(
 ) -> Result<CanonicalProbe<'b, 's>, ProbeRefused<'b>> {
     let asked = { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file) };
     if !spawn.stdin.is_empty() {
-        return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row) } });
+        return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row, alloc) } });
     }
     let has_env_package_input = asked
         .row
@@ -1157,7 +1157,7 @@ pub fn canonicalize<'b, 's>(
         }
         if let Some(prev) = prev_flag.take() {
             if prev == "-D" {
-                let (clock, disallowed) = { macro_tokens(arg) };
+                let (clock, disallowed) = { macro_tokens(arg, alloc) };
                 if clock {
                     has_host_dep_arg = true;
                     break;
@@ -1192,7 +1192,7 @@ pub fn canonicalize<'b, 's>(
             continue;
         }
         if let Some(macro_def) = arg.strip_prefix("-D").filter(|s| !s.is_empty()) {
-            let (clock, disallowed) = { macro_tokens(macro_def) };
+            let (clock, disallowed) = { macro_tokens(macro_def, alloc) };
             if clock {
                 has_host_dep_arg = true;
                 break;
@@ -1230,10 +1230,10 @@ pub fn canonicalize<'b, 's>(
     let uses_unbound_sdk = (!spawn.sdk.is_empty() && spawn.sdk_id.is_empty())
         || spawn.env.iter().any(|(k, v)| *k == "SDKROOT" && *v != spawn.sdk);
     if has_host_dep_arg {
-        return Err(ProbeRefused { why: ProbeWhy::HostDependent, row: { row_json(&asked.row) } });
+        return Err(ProbeRefused { why: ProbeWhy::HostDependent, row: { row_json(&asked.row, alloc) } });
     }
     if has_env_package_input || has_arg_package_input || uses_unbound_sdk || prev_flag.is_some() {
-        return Err(ProbeRefused { why: ProbeWhy::PackageInput, row: { row_json(&asked.row) } });
+        return Err(ProbeRefused { why: ProbeWhy::PackageInput, row: { row_json(&asked.row, alloc) } });
     }
     let key = probe_key(answerer_id, clang, spawn.sdk_id, &asked.row, &asked.exec_args, &asked.exec_env);
     Ok(CanonicalProbe {
@@ -1377,8 +1377,8 @@ pub fn resolve<'a, 'b>(
     snapshot.id(&probe.key.0);
     // Encounter order is the placeholder order. Guest paths are intentionally absent.
     for (_, bytes) in sources.iter() {
-        if let Some(why) = ({ disallowed_probe_source(bytes) }) {
-            let refused = ProbeRefused { why, row: { row_json(&probe.row) } };
+        if let Some(why) = ({ disallowed_probe_source(bytes, alloc) }) {
+            let refused = ProbeRefused { why, row: { row_json(&probe.row, alloc) } };
             return Err(message(format_args!("{refused}")));
         }
         snapshot.part(bytes);
@@ -1527,7 +1527,7 @@ impl<'a> Table<'a> {
     ) -> Result<Answered<'b>, ProbeRefused<'b>> {
         let mut asked = { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file) };
         if !spawn.stdin.is_empty() {
-            return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row) } });
+            return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row, alloc) } });
         }
         // Form 1 has no escaping for literal placeholder names. Never let a literal
         // macro or prefix-map value impersonate a guest-path substitution.
@@ -1536,7 +1536,7 @@ impl<'a> Table<'a> {
             .any(|segment| matches!(segment, Segment::Literal(text) if
                 [MOUNT, OUT_DIR, SDKROOT, INPUT, OUTPUT].iter().any(|token| text.as_str().contains(*token))));
         if ambiguous {
-            return Err(ProbeRefused { why: ProbeWhy::NoRow, row: { row_json(&asked.row) } });
+            return Err(ProbeRefused { why: ProbeWhy::NoRow, row: { row_json(&asked.row, alloc) } });
         }
         let mut row = self.rows.iter().find(|row| compare_keys(row, &asked.row).is_eq());
         // The shipped table records the original /package spelling. Only substitute
@@ -1544,16 +1544,16 @@ impl<'a> Table<'a> {
         if row.is_none() && asked.exec_args.iter().flatten().any(|s| matches!(s, Segment::Mount)) {
             for arg in asked.row.args.iter_mut() {
                 if arg.as_str().contains(MOUNT) {
-                    *arg = { replaced(arg.as_str(), &[(MOUNT, "/package")]) };
+                    *arg = { replaced(arg.as_str(), &[(MOUNT, "/package")], alloc) };
                 }
             }
             row = self.rows.iter().find(|row| compare_keys(row, &asked.row).is_eq());
         }
         let Some(row) = row else {
-            return Err(ProbeRefused { why: ProbeWhy::NoRow, row: { row_json(&asked.row) } });
+            return Err(ProbeRefused { why: ProbeWhy::NoRow, row: { row_json(&asked.row, alloc) } });
         };
         let Answer::Known { code, stdout, stderr } = &row.answer else {
-            return Err(ProbeRefused { why: ProbeWhy::Pending, row: { row_json(&asked.row) } });
+            return Err(ProbeRefused { why: ProbeWhy::Pending, row: { row_json(&asked.row, alloc) } });
         };
         let back = |text: &str| asked.unspell(text, spawn, alloc);
         Ok(Answered { code: *code, stdout: back(stdout.as_str()), stderr: back(stderr.as_str()) })
@@ -1575,8 +1575,8 @@ impl<'b> Asked<'b, '_> {
     /// `text` (an answer as the table spells it) as the script's guest paths spell it: each
     /// placeholder, longest first (`$IN10` before `$IN1`), then the folders.
     fn unspell(&self, text: &str, spawn: &Spawn<'_>, alloc: Alloc<'b>) -> GuardedString<'b> {
-        let pairs = { spellings(&self.paths, spawn) };
-        { replaced(text, &pairs) }
+        let pairs = { spellings(&self.paths, spawn, alloc) };
+        { replaced(text, &pairs, alloc) }
     }
 }
 
@@ -1623,8 +1623,8 @@ fn asked<'b, 's>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> 
             continue;
         }
         let Some(rel_owned) = normalize_under_out_dir(arg, spawn.out_dir, alloc) else {
-            args.push(spelled_roots(arg, &roots));
-            exec_args.push(spelled_segments(arg, &roots));
+            args.push(spelled_roots(arg, &roots, alloc));
+            exec_args.push(spelled_segments(arg, &roots, alloc));
             continue;
         };
         let rel = rel_owned.as_str();
@@ -1661,8 +1661,8 @@ fn asked<'b, 's>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> 
     let mut exec_env = GuardedVec::new();
     for name in CLANG_ENV {
         if let Some((_, value)) = spawn.env.iter().rev().find(|(have, _)| *have == name) {
-            env.push((own(name), spelled_roots(value, &roots)));
-            exec_env.push((own(name), spelled_segments(value, &roots)));
+            env.push((own(name), spelled_roots(value, &roots, alloc)));
+            exec_env.push((own(name), spelled_segments(value, &roots, alloc)));
         }
     }
     let row = Row { clang: own(clang), program: own(spawn.program), args, env, files, answer: Answer::Pending };

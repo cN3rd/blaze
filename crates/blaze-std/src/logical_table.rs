@@ -921,7 +921,7 @@ mod tests {
             let proj_sum: i32 = tbl.project(|e| &e.hp).copied().sum();
             assert_eq!(proj_sum, 200);
 
-            let xs = tbl.materialize_field(LENS_X).expect("materialize");
+            let xs = tbl.materialize_field(LENS_X, alloc).expect("materialize");
             assert_eq!(xs.as_slice(), &[1, 5]);
             xs.free();
 

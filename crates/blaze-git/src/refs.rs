@@ -194,14 +194,14 @@ impl<'a> RepoConfig<'a> {
                 s.0.push_str(short_branch);
                 s
             } else {
-                config_string(merge)
+                config_string(merge, alloc)
             };
             if !valid_ref_name(ref_path.0.as_str().as_bytes()) {
                 return None;
             }
             Some(UpstreamRef {
-                remote: config_string(remote),
-                branch: config_string(short_branch),
+                remote: config_string(remote, alloc),
+                branch: config_string(short_branch, alloc),
                 ref_path,
             })
         }
@@ -222,7 +222,7 @@ fn config_string<'a>(value: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
 /// Parse `.git/config` in a single pass, extracting `[core]` settings and `[branch "<branch>"]`.
 pub fn parse_config<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig<'a> {
     {
-        parse_config_inner(bytes, branch)
+        parse_config_inner(bytes, branch, alloc)
     }
 }
 
@@ -285,14 +285,14 @@ fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) 
                         cfg.autocrlf = if b { AutoCrlf::True } else { AutoCrlf::False };
                     }
                 } else if key.eq_ignore_ascii_case(b"excludesfile") {
-                    cfg.excludes_file = config_path(val);
+                    cfg.excludes_file = config_path(val, alloc);
                 }
             }
             Section::TargetBranch => {
                 if key.eq_ignore_ascii_case(b"remote") {
-                    cfg.branch_remote = config_path(val);
+                    cfg.branch_remote = config_path(val, alloc);
                 } else if key.eq_ignore_ascii_case(b"merge") {
-                    cfg.branch_merge = config_path(val);
+                    cfg.branch_merge = config_path(val, alloc);
                 }
             }
             Section::Other => {}
@@ -307,7 +307,7 @@ fn config_path<'a>(val: &[u8], alloc: Alloc<'a>) -> Option<Guarded<'a, String>> 
         return None;
     }
     match core::str::from_utf8(val) {
-        Ok(s) => Some(config_string(s)),
+        Ok(s) => Some(config_string(s, alloc)),
         Err(_) => None,
     }
 }

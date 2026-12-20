@@ -1197,7 +1197,7 @@ mod tests {
             TreeSpec { origin: 2, pack_kind: 1, name: [0xA2; 32], files: [0xB2; 32] },
         ];
         let encoded = {
-            encode_crate_list(&specs, &trees, [0, NONE, NONE, NONE, NONE])
+            encode_crate_list(&specs, &trees, [0, NONE, NONE, NONE, NONE], alloc)
         };
         let opened = CrateList::open(encoded.as_slice());
         assert!(opened.is_ok(), "encoded test CrateList must open");

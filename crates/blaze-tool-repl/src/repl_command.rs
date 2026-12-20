@@ -107,24 +107,26 @@ pub fn load_workspace_catalog(
         "Cargo.toml",
         MAX_MANIFEST_BYTES,
         &mut read_buf,
+        alloc,
     )? else {
         return Ok(WorkspaceCatalog::empty());
     };
 
     let ws_edition = parse_workspace_edition(root_toml.0.as_str());
     let member_dirs = LinearGuard::new(
-        discover_workspace_member_dirs(cx, root, root_toml.0.as_str())?,
+        discover_workspace_member_dirs(cx, root, root_toml.0.as_str(), alloc)?,
         |dirs| dirs.drop_with_alloc_elems(alloc),
     );
     let mut records = LinearGuard::new(CompactVec::<CrateRecord>::new(), |v| v.drop_with_alloc_elems(alloc));
 
-    let (root_has_lib, root_has_bin) = probe_crate_targets(cx, root, "")?;
+    let (root_has_lib, root_has_bin) = probe_crate_targets(cx, root, "", alloc)?;
     if let Some(rec) = parse_cargo_toml_crate_record(
         "",
         root_toml.0.as_str(),
         ws_edition,
         root_has_lib,
         root_has_bin,
+        alloc,
     ) {
         records.push(rec);
     }
@@ -137,14 +139,16 @@ pub fn load_workspace_catalog(
             mp.as_str(),
             MAX_MANIFEST_BYTES,
             &mut read_buf,
+            alloc,
         )? {
-            let (has_lib, has_bin) = probe_crate_targets(cx, root, dir_name.as_str())?;
+            let (has_lib, has_bin) = probe_crate_targets(cx, root, dir_name.as_str(), alloc)?;
             if let Some(rec) = parse_cargo_toml_crate_record(
                 dir_name.as_str(),
                 toml.0.as_str(),
                 ws_edition,
                 has_lib,
                 has_bin,
+                alloc,
             ) {
                 records.push(rec);
             }
@@ -164,7 +168,7 @@ pub fn load_workspace_catalog(
         records.remove_swap(i).free();
     }
     duplicates.free();
-    Ok(WorkspaceCatalog::from_crates(LinearGuard::dismiss(records)))
+    Ok(WorkspaceCatalog::from_crates(LinearGuard::dismiss(records), alloc))
 }
 
 fn probe_crate_targets(cx: &Cx, root: &Dir<ReadWrite>, dir: &str, alloc: Alloc<'_>) -> Result<(bool, bool), CliError> {
@@ -213,9 +217,9 @@ impl PipelineHost for CliPipelineHost<'_> {
                 "invalid git ref for `.changed(ref)` (expected 1–4096 bytes, no NUL or leading dash)",
             ));
         }
-        let ws_dir = guard(resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?, alloc);
+        let ws_dir = guard(resolve_workspace_root(self.cx, self.env, alloc).map_err(|err| pipeline_error(err, alloc))?, alloc);
         let path = blaze_tool_rt::cli_util::env_var(self.env, "PATH")
-            .map_err(|err| pipeline_error(err))?
+            .map_err(|err| pipeline_error(err, alloc))?
             .filter(|path| !path.is_empty())
             .ok_or_else(|| CompactString::from_str("PATH is required to locate git"))?;
         let status_out = run_git_bounded(
@@ -225,33 +229,34 @@ impl PipelineHost for CliPipelineHost<'_> {
             self.clock,
             self.host,
             &["status", "--porcelain=v1", "-uall", "--no-renames", "-z"],
+            alloc,
         )?;
         let status = guard(status_out, alloc);
         let base = git_ref.filter(|name| *name != "HEAD");
         let diff = if let Some(name) = base {
-            guard(run_git_diff_names(self.cx, ws_dir.0.as_str(), path, self.clock, self.host, name)?, alloc)
+            guard(run_git_diff_names(self.cx, ws_dir.0.as_str(), path, self.clock, self.host, name, alloc)?, alloc)
         } else {
             guard(CompactString::new(), alloc)
         };
-        changed_paths(status.0.as_str(), diff.0.as_str())
+        changed_paths(status.0.as_str(), diff.0.as_str(), alloc)
     }
 
     fn execute_check(&mut self, spec: &CheckSpec<Alloc<'_>>, alloc: Alloc<'_>) -> ActionExecution {
         let raw_alloc = self.heap.alloc();
         let argv = spec.to_cli_argv_in(raw_alloc);
-        self.dispatch_single_batch(argv.as_slice())
+        self.dispatch_single_batch(argv.as_slice(), alloc)
     }
 
     fn execute_build(&mut self, spec: &BuildSpec<Alloc<'_>>, alloc: Alloc<'_>) -> ActionExecution {
         let raw_alloc = self.heap.alloc();
         let argv = spec.to_cli_argv_in(raw_alloc);
-        self.dispatch_single_batch(argv.as_slice())
+        self.dispatch_single_batch(argv.as_slice(), alloc)
     }
 
     fn execute_test(&mut self, spec: &TestSpec<Alloc<'_>>, alloc: Alloc<'_>) -> ActionExecution {
         let raw_alloc = self.heap.alloc();
         let argv = spec.to_cli_argv_in(raw_alloc);
-        self.dispatch_single_batch(argv.as_slice())
+        self.dispatch_single_batch(argv.as_slice(), alloc)
     }
 
     fn store_usage(
@@ -260,7 +265,7 @@ impl PipelineHost for CliPipelineHost<'_> {
         format: OutputFormat,
         alloc: Alloc<'_>,
     ) -> Result<TableValue, CompactString> {
-        crate::host::collect_store_usage_via_blaze(self.heap.shared(), self.host, self.env, query, format)
+        crate::host::collect_store_usage_via_blaze(self.heap.shared(), self.host, self.env, query, format, alloc)
     }
 
     fn load_run_telemetry(&mut self, alloc: Alloc<'_>) -> Result<RunTelemetry, CompactString> {
@@ -268,11 +273,13 @@ impl PipelineHost for CliPipelineHost<'_> {
         let mut read_buf = Bytes::new_in(self.cx.frame(), "repl runs telemetry read");
         let profile = try_read_utf8_bounded(
             self.cx, &root, blaze_paths::checkout::PROFILE, MAX_TELEMETRY_BYTES, &mut read_buf,
-        ).map_err(|err| pipeline_error(err))?;
+            alloc,
+        ).map_err(|err| pipeline_error(err, alloc))?;
         let start = try_read_utf8_bounded(
             self.cx, &root, blaze_paths::checkout::START, MAX_TELEMETRY_BYTES, &mut read_buf,
-        ).map_err(|err| pipeline_error(err))?;
-        let logical_cores = u32::try_from(self.host.cores().get()).map_err(|err| pipeline_error(err))?;
+            alloc,
+        ).map_err(|err| pipeline_error(err, alloc))?;
+        let logical_cores = u32::try_from(self.host.cores().get()).map_err(|err| pipeline_error(err, alloc))?;
         Ok(RunTelemetry {
             profile_txt: profile.map(|s| s.dismiss().0),
             start_txt: start.map(|s| s.dismiss().0),
@@ -285,14 +292,16 @@ impl PipelineHost for CliPipelineHost<'_> {
         let mut read_buf = Bytes::new_in(self.cx.frame(), "repl kpi ledger read");
         let repo = try_read_utf8_bounded(
             self.cx, &root, "tools/orc/kpis.tab", MAX_TELEMETRY_BYTES, &mut read_buf,
-        ).map_err(|err| pipeline_error(err))?;
-        let local = if crate::host::blaze_home(self.env).map_err(|err| pipeline_error(err))?.is_some()
-            || crate::user_home(self.env).map_err(|err| pipeline_error(err))?.is_some()
+            alloc,
+        ).map_err(|err| pipeline_error(err, alloc))?;
+        let local = if crate::host::blaze_home(self.env).map_err(|err| pipeline_error(err, alloc))?.is_some()
+            || crate::user_home(self.env).map_err(|err| pipeline_error(err, alloc))?.is_some()
         {
-            let home = crate::store::Home::of_env(self.cx, self.fs, self.env).map_err(|err| pipeline_error(err))?;
+            let home = crate::store::Home::of_env(self.cx, self.fs, self.env).map_err(|err| pipeline_error(err, alloc))?;
             try_read_utf8_bounded(
                 self.cx, home.dir(), "orc/kpis.tab", MAX_TELEMETRY_BYTES, &mut read_buf,
-            ).map_err(|err| pipeline_error(err))?
+                alloc,
+            ).map_err(|err| pipeline_error(err, alloc))?
         } else {
             None
         };
@@ -313,8 +322,8 @@ impl PipelineHost for CliPipelineHost<'_> {
         if req.rev_a.as_str().starts_with('-') || req.rev_b.as_str().starts_with('-') {
             return Err(CompactString::from_str("`runs.ab(...)` revision names must not start with `-`"));
         }
-        let ws_dir = guard(resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?, alloc);
-        let schedule = interleaved_schedule_in(req.pairs, req.seed);
+        let ws_dir = guard(resolve_workspace_root(self.cx, self.env, alloc).map_err(|err| pipeline_error(err, alloc))?, alloc);
+        let schedule = interleaved_schedule_in(req.pairs, req.seed, alloc);
         let mut obs = CompactVec::new();
 
         for (pair_index, &order_ab) in schedule.iter().enumerate() {
@@ -333,6 +342,7 @@ impl PipelineHost for CliPipelineHost<'_> {
                 req.cmd.as_str(),
                 first_rev,
                 first_side,
+                alloc,
             ) {
                 Ok(ms) => ms,
                 Err(err) => {
@@ -351,6 +361,7 @@ impl PipelineHost for CliPipelineHost<'_> {
                 req.cmd.as_str(),
                 second_rev,
                 second_side,
+                alloc,
             ) {
                 Ok(ms) => ms,
                 Err(err) => {
@@ -404,7 +415,7 @@ impl CliPipelineHost<'_> {
                     wall_ms,
                 }
             }
-            Err(msg) => ActionExecution::err_in(1, msg.as_str(), wall_ms),
+            Err(msg) => ActionExecution::err_in(1, msg.as_str(), wall_ms, alloc),
         }
     }
 }
@@ -443,7 +454,7 @@ fn changed_paths(status: &str, diff: &str, alloc: Alloc<'_>) -> Result<CompactVe
 fn changed_paths_preserve_git_framing() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        match changed_paths("?? z\nfile\0 M  x \0", " x \0") {
+        match changed_paths("?? z\nfile\0 M  x \0", " x \0", alloc) {
             Ok(paths) => {
                 let framed = paths.iter().map(|s| s.as_str()).eq([" x ", "z\nfile"]);
                 paths.drop_with_alloc_elems(alloc);
@@ -456,7 +467,7 @@ fn changed_paths_preserve_git_framing() {
             repeated.0.push_str("x\0");
         }
         for (status, diff) in [(" M truncated", ""), ("", repeated.as_str())] {
-            match changed_paths(status, diff) {
+            match changed_paths(status, diff, alloc) {
                 Ok(paths) => {
                     paths.drop_with_alloc_elems(alloc);
                     panic!("accepted invalid git path records");
@@ -489,13 +500,13 @@ fn run_ab_single_command(
     side: &str,
     alloc: Alloc<'_>,
 ) -> Result<f64, CompactString> {
-    let spawner = host.spawner().map_err(|err| pipeline_error(err))?;
+    let spawner = host.spawner().map_err(|err| pipeline_error(err, alloc))?;
     let args = ["-c", cmd];
     let mut env_pairs = Scratch::with_capacity(5);
     env_pairs.push(("BLAZE_AB_REV", rev));
     env_pairs.push(("BLAZE_AB_SIDE", side));
     for key in ["PATH", "HOME", "BLAZE_HOME"] {
-        if let Some(val) = blaze_tool_rt::cli_util::env_var(host_env, key).map_err(|err| pipeline_error(err))? {
+        if let Some(val) = blaze_tool_rt::cli_util::env_var(host_env, key).map_err(|err| pipeline_error(err, alloc))? {
             env_pairs.push((key, val));
         }
     }
@@ -514,15 +525,15 @@ fn run_ab_single_command(
         parent_death: bstd::procs::ParentDeath::STRONGEST,
     };
     let started = phases.now();
-    let bstd::procs::Started { child, .. } = spawner.start(cx, &spec).map_err(|err| pipeline_error(err))?;
+    let bstd::procs::Started { child, .. } = spawner.start(cx, &spec).map_err(|err| pipeline_error(err, alloc))?;
     let deadline = clock.after(AB_SINGLE_RUN_TIMEOUT);
     let exit = match child.wait(deadline) {
         Ok(bstd::procs::Waited::Ended(exit)) => exit,
         Ok(bstd::procs::Waited::Running(still)) => {
-            still.kill().map_err(|err| pipeline_error(err))?;
+            still.kill().map_err(|err| pipeline_error(err, alloc))?;
             return Err(CompactString::from_str("`runs.ab(...)` single run timed out after 120s"));
         }
-        Err(err) => return Err(pipeline_error(err)),
+        Err(err) => return Err(pipeline_error(err, alloc)),
     };
     let elapsed_ms = Duration::from_nanos(phases.since(started)).as_secs_f64() * 1_000.0;
     if exit != bstd::procs::Exit::Exited(0) {
@@ -558,7 +569,7 @@ fn run_git_bounded(
     args: &[&str],
     alloc: Alloc<'_>,
 ) -> Result<CompactString, CompactString> {
-    let spawner = host.spawner().map_err(|err| pipeline_error(err))?;
+    let spawner = host.spawner().map_err(|err| pipeline_error(err, alloc))?;
     let spec = bstd::procs::RunSpec {
         program: "git",
         arg0: None,
@@ -571,7 +582,7 @@ fn run_git_bounded(
     };
     let bstd::procs::Started { child, pipes } = spawner
         .start(cx, &spec)
-        .map_err(|err| pipeline_error(err))?;
+        .map_err(|err| pipeline_error(err, alloc))?;
     let deadline = clock.after(Duration::from_secs(5));
     let mut stdout_buf = Bytes::new_in(cx.frame(), "git stdout");
     let mut stderr_buf = Bytes::new_in(cx.frame(), "git stderr");
@@ -589,13 +600,13 @@ fn run_git_bounded(
                 return Err(CompactString::from_str("`git` timed out after 5s reading output"));
             }
             let slice = clock.after(Duration::from_millis(2)).min(deadline);
-            match open.read(&mut chunk, slice).map_err(|err| pipeline_error(err))? {
+            match open.read(&mut chunk, slice).map_err(|err| pipeline_error(err, alloc))? {
                 bstd::procs::Read::Bytes(n) => {
                     if buf.len().saturating_add(n) > MAX_GIT_OUTPUT_BYTES {
                         return Err(CompactString::from_str("`git` output exceeded 4 MiB limit"));
                     }
                     let bytes = chunk.get(..n).ok_or_else(|| CompactString::from_str("invalid git pipe read length"))?;
-                    buf.try_extend(bytes).map_err(|err| pipeline_error(err))?;
+                    buf.try_extend(bytes).map_err(|err| pipeline_error(err, alloc))?;
                 }
                 bstd::procs::Read::Closed => *pipe = None,
                 bstd::procs::Read::Deadline => {}
@@ -606,14 +617,14 @@ fn run_git_bounded(
     let exit = match child.wait(deadline) {
         Ok(bstd::procs::Waited::Ended(exit)) => exit,
         Ok(bstd::procs::Waited::Running(still)) => {
-            still.kill().map_err(|err| pipeline_error(err))?;
+            still.kill().map_err(|err| pipeline_error(err, alloc))?;
             return Err(CompactString::from_str("`git` timed out after 5s"));
         }
-        Err(err) => return Err(pipeline_error(err)),
+        Err(err) => return Err(pipeline_error(err, alloc)),
     };
     if exit != bstd::procs::Exit::Exited(0) {
         let detail = core::str::from_utf8(stderr_buf.as_slice())
-            .map_err(|err| pipeline_error(format_args!("`git` failed with invalid UTF-8 on stderr: {err}")))?
+            .map_err(|err| pipeline_error(format_args!("`git` failed with invalid UTF-8 on stderr: {err}"), alloc))?
             .trim();
         let mut msg = CompactString::from_str("`git` failed");
         if !detail.is_empty() {
@@ -623,7 +634,7 @@ fn run_git_bounded(
         return Err(msg);
     }
     let out_str = core::str::from_utf8(stdout_buf.as_slice())
-        .map_err(|err| pipeline_error(format_args!("`git` stdout was not valid UTF-8: {err}")))?;
+        .map_err(|err| pipeline_error(format_args!("`git` stdout was not valid UTF-8: {err}"), alloc))?;
     Ok(CompactString::from_str(out_str))
 }
 
@@ -645,6 +656,7 @@ fn run_git_diff_names(
         clock,
         host,
         &["rev-parse", "--verify", "--end-of-options", commit.as_str()],
+        alloc,
     )?;
     let resolved_oid = oid_out.as_str().trim();
     if !matches!(resolved_oid.len(), 40 | 64) || !resolved_oid.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -658,6 +670,7 @@ fn run_git_diff_names(
         clock,
         host,
         &["diff", "--name-only", "--no-renames", "-z", resolved_oid, "--"],
+        alloc,
     );
     oid_out.free();
     diff_res
@@ -684,7 +697,7 @@ pub fn eval_pipeline_in_process(
 ) -> EvalResponse {
     let started = phases.now();
     let mut cli_host = CliPipelineHost { cx, fs, env, host, clock, phases, heap };
-    let res = eval_pipeline(code, catalog, pipeline_env, &mut cli_host, format);
+    let res = eval_pipeline(code, catalog, pipeline_env, &mut cli_host, format, alloc);
     let wall_ms = cli_host.phases.since(started) / 1_000_000;
     match res {
         Ok(outcome) => {
@@ -809,9 +822,9 @@ fn load_snapshot_into_driver(
     let text = core::str::from_utf8(bytes.as_slice())
         .map_err(|err| CliError::context("corrupt `.blzrepl` snapshot: invalid UTF-8", err))?;
     let catalog = driver.workspace_catalog().ok_or(CliError::Text { what: "missing REPL snapshot catalog" })?;
-    match decode_session_snapshot_json(text, catalog) {
+    match decode_session_snapshot_json(text, catalog, alloc) {
         Ok(restored) => {
-            driver.restore_pipeline_state(restored);
+            driver.restore_pipeline_state(restored, alloc);
             Ok(())
         }
         Err(err) => {
@@ -836,6 +849,7 @@ fn save_snapshot_from_driver(
         catalog,
         driver.edition(),
         driver.turn(),
+        alloc,
     );
     if json.as_bytes().len() > MAX_SESSION_FRAME_BYTES {
         json.free();
@@ -862,19 +876,19 @@ fn corrupt_snapshot_does_not_replace_live_state() {
     {
         let scratch = crate::guarded::format_scratch(alloc, format_args!("scratch"));
         let mut driver = LinearGuard::new(ReplDriver::new(scratch, alloc), |d| d.drop_with(alloc));
-        driver.set_workspace_catalog(WorkspaceCatalog::empty());
+        driver.set_workspace_catalog(WorkspaceCatalog::empty(), alloc);
         driver.set_edition(ReplEdition::Blaze2026_11);
         let Ok(lock) = Path::new("session.lock") else { panic!("lock path") };
         let Ok(owner) = root.lock_exclusive(&cx, &lock) else { panic!("lock") };
-        assert!(save_snapshot_from_driver(&cx, &owner, rel, &driver).is_ok(), "save");
+        assert!(save_snapshot_from_driver(&cx, &owner, rel, &driver, alloc).is_ok(), "save");
         assert!(owner.unlock(&cx).is_ok(), "unlock");
         driver.set_edition(ReplEdition::Rust2024);
-        assert!(load_snapshot_into_driver(&cx, &root, rel, &mut driver).is_ok(), "reload");
+        assert!(load_snapshot_into_driver(&cx, &root, rel, &mut driver, alloc).is_ok(), "reload");
         assert_eq!(driver.edition(), ReplEdition::Blaze2026_11);
         for bad in [b"{".as_slice(), &[0xff]] {
             assert!(root.publish_unsynced(&cx, &path, bstd::fs::Content::bytes(bad), Unsynced::No).is_ok(),
                 "seed corruption");
-            assert!(load_snapshot_into_driver(&cx, &root, rel, &mut driver).is_err());
+            assert!(load_snapshot_into_driver(&cx, &root, rel, &mut driver, alloc).is_err());
             assert_eq!(driver.edition(), ReplEdition::Blaze2026_11);
             assert!(driver.workspace_catalog().is_some());
         }
@@ -943,7 +957,7 @@ fn send_session_rpc(
     let conn = local
         .connect(&cx.until(clock.after(CONNECT_TIMEOUT)), &sock_path)
         .map_err(|err| SessionRpcError::ConnectFailed(Some(err)))?;
-    let payload = match encode_session_request(req) {
+    let payload = match encode_session_request(req, alloc) {
         Ok(p) => p,
         Err(err) => {
             if let Err(e) = conn.finish(&cx.until(clock.after(CONNECT_TIMEOUT))) {
@@ -979,7 +993,7 @@ fn send_session_rpc(
             what: "REPL session worker closed connection without reply",
         }));
     };
-    match decode_session_reply(bytes.as_slice()) {
+    match decode_session_reply(bytes.as_slice(), alloc) {
         Ok(reply) => Ok(reply),
         Err(err) => {
             let msg = crate::format_usage_text(&err.as_str());
@@ -1072,7 +1086,7 @@ pub fn run(
     };
 
     let resolved_ws_root = { let alloc = raw_alloc;
-        guard(resolve_workspace_root(cx, env)?, raw_alloc)
+        guard(resolve_workspace_root(cx, env, alloc)?, raw_alloc)
     };
 
     // Hidden internal daemon mode: `blaze repl --serve-session <name> --workspace <dir>`.
@@ -1280,9 +1294,10 @@ fn eval_ephemeral_once(
         );
         let resp = repl.eval_formatted(
             cx, code, false, edition, format, fs, env, net, host, clock, rng, phases, heap,
+            alloc,
         );
         let resp = LinearGuard::new(resp, |r| r.drop_with(raw_alloc));
-        emit_eval_output(cx, out, &resp, json_mode)?;
+        emit_eval_output(cx, out, &resp, json_mode, alloc)?;
         Ok::<Status, CliError>(if resp.ok { Status::OK } else { Status::FAILED })
     }
 }
@@ -1317,11 +1332,11 @@ fn eval_in_named_session(
 
     { let alloc = raw_alloc;
         let snap_rel = LinearGuard::new(
-            session_snapshot_rel(ws_hex, session_name).map_err(CliError::Usage)?,
+            session_snapshot_rel(ws_hex, session_name, alloc).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
         let sock_rel = LinearGuard::new(
-            session_socket_rel(ws_hex, session_name).map_err(CliError::Usage)?,
+            session_socket_rel(ws_hex, session_name, alloc).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
 
@@ -1337,8 +1352,8 @@ fn eval_in_named_session(
         );
         let mut connect_error = None;
         if !cx.is_simulated() && socket_fits_home(home_text, sock_rel.as_str()) {
-            match send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT) {
-                Ok(reply) => return finish_session_reply(cx, out, reply, json_mode),
+            match send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc) {
+                Ok(reply) => return finish_session_reply(cx, out, reply, json_mode, alloc),
                 Err(SessionRpcError::Failed(err)) => {
                     // Request may already have been delivered to the live worker — never retry or
                     // unlink a live socket!
@@ -1347,10 +1362,10 @@ fn eval_in_named_session(
                 Err(SessionRpcError::ConnectFailed(cause)) => connect_error = cause,
             }
 
-            if try_spawn_session_worker(cx, host, env, ws_root_name, session_name) {
+            if try_spawn_session_worker(cx, host, env, ws_root_name, session_name, alloc) {
                 for _ in 0..WORKER_START_POLL_STEPS {
-                    match send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT) {
-                        Ok(reply) => return finish_session_reply(cx, out, reply, json_mode),
+                    match send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc) {
+                        Ok(reply) => return finish_session_reply(cx, out, reply, json_mode, alloc),
                         Err(SessionRpcError::Failed(err)) => return Err(err),
                         Err(SessionRpcError::ConnectFailed(cause)) => {
                             connect_error = cause.or(connect_error);
@@ -1379,18 +1394,19 @@ fn eval_in_named_session(
                 r.drop_with(raw_alloc);
             },
         );
-        let catalog = load_workspace_catalog(cx, &fs.root())?;
-        repl.set_workspace_catalog(catalog);
+        let catalog = load_workspace_catalog(cx, &fs.root(), alloc)?;
+        repl.set_workspace_catalog(catalog, alloc);
         if !reset {
-            load_snapshot_into_driver(cx, home_dir, snap_rel.as_str(), &mut repl)?;
+            load_snapshot_into_driver(cx, home_dir, snap_rel.as_str(), &mut repl, alloc)?;
         }
         let resp = repl.eval_formatted(
             cx, code, reset, edition, format, fs, env, net, host, clock, rng, phases, heap,
+            alloc,
         );
-        let save_res = save_snapshot_from_driver(cx, &owner, snap_rel.as_str(), &repl);
+        let save_res = save_snapshot_from_driver(cx, &owner, snap_rel.as_str(), &repl, alloc);
 
         let ok = resp.ok;
-        let write_res = emit_eval_output(cx, out, &resp, json_mode);
+        let write_res = emit_eval_output(cx, out, &resp, json_mode, alloc);
         resp.drop_with(raw_alloc);
         match (save_res, write_res) {
             (Ok(()), Ok(())) => {}
@@ -1416,7 +1432,7 @@ fn finish_session_reply(
     match reply {
         SessionReply::Eval(resp) => {
             let ok = resp.ok;
-            let res = emit_eval_output(cx, out, &resp, json_mode);
+            let res = emit_eval_output(cx, out, &resp, json_mode, alloc);
             resp.drop_with(alloc);
             res?;
             Ok(if ok { Status::OK } else { Status::FAILED })
@@ -1459,11 +1475,11 @@ fn serve_session_worker(
     let ws_hex = workspace_hash_hex(ws_root_name);
     { let alloc = raw_alloc;
         let snap_rel = LinearGuard::new(
-            session_snapshot_rel(&ws_hex, session_name).map_err(CliError::Usage)?,
+            session_snapshot_rel(&ws_hex, session_name, alloc).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
         let sock_rel = LinearGuard::new(
-            session_socket_rel(&ws_hex, session_name).map_err(CliError::Usage)?,
+            session_socket_rel(&ws_hex, session_name, alloc).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
 
@@ -1514,9 +1530,9 @@ fn serve_session_worker(
                 r.drop_with(raw_alloc);
             },
         );
-        let catalog = load_workspace_catalog(cx, &fs.root())?;
-        repl.set_workspace_catalog(catalog);
-        load_snapshot_into_driver(cx, home_dir, snap_rel.as_str(), &mut repl)?;
+        let catalog = load_workspace_catalog(cx, &fs.root(), alloc)?;
+        repl.set_workspace_catalog(catalog, alloc);
+        load_snapshot_into_driver(cx, home_dir, snap_rel.as_str(), &mut repl, alloc)?;
 
         let mut last_activity = clock.now();
         let idle_limit = Duration::from_secs(SESSION_IDLE_TIMEOUT_SECS);
@@ -1546,7 +1562,7 @@ fn serve_session_worker(
                         return Ok(());
                     }
                 };
-                let reply = match decode_session_request(raw_line.as_slice()) {
+                let reply = match decode_session_request(raw_line.as_slice(), alloc) {
                     Ok(req) => {
                         let out_reply = match &req {
                             SessionRequest::Eval { code, reset, edition, format } => {
@@ -1568,9 +1584,11 @@ fn serve_session_worker(
                                     rng,
                                     phases,
                                     heap,
+                                    alloc,
                                 );
                                 if let Err(err) = save_snapshot_from_driver(
                                     cx, &owner, snap_rel.as_str(), &repl,
+                                    alloc,
                                 ) {
                                     shutdown = Some(Status::FAILED);
                                     resp.drop_with(raw_alloc);
@@ -1582,17 +1600,18 @@ fn serve_session_worker(
                                 }
                             }
                             SessionRequest::Reset => {
-                                repl.reset_all(cx, fs);
+                                repl.reset_all(cx, fs, alloc);
                                 repl.set_edition(ReplEdition::Rust2024);
                                 if let Err(err) = save_snapshot_from_driver(
                                     cx, &owner, snap_rel.as_str(), &repl,
+                                    alloc,
                                 ) {
                                     shutdown = Some(Status::FAILED);
                                     let msg = crate::guarded::format_scratch(raw_alloc, format_args!("failed saving reset snapshot: {err}"));
                                     bstd::error::ignored(err, Ignore::SaidInSessionReply);
                                     SessionReply::Error(CompactString::from_str(msg.as_str()))
                                 } else {
-                                    SessionReply::Eval(reset_response())
+                                    SessionReply::Eval(reset_response(alloc))
                                 }
                             }
                             SessionRequest::Ping => {
@@ -1606,7 +1625,7 @@ fn serve_session_worker(
                                 }
                             }
                             SessionRequest::Close => {
-                                match save_snapshot_from_driver(cx, &owner, snap_rel.as_str(), &repl) {
+                                match save_snapshot_from_driver(cx, &owner, snap_rel.as_str(), &repl, alloc) {
                                     Ok(()) => {
                                         shutdown = Some(Status::OK);
                                         SessionReply::Closed
@@ -1625,13 +1644,13 @@ fn serve_session_worker(
                     }
                     Err(msg) => SessionReply::Error(msg),
                 };
-                let encoded = encode_session_reply(&reply);
+                let encoded = encode_session_reply(&reply, alloc);
                 reply.free();
                 let payload = match encoded {
                     Ok(payload) => payload,
                     Err(msg) => {
                         let error = SessionReply::Error(msg);
-                        let result = encode_session_reply(&error);
+                        let result = encode_session_reply(&error, alloc);
                         error.free();
                         result.map_err(|msg| {
                             let err = CliError::UsageText(crate::format_usage_text(&msg.as_str()));
@@ -1754,14 +1773,14 @@ impl<'a> CellBalance<'a> {
 fn cell_balance_ignores_literals_lifetimes_and_nested_comments() {
     { let alloc = blaze_own::testing::heap().alloc();
         let mut cell = CellBalance::new();
-        assert_eq!(cell.needs_more("fn f<'a>() { // }\n"), Ok(true));
-        assert_eq!(cell.needs_more("/* /* */ } */ let c = '}'; let s = r##\"}\n"), Ok(true));
-        assert_eq!(cell.needs_more("\"# }\n"), Ok(true));
-        assert_eq!(cell.needs_more("\"##; }\n"), Ok(false));
-        assert_eq!(cell.needs_more("\"\\\" {\n"), Ok(true));
-        assert_eq!(cell.needs_more("\"\n"), Ok(false));
-        assert_eq!(cell.needs_more("([)\n"), Ok(false));
-        assert_eq!(cell.needs_more("42\n"), Ok(false));
+        assert_eq!(cell.needs_more("fn f<'a>() { // }\n", alloc), Ok(true));
+        assert_eq!(cell.needs_more("/* /* */ } */ let c = '}'; let s = r##\"}\n", alloc), Ok(true));
+        assert_eq!(cell.needs_more("\"# }\n", alloc), Ok(true));
+        assert_eq!(cell.needs_more("\"##; }\n", alloc), Ok(false));
+        assert_eq!(cell.needs_more("\"\\\" {\n", alloc), Ok(true));
+        assert_eq!(cell.needs_more("\"\n", alloc), Ok(false));
+        assert_eq!(cell.needs_more("([)\n", alloc), Ok(false));
+        assert_eq!(cell.needs_more("42\n", alloc), Ok(false));
     }
 }
 
@@ -1772,9 +1791,9 @@ fn cell_balance_bounds_nesting_across_lines() {
         for line in ["(\n", "/*\n"] {
             let mut cell = CellBalance::new();
             for _ in 0..CellBalance::MAX_DEPTH {
-                assert_eq!(cell.needs_more(line), Ok(true));
+                assert_eq!(cell.needs_more(line, alloc), Ok(true));
             }
-            assert!(cell.needs_more(line).is_err());
+            assert!(cell.needs_more(line, alloc).is_err());
         }
     }
 }
@@ -1816,13 +1835,13 @@ fn run_interactive_repl(
 
     { let alloc = raw_alloc;
         let owner = if let (Some(h), Some(name)) = (&home, session_name) {
-            let socket = guard(session_socket_rel(ws_hex, name).map_err(CliError::Usage)?, raw_alloc);
+            let socket = guard(session_socket_rel(ws_hex, name, alloc).map_err(CliError::Usage)?, raw_alloc);
             Some(lock_session(cx, clock, h.dir(), socket.0.as_str(), None)?)
         } else {
             None
         };
         let snap_rel_val = match session_name {
-            Some(n) => Some(session_snapshot_rel(ws_hex, n).map_err(CliError::Usage)?),
+            Some(n) => Some(session_snapshot_rel(ws_hex, n, alloc).map_err(CliError::Usage)?),
             None => None,
         };
         let snap_rel = LinearGuard::new(snap_rel_val, |opt| opt.drop_with(raw_alloc));
@@ -1834,11 +1853,11 @@ fn run_interactive_repl(
                 r.drop_with(raw_alloc);
             },
         );
-        let catalog = load_workspace_catalog(cx, &fs.root())?;
-        repl.set_workspace_catalog(catalog);
+        let catalog = load_workspace_catalog(cx, &fs.root(), alloc)?;
+        repl.set_workspace_catalog(catalog, alloc);
         if !reset {
             if let (Some(h), Some(sr)) = (&home, snap_rel.as_ref()) {
-                load_snapshot_into_driver(cx, h.dir(), sr.as_str(), &mut repl)?;
+                load_snapshot_into_driver(cx, h.dir(), sr.as_str(), &mut repl, alloc)?;
             }
         }
         if let Some(ed) = edition {
@@ -1885,7 +1904,7 @@ fn run_interactive_repl(
                 .map_err(|err| CliError::context("REPL input is not UTF-8", err))?;
             let command = start == 0 && added.trim_start().starts_with(':')
                 && !added.trim_start().starts_with("::");
-            if !command && balance.needs_more(added).map_err(CliError::Usage)? {
+            if !command && balance.needs_more(added, alloc).map_err(CliError::Usage)? {
                 continue;
             }
             let trimmed = core::str::from_utf8(line.as_slice())
@@ -1899,15 +1918,16 @@ fn run_interactive_repl(
             }
             let resp = repl.eval_formatted(
                 cx, trimmed, false, None, format, fs, env, net, host, clock, rng, phases, heap,
+                alloc,
             );
             line.clear();
             failed |= !resp.ok;
             let save_res = if let (Some(lock), Some(sr)) = (&owner, snap_rel.as_ref()) {
-                save_snapshot_from_driver(cx, lock, sr.as_str(), &repl)
+                save_snapshot_from_driver(cx, lock, sr.as_str(), &repl, alloc)
             } else {
                 Ok(())
             };
-            let write_res = emit_eval_output(cx, out, &resp, json_mode);
+            let write_res = emit_eval_output(cx, out, &resp, json_mode, alloc);
             resp.drop_with(raw_alloc);
             match (save_res, write_res) {
                 (Ok(()), Ok(())) => {}
@@ -1984,11 +2004,12 @@ fn list_sessions(
         }
         let mut rows = CompactVec::new();
         for (&name, &has_snap) in names.0.iter() {
-            let ping_res = match session_socket_rel(ws_hex, name) {
+            let ping_res = match session_socket_rel(ws_hex, name, alloc) {
                 Ok(sock_rel) => {
                     let ping = SessionRequest::Ping;
                     let result = send_session_rpc(
                         cx, home_dir, clock, sock_rel.as_str(), &ping, PING_TIMEOUT,
+                        alloc,
                     );
                     ping.free();
                     sock_rel.free();
@@ -2077,11 +2098,11 @@ fn close_session(
     ensure_private_repl_dir(cx, home_dir)?;
     { let alloc = raw_alloc;
         let sock_rel = LinearGuard::new(
-            session_socket_rel(ws_hex, name).map_err(CliError::Usage)?,
+            session_socket_rel(ws_hex, name, alloc).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
         let req = SessionRequest::Close;
-        let close_res = send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT);
+        let close_res = send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc);
         req.free();
         match close_res {
             Ok(reply) => {
@@ -2104,7 +2125,7 @@ fn close_session(
         // Only the worker owns the socket. Removing it here could unlink a new listener.
         if json_mode {
             let reply = SessionReply::Closed;
-            let encoded = encode_session_reply(&reply);
+            let encoded = encode_session_reply(&reply, alloc);
             reply.free();
             let text = guard(encoded.map_err(|msg| {
                 CliError::UsageText(crate::format_usage_text(&guard(msg, raw_alloc).0.as_str()))
@@ -2141,11 +2162,11 @@ fn reset_named_session(
     ensure_private_repl_dir(cx, home_dir)?;
     { let alloc = raw_alloc;
         let sock_rel = LinearGuard::new(
-            session_socket_rel(ws_hex, name).map_err(CliError::Usage)?,
+            session_socket_rel(ws_hex, name, alloc).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
         let req = SessionRequest::Reset;
-        let reset_res = send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT);
+        let reset_res = send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc);
         req.free();
         match reset_res {
             Ok(reply) => {
@@ -2170,7 +2191,7 @@ fn reset_named_session(
             // here can race with the next successful evaluation.
             Err(SessionRpcError::ConnectFailed(connect_error)) => {
                 let snap_rel = LinearGuard::new(
-                    session_snapshot_rel(ws_hex, name).map_err(CliError::Usage)?,
+                    session_snapshot_rel(ws_hex, name, alloc).map_err(CliError::Usage)?,
                     |s| s.drop_with(raw_alloc),
                 );
                 let sp = Path::new(snap_rel.as_str())?;
@@ -2186,8 +2207,8 @@ fn reset_named_session(
             Err(SessionRpcError::Failed(err)) => return Err(err),
         }
         if json_mode {
-            let response = guard(reset_response(), raw_alloc);
-            emit_eval_output(cx, out, &response.0, true)?;
+            let response = guard(reset_response(alloc), raw_alloc);
+            emit_eval_output(cx, out, &response.0, true, alloc)?;
         } else {
             out.line(cx, format_args!("reset session `{name}`"))?;
         }
@@ -2203,7 +2224,7 @@ fn emit_eval_output(
     alloc: Alloc<'_>,
 ) -> Result<(), CliError> {
     if json_mode {
-        let encoded = encode_eval_response_json(resp);
+        let encoded = encode_eval_response_json(resp, alloc);
         let res = out.line(cx, encoded.as_str());
         encoded.free();
         res?;

@@ -150,7 +150,7 @@ pub(super) fn value_has_node(want: Option<&PNode>) -> bool {
 /// list for the call.
 pub(super) fn admits(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<(), NotConstParamTy> {
     {
-        admits_in(tys, t)
+        admits_in(tys, t, alloc)
     }
 }
 

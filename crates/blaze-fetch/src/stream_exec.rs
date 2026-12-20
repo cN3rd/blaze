@@ -335,7 +335,7 @@ impl PgoSpinePlanner {
         let brand = alloc.brand();
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            Self::plan_inner(slots, profiles, brand)
+            Self::plan_inner(slots, profiles, brand, alloc)
         }
     }
 
@@ -498,6 +498,7 @@ impl PgoSpinePlanner {
                     order_mode: SpineOrderMode::PgoCallGraphOrder,
                 },
                 brand,
+                alloc,
             )
         }
     }
@@ -1211,7 +1212,7 @@ pub fn compute_merkle_root(
     chunks: &[ChunkDesc],
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], StreamExecError> {
-    with_merkle_tree(chunks, |tree| tree.root())
+    with_merkle_tree(chunks, |tree| tree.root(), alloc)
 }
 
 /// Verifies a chunk's [`MerkleProof`] against `expected_root` with exact leaf-index & count binding.
@@ -1644,6 +1645,7 @@ pub fn pack_stream_bundle_with_chunk_size<'id, A: Allocator>(
                 order_mode: SpineOrderMode::SharedDepGrouped,
             },
             brand,
+            alloc,
         )
     }
 }
@@ -1941,7 +1943,8 @@ fn pack_stream_bundle_ordered<'id>(
             proofs.try_push(proof).map_err(StreamExecError::push_refused)?;
         }
         tree.root()
-    })?;
+    },
+    alloc)?;
 
     let total_bytes =
         u64::try_from(payload_bytes.len()).map_err(StreamExecError::header_overflow)?;
@@ -1959,6 +1962,7 @@ fn pack_stream_bundle_ordered<'id>(
             chunks: chunks.as_slice(),
             slots: slot_map.as_slice(),
         },
+        alloc,
     )?;
     let header_bytes = LinearGuard::new(header_bytes, |v| v.drop_with(alloc));
     let header_digest = blaze_ids::b3::hash(header_bytes.as_slice());
@@ -2109,7 +2113,7 @@ impl<'id> MonorepoIndex<'id> {
         let brand = alloc.brand();
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.plan_fetch_inner(package, bin, target, StreamExecPlant::None, brand)
+            self.plan_fetch_inner(package, bin, target, StreamExecPlant::None, brand, alloc)
         }
     }
 
@@ -2125,7 +2129,7 @@ impl<'id> MonorepoIndex<'id> {
         let brand = alloc.brand();
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.plan_fetch_inner(package, bin, target, plant, brand)
+            self.plan_fetch_inner(package, bin, target, plant, brand, alloc)
         }
     }
 
@@ -2367,7 +2371,7 @@ pub fn verify_stream_header<'id, A: Allocator>(
     let brand = alloc.brand();
     let erased = Erased::new(alloc.alloc());
     { let alloc = erased.handle();
-        verify_stream_header_inner(header_bytes, expected_attestation_ok, StreamExecPlant::None, brand)
+        verify_stream_header_inner(header_bytes, expected_attestation_ok, StreamExecPlant::None, brand, alloc)
     }
 }
 
@@ -2381,7 +2385,7 @@ pub(crate) fn verify_stream_header_planted<'id, A: Allocator>(
     let brand = alloc.brand();
     let erased = Erased::new(alloc.alloc());
     { let alloc = erased.handle();
-        verify_stream_header_inner(header_bytes, expected_attestation_ok, plant, brand)
+        verify_stream_header_inner(header_bytes, expected_attestation_ok, plant, brand, alloc)
     }
 }
 
@@ -2572,7 +2576,7 @@ fn verify_stream_header_inner<'id>(
         move |v: CapVec<SlotChunkMap>| v.drop_with(alloc),
     );
     let mut per_chunk_counts = LinearGuard::new(
-        CapVec::try_from_elem(0u32, chunk_count_usize)
+        CapVec::try_from_elem(0u32, chunk_count_usize, alloc)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<u32>| v.drop_with(alloc),
     );
@@ -2639,7 +2643,7 @@ fn verify_stream_header_inner<'id>(
         move |v: CapVec<u32>| v.drop_with(alloc),
     );
     let mut chunk_slots = LinearGuard::new(
-        CapVec::try_from_elem(0u32, slot_count_usize)
+        CapVec::try_from_elem(0u32, slot_count_usize, alloc)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<u32>| v.drop_with(alloc),
     );
@@ -2804,7 +2808,7 @@ impl<'id> StreamExecMachine<'id> {
         let chunk_count = header_guard.chunks().len();
         let erased = Erased::new(alloc.alloc());
         let mut chunk_states = LinearGuard::new(
-            { let alloc = erased.handle(); CapVec::try_from_elem(ChunkState::Missing, chunk_count) }
+            { let alloc = erased.handle(); CapVec::try_from_elem(ChunkState::Missing, chunk_count, alloc) }
                 .map_err(StreamExecError::allocation)?,
             |v| v.drop_with(erased.handle()),
         );
@@ -3074,7 +3078,7 @@ impl<'id> StreamExecMachine<'id> {
             ChunkState::RangeInFlight => {
                 let erased = Erased::new(alloc.alloc());
                 { let alloc = erased.handle();
-                    self.park_slot_unique(idx, slot_id)?;
+                    self.park_slot_unique(idx, slot_id, alloc)?;
                 }
                 Ok(FaultResolution::ParkedWaitingInFlight { chunk_id })
             }
@@ -3084,7 +3088,7 @@ impl<'id> StreamExecMachine<'id> {
                 };
                 let erased = Erased::new(alloc.alloc());
                 { let alloc = erased.handle();
-                    self.park_slot_unique(idx, slot_id)?;
+                    self.park_slot_unique(idx, slot_id, alloc)?;
                 }
                 *self.chunk_states.as_mut_slice().get_mut(idx).ok_or(StreamExecError::InvalidHeader)? =
                     ChunkState::RangeInFlight;
@@ -3342,7 +3346,7 @@ pub fn encode_boot_stream(
             u32::try_from(payload.len()).map_err(StreamExecError::header_overflow)?;
 
         proof_scratch.clear();
-        let proof_len = encode_merkle_proof(proof, &mut proof_scratch)?;
+        let proof_len = encode_merkle_proof(proof, &mut proof_scratch, alloc)?;
 
         push_bytes(&mut out, &desc.chunk_id.to_le_bytes())?;
         push_bytes(&mut out, &proof_len.to_le_bytes())?;
@@ -3814,7 +3818,8 @@ mod tests {
                         }
                         assert!(tree.hashes == 2 * n - 1);
                         Ok(())
-                    }),
+                    },
+                    alloc),
                     "build shared Merkle tree",
                 );
             }
@@ -4654,11 +4659,11 @@ mod tests {
         BrandedAlloc::scope(&counting, |alloc| {
             let erased = Erased::new(&counting);
             let mut big_a = LinearGuard::new(
-                must_ok({ let alloc = erased.handle(); CapVec::try_from_elem(0xABu8, 64 * 1024) }, "big_a"),
+                must_ok({ let alloc = erased.handle(); CapVec::try_from_elem(0xABu8, 64 * 1024, alloc) }, "big_a"),
                 |v| v.drop_with(erased.handle()),
             );
             let big_b = LinearGuard::new(
-                must_ok({ let alloc = erased.handle(); CapVec::try_from_elem(0xCDu8, 32 * 1024) }, "big_b"),
+                must_ok({ let alloc = erased.handle(); CapVec::try_from_elem(0xCDu8, 32 * 1024, alloc) }, "big_b"),
                 |v| v.drop_with(erased.handle()),
             );
             big_a.as_mut_slice()[0] = 0x42;
@@ -4887,7 +4892,7 @@ mod tests {
             // 0 = cold, 1 = shared deps pre-cached (monorepo 2nd binary), 2 = random subset, 3 = 100% cached (DirectMmap).
             let cache_mode = tape.below(4, "local_cache_mode");
             let mut pre_cached = LinearGuard::new(
-                { let alloc = erased.handle(); CapVec::try_from_elem(false, chunk_count) }
+                { let alloc = erased.handle(); CapVec::try_from_elem(false, chunk_count, alloc) }
                     .map_err(|cause| Broke::Oracle(format!("alloc pre_cached because {}", cause)))?,
                 |v: CapVec<bool>| v.drop_with(erased.handle()),
             );
@@ -4917,7 +4922,7 @@ mod tests {
                 |v: CapVec<bool>| v.drop_with(erased.handle()),
             );
             let mut oracle_mapped = LinearGuard::new(
-                { let alloc = erased.handle(); CapVec::try_from_elem(false, chunk_count) }
+                { let alloc = erased.handle(); CapVec::try_from_elem(false, chunk_count, alloc) }
                     .map_err(|cause| Broke::Oracle(format!("alloc oracle_mapped because {}", cause)))?,
                 |v: CapVec<bool>| v.drop_with(erased.handle()),
             );
@@ -5322,7 +5327,7 @@ mod tests {
             );
             let att_json = br#"{"predicateType":"https://slsa.dev/provenance/v1"}"#;
             let wire = LinearGuard::new(
-                must_ok({ let alloc = erased.handle(); encode_boot_stream(&bundle, att_json) }, "encode bzbt01"),
+                must_ok({ let alloc = erased.handle(); encode_boot_stream(&bundle, att_json, alloc) }, "encode bzbt01"),
                 |v| v.drop_with(erased.handle()),
             );
             assert!(wire.as_slice().starts_with(&BOOT_STREAM_MAGIC));

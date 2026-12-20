@@ -83,6 +83,7 @@ fn base(change: Option<usize>) -> SpawnRequest {
             list([Input::File { path: s("/r/a"), digest: id(if c(10) { 2 } else { 1 }) }]),
             list([s(if c(11) { "/out" } else { "/w" })]),
             list([(s("/w/a"), id(if c(12) { 4 } else { 3 }))]),
+            alloc,
         )
     })
     .expect("blaze-spawn tests: the base request is well formed")
@@ -108,6 +109,7 @@ fn request_with(
             list([]),
             writes,
             list([]),
+            alloc,
         )
     }
 }
@@ -170,6 +172,7 @@ fn draw_request(tape: &Tape) -> SpawnRequest {
             reads,
             writes,
             present,
+            alloc,
         )
     })
     .expect("blaze-spawn tests: a drawn request is well formed")
@@ -405,7 +408,7 @@ fn an_answer_round_trips_and_its_digest_ignores_order() {
 
         let mut written_shuffled = list(written.iter().map(|file| Written {
             path: s(&file.path),
-            bytes: file.bytes.as_ref().map(|bytes| { let alloc = g(); bytes.clone_in() }),
+            bytes: file.bytes.as_ref().map(|bytes| { let alloc = g(); bytes.clone_in(alloc) }),
         }));
         tape.shuffle(&mut written_shuffled, "written order");
         let mut seen_shuffled = list(seen.iter().map(|row| { let alloc = g(); row.with_path(String::from_str(row.path())) }));
@@ -606,7 +609,7 @@ fn elf_loader_checks_entry_extent_and_load_alignment() {
     elf[104..112].copy_from_slice(&124u64.to_le_bytes());
     elf[112..120].copy_from_slice(&LINUX_PAGE_SIZE.to_le_bytes());
     elf[120..124].copy_from_slice(&0xd503201fu32.to_le_bytes());
-    let image = { let alloc = g(); load_elf64(&elf, 0, LINUX_PAGE_SIZE) }.expect("minimal ELF");
+    let image = { let alloc = g(); load_elf64(&elf, 0, LINUX_PAGE_SIZE, alloc) }.expect("minimal ELF");
     assert_eq!(image.phdr_va, base + 64);
     assert_eq!(image.entry_va, base + 120);
 
@@ -617,7 +620,7 @@ fn elf_loader_checks_entry_extent_and_load_alignment() {
     ] {
         let mut invalid = elf;
         invalid[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
-        let result = { let alloc = g(); load_elf64(&invalid, 0, LINUX_PAGE_SIZE) };
+        let result = { let alloc = g(); load_elf64(&invalid, 0, LINUX_PAGE_SIZE, alloc) };
         assert_eq!(result.expect_err("invalid ELF"), error);
     }
 }
@@ -643,7 +646,7 @@ fn initial_stack_refuses_embedded_nuls_and_underflow() {
         argv: &["tool", "arg"],
         envp: &["LANG=C"],
     };
-    let (sp, bytes) = { let alloc = g(); build_initial_stack(&params) }.expect("valid stack");
+    let (sp, bytes) = { let alloc = g(); build_initial_stack(&params, alloc) }.expect("valid stack");
     let bytes = bytes.as_slice();
     assert_eq!(sp & 15, 0);
     assert_eq!(params.stack_top - sp, u64::try_from(bytes.len()).expect("stack length fits"));
@@ -652,15 +655,15 @@ fn initial_stack_refuses_embedded_nuls_and_underflow() {
     assert_eq!(&bytes[40..48], &[0u8; 8]);
 
     params.argv = &["tool", "arg\0extra"];
-    let embedded_nul = { let alloc = g(); build_initial_stack(&params) };
+    let embedded_nul = { let alloc = g(); build_initial_stack(&params, alloc) };
     assert!(embedded_nul.is_err());
     let arg = core::str::from_utf8(&[b'x'; 512]).expect("ASCII argument");
     let oversized = [arg; 512];
     params.argv = &oversized;
-    let too_large = { let alloc = g(); build_initial_stack(&params) };
+    let too_large = { let alloc = g(); build_initial_stack(&params, alloc) };
     assert!(too_large.is_err());
     params.argv = &["tool", "arg"];
     params.stack_top = 16;
-    let underflow = { let alloc = g(); build_initial_stack(&params) };
+    let underflow = { let alloc = g(); build_initial_stack(&params, alloc) };
     assert!(underflow.is_err());
 }

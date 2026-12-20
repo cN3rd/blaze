@@ -161,7 +161,7 @@ impl GitFiles for Served<'_> {
             return true;
         }
         if let Some(node) = self.nodes.iter().find(|node| is_loose_of(rel, node.blob)) {
-            put_loose(node.blob, into);
+            put_loose(node.blob, into, alloc);
             return true;
         }
         let Some(node) = self.nodes.iter().find(|node| node.path == rel) else { return false };
@@ -191,7 +191,7 @@ impl GitFiles for Served<'_> {
 
 fn porcelain(nodes: [Node; 3], alloc: Alloc<'_>) -> Result<std::string::String, Refused> {
     let mut served = { Served::new(nodes) };
-    let text = { status(".git", ".git", "", false, false, TREE, &mut served) }?;
+    let text = { status(".git", ".git", "", false, false, TREE, &mut served, alloc) }?;
     Ok(text.0.as_str().to_owned())
 }
 
@@ -202,10 +202,10 @@ fn untracked_and_deleted_attributes_change_the_status_inputs() {
     nodes[2].path = "sub/header.png";
     let mut served = { Served::new(nodes) };
     served.nodes[2] = Node { path: "sub/.gitattributes", work: b"* -text\n", blob: PNG };
-    let nested = { status(".git", ".git", "", false, false, TREE, &mut served) };
+    let nested = { status(".git", ".git", "", false, false, TREE, &mut served, alloc) };
     assert_eq!(nested.err(), Some(Refused::AttributeNotBuilt(Attribute::Text)));
     served.nodes[0].path = "removed";
-    let missing = { status(".git", ".git", "", false, false, TREE, &mut served) };
+    let missing = { status(".git", ".git", "", false, false, TREE, &mut served, alloc) };
     assert_eq!(missing.err(), Some(Refused::AttributeNotBuilt(Attribute::IndexFallback)));
 }
 

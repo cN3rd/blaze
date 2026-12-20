@@ -599,7 +599,7 @@ pub(crate) fn render_snapshot_json<'f>(
 ) -> Result<Guarded<'f, String>, CliError> {
     let value = build_snapshot_value(snap, sort, alloc);
     let text = {
-        bstd::json::to_string_planted(&value, bstd::json::WriteOptions::COMPACT, blaze_own::planted::NoPlant)
+        bstd::json::to_string_planted(&value, bstd::json::WriteOptions::COMPACT, blaze_own::planted::NoPlant, alloc)
             .map_err(|err| CliError::context("blaze top: failed to encode JSON snapshot", err))?
     };
     Ok(guard(text, alloc))

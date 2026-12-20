@@ -221,7 +221,7 @@ fn native<'a>(object: &'a [u8], file: &'a str, wanted: Wanted<'a>) -> Image<'a> 
 fn export_and_run(program: &RecordsProgramIn<'_>, dir: &Path) -> TestResult<ExitStatus> {
     let a = alloc();
     let mut file = guard_bytes(cap::Vec::new());
-    ({ let alloc = a; export_records(program, Platform::MacosArm64, &mut file) })?;
+    ({ let alloc = a; export_records(program, Platform::MacosArm64, &mut file, alloc) })?;
     let path = dir.join(program.name);
     std::fs::write(&path, &file[..]).map_err(|error| format!("{}: {error}", path.display()))?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;

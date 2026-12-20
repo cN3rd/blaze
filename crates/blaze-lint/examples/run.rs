@@ -103,7 +103,7 @@ fn plan(cx: &Cx, parts: Vec<String>, text: String, alloc: Alloc<'_>) -> Result<F
     let parts = LinearGuard::new(parts, move |parts| parts.drop_with_alloc_elems(alloc));
     let text = LinearGuard::new(text, move |text| text.drop_with(alloc));
     let path = LinearGuard::new(joined(&parts), move |path| path.drop_with(alloc));
-    let zir = lower_file(text.as_bytes(), Edition::Edition2024, detect_blaze_extensions(&text))
+    let zir = lower_file(text.as_bytes(), Edition::Edition2024, detect_blaze_extensions(&text), alloc)
         .map_err(|error| Error::new(format_in!(cx.frame(), "{}: {error:?}", path.as_str()).as_str()))?;
     let zir = LinearGuard::new(zir, move |zir| zir.drop_with(alloc));
     let view = zir.view();
@@ -204,7 +204,7 @@ impl File {
         mut each: impl FnMut(Option<usize>, &Unit<'_>, &Findings<'a>, Run, TestBits) -> Result<(), Error>,
         alloc: Alloc<'a>,
     ) -> Result<Vec<Scope>, Error> {
-        let mut scopes = LinearGuard::new(Vec::try_from_elem(self.scope(), self.units.len())?, move |v| v.drop_with(alloc));
+        let mut scopes = LinearGuard::new(Vec::try_from_elem(self.scope(), self.units.len(), alloc)?, move |v| v.drop_with(alloc));
         // `variant-count`'s fact of the file, gathered once (one lex where the file has `enum`).
         let variants = match rules.runs(Rule::VariantCount) {
             true => Variants::gather(&self.text, alloc)
@@ -453,7 +453,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     // Which files are test code: a test path, or a module declared in test code (to a fixed
     // point, as the scripts' worklist does). No rule runs: only the test regions are read.
     let none = RuleSet::only(&[]);
-    mark_test_modules(&mut files, &none)?;
+    mark_test_modules(&mut files, &none, alloc)?;
 
     // The findings, counted per rule and kind; the per-line counts are what the scripts count.
     // With a second argument, every finding is also written there as `rule kind file line` (the

@@ -693,7 +693,7 @@ pub fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFa
                 h.u32(cv.nth);
                 h.u32(cv.binders);
                 {
-                    hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack.0, &mut seen.0);
+                    hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack.0, &mut seen.0, alloc);
                 }
                 h.u32(u32::try_from(cv.col.as_slice().len()).unwrap_or(u32::MAX));
                 for &r in cv.col.as_slice() {

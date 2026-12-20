@@ -349,7 +349,7 @@ fn link_line<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Result<Link
                 return Err(NativeError::DeferredC { package, requests: outputs.c_requests().count(), first });
             }
             {
-                search_dirs(package, outputs, &mut dirs.0)?;
+                search_dirs(package, outputs, &mut dirs.0, alloc)?;
             }
             if at == 0 {
                 link_args(package, outputs)?;

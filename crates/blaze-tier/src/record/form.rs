@@ -455,13 +455,13 @@ impl<'a> Sealed<'a> {
 /// rows, and traps; ARM64 records keep strict 4-byte alignment verification.
 pub fn seal<'a>(e: Emitted<'a>) -> Result<Sealed<'a>, FormError> {
     let is_x64 = e.is_x86_64 || e.relocs.iter().any(|r| matches!(r.kind, RelocKind::Pc32 | RelocKind::GotPc32));
-    { let alloc = e.alloc; seal_for_arch(e, is_x64) }
+    { let alloc = e.alloc; seal_for_arch(e, is_x64, alloc) }
 }
 
 /// Like [`seal`], explicitly marking a record as variable-length x86-64 ([`FLAG_X86_64`]) even
 /// when it contains zero relocations (e.g. a leaf function with `ud2` traps or loop headers).
 pub fn seal_x86_64<'a>(e: Emitted<'a>) -> Result<Sealed<'a>, FormError> {
-    { let alloc = e.alloc; seal_for_arch(e, true) }
+    { let alloc = e.alloc; seal_for_arch(e, true, alloc) }
 }
 
 fn section_name(section: usize) -> &'static str {
@@ -592,7 +592,7 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
     }
     drop(names);
     // The declared rows by symbol, equal rows merged, their names after the C names.
-    declared::seal_rows(&mut e, &text)?;
+    declared::seal_rows(&mut e, &text, alloc)?;
     drop(text);
     let unwind_word = match e.unwind_frame {
         Some(frame) => frame.word().map_err(FormError::Unwind)?,

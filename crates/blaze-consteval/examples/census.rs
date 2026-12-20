@@ -265,7 +265,7 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
             };
             expand.begin_body();
             let mut out = BodyOut::new_in(alloc);
-            match expand.expand_body(call, &mut Host, &mut out) {
+            match expand.expand_body(call, &mut Host, &mut out, alloc) {
                 Expansion::Expanded => {
                     let mut rendered = guarded(String::new());
                     for word in &out.words.words {
@@ -355,7 +355,7 @@ impl<'z> Keep<'z> {
                 v.drop_with_fn(alloc, |(_, text)| text.drop_with(alloc));
             });
             if let Some(sig) = &sig {
-                queue_consts(&sig.view(), &mut consts);
+                queue_consts(&sig.view(), &mut consts, alloc);
             }
             self.recs[at].lowered = sig;
             if !live {
@@ -366,7 +366,7 @@ impl<'z> Keep<'z> {
                 let body = zir.lower_item_body_expanding(index, &mut Host, &mut NoModule, expand, alloc).ok();
                 let at = self.record(source, from_file, surface_index, item, What::Body, text, body.as_ref().map(ZirBody::view).as_ref());
                 if let Some(body) = &body {
-                    queue_consts(&body.view(), &mut consts);
+                    queue_consts(&body.view(), &mut consts, alloc);
                 }
                 self.recs[at].lowered = body;
             }
@@ -375,7 +375,7 @@ impl<'z> Keep<'z> {
                 let body = lower_anon_const_expanding(&text, range, Edition::E2024, &mut Host, &mut NoModule, expand, alloc).ok();
                 self.record(source, from_file, surface_index, item, What::AnonConst(range), &text, body.as_ref().map(ZirBody::view).as_ref());
                 if let Some(body) = body {
-                    queue_consts(&body.view(), &mut consts);
+                    queue_consts(&body.view(), &mut consts, alloc);
                 }
             }
         }
@@ -496,7 +496,7 @@ fn since(clock: &Clock, from: Instant) -> Duration {
 
 #[bstd::main(src = dir("."), env(CENSUS_SHOW))]
 fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, src: Dir<ReadOnly>, env: Env) -> Result<(), Error> {
-    { let alloc = heap.alloc(); census(cx, out, args, clock, src, env) }
+    { let alloc = heap.alloc(); census(cx, out, args, clock, src, env, alloc) }
 }
 
 fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: Env, alloc: Alloc<'static>)
@@ -525,7 +525,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
     let show = env.get(&VarName::new("CENSUS_SHOW")?)?;
     let started = clock.now();
     let streams = guarded(streams(&texts));
-    let defs = guarded(definitions(&streams));
+    let defs = guarded(definitions(&streams, alloc));
     let rules = guarded(prepared(&defs));
     let mut sites: BTreeMap<&'static str, (u64, u64), Alloc<'static>> = BTreeMap::new_in(alloc);
     type Causes = BTreeMap<(&'static str, String), Row, Alloc<'static>>;
@@ -563,7 +563,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
         }
         let recs = keep.recs.as_slice();
         let (tree_at, file) = &files[fi];
-        let shown = guarded(shown_path(trees[*tree_at], file));
+        let shown = guarded(shown_path(trees[*tree_at], file, alloc));
         let shown = shown.as_str();
         let place = |r: &Rec, snippet: &str| {
             if r.from_file {
@@ -702,7 +702,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                     Some(&k) => k,
                     None if r.detail == ItemDetail::Enum => {
                         let why = match declared.get(&r.id) {
-                            Some(Err(s)) => skip(s),
+                            Some(Err(s)) => skip(s, alloc),
                             Some(Ok(_)) | None => ("world", said("an associated item's enum"), "census world"),
                         };
                         verdict(kind, Err(why), at.as_str(), &mut sites)?;
@@ -717,7 +717,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                 What::Body | What::Signature => match declared.get(&r.id) {
                     Some(Ok(k)) => *k,
                     Some(Err(s)) => {
-                        verdict(kind, Err(skip(s)), at.as_str(), &mut sites)?;
+                        verdict(kind, Err(skip(s, alloc)), at.as_str(), &mut sites)?;
                         continue;
                     }
                     None => {
@@ -747,7 +747,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
         while let Some((kind, key, at)) = todo.pop() {
             let at = guarded(at);
             if let Some(s) = failed.get(&key) {
-                verdict(kind, Err(skip(s)), at.as_str(), &mut sites)?;
+                verdict(kind, Err(skip(s, alloc)), at.as_str(), &mut sites)?;
                 continue;
             }
             let t = clock.now();
@@ -757,7 +757,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                 blaze_consteval::Refusal::Missing { what: "body", item } if !attached.contains(&item) || failed.contains_key(&item) => {
                     ("eval", said("reads a constant refused before evaluation"), "its dependency's cause")
                 }
-                ref r => ("eval", refusal_name(r), "consteval"),
+                ref r => ("eval", refusal_name(r, alloc), "consteval"),
             });
             let got = LinearGuard::new(got, move |result: Verdict| {
                 if let Err((_, cause, _)) = result {

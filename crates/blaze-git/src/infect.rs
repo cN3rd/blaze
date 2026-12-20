@@ -179,7 +179,7 @@ pub fn build_bgit_image_from_store<'a, S: RepoStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<InfectedImage<'a>, GitError> {
     {
-        build_bgit_image(store, compression)
+        build_bgit_image(store, compression, alloc)
     }
 }
 
@@ -189,13 +189,13 @@ fn build_bgit_image<'a, S: RepoStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<InfectedImage<'a>, GitError> {
     let mut oids = Scratch::new();
-    store.list_oids_into(&mut oids)?;
+    store.list_oids_into(&mut oids, alloc)?;
     oids.sort_unstable();
 
     let mut slab = SlabWriter::new(0, compression, alloc)?;
     let mut obj_buf = Scratch::new();
     for oid in oids.iter() {
-        let kind = store.read_object_into(oid, &mut obj_buf)?.ok_or(GitError {
+        let kind = store.read_object_into(oid, &mut obj_buf, alloc)?.ok_or(GitError {
             file: GitFile::Infect,
             at: 0,
             kind: ErrorKind::ObjectMissing(*oid),
@@ -212,7 +212,7 @@ fn build_bgit_image<'a, S: RepoStore<'a> + ?Sized>(
 
     let head = store.read_head(alloc)?;
     let mut refs = Scratch::new();
-    store.list_refs_into("", &mut refs)?;
+    store.list_refs_into("", &mut refs, alloc)?;
     let refs_out = crate::narrow(refs.len(), GitError {
         file: GitFile::RefTable, at: 0, kind: ErrorKind::BudgetExceeded,
     })?;
@@ -257,7 +257,7 @@ pub fn disinfect_from_store<'a, S: RepoStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<DisinfectedGit<'a>, GitError> {
     {
-        export_git_files(store, pack_opts)
+        export_git_files(store, pack_opts, alloc)
     }
 }
 
@@ -267,7 +267,7 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<DisinfectedGit<'a>, GitError> {
     let mut oids = Scratch::new();
-    store.list_oids_into(&mut oids)?;
+    store.list_oids_into(&mut oids, alloc)?;
     oids.sort_unstable();
 
     let mut pack_bytes = Scratch::new();
@@ -297,7 +297,7 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
     }
 
     let mut refs = Scratch::new();
-    store.list_refs_into("", &mut refs)?;
+    store.list_refs_into("", &mut refs, alloc)?;
     let mut packed = guard(String::new(), alloc);
     packed.0.push_str("# pack-refs with: peeled fully-peeled sorted \n");
     for r in refs.iter() {

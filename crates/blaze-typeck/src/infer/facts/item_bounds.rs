@@ -327,7 +327,7 @@ impl<'a> FactCache<'a> {
             if !expanded {
                 { let alloc = self.alloc; self.work.value_mut().try_push((n, true)).map_err(|r| crate::error::table_alloc(r.why))?; }
                 self.kids.value_mut().clear();
-                { let alloc = self.alloc; crate::portable::node_children(c.t, node, self.kids.value_mut())?; }
+                { let alloc = self.alloc; crate::portable::node_children(c.t, node, self.kids.value_mut(), alloc)?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());

@@ -61,14 +61,14 @@ impl crate::PortableTys<'_> {
             let literal = literal?;
             while position < literal.position {
                 let id = types.next().ok_or(BadRow { column: "union members", tag: u16::MAX })?;
-                push(lower_type(self, id)?)?;
+                push(lower_type(self, id, alloc)?)?;
                 position += 1;
             }
             push(lower_literal(self, literal)?)?;
             position = literal.position.checked_add(1).ok_or(crate::CheckError::Limit(crate::Limit::Table))?;
         }
         for id in types {
-            push(lower_type(self, id)?)?;
+            push(lower_type(self, id, alloc)?)?;
         }
         let members = self.intern_list(&members)?;
         Ok(self.intern(crate::PNode::Union(members))?)
@@ -589,7 +589,7 @@ mod tests {
             UnionMatchArmInput { pat: PatId(1), arm: MatchArm::member(parse_err) },
             UnionMatchArmInput { pat: PatId(2), arm: MatchArm::catch_all() },
         ];
-        let result = { check_union_match_arms(&mut cx, &u3, &arms) };
+        let result = { check_union_match_arms(&mut cx, &u3, &arms, alloc) };
         let Ok(dec) = result else {
             panic!("expected exhaustive narrowing to succeed");
         };
@@ -621,7 +621,7 @@ mod tests {
             UnionMatchArmInput { pat: PatId(10), arm: MatchArm::member(io_err) },
             UnionMatchArmInput { pat: PatId(11), arm: MatchArm::catch_all() },
         ];
-        let result = { check_union_match_arms(&mut cx, &u3, &arms_forward) };
+        let result = { check_union_match_arms(&mut cx, &u3, &arms_forward, alloc) };
         let Ok(fwd_dec) = result else {
             panic!("expected residual narrowing to succeed");
         };
@@ -653,7 +653,7 @@ mod tests {
             UnionMatchArmInput { pat: PatId(20), arm: MatchArm::guarded_member(io_err) },
             UnionMatchArmInput { pat: PatId(21), arm: MatchArm::member(parse_err) },
         ];
-        let result = { check_union_match_arms(&mut cx, &u3, &arms_incomplete) };
+        let result = { check_union_match_arms(&mut cx, &u3, &arms_incomplete, alloc) };
         let Ok(inc_dec) = result else {
             panic!("expected non-exhaustive analysis result");
         };

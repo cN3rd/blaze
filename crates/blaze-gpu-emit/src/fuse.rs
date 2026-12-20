@@ -620,7 +620,7 @@ pub fn fuse_module(
     verified: &VerifiedGpuAir,
     alloc: Alloc<'_>,
 ) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), FuseError> {
-    fuse_module_for_target(module, verified, &TargetMemHierarchy::apple_m4())
+    fuse_module_for_target(module, verified, &TargetMemHierarchy::apple_m4(), alloc)
 }
 
 /// Performs Welder traffic-guided tree-level combinator fusion across every region of `module`
@@ -638,7 +638,7 @@ pub fn fuse_module_for_target(
         return Err(FuseError::Verify(GpuAirVerifyError::ProofMismatch));
     }
     // Clone the existing module tables into a fresh mutable module (zero stored allocators).
-    let mut out = LinearGuard::new(clone_module(module), |m| m.drop_with(alloc));
+    let mut out = LinearGuard::new(clone_module(module, alloc), |m| m.drop_with(alloc));
     let mut stats = FusionStats::default();
 
     let n_count = out.node_count();
@@ -745,7 +745,7 @@ pub fn fuse_module_for_target(
                 out.nodes.try_reserve(1).map_err(capacity)?;
                 out.vals.try_reserve(2).map_err(capacity)?;
                 out.val_pool.try_reserve(2).map_err(capacity)?;
-                let stage_range = out.push_fused_stages(stage_slice);
+                let stage_range = out.push_fused_stages(stage_slice, alloc);
                 let effects = match chain.sink {
                     FusedSink::Reduce { .. } => EffectMask::READ_MEM,
                     FusedSink::Scan { .. } | FusedSink::Store { .. } => {
@@ -769,6 +769,7 @@ pub fn fuse_module_for_target(
                         (out_ty, out_unif, EffectMask::PURE),
                         (AirGpuTy::State, Uniformity::Uniform, effects),
                     ],
+                    alloc,
                 );
                 let &[new_val, new_state] = out.node_outputs(fused_nid) else {
                     return Err(FuseError::Verify(GpuAirVerifyError::ArityMismatch {
@@ -820,7 +821,7 @@ pub fn fuse_module_for_target(
         out.node_pool.try_reserve(new_nodes.len()).map_err(|err| {
             FuseError::table_allocation(err, "fused region exceeds AIR node pool capacity")
         })?;
-        let new_range = out.push_node_list(new_nodes.as_slice());
+        let new_range = out.push_node_list(new_nodes.as_slice(), alloc);
         if let Some(slot) = out.regions.column_mut::<2>().get_mut(r_idx) {
             *slot = new_range;
         }
@@ -832,7 +833,7 @@ pub fn fuse_module_for_target(
         apply_event_node_remaps(&mut out, node_remap.as_slice());
     }
 
-    let verified = verify_module(&out).map_err(FuseError::Verify)?;
+    let verified = verify_module(&out, alloc).map_err(FuseError::Verify)?;
     Ok((LinearGuard::dismiss(out), verified, stats))
 }
 

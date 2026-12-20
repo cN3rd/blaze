@@ -431,9 +431,9 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             let mod_count = self.modules.len();
             let item_count = self.items.len();
 
-            let mut pulled_modules = guarded(cap::Vec::try_from_elem(false, mod_count)?, storage);
-            let mut pulled_items = guarded(cap::Vec::try_from_elem(false, item_count)?, storage);
-            let mut glob_expanded = guarded(cap::Vec::try_from_elem(false, mod_count)?, storage);
+            let mut pulled_modules = guarded(cap::Vec::try_from_elem(false, mod_count, alloc)?, storage);
+            let mut pulled_items = guarded(cap::Vec::try_from_elem(false, item_count, alloc)?, storage);
+            let mut glob_expanded = guarded(cap::Vec::try_from_elem(false, mod_count, alloc)?, storage);
             // A sparse frontier only needs space for slots it actually visits.
             let mut mod_queue = guarded(cap::Vec::new(), storage);
             let mut glob_queue = guarded(cap::Vec::new(), storage);
@@ -442,17 +442,17 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             let mut fail_closed_macros = 0u32;
 
             // Each queue admits a slot only on its first visit, even in cyclic graphs.
-            let mut crate_expanded = guarded(cap::Vec::try_from_elem(false, mod_count)?, storage);
+            let mut crate_expanded = guarded(cap::Vec::try_from_elem(false, mod_count, alloc)?, storage);
             for (idx, m) in self.modules.iter().enumerate() {
                 if m.is_entry_file || m.has_soundness_root || m.has_foreign_implicit_impl {
-                    enqueue_once(idx, &mut pulled_modules, &mut mod_queue)?;
+                    enqueue_once(idx, &mut pulled_modules, &mut mod_queue, alloc)?;
                 }
             }
             for (idx, item) in self.items.iter().enumerate() {
                 if item.is_entry_root || item.is_soundness_root {
-                    enqueue_once(idx, &mut pulled_items, &mut item_queue)?;
+                    enqueue_once(idx, &mut pulled_items, &mut item_queue, alloc)?;
                     let Ok(m) = usize::try_from(item.module_id.0) else { return Err(ReachabilityError::Incomplete) };
-                    enqueue_once(m, &mut pulled_modules, &mut mod_queue)?;
+                    enqueue_once(m, &mut pulled_modules, &mut mod_queue, alloc)?;
                 }
             }
 
@@ -469,12 +469,12 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                     item_head = item_head.saturating_add(1);
                     let item = self.items.get(u).ok_or(ReachabilityError::Incomplete)?;
                     let Ok(m) = usize::try_from(item.module_id.0) else { return Err(ReachabilityError::Incomplete) };
-                    enqueue_once(m, &mut pulled_modules, &mut mod_queue)?;
-                    if item.fail_closed_mod && enqueue_once(m, &mut glob_expanded, &mut glob_queue)? {
+                    enqueue_once(m, &mut pulled_modules, &mut mod_queue, alloc)?;
+                    if item.fail_closed_mod && enqueue_once(m, &mut glob_expanded, &mut glob_queue, alloc)? {
                         fail_closed_macros = fail_closed_macros.saturating_add(1);
                     }
                     for &v in self.item_fwd.row(u) {
-                        enqueue_once(v, &mut pulled_items, &mut item_queue)?;
+                        enqueue_once(v, &mut pulled_items, &mut item_queue, alloc)?;
                     }
                 }
 
@@ -484,7 +484,7 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                     match spec.fail_closed {
                         FailClosedScope::None => {}
                         FailClosedScope::Module => {
-                            if enqueue_once(m, &mut glob_expanded, &mut glob_queue)? {
+                            if enqueue_once(m, &mut glob_expanded, &mut glob_queue, alloc)? {
                                 fail_closed_macros = fail_closed_macros.saturating_add(1);
                             }
                         }
@@ -498,8 +498,8 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                                     if id != spec.crate_id {
                                         break;
                                     }
-                                    enqueue_once(cm, &mut pulled_modules, &mut mod_queue)?;
-                                    enqueue_once(cm, &mut glob_expanded, &mut glob_queue)?;
+                                    enqueue_once(cm, &mut pulled_modules, &mut mod_queue, alloc)?;
+                                    enqueue_once(cm, &mut glob_expanded, &mut glob_queue, alloc)?;
                                 }
                             }
                         }
@@ -510,25 +510,25 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                             EdgeKind::ExplicitUse | EdgeKind::ExternCrate => {}
                             EdgeKind::GlobImport => {
                                 fail_closed_globs = fail_closed_globs.saturating_add(1);
-                                enqueue_once(target, &mut glob_expanded, &mut glob_queue)?;
+                                enqueue_once(target, &mut glob_expanded, &mut glob_queue, alloc)?;
                             }
                             EdgeKind::MacroCall => {
                                 fail_closed_macros = fail_closed_macros.saturating_add(1);
-                                enqueue_once(target, &mut glob_expanded, &mut glob_queue)?;
+                                enqueue_once(target, &mut glob_expanded, &mut glob_queue, alloc)?;
                             }
                         }
-                        enqueue_once(target, &mut pulled_modules, &mut mod_queue)?;
+                        enqueue_once(target, &mut pulled_modules, &mut mod_queue, alloc)?;
                     }
                 }
 
                 while let Some(&m) = glob_queue.get(glob_head) {
                     glob_head = glob_head.saturating_add(1);
                     for &it in self.mod_items.row(m) {
-                        enqueue_once(it, &mut pulled_items, &mut item_queue)?;
+                        enqueue_once(it, &mut pulled_items, &mut item_queue, alloc)?;
                     }
                     for &(target, _) in self.mod_edges.row(m) {
-                        enqueue_once(target, &mut pulled_modules, &mut mod_queue)?;
-                        enqueue_once(target, &mut glob_expanded, &mut glob_queue)?;
+                        enqueue_once(target, &mut pulled_modules, &mut mod_queue, alloc)?;
+                        enqueue_once(target, &mut glob_expanded, &mut glob_queue, alloc)?;
                     }
                 }
             }
@@ -714,7 +714,7 @@ where
 {
     let arena = frame.provide();
     { let alloc = arena.alloc();
-        analyze_in(files, entry_items, demand, load_text, arena)
+        analyze_in(files, entry_items, demand, load_text, arena, alloc)
     }
 }
 
@@ -844,7 +844,7 @@ where
                 // An absent child makes even a fully traversed CSR incomplete.
                 return None;
             };
-            push_module_edge(idx, by_file_name.get(pos)?.1, EdgeKind::SubmoduleDecl, &mut mod_edges)?;
+            push_module_edge(idx, by_file_name.get(pos)?.1, EdgeKind::SubmoduleDecl, &mut mod_edges, alloc)?;
         }
 
         let mut needs_attr_check = false;
@@ -952,7 +952,7 @@ where
         });
 
         if f.is_entry_file || has_soundness_root || has_foreign_implicit_impl {
-            enqueue_module(idx, &mut pulled, &mut queue)?;
+            enqueue_module(idx, &mut pulled, &mut queue, alloc)?;
         }
     }
 
@@ -1043,9 +1043,9 @@ where
                                     }
                                 }
                                 if is_macro_use {
-                                    push_module_edge(idx, child_idx, EdgeKind::MacroCall, &mut mod_edges)?;
-                                    enqueue_module(child_idx, &mut pulled, &mut queue)?;
-                                    enqueue_module(child_idx, &mut glob_expanded, &mut glob_queue)?;
+                                    push_module_edge(idx, child_idx, EdgeKind::MacroCall, &mut mod_edges, alloc)?;
+                                    enqueue_module(child_idx, &mut pulled, &mut queue, alloc)?;
+                                    enqueue_module(child_idx, &mut glob_expanded, &mut glob_queue, alloc)?;
                                 }
                             }
                         }
@@ -1057,9 +1057,9 @@ where
                                         return None;
                                     }
                                     if is_macro_use {
-                                        push_module_edge(idx, cand, EdgeKind::MacroCall, &mut mod_edges)?;
-                                        enqueue_module(cand, &mut pulled, &mut queue)?;
-                                        enqueue_module(cand, &mut glob_expanded, &mut glob_queue)?;
+                                        push_module_edge(idx, cand, EdgeKind::MacroCall, &mut mod_edges, alloc)?;
+                                        enqueue_module(cand, &mut pulled, &mut queue, alloc)?;
+                                        enqueue_module(cand, &mut glob_expanded, &mut glob_queue, alloc)?;
                                     }
                                 }
                             }
@@ -1079,8 +1079,8 @@ where
                             local_crate_aliases.extend(roots.iter().map(|&(_, root_idx)| (alias, root_idx)));
                         }
                         for &(_, root_idx) in roots {
-                            push_module_edge(idx, root_idx, EdgeKind::ExternCrate, &mut mod_edges)?;
-                            enqueue_module(root_idx, &mut pulled, &mut queue)?;
+                            push_module_edge(idx, root_idx, EdgeKind::ExternCrate, &mut mod_edges, alloc)?;
+                            enqueue_module(root_idx, &mut pulled, &mut queue, alloc)?;
                         }
                     }
                     ItemDetail::Mod { inline: true, .. }
@@ -1144,19 +1144,20 @@ where
                                 &mut queue,
                                 &mut glob_queue,
                                 &mut mod_edges,
+                                alloc,
                             )?;
                             if !resolved {
                                 // Fail-closed on the owning crate root for unresolved globs
                                 // (`use crate::*;`, `use super::*;`, aliased module globs).
                                 let spec = specs.get_mut(idx)?;
                                 spec.fail_closed = spec.fail_closed.widen(FailClosedScope::Crate);
-                                enqueue_module(idx, &mut glob_expanded, &mut glob_queue)?;
+                                enqueue_module(idx, &mut glob_expanded, &mut glob_queue, alloc)?;
                                 for &(_, root_idx) in
                                     range_in_sorted_by_u32(crate_root_by_id.as_slice(), f.crate_id.0)
                                 {
-                                    push_module_edge(idx, root_idx, EdgeKind::GlobImport, &mut mod_edges)?;
-                                    enqueue_module(root_idx, &mut pulled, &mut queue)?;
-                                    enqueue_module(root_idx, &mut glob_expanded, &mut glob_queue)?;
+                                    push_module_edge(idx, root_idx, EdgeKind::GlobImport, &mut mod_edges, alloc)?;
+                                    enqueue_module(root_idx, &mut pulled, &mut queue, alloc)?;
+                                    enqueue_module(root_idx, &mut glob_expanded, &mut glob_queue, alloc)?;
                                 }
                             }
                             continue;
@@ -1200,18 +1201,18 @@ where
                                 let Ok(inserted) = mentioned_idents.try_insert(seg) else { return None };
                                 mentions_dirty |= inserted;
                                 for &(_, root_idx) in range_in_sorted_by_key(local_crate_aliases.as_slice(), seg) {
-                                    push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
-                                    enqueue_module(root_idx, &mut pulled, &mut queue)?;
+                                    push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges, alloc)?;
+                                    enqueue_module(root_idx, &mut pulled, &mut queue, alloc)?;
                                 }
                                 for &(_, root_idx) in
                                     range_in_sorted_by_key(crate_roots_by_name.as_slice(), seg)
                                 {
-                                    push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
-                                    enqueue_module(root_idx, &mut pulled, &mut queue)?;
+                                    push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges, alloc)?;
+                                    enqueue_module(root_idx, &mut pulled, &mut queue, alloc)?;
                                 }
                                 for &(_, child_idx) in range_in_sorted_by_key(local_mod_map.as_slice(), seg) {
-                                    push_module_edge(idx, child_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
-                                    enqueue_module(child_idx, &mut pulled, &mut queue)?;
+                                    push_module_edge(idx, child_idx, EdgeKind::ExplicitUse, &mut mod_edges, alloc)?;
+                                    enqueue_module(child_idx, &mut pulled, &mut queue, alloc)?;
                                 }
                             }
                             if let Some(alias) = path_ref.alias {
@@ -1226,7 +1227,7 @@ where
                 if item.kind() == ItemKind::MacroCall {
                     let spec = specs.get_mut(idx)?;
                     spec.fail_closed = spec.fail_closed.widen(FailClosedScope::Module);
-                    enqueue_module(idx, &mut glob_expanded, &mut glob_queue)?;
+                    enqueue_module(idx, &mut glob_expanded, &mut glob_queue, alloc)?;
                 }
 
                 // Scan identifiers & body macro invocations in non-`mod`/non-`use` top-level items.
@@ -1243,19 +1244,20 @@ where
                         slice,
                         &mut ident_scratch,
                         &mut macro_call_scratch,
+                        alloc,
                     )?;
                     for &ident in ident_scratch.iter() {
                         let Ok(inserted) = mentioned_idents.try_insert(ident) else { return None };
                         mentions_dirty |= inserted;
                         for &(_, root_idx) in range_in_sorted_by_key(local_crate_aliases.as_slice(), ident) {
-                            push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
-                            enqueue_module(root_idx, &mut pulled, &mut queue)?;
+                            push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges, alloc)?;
+                            enqueue_module(root_idx, &mut pulled, &mut queue, alloc)?;
                         }
                         for &(_, root_idx) in
                             range_in_sorted_by_key(crate_roots_by_name.as_slice(), ident)
                         {
-                            push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
-                            enqueue_module(root_idx, &mut pulled, &mut queue)?;
+                            push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges, alloc)?;
+                            enqueue_module(root_idx, &mut pulled, &mut queue, alloc)?;
                         }
                     }
                     // Non-builtin macro invocation inside a pulled item (e.g. `include!()`,
@@ -1269,14 +1271,14 @@ where
                             };
                             let spec = specs.get_mut(idx)?;
                             spec.fail_closed = spec.fail_closed.widen(scope);
-                            enqueue_module(idx, &mut glob_expanded, &mut glob_queue)?;
+                            enqueue_module(idx, &mut glob_expanded, &mut glob_queue, alloc)?;
                             if scope == FailClosedScope::Crate {
                                 for &(_, root_idx) in
                                     range_in_sorted_by_u32(crate_root_by_id.as_slice(), f.crate_id.0)
                                 {
-                                    push_module_edge(idx, root_idx, EdgeKind::MacroCall, &mut mod_edges)?;
-                                    enqueue_module(root_idx, &mut pulled, &mut queue)?;
-                                    enqueue_module(root_idx, &mut glob_expanded, &mut glob_queue)?;
+                                    push_module_edge(idx, root_idx, EdgeKind::MacroCall, &mut mod_edges, alloc)?;
+                                    enqueue_module(root_idx, &mut pulled, &mut queue, alloc)?;
+                                    enqueue_module(root_idx, &mut glob_expanded, &mut glob_queue, alloc)?;
                                 }
                             }
                         }
@@ -1292,8 +1294,8 @@ where
                 }
                 if let Ok(pos) = by_file_name.binary_search_by_key(&child_name, |&(nm, _)| nm) {
                     let child_idx = by_file_name.get(pos)?.1;
-                    push_module_edge(idx, child_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
-                    enqueue_module(child_idx, &mut pulled, &mut queue)?;
+                    push_module_edge(idx, child_idx, EdgeKind::ExplicitUse, &mut mod_edges, alloc)?;
+                    enqueue_module(child_idx, &mut pulled, &mut queue, alloc)?;
                 }
             }
         }
@@ -1305,17 +1307,17 @@ where
             for &child_name in files.get(idx)?.child_files.iter() {
                 if let Ok(pos) = by_file_name.binary_search_by_key(&child_name, |&(nm, _)| nm) {
                     let child_idx = by_file_name.get(pos)?.1;
-                    push_module_edge(idx, child_idx, EdgeKind::GlobImport, &mut mod_edges)?;
-                    enqueue_module(child_idx, &mut pulled, &mut queue)?;
-                    enqueue_module(child_idx, &mut glob_expanded, &mut glob_queue)?;
+                    push_module_edge(idx, child_idx, EdgeKind::GlobImport, &mut mod_edges, alloc)?;
+                    enqueue_module(child_idx, &mut pulled, &mut queue, alloc)?;
+                    enqueue_module(child_idx, &mut glob_expanded, &mut glob_queue, alloc)?;
                 }
             }
             for &(owner_idx, _, target_idx, segs) in reexports.iter() {
                 if owner_idx == idx {
                     if let Some(target_idx) = target_idx {
-                        push_module_edge(idx, target_idx, EdgeKind::GlobImport, &mut mod_edges)?;
-                        enqueue_module(target_idx, &mut pulled, &mut queue)?;
-                        enqueue_module(target_idx, &mut glob_expanded, &mut glob_queue)?;
+                        push_module_edge(idx, target_idx, EdgeKind::GlobImport, &mut mod_edges, alloc)?;
+                        enqueue_module(target_idx, &mut pulled, &mut queue, alloc)?;
+                        enqueue_module(target_idx, &mut glob_expanded, &mut glob_queue, alloc)?;
                     }
                     for &seg in segs.iter() {
                         let Ok(inserted) = mentioned_idents.try_insert(seg) else { return None };
@@ -1333,8 +1335,8 @@ where
             child_scan_len = declared_children.len();
             for &(owner_idx, mod_ident, child_idx) in declared_children.get(start..)? {
                 if mentioned_idents.contains(mod_ident) {
-                    push_module_edge(owner_idx, child_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
-                    enqueue_module(child_idx, &mut pulled, &mut queue)?;
+                    push_module_edge(owner_idx, child_idx, EdgeKind::ExplicitUse, &mut mod_edges, alloc)?;
+                    enqueue_module(child_idx, &mut pulled, &mut queue, alloc)?;
                 }
             }
         }
@@ -1344,8 +1346,8 @@ where
             for &(owner_idx, exported_ident, target_idx, segs) in reexports.iter() {
                 if mentioned_idents.contains(exported_ident) {
                     if let Some(target_idx) = target_idx {
-                        push_module_edge(owner_idx, target_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
-                        enqueue_module(target_idx, &mut pulled, &mut queue)?;
+                        push_module_edge(owner_idx, target_idx, EdgeKind::ExplicitUse, &mut mod_edges, alloc)?;
+                        enqueue_module(target_idx, &mut pulled, &mut queue, alloc)?;
                     }
                     for &seg in segs.iter() {
                         let Ok(inserted) = mentioned_idents.try_insert(seg) else { return None };
@@ -1364,7 +1366,7 @@ where
 
 // Mark on insertion so even cyclic imports schedule each module once per queue.
 fn enqueue_module(idx: usize, seen: &mut [bool], queue: &mut cap::Vec<usize>, alloc: Alloc<'_>) -> Option<()> {
-    match enqueue_once(idx, seen, queue) {
+    match enqueue_once(idx, seen, queue, alloc) {
         Ok(_) => Some(()),
         Err(ReachabilityError::Incomplete | ReachabilityError::Allocation(_)) => None,
     }
@@ -1417,9 +1419,9 @@ fn pull_glob_targets<'a, 'f>(
     if path_ref.has_crate_or_super_root && path_ref.segments.is_empty() {
         for &(_, root_idx) in range_in_sorted_by_u32(ctx.crate_root_by_id, ctx.origin_crate.0) {
             hit = true;
-            push_module_edge(ctx.origin_idx, root_idx, EdgeKind::GlobImport, mod_edges)?;
-            enqueue_module(root_idx, pulled, queue)?;
-            enqueue_module(root_idx, glob_expanded, glob_queue)?;
+            push_module_edge(ctx.origin_idx, root_idx, EdgeKind::GlobImport, mod_edges, alloc)?;
+            enqueue_module(root_idx, pulled, queue, alloc)?;
+            enqueue_module(root_idx, glob_expanded, glob_queue, alloc)?;
         }
         return Some(hit);
     }
@@ -1436,11 +1438,11 @@ fn pull_glob_targets<'a, 'f>(
                 return None;
             }
             target_crate = Some(candidate);
-            enqueue_module(root_idx, pulled, queue)?;
+            enqueue_module(root_idx, pulled, queue, alloc)?;
             if seg == leaf {
                 hit = true;
-                push_module_edge(ctx.origin_idx, root_idx, EdgeKind::GlobImport, mod_edges)?;
-                enqueue_module(root_idx, glob_expanded, glob_queue)?;
+                push_module_edge(ctx.origin_idx, root_idx, EdgeKind::GlobImport, mod_edges, alloc)?;
+                enqueue_module(root_idx, glob_expanded, glob_queue, alloc)?;
             }
         }
     }
@@ -1452,16 +1454,16 @@ fn pull_glob_targets<'a, 'f>(
     for &seg in path_ref.segments.iter() {
         for &(_, child_idx) in range_in_sorted_by_key(ctx.local_mod_map, seg) {
             hit = true;
-            push_module_edge(ctx.origin_idx, child_idx, EdgeKind::GlobImport, mod_edges)?;
-            enqueue_module(child_idx, pulled, queue)?;
-            enqueue_module(child_idx, glob_expanded, glob_queue)?;
+            push_module_edge(ctx.origin_idx, child_idx, EdgeKind::GlobImport, mod_edges, alloc)?;
+            enqueue_module(child_idx, pulled, queue, alloc)?;
+            enqueue_module(child_idx, glob_expanded, glob_queue, alloc)?;
         }
         for &(_, cand) in range_in_sorted_by_key(ctx.mod_by_stem, seg) {
             if ctx.files.get(cand)?.crate_id == want_crate {
                 hit = true;
-                push_module_edge(ctx.origin_idx, cand, EdgeKind::GlobImport, mod_edges)?;
-                enqueue_module(cand, pulled, queue)?;
-                enqueue_module(cand, glob_expanded, glob_queue)?;
+                push_module_edge(ctx.origin_idx, cand, EdgeKind::GlobImport, mod_edges, alloc)?;
+                enqueue_module(cand, pulled, queue, alloc)?;
+                enqueue_module(cand, glob_expanded, glob_queue, alloc)?;
             }
         }
     }
@@ -1471,9 +1473,9 @@ fn pull_glob_targets<'a, 'f>(
     if let Some(tc) = target_crate.filter(|_| !hit) {
         for &(_, root_idx) in range_in_sorted_by_u32(ctx.crate_root_by_id, tc.0) {
             hit = true;
-            push_module_edge(ctx.origin_idx, root_idx, EdgeKind::GlobImport, mod_edges)?;
-            enqueue_module(root_idx, pulled, queue)?;
-            enqueue_module(root_idx, glob_expanded, glob_queue)?;
+            push_module_edge(ctx.origin_idx, root_idx, EdgeKind::GlobImport, mod_edges, alloc)?;
+            enqueue_module(root_idx, pulled, queue, alloc)?;
+            enqueue_module(root_idx, glob_expanded, glob_queue, alloc)?;
         }
     }
 
@@ -1629,7 +1631,7 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
             if forward.values.len() != edges_in.len() {
                 return Err(CycleError::InvalidGraph);
             }
-            let mut in_degree = guarded(cap::Vec::try_from_elem(0usize, n)?, erased.handle());
+            let mut in_degree = guarded(cap::Vec::try_from_elem(0usize, n, alloc)?, erased.handle());
             for &to in forward.values.iter() {
                 let Ok(slot) = usize::try_from(to) else { return Err(CycleError::InvalidGraph) };
                 let degree = in_degree.get_mut(slot).ok_or(CycleError::InvalidGraph)?;
@@ -1660,7 +1662,7 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
                 return Err(CycleError::Cycle);
             }
 
-            let mut critical_height = guarded(cap::Vec::try_from_elem(0u64, n)?, erased.handle());
+            let mut critical_height = guarded(cap::Vec::try_from_elem(0u64, n, alloc)?, erased.handle());
             for &u in topo.iter().rev() {
                 let mut max_child = 0u64;
                 for &child in forward.row(u) {
@@ -1673,7 +1675,7 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
             }
 
             let mut unfinished_by_stage = [0usize; 4];
-            let statuses = guarded(cap::Vec::try_from_elem(UnitStatus::Pending, n)?, erased.handle());
+            let statuses = guarded(cap::Vec::try_from_elem(UnitStatus::Pending, n, alloc)?, erased.handle());
             for u in units.iter() {
                 let si = u.stage.index();
                 let count = unfinished_by_stage.get_mut(si).ok_or(CycleError::InvalidGraph)?;
@@ -2149,7 +2151,7 @@ impl<T: Copy, A: Allocator + Copy> Adjacency<T, A> {
         let storage = alloc;
         let erased = Erased::new(storage);
         { let alloc = erased.handle();
-            let mut cursor = guarded(cap::Vec::try_from_elem(0usize, rows)?, erased.handle());
+            let mut cursor = guarded(cap::Vec::try_from_elem(0usize, rows, alloc)?, erased.handle());
             for (from, _) in edges.clone() {
                 if let Some(count) = cursor.get_mut(from) {
                     *count = count.saturating_add(1);
@@ -2164,7 +2166,7 @@ impl<T: Copy, A: Allocator + Copy> Adjacency<T, A> {
                 *count = start;
             }
             offsets.push(total);
-            let mut values = guarded(cap::Vec::try_from_elem(empty, total)?, erased.handle());
+            let mut values = guarded(cap::Vec::try_from_elem(empty, total, alloc)?, erased.handle());
             for (from, value) in edges {
                 if let Some(pos) = cursor.get_mut(from) {
                     if let Some(dest) = values.get_mut(*pos) {
@@ -2336,7 +2338,7 @@ fn attr_inner_tokens<'a>(slice: &'a [(TokenKind, &'a str)]) -> &'a [(TokenKind, 
 
 fn attr_is_macro_use(attr_text: &str, arena: Arena<'_>) -> Option<bool> {
     let mut tokens = scratch(arena, 0)?;
-    { let alloc = arena.alloc(); tokenize_non_ws(attr_text, &mut tokens)?; }
+    { let alloc = arena.alloc(); tokenize_non_ws(attr_text, &mut tokens, alloc)?; }
     let inner = attr_inner_tokens(tokens.as_slice());
     Some(matches!(inner.first(), Some(&(TokenKind::Ident, "macro_use"))))
 }
@@ -2495,7 +2497,7 @@ pub fn attr_requires_eager_pull<'f>(attr_text: &str, frame: &'f impl Provide<'f,
 
 fn try_attr_requires_eager_pull(attr_text: &str, arena: Arena<'_>) -> Option<bool> {
     let mut tokens = scratch(arena, 0)?;
-    { let alloc = arena.alloc(); tokenize_non_ws(attr_text, &mut tokens)?; }
+    { let alloc = arena.alloc(); tokenize_non_ws(attr_text, &mut tokens, alloc)?; }
     let inner = attr_inner_tokens(tokens.as_slice());
     Some(meta_list_requires_eager_pull(inner, 64))
 }
@@ -2509,7 +2511,7 @@ fn impl_header_needs_eager_pull<'a, 'f>(
 ) -> Option<bool> {
     use TokenKind::*;
     let mut tokens = scratch(arena, 0)?;
-    { let alloc = arena.alloc(); tokenize_non_ws(sig, &mut tokens)?; }
+    { let alloc = arena.alloc(); tokenize_non_ws(sig, &mut tokens, alloc)?; }
     let slice = tokens.as_slice();
     let mut idx = 0usize;
     let mut bracket_depth = 0usize;
@@ -2666,7 +2668,7 @@ fn parse_use_paths<'a, 'f>(
 ) -> Option<()> {
     use TokenKind::*;
     let mut tokens = scratch(arena, 0)?;
-    { let alloc = arena.alloc(); tokenize_non_ws(use_slice, &mut tokens)?; }
+    { let alloc = arena.alloc(); tokenize_non_ws(use_slice, &mut tokens, alloc)?; }
     let slice = tokens.as_slice();
     let use_pos = slice.iter().position(|&(k, w)| k == TokenKind::Ident && w == "use")?;
     let mut prefix = scratch::<&'a str>(arena, 0)?;
@@ -2890,7 +2892,7 @@ mod tests {
         let mut idents = scratch(frame.arena(), 0).ok_or("frame scratch")?;
         let mut macros = scratch(frame.arena(), 0).ok_or("frame scratch")?;
         let scanned = { let alloc = frame.arena().alloc();
-            scan_idents_and_macros_in_slice("union(async, await, dyn);", &mut idents, &mut macros)
+            scan_idents_and_macros_in_slice("union(async, await, dyn);", &mut idents, &mut macros, alloc)
         };
         scanned.ok_or("scan contextual names")?;
         assert_eq!(idents.as_slice(), &["union", "async", "await", "dyn"]);
@@ -2948,11 +2950,11 @@ mod tests {
             let mut queue = guarded(cap::Vec::new(), erased.handle());
             let mut seen = [false];
             assert!(matches!(
-                enqueue_once(0, &mut seen, &mut queue),
+                enqueue_once(0, &mut seen, &mut queue, alloc),
                 Err(ReachabilityError::Allocation(AllocFailure::Refused { .. }))
             ));
             assert_eq!(seen, [false]);
-            assert!(matches!(enqueue_once(1, &mut seen, &mut queue), Err(ReachabilityError::Incomplete)));
+            assert!(matches!(enqueue_once(1, &mut seen, &mut queue, alloc), Err(ReachabilityError::Incomplete)));
         }
         // Even an empty graph needs a terminal CSR offset.
         assert!(matches!(

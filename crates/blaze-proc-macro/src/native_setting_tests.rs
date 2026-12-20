@@ -100,7 +100,7 @@ fn jobserver(owned: &OwnedNativeSetting<'_>) -> crate::jobserver::Jobserver {
 fn the_native_setting_names_the_pins_shelf_the_sdks_version_and_the_commands_work_folder() {
     let alloc = blaze_own::testing::heap().alloc();
     let (home, sdk) = fake_home("produced", true);
-    let owned = { produce(&home, &sdk) }.unwrap_or_else(|e| panic!("{e}"));
+    let owned = { produce(&home, &sdk, alloc) }.unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(owned.shelf.as_str().rsplit('/').next(), Some(PIN_HEX));
     assert_eq!(owned.sdk_version.as_str(), "15.2");
     assert!(owned.sdk.as_str().ends_with("/MacOSX.sdk"), "{}", owned.sdk.as_str());
@@ -121,7 +121,7 @@ fn the_native_setting_names_the_pins_shelf_the_sdks_version_and_the_commands_wor
 fn a_missing_shelf_is_refused_naming_its_path() {
     let alloc = blaze_own::testing::heap().alloc();
     let (home, sdk) = fake_home("no-shelf", false);
-    let result = { produce(&home, &sdk) };
+    let result = { produce(&home, &sdk, alloc) };
     match result {
         Err(NativeSettingError::NoShelf { path, .. }) => {
             assert_eq!(path.as_str(), format!("{}/{SHELF_DIR}/{PIN_HEX}", home.display()));
@@ -160,7 +160,7 @@ fn setting<'s>(store: &'s Path, native: Option<NativeSetting<'s>>) -> Setting<'s
 fn a_native_placed_script_with_a_setting_reaches_its_binary_lookup() {
     let alloc = blaze_own::testing::heap().alloc();
     let (home, sdk) = fake_home("reaches", true);
-    let owned = { produce(&home, &sdk) }.unwrap_or_else(|e| panic!("{e}"));
+    let owned = { produce(&home, &sdk, alloc) }.unwrap_or_else(|e| panic!("{e}"));
 
     let graph = unit_graph(Resolver::V3, [
         unit("zstd-sys", UnitKind::BuildScript, &[1], None), // 0
@@ -848,7 +848,7 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
     // 4. `push_pinned_sysroot_flags` emits `--target=<triple>`, `--sysroot <root>`, and `-mmacosx-version-min=13.0` for Darwin.
     let darwin_flags = {
         let mut flags = Scratch::new();
-        push_pinned_sysroot_flags("aarch64-apple-darwin", real_path.as_str(), &["-O2"], &mut flags);
+        push_pinned_sysroot_flags("aarch64-apple-darwin", real_path.as_str(), &["-O2"], &mut flags, alloc);
         flags
     };
     bstd::test::assert_eq!(darwin_flags.len(), 4);
@@ -866,7 +866,7 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
     // 5. Linux cross target emits `--target`, `--sysroot <root>`, and `-idirafter <root>/include` WITHOUT `-mmacosx-version-min`.
     let linux_flags = {
         let mut flags = Scratch::new();
-        push_pinned_sysroot_flags("aarch64-unknown-linux-gnu", "/opt/sysroots/linux-arm64", &["-O2"], &mut flags);
+        push_pinned_sysroot_flags("aarch64-unknown-linux-gnu", "/opt/sysroots/linux-arm64", &["-O2"], &mut flags, alloc);
         flags
     };
     bstd::test::assert_eq!(linux_flags.len(), 5);

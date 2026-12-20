@@ -215,7 +215,7 @@ pub(super) fn materialize_positionless<'a, E: core::fmt::Display>(
         MaterializedRecord::Borrowed(view) => Ok(view),
         MaterializedRecord::Encoded => {
             let copied: &'a [u8] = bump.alloc_slice_copy(encoded.as_slice());
-            read_record(copied).map_err(|why| ExportCliError::Materialize {
+            read_record(copied, alloc).map_err(|why| ExportCliError::Materialize {
                 symbol: symbol.0,
                 shown: owned_fmt(format_args!("read back: {why}"), frame, heap.alloc()),
             })
@@ -793,7 +793,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
     let shared = heap.shared();
     let inputs_slice = assemble_inputs;
     let row_count = inputs_slice.len();
-    let dispatch_order = { let alloc = heap.alloc(); lpt_assemble_dispatch_order(inputs_slice) };
+    let dispatch_order = { let alloc = heap.alloc(); lpt_assemble_dispatch_order(inputs_slice, alloc) };
     let dispatch_slice = dispatch_order.as_slice();
     let format_symbols_in_workers = maker.program().is_none();
     let num_chunks = row_count / ASSEMBLE_CHUNK_SIZE + usize::from(row_count % ASSEMBLE_CHUNK_SIZE != 0);
@@ -1015,7 +1015,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                 AssembledRecord::Borrowed(v) => v,
                 AssembledRecord::Materialized(bytes) => {
                     let copied: &'p [u8] = export_bump.alloc_slice_copy(bytes.as_slice());
-                    let view = read_record(copied).map_err(|why| {
+                    let view = read_record(copied, alloc).map_err(|why| {
                         box_err(
                             ExportCliError::Materialize {
                                 symbol: sym.0,

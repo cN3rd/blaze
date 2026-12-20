@@ -647,7 +647,7 @@ fn write_records_opt<'a: 'b, 'b, P: Par>(
     alloc: Alloc<'b>,
 ) -> Result<Records<'b>, BuildError> {
     {
-        write_records_in(names, built, leak_private, par, opts)
+        write_records_in(names, built, leak_private, par, opts, alloc)
     }
 }
 
@@ -667,7 +667,7 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
     let mut scratch = blaze_surface::ThroughScratch::new_in(alloc);
     let mut split = guard(Map::new(), alloc);
     let mut named = HashSet::new_in(alloc);
-    let (public, traits) = public_targets(names, built, &mut scratch);
+    let (public, traits) = public_targets(names, built, &mut scratch, alloc);
     let mut targets = guard(Vec::new(), alloc);
     let mut work = guard(Vec::new(), alloc);
     work.0.push(names.root);
@@ -748,7 +748,7 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
             inner.marks.extend_from_slice(&src.marks);
             inner.errors.reserve(src.errors.len());
             for err in src.errors.iter() {
-                inner.errors.push(clone_scope_error_in(err));
+                inner.errors.push(clone_scope_error_in(err, alloc));
             }
         }
         // A private shadow stops lookup. It does not make its target module,
@@ -828,7 +828,7 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
         let mut keys = GuardedVec::from_iter_in(tables.macros.iter().map(|&(key, _)| key), alloc);
         let effects = crate::macro_effect::effects_for(names, Some(built), &mut keys, alloc);
         let scopes = encoded.iter().map(|(outer, inner)| if rows.is_some() { outer.as_ref() } else { inner.as_ref() });
-        write_part(names, &modules, scopes, tables, &effects, rows)
+        write_part(names, &modules, scopes, tables, &effects, rows, alloc)
     };
     let exports = write(&exported, Some(&declarations))?;
     let inner = if write_inner { write(&private, None)? } else { RecordBytes::new_in(alloc) };
@@ -872,7 +872,7 @@ impl<'b> ReachList<'b> {
 }
 
 fn clone_path_in<'alloc, N: Copy>(p: &blaze_surface::Path<'_, N>, alloc: Alloc<'alloc>) -> blaze_surface::Path<'alloc, N> {
-    blaze_surface::Path::from_segments(p.kind, p.segments.iter().copied())
+    blaze_surface::Path::from_segments(p.kind, p.segments.iter().copied(), alloc)
 }
 
 fn clone_scope_error_in<'alloc, N: Copy>(
@@ -881,10 +881,10 @@ fn clone_scope_error_in<'alloc, N: Copy>(
 ) -> blaze_surface::ScopeError<N, blaze_surface::Path<'alloc, N>> {
     use blaze_surface::ScopeError;
     match *err {
-        ScopeError::Import { site, ref path, segment, why } => ScopeError::Import { site, path: clone_path_in(path), segment, why },
-        ScopeError::Macro { call, ref path, segment, why } => ScopeError::Macro { call, path: clone_path_in(path), segment, why },
+        ScopeError::Import { site, ref path, segment, why } => ScopeError::Import { site, path: clone_path_in(path, alloc), segment, why },
+        ScopeError::Macro { call, ref path, segment, why } => ScopeError::Macro { call, path: clone_path_in(path, alloc), segment, why },
         ScopeError::ExternCrate { name } => ScopeError::ExternCrate { name },
-        ScopeError::RestrictedNotAncestor { ref path } => ScopeError::RestrictedNotAncestor { path: clone_path_in(path) },
+        ScopeError::RestrictedNotAncestor { ref path } => ScopeError::RestrictedNotAncestor { path: clone_path_in(path, alloc) },
         ScopeError::Duplicate { ns, name, first, second } => ScopeError::Duplicate { ns, name, first, second },
         ScopeError::WiderReexport { site, ns, name, def } => ScopeError::WiderReexport { site, ns, name, def },
         ScopeError::Ambiguous { site, ns, name, kind, first, second } => ScopeError::Ambiguous { site, ns, name, kind, first, second },

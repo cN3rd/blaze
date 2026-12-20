@@ -389,7 +389,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         let raw = *alloc.alloc();
         let n = functions.len();
         let slots = u32::try_from(n).map_err(|_| Error::Full { most: u32::MAX })?;
-        let ids = { let alloc = raw; Self::index_functions(functions) }?;
+        let ids = { let alloc = raw; Self::index_functions(functions, alloc) }?;
         let ids = LinearGuard::new(ids, |ids| ids.drop_with(raw));
         let mut table = Rows::try_with_capacity_in(alloc, n).map_err(|cause| Error::Config {
             what: match cause {

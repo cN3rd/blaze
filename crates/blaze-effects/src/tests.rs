@@ -231,11 +231,11 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
                 0x34 => {
                     let exclusive = f.local(EXCL_CELL, LocalKind::Param(0));
                     let place = f.project(exclusive, Proj::Deref, CELL);
-                    f.borrow_shared(place, SHARED_CELL)
+                    f.borrow_shared(place, SHARED_CELL, alloc)
                 }
                 _ => {
                     let place = f.local(CELL, LocalKind::Temp(0));
-                    f.borrow_shared(place, SHARED_CELL)
+                    f.borrow_shared(place, SHARED_CELL, alloc)
                 }
             };
             let one = f.constant(WORD, ConstKind::Scalar { bits: 1 });
@@ -423,12 +423,12 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let global = f.constant(SHARED_WORD, ConstKind::StaticAddr(item(0x21)));
             f.assign(merged, Value::Use(global), (0, 1));
             let word = f.project(input, Proj::Deref, WORD);
-            let reborrow = f.borrow_shared(word, SHARED_WORD);
+            let reborrow = f.borrow_shared(word, SHARED_WORD, alloc);
             f.assign(merged, Value::Use(Operand::Copy(reborrow)), (1, 2));
             let first = Operand::Copy(params[0]);
             f.call(0x11, &[Operand::Copy(merged), first], (2, 3));
             // Passing the slot also flows Opaque facts back into it during settlement.
-            let slot = f.borrow_shared(merged, SHARED_WORD_REF);
+            let slot = f.borrow_shared(merged, SHARED_WORD_REF, alloc);
             f.call(0x12, &[first, Operand::Copy(slot)], (3, 4));
         }
         0x7b | 0x7c | 0x7d | 0x84 | 0x85 => {
@@ -443,7 +443,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
                 f.local(WRITER, LocalKind::Temp(2))
             };
             let own = f.local(CELL, LocalKind::Temp(0));
-            let slot = f.borrow_shared(own, SHARED_CELL);
+            let slot = f.borrow_shared(own, SHARED_CELL, alloc);
             let address = f.project(writer, Proj::Field(0), SLOT_PTR);
             if inst == 0x84 {
                 // Many possible targets of one field, with the observed slot last.
@@ -610,7 +610,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             };
             let checked = matches!(inst, CHECKED_ASCENT | CHECKED_WRAP);
             let exit = if checked || inst == SKIPPED_STEP { Block(3) } else { Block(2) };
-            f.branch(i, cmp, bound, exit, Block(1));
+            f.branch(i, cmp, bound, exit, Block(1), alloc);
             if inst == SKIPPED_STEP {
                 f.switch(Operand::Copy(skip), Block(2), Block(0));
             }
@@ -661,7 +661,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
         MEASURED_LOOP => {
             let n = f.local(WORD, LocalKind::Param(0));
             let zero = f.word(0);
-            f.branch(n, BinOp::Gt, zero, Block(2), Block(1));
+            f.branch(n, BinOp::Gt, zero, Block(2), Block(1), alloc);
             f.assign(n, Value::Use(zero), (2, 3));
             f.stmt(StmtKind::Goto(Block(0)), (3, 4));
         }
@@ -678,10 +678,10 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let j = f.local(WORD, LocalKind::Temp(0));
             let one = f.word(1);
             let zero = f.word(0);
-            f.branch(i, BinOp::Lt, Operand::Copy(n), Block(5), Block(1));
+            f.branch(i, BinOp::Lt, Operand::Copy(n), Block(5), Block(1), alloc);
             f.assign(j, Value::Use(zero), (2, 3));
             f.stmt(StmtKind::Goto(Block(2)), (3, 4));
-            f.branch(j, BinOp::Lt, Operand::Copy(i), Block(4), Block(3));
+            f.branch(j, BinOp::Lt, Operand::Copy(i), Block(4), Block(3), alloc);
             if inst == NESTED {
                 f.assign(j, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(j), rhs: one }, (4, 5));
             }
@@ -700,7 +700,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             };
             let n = f.local(ty, LocalKind::Param(0));
             let zero = f.word(0);
-            f.branch(n, BinOp::Gt, zero, Block(2), Block(1));
+            f.branch(n, BinOp::Gt, zero, Block(2), Block(1), alloc);
             let rhs = f.word(match inst {
                 PATTERN_LOOP_1 | PATTERN_RECUR_1 => 1,
                 SHIFT_LOOP_31 | SHIFT_RECUR_31 => 31,
@@ -729,7 +729,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             };
             f.assign(len, Value::Len(data), (0, 1));
             let exit = if inst == CHECKED_SHRINK_TWO { Block(3) } else { Block(2) };
-            f.branch(len, op, bound, exit, Block(1));
+            f.branch(len, op, bound, exit, Block(1), alloc);
             if inst == CHECKED_SHRINK_TWO {
                 let current = f.local(WORD, LocalKind::Temp(1));
                 let cond = f.local(BOOL, LocalKind::Temp(2));
@@ -836,7 +836,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
                 (BinOp::Gt, f.word(0))
             };
             f.assign(len, Value::Len(data), (0, 1));
-            f.branch(len, op, bound, Block(2), Block(1));
+            f.branch(len, op, bound, Block(2), Block(1), alloc);
             let from = u32::from(inst == SLICE_TAIL || raw);
             let to = u32::from(matches!(inst, TRIM_END | ABSOLUTE_END | RAW_TWO_WEAK | RAW_TWO));
             let from_end = inst != ABSOLUTE_END;
@@ -846,7 +846,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
                 f.assign(dest, Value::RawAddress { place: part, mutable: false }, (2, 3));
                 dest
             } else {
-                f.borrow_shared(part, pointer)
+                f.borrow_shared(part, pointer, alloc)
             };
             f.call(inst, &[Operand::Copy(arg)], (3, 4));
         }
@@ -857,9 +857,9 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let y = f.local(WORD, LocalKind::Temp(1));
             let zero = f.word(0);
             let one = f.word(1);
-            f.branch(b, BinOp::Gt, zero, Block(5), Block(1));
+            f.branch(b, BinOp::Gt, zero, Block(5), Block(1), alloc);
             f.assign(y, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(b), rhs: one }, (2, 3));
-            f.branch(a, BinOp::Gt, zero, Block(4), Block(2));
+            f.branch(a, BinOp::Gt, zero, Block(4), Block(2), alloc);
             f.assign(x, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(a), rhs: one }, (3, 4));
             f.call(inst, &[Operand::Copy(x), Operand::Copy(y)], (4, 5));
             f.stmt(StmtKind::Return, (5, 6));
@@ -873,11 +873,11 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let y = f.local(WORD, LocalKind::Temp(1));
             let zero = f.word(0);
             let one = f.word(1);
-            f.branch(a, BinOp::Gt, zero, Block(3), Block(1));
+            f.branch(a, BinOp::Gt, zero, Block(3), Block(1), alloc);
             f.assign(x, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(a), rhs: one }, (2, 3));
             f.call(inst, &[Operand::Copy(x), one], (3, 4));
             f.stmt(StmtKind::Return, (4, 5));
-            f.branch(b, BinOp::Gt, zero, Block(5), Block(4));
+            f.branch(b, BinOp::Gt, zero, Block(5), Block(4), alloc);
             f.assign(y, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(b), rhs: one }, (6, 7));
             f.call(inst, &[one, Operand::Copy(y)], (7, 8));
         }
@@ -888,7 +888,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             // this decrease, which isn't a subtraction, shift or division.
             let n = f.local(WORD, LocalKind::Param(0));
             let zero = f.word(0);
-            f.branch(n, BinOp::Gt, zero, Block(2), Block(1));
+            f.branch(n, BinOp::Gt, zero, Block(2), Block(1), alloc);
             let target = match inst {
                 LOCAL_LEFT => LOCAL_RIGHT,
                 LOCAL_RIGHT => LOCAL_LEFT,
@@ -904,7 +904,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let n = f.local(WORD, LocalKind::Param(0));
             if inst == CHECKED_RECUR {
                 let zero = f.word(0);
-                f.branch(n, BinOp::Gt, zero, Block(3), Block(1));
+                f.branch(n, BinOp::Gt, zero, Block(3), Block(1), alloc);
             }
             let smaller = if inst == UNGUARDED {
                 let tmp = f.local(WORD, LocalKind::Temp(0));
@@ -923,7 +923,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let tmp = f.local(WORD, LocalKind::Temp(0));
             let zero = f.word(0);
             let rhs = f.word(1);
-            f.branch(n, BinOp::Gt, zero, Block(2), Block(1));
+            f.branch(n, BinOp::Gt, zero, Block(2), Block(1), alloc);
             f.assign(tmp, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(n), rhs }, (2, 3));
             let args = if inst == SECOND { [a, tmp] } else { [tmp, b] };
             let target = match inst {
@@ -1059,7 +1059,7 @@ impl Fixture {
     }
 
     fn checked(&mut self, input: PlaceId, op: BinOp, step: u128, alloc: Alloc<'_>) -> Operand {
-        let fields = self.body.tys.push_list(&[WORD, BOOL]);
+        let fields = self.body.tys.push_list(&[WORD, BOOL], alloc);
         let ty = self.body.tys.push(PortableTy::Tuple(fields));
         let pair = self.local(ty, LocalKind::Temp(fixture_index(self.body.locals.len())));
         let result = self.project(pair, Proj::Field(0), WORD);
@@ -1561,7 +1561,7 @@ fn a_no_capture_closure_passes_a_pure_bound() {
         let solver = guard(solved(&WORLD, &[0x31, 0x33]), alloc);
         let Some(caller) = solver.summary(0x33) else { panic!("not settled") };
         assert_eq!(caller.row, EffectSet::ALLOC);
-        let bad = check_bound_args(solver.bound_args(0x33), |i| solver.summary(i))
+        let bad = check_bound_args(solver.bound_args(0x33), |i| solver.summary(i), alloc)
             .unwrap_or_else(|i| panic!("k{i:x} unsolved"));
         let bad = guard(bad, alloc);
         assert!(bad.is_empty());
@@ -1602,7 +1602,7 @@ fn function_item_local_keeps_the_pure_callback_bound() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let solver = guard(solved(&WORLD, &[0x30, 0x90]), alloc);
-        let Ok(bad) = check_bound_args(solver.bound_args(0x90), |i| solver.summary(i)) else {
+        let Ok(bad) = check_bound_args(solver.bound_args(0x90), |i| solver.summary(i), alloc) else {
             panic!("callback was not settled");
         };
         let bad = guard(bad, alloc);
@@ -1616,7 +1616,7 @@ fn a_closure_capturing_a_cell_fails_a_pure_bound() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let solver = guard(solved(&WORLD, &[0x30, 0x32]), alloc);
-        let bad = check_bound_args(solver.bound_args(0x32), |i| solver.summary(i))
+        let bad = check_bound_args(solver.bound_args(0x32), |i| solver.summary(i), alloc)
             .unwrap_or_else(|i| panic!("k{i:x} unsolved"));
         let bad = guard(bad, alloc);
         assert_eq!(bad.len(), 1);
@@ -2235,7 +2235,7 @@ fn bound_argument_refusals_release_ordering_cache_and_violations() {
             let erased = blaze_own::Erased::new(failing);
             let alloc = erased.handle();
             {
-                let bad = try_check_bound_args(&[arg], |i| solver.summary(i))?;
+                let bad = try_check_bound_args(&[arg], |i| solver.summary(i), alloc)?;
                 let bad = guard(bad, alloc);
                 assert_eq!(bad.len(), 1);
                 Ok::<(), BoundArgError<u128>>(())
@@ -2266,7 +2266,8 @@ fn repeated_bound_arguments_share_one_judgment_and_keep_each_violation() {
         let Ok(failures) = check_bound_args(&args, |inst| {
             lookups.set(lookups.get() + 1);
             solver.summary(inst)
-        }) else {
+        },
+        alloc) else {
             panic!("callable was not settled");
         };
         let failures = guard(failures, alloc);
@@ -2329,7 +2330,7 @@ fn a_broad_callable_bound_cannot_authorize_device_io() {
                 from: RowFrom::FnPtrType,
             },
         };
-        let Ok(bad) = check_bound_args(&[arg], |_| None) else { panic!("expected explicit row") };
+        let Ok(bad) = check_bound_args(&[arg], |_| None, alloc) else { panic!("expected explicit row") };
         let bad = guard(bad, alloc);
         assert_eq!(bad.len(), 1);
         assert_eq!(bad[0].extra, EffectSet::NET);
@@ -2448,7 +2449,7 @@ fn block_bound_reports_the_undeclared_device_site() {
             assert_eq!(err.suggested_fix(), Some(fix));
             assert_eq!(err.primary_witness(), Some((index, site)));
             {
-                let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None)
+                let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None, alloc)
                 else { panic!("missing edition diagnostic") };
                 let diag = guard(diag, alloc);
                 assert_eq!(diag.fix, fix);
@@ -2456,7 +2457,7 @@ fn block_bound_reports_the_undeclared_device_site() {
                 let [step] = diag.steps() else { panic!("unexpected device path") };
                 assert_eq!((step.body, step.span), (0, site.at));
                 assert_eq!(step.kind, WitnessStepKind::DeclaredRow(RowFrom::Foreign));
-                let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, body.row, edition, |_| None)
+                let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, body.row, edition, |_| None, alloc)
                 else { panic!("missing device diagnostic") };
                 let diag = guard(diag, alloc);
                 assert_eq!(diag.fix, fix);
@@ -2504,7 +2505,7 @@ fn block_bound_conflict_points_to_device_even_when_panic_is_also_undeclared() {
         });
         assert_eq!(err.primary_witness(), Some((index, device_site)));
         {
-            let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, row, edition, |_| None)
+            let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, row, edition, |_| None, alloc)
             else { panic!("missing device diagnostic") };
             let diag = guard(diag, alloc);
             assert_eq!(diag.word, EffectSet::DEVICE);
@@ -2512,6 +2513,7 @@ fn block_bound_conflict_points_to_device_even_when_panic_is_also_undeclared() {
 
             let Ok(diag) = diagnose_violation_for_declared(
                 0, violation, declared, row, edition, |_| Some(&summary),
+                alloc,
             )
             else { panic!("missing device diagnostic with summary") };
             let diag = guard(diag, alloc);
@@ -2519,7 +2521,7 @@ fn block_bound_conflict_points_to_device_even_when_panic_is_also_undeclared() {
             let [step] = diag.steps() else { panic!("unexpected device path") };
             assert_eq!(step.span, device_site.at);
 
-            let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None)
+            let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None, alloc)
             else { panic!("missing edition diagnostic") };
             let diag = guard(diag, alloc);
             assert_eq!(diag.word, EffectSet::DEVICE);
@@ -2644,7 +2646,7 @@ fn device_block_repair_removes_the_host_effect() {
         let item = ItemRow::Declared(Declared::Exact(EffectSet::DEVICE));
         let body = Judged::<u32> { row: EffectSet::BLOCK, witness: [None; crate::EFFECT_BITS] };
         let Err(err) = check_item_for_edition(&body, item, edition) else { panic!("block accepted") };
-        let Ok(Some(diag)) = diagnose_edition_error(1, err, edition, |_| None) else {
+        let Ok(Some(diag)) = diagnose_edition_error(1, err, edition, |_| None, alloc) else {
             panic!("missing device diagnostic");
         };
         let diag = guard(diag, alloc);
@@ -2667,6 +2669,7 @@ fn legacy_device_repair_preserves_the_allocator_site() {
         let Some(site) = v.witness else { panic!("missing allocator witness") };
         let Ok(diag) = diagnose_violation_for_declared(
             0x17, v, declared, body.row, EffectEdition::LegacyRust, |_| None,
+            alloc,
         )
         else { panic!("missing device diagnostic") };
         let diag = guard(diag, alloc);
@@ -2696,6 +2699,7 @@ fn legacy_device_repair_recognizes_device_in_the_body_alone() {
         let Err(v) = check_declared(&body, declared) else { panic!("device blocking accepted") };
         let Ok(diag) = diagnose_violation_for_declared(
             0, v, declared, body.row, EffectEdition::LegacyRust, |_| None,
+            alloc,
         )
         else { panic!("missing device diagnostic") };
         let diag = guard(diag, alloc);
@@ -2716,7 +2720,7 @@ fn legacy_diagnostic_preserves_the_full_row_and_allocator_site() {
         let Err(err) = check_item_for_edition(&body, item, edition) else { panic!("mixed row accepted") };
         let Some((index, site)) = err.primary_witness() else { panic!("missing allocator witness") };
         assert_eq!(Some(index), EffectSet::ALLOC.first());
-        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, edition, |_| None) else {
+        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, edition, |_| None, alloc) else {
             panic!("missing legacy diagnostic");
         };
         let diag = guard(diag, alloc);
@@ -2784,7 +2788,7 @@ fn one_shot_state_fix_follows_parameter_witnesses() {
                 panic!("expected a row violation");
             };
             assert_eq!(v.word, first);
-            let Ok(diag) = diagnose_violation(root, v, EffectEdition::Blaze2026_11, |i| solver.summary(i))
+            let Ok(diag) = diagnose_violation(root, v, EffectEdition::Blaze2026_11, |i| solver.summary(i), alloc)
             else { panic!("diagnostic allocation failed") };
             let diag = guard(diag, alloc);
             assert_eq!(diag.word, EffectSet::STATE);
@@ -2823,7 +2827,7 @@ fn one_shot_using_and_stale_fixes_distinguish_absent_sites() {
         let Some((index, site)) = err.primary_witness() else { panic!("missing allocator site") };
         assert_eq!(Some(index), EffectSet::ALLOC.first());
         assert_eq!(site.cause, Cause::Row(RowFrom::Foreign));
-        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, blaze, |_| None) else {
+        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, blaze, |_| None, alloc) else {
             panic!("expected using diagnostic");
         };
         let diag = guard(diag, alloc);
@@ -2838,7 +2842,7 @@ fn one_shot_using_and_stale_fixes_distinguish_absent_sites() {
             panic!("expected stale row");
         };
         assert_eq!(err.primary_witness(), None);
-        let Ok(Some(stale)) = diagnose_edition_error(0x14, err, blaze, |_| None) else {
+        let Ok(Some(stale)) = diagnose_edition_error(0x14, err, blaze, |_| None, alloc) else {
             panic!("expected stale diagnostic");
         };
         let stale = guard(stale, alloc);
@@ -2860,7 +2864,7 @@ fn recursive_witness_ends_at_the_cycle_edge() {
         let blaze = EffectEdition::Blaze2026_11;
         let Err(err) = check_item_for_edition(&judge(s), ItemRow::Unmarked, blaze)
         else { panic!("expected divergence") };
-        let Ok(Some(diag)) = diagnose_edition_error(0x18, err, blaze, |i| solver.summary(i)) else {
+        let Ok(Some(diag)) = diagnose_edition_error(0x18, err, blaze, |i| solver.summary(i), alloc) else {
             panic!("missing cycle diagnostic");
         };
         let diag = guard(diag, alloc);
@@ -2880,7 +2884,7 @@ fn witness_builder_releases_visited_bodies_and_steps_on_allocation_failure() {
         let erased = blaze_own::Erased::new(failing);
         let alloc = erased.handle();
         {
-            let diag = diagnose_violation(0x11, v, EffectEdition::Blaze2026_11, |_| None)?;
+            let diag = diagnose_violation(0x11, v, EffectEdition::Blaze2026_11, |_| None, alloc)?;
             let diag = guard(diag, alloc);
             assert_eq!(diag.steps().len(), 1);
             Ok::<(), WitnessAllocError>(())

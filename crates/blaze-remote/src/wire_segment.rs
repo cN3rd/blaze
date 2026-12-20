@@ -330,7 +330,7 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
         mut emit: impl FnMut(&[u8]) -> Result<(), AllocFailure>,
     ) -> Result<(), WireSegmentError> {
         let erased = Erased::new(*self.scratch.allocator());
-        { let alloc = erased.handle(); self.encode_columns(raw_blps, &mut emit) }
+        { let alloc = erased.handle(); self.encode_columns(raw_blps, &mut emit, alloc) }
     }
 
     fn encode_columns(
@@ -841,7 +841,7 @@ pub fn decode_wire_segment<A: Allocator + Copy>(
     let Columns {
         namespace, temperature, count_u32, count, raw_len, claimed, index_at,
         keys_slice, tags_buf, lens_buf, record_stream, stream_slices, decoded_streams, stream_count,
-    } = { let alloc = cx; decode_columns(wire, max_raw_len, backing) }?;
+    } = { let alloc = cx; decode_columns(wire, max_raw_len, backing, alloc) }?;
     let record_stream = LinearGuard::new(record_stream, |v| v.drop_with(cx));
     let stream_slices = LinearGuard::new(stream_slices, |v| v.drop_with(cx));
     let decoded_streams = LinearGuard::new(decoded_streams, |v| v.drop_with(cx));
@@ -1003,7 +1003,7 @@ pub fn decode_wire_segment_verified<'w, A: Allocator + Copy>(
     let Columns {
         namespace, temperature, count_u32, count, raw_len, claimed, index_at,
         keys_slice, tags_buf, lens_buf, record_stream, stream_slices, decoded_streams, stream_count,
-    } = { let alloc = cx; decode_columns(wire, max_raw_len, backing) }?;
+    } = { let alloc = cx; decode_columns(wire, max_raw_len, backing, alloc) }?;
     let record_stream = LinearGuard::new(record_stream, |v| v.drop_with(cx));
     let stream_slices = LinearGuard::new(stream_slices, |v| v.drop_with(cx));
     let decoded_streams = LinearGuard::new(decoded_streams, |v| v.drop_with(cx));

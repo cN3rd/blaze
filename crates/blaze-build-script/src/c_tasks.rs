@@ -770,7 +770,8 @@ pub fn script_demand<'a, 'b>(outputs: &OutputsRef<'b>, alloc: Alloc<'a>) -> Guar
     {
         link_demand(outputs, &mut outputs.link_libs(), |file| {
             demand.push(GuardedString::from_str_in(file, alloc));
-        });
+        },
+        alloc);
     }
     demand
 }
@@ -802,9 +803,9 @@ pub fn link_demand<'l>(outputs: &OutputsRef<'_>, lines: &mut dyn Iterator<Item =
     }
     // Form the cross product once per distinct directory and library. Repeated link
     // instructions must not multiply storage by the number of repeated search paths.
-    let dirs = first_mentions(&dirs);
+    let dirs = first_mentions(&dirs, alloc);
     let mut candidates = GuardedVec::new();
-    for &(_, (name, verbatim)) in first_mentions(&libraries).iter() {
+    for &(_, (name, verbatim)) in first_mentions(&libraries, alloc).iter() {
         for &(_, dir) in dirs.iter() {
             let capacity = dir.len().saturating_add(name.len()).saturating_add(6);
             let mut file = GuardedString::with_capacity(capacity);
@@ -890,7 +891,7 @@ pub fn plan<'a, 'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[
         }
         writers.sort_unstable();
         appends.sort_unstable_by_key(|(name, append)| (*name, append.request));
-        let wanted = first_mentions(demand);
+        let wanted = first_mentions(demand, alloc);
         let mut units: GuardedVec<'a, Compile<'a, 'b>> = GuardedVec::new();
         let mut taken = Scratch::new();
         taken.resize(compiles.len(), None);
@@ -922,7 +923,7 @@ pub fn plan<'a, 'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[
                 }
                 Ok(at)
             };
-            let members = archive_members(group, writer)?;
+            let members = archive_members(group, writer, alloc)?;
             let mut indices: GuardedVec<'a, u32> = GuardedVec::new();
             for &(_, at) in members.iter() {
                 let Some((output, _, result)) = compiles.get_mut(at) else {
@@ -1593,7 +1594,7 @@ pub fn admit<'a, 'b, 'r>(
         folders.sort_unstable();
         dedup_sorted(&mut folders);
         let mut bytes = Scratch::new();
-        encode_path_set(&files, &folders, &mut bytes).map_err(refused)?;
+        encode_path_set(&files, &folders, &mut bytes, alloc).map_err(refused)?;
         let set = PathSet::open(&bytes).ok_or_else(|| refused("invalid compiler dependency paths"))?;
         let key = free_slot.key;
         let same = match free_slot.destination {
@@ -1694,7 +1695,7 @@ pub fn archive<'a, 'b>(
             named.push((name, body.as_slice()));
         }
         let mut bytes = Scratch::new();
-        write_archive(&named, &mut bytes).map_err(|StoreFailed| TaskError::Store { package, what: "an archive exceeding its format limits" })?;
+        write_archive(&named, &mut bytes, alloc).map_err(|StoreFailed| TaskError::Store { package, what: "an archive exceeding its format limits" })?;
         let file = area.put(&bytes).map_err(|StoreFailed| TaskError::Store { package, what: "an archive's bytes" })?;
         store.put(key, &encode_file_record(file)).map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })?;
         Ok((Made { name: plan.name, file }, true))

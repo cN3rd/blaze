@@ -333,6 +333,7 @@ pub fn prove_mccarthy_read_over_write<'a>(alloc: Alloc<'a>) -> MemoryArrayReport
         b"ArrayTheory::select+store(McCarthy+Ackermann)",
         &bv,
         detail.as_str(),
+        alloc,
     )
 }
 
@@ -376,6 +377,7 @@ pub fn prove_swap_involution_with_aliasing<'a>(alloc: Alloc<'a>) -> MemoryArrayR
         b"swap(A,i,j)=store(store(A,i,select(A,j)),j,select(A,i))",
         &bv,
         detail.as_str(),
+        alloc,
     )
 }
 
@@ -437,6 +439,7 @@ pub fn prove_zip_exact_bounds_elimination<'a>(alloc: Alloc<'a>) -> MemoryArrayRe
         b"zip_exact_lockstep_xor_kernel_u64",
         &bv,
         "64-bit zip_exact lockstep bounds-check elimination + XOR store coherence",
+        alloc,
     )
 }
 
@@ -490,6 +493,7 @@ pub fn prove_frame_slice_subslice_bounds<'a>(alloc: Alloc<'a>) -> MemoryArrayRep
         b"Frame::subslice_index_bounds_elimination_u64",
         &bv,
         "64-bit Frame subslice carving overflow-free & bounds-check-free indexing",
+        alloc,
     )
 }
 
@@ -519,7 +523,7 @@ pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a>
 
     match prove_bv(&bv, BvOpts::default_fast(), alloc) {
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             let len_val = lookup_bv(&ce, "len");
             let i_val = lookup_bv(&ce, "i");
             match len_val.zip(i_val) {
@@ -549,6 +553,7 @@ pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a>
                         ),
                     ),
                     Some(ce_str),
+                    alloc,
                 ),
             }
         }
@@ -560,6 +565,7 @@ pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a>
                 format_args!("SOUNDNESS ERROR: planted off-by-one `i <= len` was erroneously proved"),
             ),
             None,
+            alloc,
         ),
         BvVerdict::BudgetExceeded { conflicts } => failed_report(
             NAME,
@@ -569,9 +575,10 @@ pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a>
                 format_args!("planted OOB control exceeded budget ({conflicts} conflicts)"),
             ),
             None,
+            alloc,
         ),
         BvVerdict::Refused { reason } => {
-            failed_report(NAME, MemoryArrayKind::PlantedOobControl, reason, None)
+            failed_report(NAME, MemoryArrayKind::PlantedOobControl, reason, None, alloc)
         }
     }
 }
@@ -585,11 +592,11 @@ pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a>
 pub fn verify_memory_and_array_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<MemoryArrayReport<'a>>>
 {
     let mut reports = guard(Vec::with_capacity(5), alloc);
-    reports.get_mut().push(prove_mccarthy_read_over_write());
-    reports.get_mut().push(prove_swap_involution_with_aliasing());
-    reports.get_mut().push(prove_zip_exact_bounds_elimination());
-    reports.get_mut().push(prove_frame_slice_subslice_bounds());
-    reports.get_mut().push(verify_planted_oob_control());
+    reports.get_mut().push(prove_mccarthy_read_over_write(alloc));
+    reports.get_mut().push(prove_swap_involution_with_aliasing(alloc));
+    reports.get_mut().push(prove_zip_exact_bounds_elimination(alloc));
+    reports.get_mut().push(prove_frame_slice_subslice_bounds(alloc));
+    reports.get_mut().push(verify_planted_oob_control(alloc));
     reports
 }
 
@@ -614,7 +621,7 @@ mod tests {
     #[test]
     fn memory_and_array_suite_all_proofs_and_control_pass() {
         let alloc = test_alloc();
-        let reports = { verify_memory_and_array_suite() };
+        let reports = { verify_memory_and_array_suite(alloc) };
         assert_eq!(reports.len(), 5, "expected 4 QF_ABV positive proofs + 1 planted OOB control");
 
         let manifest = EffectManifest::pure_total();

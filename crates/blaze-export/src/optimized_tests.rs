@@ -142,10 +142,10 @@ fn export_seq_and_par(named: &[(&str, &[u8])], data: &[Data<'_>], platform: Plat
     }
     let program = records_prog("tiny", &v2s, data, Entry::CMain { main: sym("main") }, Panic::Unwind, None, None);
     let mut seq = guard_bytes(CapVec::new());
-    ({ export_records(&program, platform, &mut seq) })?;
+    ({ export_records(&program, platform, &mut seq, alloc) })?;
     let mut par = guard_bytes(CapVec::new());
     let runner = ThreadExportRunner::new_forced(4);
-    ({ export_records_par(&program, platform, &mut par, &runner) })?;
+    ({ export_records_par(&program, platform, &mut par, &runner, alloc) })?;
     Ok((seq, par))
 }
 
@@ -226,7 +226,7 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     ];
     let program = records_prog("tiny", &fs, &[], Entry::CMain { main: sym("main") }, Panic::Unwind, None, None);
     let mut file = guard_bytes(CapVec::new());
-    let summary = { export_records(&program, Platform::MacosArm64, &mut file) }?;
+    let summary = { export_records(&program, Platform::MacosArm64, &mut file, alloc) }?;
     assert_eq!((summary.optimized, summary.fast), (2, 0));
     let facts = check::macho(&file)?;
     assert_eq!(facts.binds, 1);
@@ -234,7 +234,7 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     // Parallel export matches sequential export byte-for-byte.
     let mut file_par = guard_bytes(CapVec::new());
     let runner = ThreadExportRunner::new_forced(4);
-    ({ export_records_par(&program, Platform::MacosArm64, &mut file_par, &runner) })?;
+    ({ export_records_par(&program, Platform::MacosArm64, &mut file_par, &runner, alloc) })?;
     assert_eq!(file.as_slice(), file_par.as_slice());
 
     Ok(())
@@ -306,8 +306,8 @@ fn optimized_equals_export_with_rust_tls() -> crate::TestResult {
     for platform in [Platform::MacosArm64, Platform::LinuxArm64] {
         let mut a = guard_bytes(CapVec::new());
         let mut b = guard_bytes(CapVec::new());
-        ({ export_records(&prog_v2, platform, &mut a) })?;
-        ({ export_records_par(&prog_v2, platform, &mut b, &runner) })?;
+        ({ export_records(&prog_v2, platform, &mut a, alloc) })?;
+        ({ export_records_par(&prog_v2, platform, &mut b, &runner, alloc) })?;
         assert_eq!(&a[..], &b[..], "export_records and export_records_par must match byte-for-byte with Rust TLS on {platform:?}");
         match platform {
             Platform::MacosArm64 => {
@@ -377,16 +377,16 @@ fn pgo_c3_hot_chain_clustering_and_tail_call_branch26() -> crate::TestResult {
     ];
     let program = records_prog("pgo_c3", &fs, &[], Entry::CMain { main: sym("main") }, Panic::Abort, None, Some(profile));
     let mut macho_out = guard_bytes(CapVec::new());
-    ({ export_records(&program, Platform::MacosArm64, &mut macho_out) })?;
+    ({ export_records(&program, Platform::MacosArm64, &mut macho_out, alloc) })?;
     check::macho(&macho_out)?;
     let mut elf_out = guard_bytes(CapVec::new());
-    ({ export_records(&program, Platform::LinuxArm64, &mut elf_out) })?;
+    ({ export_records(&program, Platform::LinuxArm64, &mut elf_out, alloc) })?;
     check::elf(&elf_out)?;
 
     // Verify `export_records_par_with_slots` + `export_records_par_macho_delta` works natively on `Branch26` records!
     let mut base_out = guard_bytes(CapVec::new());
     let runner = ThreadExportRunner::new_forced(2);
-    let (_, _, slots) = { export_records_par_with_slots(&program, Platform::MacosArm64, &mut base_out, &runner) }?;
+    let (_, _, slots) = { export_records_par_with_slots(&program, Platform::MacosArm64, &mut base_out, &runner, alloc) }?;
     let slots = slots.ok_or("missing macOS slot table")?;
     assert_eq!(base_out.as_slice(), macho_out.as_slice());
     let hot_c_new_bytes = rec(&[MOV_W0_42, RET], &[], &[])?;
@@ -396,6 +396,7 @@ fn pgo_c3_hot_chain_clustering_and_tail_call_branch26() -> crate::TestResult {
             &slots,
             &[(sym("hot_c"), read(hot_c_new_bytes.as_slice())?)],
             &runner,
+            alloc,
         )?
     };
     match delta {
@@ -523,10 +524,10 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     let mut out1 = guard_bytes(CapVec::new());
     let mut out2 = guard_bytes(CapVec::new());
     let mut out3 = guard_bytes(CapVec::new());
-    let summary = { export_records(&prog, Platform::LinuxX86_64, &mut out1) }?;
+    let summary = { export_records(&prog, Platform::LinuxX86_64, &mut out1, alloc) }?;
     let runner = ThreadExportRunner::new_forced(4);
-    ({ export_records_par(&prog, Platform::LinuxX86_64, &mut out2, &runner) })?;
-    ({ export_records(&prog_rev, Platform::LinuxX86_64, &mut out3) })?;
+    ({ export_records_par(&prog, Platform::LinuxX86_64, &mut out2, &runner, alloc) })?;
+    ({ export_records(&prog_rev, Platform::LinuxX86_64, &mut out3, alloc) })?;
     assert_eq!(out1.as_slice(), out2.as_slice(), "x86-64 ELF export must be deterministic across parallel workers");
     assert_eq!(out1.as_slice(), out3.as_slice(), "x86-64 ELF export must be order-independent");
     assert_eq!(summary.platform, Platform::LinuxX86_64);
@@ -569,7 +570,7 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     ] {
         let mut out = guard_bytes(CapVec::new());
         let p = records_prog("tls_x64", &tls_fs, &tls_data, entry, Panic::Abort, tls_rt, None);
-        ({ export_records(&p, Platform::LinuxX86_64, &mut out) })?;
+        ({ export_records(&p, Platform::LinuxX86_64, &mut out, alloc) })?;
         let f = check::elf_x86_64(&out)?;
         assert_eq!(f.tls, Some((0, 16, 16)), "x86-64 PT_TLS must reserve 16-byte own+hosted ROOT slots aligned to 16");
     }
@@ -595,13 +596,13 @@ fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
 
     // Baseline clean x86-64 ELF passes.
     let mut clean = guard_bytes(CapVec::new());
-    ({ export_records(&prog, Platform::LinuxX86_64, &mut clean) })?;
+    ({ export_records(&prog, Platform::LinuxX86_64, &mut clean, alloc) })?;
     check::elf_x86_64(&clean)?;
 
     // Control 1: Wrong `e_machine`.
     let mut wrong_machine = guard_bytes(CapVec::new());
     ({
-        export_with_plant(&prog, Platform::LinuxX86_64, &mut wrong_machine, Plant::WrongElfMachine)
+        export_with_plant(&prog, Platform::LinuxX86_64, &mut wrong_machine, Plant::WrongElfMachine, alloc)
     })?;
     assert!(check::elf_x86_64(&wrong_machine).is_err(), "WrongElfMachine must be caught by elf_x86_64");
     assert!(check::elf(&wrong_machine).is_err(), "WrongElfMachine with x86-64 PT_INTERP/relocs must fail check::elf");
@@ -609,7 +610,7 @@ fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
     // Control 2: Wrong relocation architecture codes inside EM_X86_64.
     let mut wrong_reloc = guard_bytes(CapVec::new());
     ({
-        export_with_plant(&prog, Platform::LinuxX86_64, &mut wrong_reloc, Plant::WrongElfRelocArch)
+        export_with_plant(&prog, Platform::LinuxX86_64, &mut wrong_reloc, Plant::WrongElfRelocArch, alloc)
     })?;
     assert!(
         matches!(check::elf_x86_64(&wrong_reloc), Err(CheckError::Field { what: "a relocation's type", .. })),
@@ -631,7 +632,7 @@ fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
     let bad_fs = [RecordFunction { symbol: sym("main"), record: read(arm_rec.as_slice())?, tier: Tier::Optimized }];
     let bad_prog = RecordsProgramIn { functions: &bad_fs, ..prog };
     let mut out = guard_bytes(CapVec::new());
-    assert!(matches!({ export_records(&bad_prog, Platform::LinuxX86_64, &mut out) }, Err(ExportError::Place(_))));
+    assert!(matches!({ export_records(&bad_prog, Platform::LinuxX86_64, &mut out, alloc) }, Err(ExportError::Place(_))));
     Ok(())
 }
 
@@ -858,12 +859,13 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         let runner = ThreadExportRunner::new_forced(2 + tape.index(3, "export worker count"));
         {
             let dedup = LinearGuard::new(
-                icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[]).map_err(ExportError::from)?,
+                icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[], alloc).map_err(ExportError::from)?,
                 move |v| { v.free() },
             );
             let plan = LinearGuard::new(
                 icf::fold_records_fixed_point_par(
                     &members, &order, &by_symbol, &data, &by_target, Some(&dedup), &[], false, &runner, NoPlant,
+                    alloc,
                 )?,
                 move |v| { v.free() },
             );
@@ -880,7 +882,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
             assert_eq!(plan.stats.rodata_deduped_bytes, 16);
 
             let pinned_dedup = LinearGuard::new(
-                icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[r_b.symbol]).map_err(ExportError::from)?,
+                icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[r_b.symbol], alloc).map_err(ExportError::from)?,
                 move |v| { v.free() },
             );
             assert_ne!(pinned_dedup.rep[0], pinned_dedup.rep[1]);
@@ -888,6 +890,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
                 icf::fold_records_fixed_point_par(
                     &members, &order, &by_symbol, &data, &by_target, Some(&pinned_dedup),
                     &[sym("leaf_b")], false, &runner, NoPlant,
+                    alloc,
                 )?,
                 move |v| { v.free() },
             );
@@ -898,6 +901,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
             let recursive_only = LinearGuard::new(
                 icf::fold_records_fixed_point_par(
                     &members, &[5, 6], &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner, NoPlant,
+                    alloc,
                 )?,
                 move |v| { v.free() },
             );
@@ -921,9 +925,9 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         );
         let mut seq = guard_bytes(CapVec::new());
         let mut par = guard_bytes(CapVec::new());
-        let exported = { export_records(&program, Platform::MacosArm64, &mut seq) }?;
+        let exported = { export_records(&program, Platform::MacosArm64, &mut seq, alloc) }?;
         let (parallel, _) =
-            { export_records_par(&program, Platform::MacosArm64, &mut par, &runner) }?;
+            { export_records_par(&program, Platform::MacosArm64, &mut par, &runner, alloc) }?;
         assert!(exported.icf_merged_fns >= 3);
         assert!(exported.rodata_deduped_bytes > 0);
         assert!(exported.icf_param_merged_fns > 0);
@@ -940,7 +944,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         );
         let mut permuted = guard_bytes(CapVec::new());
         let (permuted_export, _) =
-            { export_records_par(&permuted_program, Platform::MacosArm64, &mut permuted, &runner) }?;
+            { export_records_par(&permuted_program, Platform::MacosArm64, &mut permuted, &runner, alloc) }?;
         assert_eq!(exported, permuted_export);
         assert_eq!(seq.as_slice(), permuted.as_slice());
         Ok(())
@@ -973,6 +977,7 @@ fn the_oracle_catches_merge_non_identical_icf() {
             let clean = LinearGuard::new(
                 icf::fold_records_fixed_point_par(
                     &members, &order, &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner, NoPlant,
+                    alloc,
                 )?,
                 move |v| { v.free() },
             );
@@ -988,6 +993,7 @@ fn the_oracle_catches_merge_non_identical_icf() {
                 icf::fold_records_fixed_point_par(
                     &members, &order, &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner,
                     Plant::MergeNonIdenticalIcf,
+                    alloc,
                 )?,
                 move |v| { v.free() },
             );

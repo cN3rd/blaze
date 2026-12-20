@@ -109,7 +109,7 @@ impl MemBlobStore {
         alloc: Alloc<'_>,
     ) -> Result<Digest, TransportError> {
         let digest = b3::hash(bytes);
-        self.insert_hashed(digest, bytes)?;
+        self.insert_hashed(digest, bytes, alloc)?;
         Ok(digest)
     }
 
@@ -127,7 +127,7 @@ impl MemBlobStore {
                 actual,
             }));
         }
-        self.insert_hashed(digest, bytes)
+        self.insert_hashed(digest, bytes, alloc)
     }
 
     fn insert_hashed(
@@ -442,7 +442,7 @@ impl ComputeSessionDriver {
             Ok(actions) => actions,
             Err(err) => return Err(DriverError::Alloc(err)),
         };
-        self.dispatch_actions_in(actions, transport, blobs)
+        self.dispatch_actions_in(actions, transport, blobs, alloc)
     }
 
     /// Executes every outbound [`ClusterAction`] in `actions` over `transport` and `blobs`,
@@ -466,6 +466,7 @@ impl ComputeSessionDriver {
             blobs,
             &mut wire_out,
             &mut blob_scratch,
+            alloc,
         )
     }
 
@@ -499,6 +500,7 @@ impl ComputeSessionDriver {
             &mut wire_in,
             &mut wire_out,
             &mut blob_scratch,
+            alloc,
         )
     }
 
@@ -535,6 +537,7 @@ impl ComputeSessionDriver {
             blobs,
             &mut wire_out,
             &mut blob_scratch,
+            alloc,
         )?;
         match initial_outcome {
             ClusterOutcome::Completed => return Ok(cluster.stats()),
@@ -554,6 +557,7 @@ impl ComputeSessionDriver {
                 &mut wire_in,
                 &mut wire_out,
                 &mut blob_scratch,
+                alloc,
             )?;
             match outcome {
                 ClusterOutcome::Completed => return Ok(cluster.stats()),
@@ -592,7 +596,7 @@ impl ComputeSessionDriver {
 
         let mut polled = 0u32;
         while polled < self.config.max_events_per_step {
-            let event_opt = match transport.poll_event(now_ms, wire_in) {
+            let event_opt = match transport.poll_event(now_ms, wire_in, alloc) {
                 Ok(ev) => ev,
                 Err(err) => return Err(DriverError::Transport(err)),
             };
@@ -633,6 +637,7 @@ impl ComputeSessionDriver {
                 blobs,
                 wire_out,
                 blob_scratch,
+                alloc,
             )?;
             match step_outcome {
                 ClusterOutcome::Completed => return Ok(ClusterOutcome::Completed),
@@ -652,6 +657,7 @@ impl ComputeSessionDriver {
             blobs,
             wire_out,
             blob_scratch,
+            alloc,
         )?;
         match tick_outcome {
             ClusterOutcome::Completed => Ok(ClusterOutcome::Completed),
@@ -1121,7 +1127,7 @@ where
         };
 
         let slot_idx = self.peers.len();
-        if let Err(err) = try_push_linear(&mut self.peers, SimPeer::new(config)) {
+        if let Err(err) = try_push_linear(&mut self.peers, SimPeer::new(config), alloc) {
             return Err(TransportError::Alloc(err));
         }
         if let Err(refused) =
@@ -1244,7 +1250,7 @@ where
                 }
             };
             let cancelled = if slot.cancelled { slot.slice_hint } else { None };
-            if let Err(err) = self.handle_worker_frame(now_ms, slot.peer_id, cancelled, frame) {
+            if let Err(err) = self.handle_worker_frame(now_ms, slot.peer_id, cancelled, frame, alloc) {
                 drain_err = Some(err);
                 break;
             }
@@ -1336,6 +1342,7 @@ where
                     peer_id,
                     Some(slice_id),
                     LinearGuard::dismiss(bytes),
+                    alloc,
                 )
             }
             WireFrame::BlobChunk(chunk) => {
@@ -1351,6 +1358,7 @@ where
                         peer.cas.insert_hashed(
                             chunk_guard.digest,
                             chunk_guard.bytes.as_slice(),
+                            alloc,
                         )?;
                     }
                 }
@@ -1458,7 +1466,7 @@ where
                         worker_cpu_ns: spec.estimated_cost.saturating_mul(1_000),
                         worker_cores: peer_cfg.worker_cores,
                     };
-                    if let Err(err) = try_push_linear(&mut records_guard, record) {
+                    if let Err(err) = try_push_linear(&mut records_guard, record, alloc) {
                         return Err(TransportError::Alloc(err));
                     }
                 }
@@ -1513,6 +1521,7 @@ where
                     peer_id,
                     Some(slice_id),
                     LinearGuard::dismiss(bytes),
+                    alloc,
                 )
             }
             WireFrame::WantBlobsReply(_) | WireFrame::SignedSliceResponse(_) => {
@@ -1533,7 +1542,7 @@ where
         let seq = self.next_seq;
         self.next_seq = self.next_seq.saturating_add(1);
         let reply = InFlightReply { cancelled: false, seq, deliver_at_ms, peer_id, slice_id, bytes };
-        if let Err(err) = try_push_linear(&mut self.in_flight, reply) {
+        if let Err(err) = try_push_linear(&mut self.in_flight, reply, alloc) {
             return Err(TransportError::Alloc(err));
         }
         Ok(())
@@ -1623,7 +1632,7 @@ where
     ) -> Result<Option<TransportEvent>, TransportError> {
         // 1. Drain any staged outbound frames into simulated workers first.
         if self.send_slot_count > 0 {
-            self.drain_send_queue(now_ms)?;
+            self.drain_send_queue(now_ms, alloc)?;
         }
 
         // 2. Emit any scheduled peer disconnects due at or before `now_ms`.
@@ -1832,7 +1841,7 @@ mod tests {
         #[blaze::consumes] sub: TaskSubmission,
         alloc: Alloc<'_>,
     ) {
-        if let Err(err) = try_push_linear(tasks, sub) {
+        if let Err(err) = try_push_linear(tasks, sub, alloc) {
             panic!("push_submission failed: {err:?}");
         }
     }
@@ -1855,7 +1864,7 @@ mod tests {
             };
             let peer = PeerId(1);
             let config = SimPeerConfig::honest(peer, make_key_id(peer), make_worker_key(peer), 1, 0);
-            assert_eq!(transport.try_add_peer(config), Ok(()));
+            assert_eq!(transport.try_add_peer(config, alloc), Ok(()));
             let offer = LinearGuard::new(
                 WireFrame::HaveBlobsOffer(HaveBlobsOffer { slice_id: 1, digests: Vec::new() }),
                 |v| v.drop_with(alloc),
@@ -1869,7 +1878,7 @@ mod tests {
                 transport.cancel_slice(peer, id);
             }
             let mut reply = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
-            assert_eq!(transport.poll_event(0, &mut reply), Ok(None));
+            assert_eq!(transport.poll_event(0, &mut reply, alloc), Ok(None));
             assert_eq!(transport.peer_frames_received(peer), 0);
         }
     }
@@ -1882,11 +1891,11 @@ mod tests {
         {
             let mut store = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
             let digest = b3::hash(b"expected");
-            assert!(matches!(store.try_insert_verified(digest, b"wrong"),
+            assert!(matches!(store.try_insert_verified(digest, b"wrong", alloc),
                 Err(TransportError::Protocol(ProtocolError::BlobDigestMismatch { .. }))));
             assert!(store.is_empty());
-            assert_eq!(store.try_insert_bytes(b"expected"), Ok(digest));
-            assert!(matches!(store.try_insert_verified(digest, b"wrong"),
+            assert_eq!(store.try_insert_bytes(b"expected", alloc), Ok(digest));
+            assert!(matches!(store.try_insert_verified(digest, b"wrong", alloc),
                 Err(TransportError::Protocol(ProtocolError::BlobDigestMismatch { .. }))));
             assert_eq!(store.len(), 1);
         }
@@ -1899,19 +1908,19 @@ mod tests {
         let alloc = erased.handle();
         {
             let mut blobs = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
-            let b0 = match blobs.try_insert_bytes(b"merkle-heads-crate-root-v1") {
+            let b0 = match blobs.try_insert_bytes(b"merkle-heads-crate-root-v1", alloc) {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
-            let b1 = match blobs.try_insert_bytes(b"merkle-bodies-hir-mir-v1") {
+            let b1 = match blobs.try_insert_bytes(b"merkle-bodies-hir-mir-v1", alloc) {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
-            let b2 = match blobs.try_insert_bytes(b"merkle-bzir01-ssa-module-v1") {
+            let b2 = match blobs.try_insert_bytes(b"merkle-bzir01-ssa-module-v1", alloc) {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
-            let b3 = match blobs.try_insert_bytes(b"merkle-opt-scc-codegen-v1") {
+            let b3 = match blobs.try_insert_bytes(b"merkle-opt-scc-codegen-v1", alloc) {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
@@ -1936,10 +1945,11 @@ mod tests {
             for (peer_id, kind, max_in_flight, cores, latency_ms) in peers {
                 let key_id = make_key_id(peer_id);
                 let key = make_worker_key(peer_id);
-                assert_eq!(verifier.try_insert_key(key_id, key), Ok(None));
+                assert_eq!(verifier.try_insert_key(key_id, key, alloc), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig::honest(peer_id, key_id, key, cores, latency_ms),
+                        alloc,
                     ),
                     Ok(())
                 );
@@ -1951,6 +1961,7 @@ mod tests {
                         &mut *transport,
                         &*blobs,
                         &*verifier,
+                        alloc,
                     ),
                     Ok(ClusterOutcome::Running)
                 );
@@ -1977,7 +1988,7 @@ mod tests {
                 &[b0, b1, b2],
             ];
             for (spec, req) in wave1_specs.iter().zip(wave1_req.iter()) {
-                push_submission(&mut wave1, build_submission(*spec, req));
+                push_submission(&mut wave1, build_submission(*spec, req, alloc), alloc);
             }
 
             let wave1_stats = driver.run_wave_in(
@@ -1987,6 +1998,7 @@ mod tests {
                 &mut *transport,
                 &*blobs,
                 &*verifier,
+                alloc,
             );
             assert!(wave1_stats.is_ok());
             assert_eq!(cluster.outcome(), ClusterOutcome::Completed);
@@ -2022,7 +2034,7 @@ mod tests {
             assert_eq!(wave2.try_reserve(wave2_specs.len()), Ok(()));
             let wave2_req: [&[Digest]; 3] = [&[b0, b1], &[b1, b2], &[b0, b3]];
             for (spec, req) in wave2_specs.iter().zip(wave2_req.iter()) {
-                push_submission(&mut wave2, build_submission(*spec, req));
+                push_submission(&mut wave2, build_submission(*spec, req, alloc), alloc);
             }
 
             let wave2_stats = driver.run_wave_in(
@@ -2032,6 +2044,7 @@ mod tests {
                 &mut *transport,
                 &*blobs,
                 &*verifier,
+                alloc,
             );
             assert!(wave2_stats.is_ok());
             assert_eq!(cluster.outcome(), ClusterOutcome::Completed);
@@ -2064,11 +2077,11 @@ mod tests {
         let alloc = erased.handle();
         {
             let mut blobs = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
-            let b0 = match blobs.try_insert_bytes(b"hedged-merkle-subtree-payload") {
+            let b0 = match blobs.try_insert_bytes(b"hedged-merkle-subtree-payload", alloc) {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
-            let b1 = match blobs.try_insert_bytes(b"byzantine-merkle-subtree-payload") {
+            let b1 = match blobs.try_insert_bytes(b"byzantine-merkle-subtree-payload", alloc) {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
@@ -2099,10 +2112,11 @@ mod tests {
                 // Peer 1 (RemoteFleet 128 cores) is picked FIRST by LPT, but stalls for 400 ms.
                 let k1_id = make_key_id(PeerId(1));
                 let k1 = make_worker_key(PeerId(1));
-                assert_eq!(verifier.try_insert_key(k1_id, k1), Ok(None));
+                assert_eq!(verifier.try_insert_key(k1_id, k1, alloc), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig::honest(PeerId(1), k1_id, k1, 128, 400),
+                        alloc,
                     ),
                     Ok(())
                 );
@@ -2118,6 +2132,7 @@ mod tests {
                         &mut *transport,
                         &*blobs,
                         &*verifier,
+                        alloc,
                     ),
                     Ok(ClusterOutcome::Running)
                 );
@@ -2125,10 +2140,11 @@ mod tests {
                 // Peer 2 (LanMac 16 cores) is fast (5 ms) and wins the speculative hedge.
                 let k2_id = make_key_id(PeerId(2));
                 let k2 = make_worker_key(PeerId(2));
-                assert_eq!(verifier.try_insert_key(k2_id, k2), Ok(None));
+                assert_eq!(verifier.try_insert_key(k2_id, k2, alloc), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig::honest(PeerId(2), k2_id, k2, 16, 5),
+                        alloc,
                     ),
                     Ok(())
                 );
@@ -2144,6 +2160,7 @@ mod tests {
                         &mut *transport,
                         &*blobs,
                         &*verifier,
+                        alloc,
                     ),
                     Ok(ClusterOutcome::Running)
                 );
@@ -2151,7 +2168,7 @@ mod tests {
                 let spec = make_task_spec(TaskKind::OptScc, 1_000, b0, policy);
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(spec, &[b0]));
+                push_submission(&mut tasks, build_submission(spec, &[b0], alloc), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2160,6 +2177,7 @@ mod tests {
                     &mut *transport,
                     &*blobs,
                     &*verifier,
+                    alloc,
                 );
                 assert!(res.is_ok());
                 assert_eq!(cluster.outcome(), ClusterOutcome::Completed);
@@ -2194,7 +2212,7 @@ mod tests {
                 // Peer 1 (RemoteFleet): forges MAC signature.
                 let k1_id = make_key_id(PeerId(1));
                 let k1 = make_worker_key(PeerId(1));
-                assert_eq!(verifier.try_insert_key(k1_id, k1), Ok(None));
+                assert_eq!(verifier.try_insert_key(k1_id, k1, alloc), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig {
@@ -2208,6 +2226,7 @@ mod tests {
                             disconnect_at_ms: None,
                             behavior: SimByzantineMode::ForgeSignature,
                         },
+                        alloc,
                     ),
                     Ok(())
                 );
@@ -2223,6 +2242,7 @@ mod tests {
                         &mut *transport,
                         &*blobs,
                         &*verifier,
+                        alloc,
                     ),
                     Ok(ClusterOutcome::Running)
                 );
@@ -2230,7 +2250,7 @@ mod tests {
                 // Peer 2 (LanMac): valid MAC, corrupted output payload (BLAKE3 digest mismatch).
                 let k2_id = make_key_id(PeerId(2));
                 let k2 = make_worker_key(PeerId(2));
-                assert_eq!(verifier.try_insert_key(k2_id, k2), Ok(None));
+                assert_eq!(verifier.try_insert_key(k2_id, k2, alloc), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig {
@@ -2244,6 +2264,7 @@ mod tests {
                             disconnect_at_ms: None,
                             behavior: SimByzantineMode::CorruptOutputBytes,
                         },
+                        alloc,
                     ),
                     Ok(())
                 );
@@ -2259,6 +2280,7 @@ mod tests {
                         &mut *transport,
                         &*blobs,
                         &*verifier,
+                        alloc,
                     ),
                     Ok(ClusterOutcome::Running)
                 );
@@ -2266,10 +2288,11 @@ mod tests {
                 // Peer 3 (Local): honest peer that rescues both tasks cleanly.
                 let k3_id = make_key_id(PeerId(3));
                 let k3 = make_worker_key(PeerId(3));
-                assert_eq!(verifier.try_insert_key(k3_id, k3), Ok(None));
+                assert_eq!(verifier.try_insert_key(k3_id, k3, alloc), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig::honest(PeerId(3), k3_id, k3, 1, 5),
+                        alloc,
                     ),
                     Ok(())
                 );
@@ -2285,6 +2308,7 @@ mod tests {
                         &mut *transport,
                         &*blobs,
                         &*verifier,
+                        alloc,
                     ),
                     Ok(ClusterOutcome::Running)
                 );
@@ -2293,8 +2317,8 @@ mod tests {
                 let t2 = make_task_spec(TaskKind::Bodies, 700, b1, policy);
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(t1, &[b0]));
-                push_submission(&mut tasks, build_submission(t2, &[b1]));
+                push_submission(&mut tasks, build_submission(t1, &[b0], alloc), alloc);
+                push_submission(&mut tasks, build_submission(t2, &[b1], alloc), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2303,6 +2327,7 @@ mod tests {
                     &mut *transport,
                     &*blobs,
                     &*verifier,
+                    alloc,
                 );
                 assert!(res.is_ok());
                 assert_eq!(cluster.outcome(), ClusterOutcome::Completed);
@@ -2344,7 +2369,7 @@ mod tests {
         let alloc = erased.handle();
         {
             let mut blobs = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
-            let b0 = match blobs.try_insert_bytes(b"typed-failure-blob-v1") {
+            let b0 = match blobs.try_insert_bytes(b"typed-failure-blob-v1", alloc) {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
@@ -2375,7 +2400,7 @@ mod tests {
 
                 let k1_id = make_key_id(PeerId(1));
                 let k1 = make_worker_key(PeerId(1));
-                assert_eq!(verifier.try_insert_key(k1_id, k1), Ok(None));
+                assert_eq!(verifier.try_insert_key(k1_id, k1, alloc), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig {
@@ -2389,6 +2414,7 @@ mod tests {
                             disconnect_at_ms: None,
                             behavior: SimByzantineMode::Honest,
                         },
+                        alloc,
                     ),
                     Ok(())
                 );
@@ -2404,13 +2430,14 @@ mod tests {
                         &mut *transport,
                         &*blobs,
                         &*verifier,
+                        alloc,
                     ),
                     Ok(ClusterOutcome::Running)
                 );
 
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(spec, &[b0]));
+                push_submission(&mut tasks, build_submission(spec, &[b0], alloc), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2419,6 +2446,7 @@ mod tests {
                     &mut *transport,
                     &*blobs,
                     &*verifier,
+                    alloc,
                 );
                 assert!(matches!(
                     res,
@@ -2457,7 +2485,7 @@ mod tests {
                 for (peer_id, kind, cores, behavior) in bad_peers {
                     let key_id = make_key_id(peer_id);
                     let key = make_worker_key(peer_id);
-                    assert_eq!(verifier.try_insert_key(key_id, key), Ok(None));
+                    assert_eq!(verifier.try_insert_key(key_id, key, alloc), Ok(None));
                     assert_eq!(
                         transport.try_add_peer(
                             SimPeerConfig {
@@ -2471,6 +2499,7 @@ mod tests {
                                 disconnect_at_ms: None,
                                 behavior,
                             },
+                            alloc,
                         ),
                         Ok(())
                     );
@@ -2482,6 +2511,7 @@ mod tests {
                             &mut *transport,
                             &*blobs,
                             &*verifier,
+                            alloc,
                         ),
                         Ok(ClusterOutcome::Running)
                     );
@@ -2489,7 +2519,7 @@ mod tests {
 
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(spec, &[b0]));
+                push_submission(&mut tasks, build_submission(spec, &[b0], alloc), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2498,6 +2528,7 @@ mod tests {
                     &mut *transport,
                     &*blobs,
                     &*verifier,
+                    alloc,
                 );
                 assert!(matches!(
                     res,
@@ -2531,7 +2562,7 @@ mod tests {
 
                 let k1_id = make_key_id(PeerId(1));
                 let k1 = make_worker_key(PeerId(1));
-                assert_eq!(verifier.try_insert_key(k1_id, k1), Ok(None));
+                assert_eq!(verifier.try_insert_key(k1_id, k1, alloc), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig {
@@ -2545,6 +2576,7 @@ mod tests {
                             disconnect_at_ms: Some(15),
                             behavior: SimByzantineMode::Honest,
                         },
+                        alloc,
                     ),
                     Ok(())
                 );
@@ -2560,16 +2592,18 @@ mod tests {
                         &mut *transport,
                         &*blobs,
                         &*verifier,
+                        alloc,
                     ),
                     Ok(ClusterOutcome::Running)
                 );
 
                 let k2_id = make_key_id(PeerId(2));
                 let k2 = make_worker_key(PeerId(2));
-                assert_eq!(verifier.try_insert_key(k2_id, k2), Ok(None));
+                assert_eq!(verifier.try_insert_key(k2_id, k2, alloc), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig::honest(PeerId(2), k2_id, k2, 16, 5),
+                        alloc,
                     ),
                     Ok(())
                 );
@@ -2585,13 +2619,14 @@ mod tests {
                         &mut *transport,
                         &*blobs,
                         &*verifier,
+                        alloc,
                     ),
                     Ok(ClusterOutcome::Running)
                 );
 
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(spec, &[b0]));
+                push_submission(&mut tasks, build_submission(spec, &[b0], alloc), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2600,6 +2635,7 @@ mod tests {
                     &mut *transport,
                     &*blobs,
                     &*verifier,
+                    alloc,
                 );
                 assert!(res.is_ok());
                 assert_eq!(cluster.outcome(), ClusterOutcome::Completed);
@@ -2624,7 +2660,7 @@ mod tests {
 
                 let k1_id = make_key_id(PeerId(1));
                 let k1 = make_worker_key(PeerId(1));
-                assert_eq!(verifier.try_insert_key(k1_id, k1), Ok(None));
+                assert_eq!(verifier.try_insert_key(k1_id, k1, alloc), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig {
@@ -2638,6 +2674,7 @@ mod tests {
                             disconnect_at_ms: None,
                             behavior: SimByzantineMode::CorruptWireMagic,
                         },
+                        alloc,
                     ),
                     Ok(())
                 );
@@ -2653,13 +2690,14 @@ mod tests {
                         &mut *transport,
                         &*blobs,
                         &*verifier,
+                        alloc,
                     ),
                     Ok(ClusterOutcome::Running)
                 );
 
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(spec, &[b0]));
+                push_submission(&mut tasks, build_submission(spec, &[b0], alloc), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2668,6 +2706,7 @@ mod tests {
                     &mut *transport,
                     &*blobs,
                     &*verifier,
+                    alloc,
                 );
                 assert!(matches!(
                     res,

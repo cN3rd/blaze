@@ -2736,7 +2736,7 @@ mod par_tests {
                 );
                 {
                     let mut bytes = CapVec::with_capacity(must_ok(usize::try_from(sealed.len), "test value fits"));
-                    materialize_segment(&sealed, rows, &payloads, pads, &mut bytes);
+                    materialize_segment(&sealed, rows, &payloads, pads, &mut bytes, alloc);
                     check_segment(bytes.as_slice())
                 }
             };
@@ -3278,7 +3278,7 @@ mod par_tests {
                 let total = must_ok(usize::try_from(got_par.len), "segment len fits");
                 {
                     let mut seg_bytes = CapVec::with_capacity(total);
-                    materialize_segment(&got_par, entries, slice_refs, pad_refs, &mut seg_bytes);
+                    materialize_segment(&got_par, entries, slice_refs, pad_refs, &mut seg_bytes, alloc);
                     let mut contiguous = Vec::new_in(&root);
                     let whole = seal_into(
                         ns,

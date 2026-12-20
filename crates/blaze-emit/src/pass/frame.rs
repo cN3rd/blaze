@@ -466,7 +466,7 @@ pub(crate) fn layout_cells<'a>(
     }
 
     // 3. Extend cross-block values over any overlapping merged back-edge component in O(1) each.
-    let (comp_id, comp_ranges) = { let alloc = scratch; back_edge_components(view) }?;
+    let (comp_id, comp_ranges) = { let alloc = scratch; back_edge_components(view, alloc) }?;
     if !comp_ranges.is_empty() {
         for v in 0..n {
             if class.as_slice().get(v).copied() == Some(CellClass::None)
@@ -1225,7 +1225,7 @@ pub(crate) fn pack_slots<'a>(
         ).map_err(|what| EmitError::TooLarge { what });
     }
 
-    let rpo = { let alloc = scratch; block_rpo(view) };
+    let rpo = { let alloc = scratch; block_rpo(view, alloc) };
     let mut flow = SlotFlow::new(scratch);
     let tables = view.tables();
     for b in 0..blocks {

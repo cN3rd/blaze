@@ -70,6 +70,7 @@ impl<'a> Questions<'a> {
         made.get_mut().sort_unstable();
         Self::from_reads(
             solve_reads.iter().copied().filter(|r| made.as_slice().binary_search(&r.question).is_err()),
+            alloc,
         )
     }
 

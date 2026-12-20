@@ -369,13 +369,13 @@ pub fn lower_signature_in_context_with_extensions_and_scratch<'a, 's, 't>(
 ) -> Result<ZirBody<'a, 't>, Need<'a>> {
     let end = item_end(text, alloc)?;
     // A copied macro item spells `$crate` as one word regardless of its syntax gates.
-    let spelled = { let alloc = scratch; spelled_words(text, edition) };
+    let spelled = { let alloc = scratch; spelled_words(text, edition, alloc) };
     if let Some(w) = spelled {
         return lower_signature_from_words(text, w.item_words(), edition, context, extensions, cfg, alloc, scratch);
     }
     let pe = parser_edition(edition);
     let lexed = parser::LexedStr::new_outline(pe, text);
-    let (words, ranges) = { let alloc = scratch; input_columns(&lexed, pe) };
+    let (words, ranges) = { let alloc = scratch; input_columns(&lexed, pe, alloc) };
     let mut m = machine::Machine::new_with_scratch(
         text, Mode::Signature, edition, extensions, verification(text, cfg), cfg, None, alloc, scratch,
     );
@@ -620,7 +620,7 @@ fn lower_body_text<'a, 't>(
     alloc: Alloc<'a>,
 ) -> Result<ZirBody<'a, 't>, Need<'a>> {
     item_end(text, alloc)?;
-    let spelled = { spelled_words(text, edition) };
+    let spelled = { spelled_words(text, edition, alloc) };
     if let Some(w) = spelled {
         return lower_body_from_words(
             text, w.item_words(), marks, edition, context, extensions, cfg, values, expand, alloc,
@@ -629,7 +629,7 @@ fn lower_body_text<'a, 't>(
     let pe = parser_edition(edition);
     let lexed = parser::LexedStr::new(pe, text);
     if text.contains("type") {
-        let (words, ranges) = { input_columns(&lexed, pe) };
+        let (words, ranges) = { input_columns(&lexed, pe, alloc) };
         return lower_body_from_words(
             text, ItemWords { words: &words, ranges: &ranges }, marks, edition, context,
             extensions, cfg, values, expand, alloc,
@@ -1019,9 +1019,9 @@ mod tests {
                 "fn f() { /* $crate */ }",
                 "fn f() { $crate_name(); }",
             ] {
-                assert!(spelled_words(text, Edition::E2024).is_none(), "{text}");
+                assert!(spelled_words(text, Edition::E2024, alloc).is_none(), "{text}");
             }
-            assert!(spelled_words("fn f() { $crate::foo(); }", Edition::E2024).is_some());
+            assert!(spelled_words("fn f() { $crate::foo(); }", Edition::E2024, alloc).is_some());
         }
     }
 

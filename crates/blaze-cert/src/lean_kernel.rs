@@ -3675,10 +3675,10 @@ impl<'a> KernelEnv<'a> {
                     worklist.get_mut().push(ind_name);
                 }
             }
-            self.collect_expr_consts(decl.ty(), stack.get_mut(), worklist.get_mut(), &mut needed)?;
+            self.collect_expr_consts(decl.ty(), stack.get_mut(), worklist.get_mut(), &mut needed, alloc)?;
             match decl {
                 StoredDecl::Def { value, .. } => {
-                    self.collect_expr_consts(value, stack.get_mut(), worklist.get_mut(), &mut needed)?;
+                    self.collect_expr_consts(value, stack.get_mut(), worklist.get_mut(), &mut needed, alloc)?;
                 }
                 StoredDecl::Inductive { ctors, .. } => {
                     for &ctor in self.name_slice(ctors) {
@@ -3692,7 +3692,7 @@ impl<'a> KernelEnv<'a> {
                         if export && needed.insert(rule.ctor_name) {
                             worklist.get_mut().push(rule.ctor_name);
                         }
-                        self.collect_expr_consts(rule.rhs, stack.get_mut(), worklist.get_mut(), &mut needed)?;
+                        self.collect_expr_consts(rule.rhs, stack.get_mut(), worklist.get_mut(), &mut needed, alloc)?;
                     }
                 }
                 StoredDecl::Axiom { .. } | StoredDecl::Ctor { .. } | StoredDecl::Quot { .. } => {}
@@ -3863,7 +3863,7 @@ impl<'a> KernelEnv<'a> {
                             }
                         }
                         let level_params = { let alloc = self.alloc;
-                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
+                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no, alloc)?
                         };
                         self.check_decl(Decl::Inductive {
                             name,
@@ -3885,7 +3885,7 @@ impl<'a> KernelEnv<'a> {
                         let ind_name = lookup_export_name(&exp_names, ind_nidx, line_no)?;
                         let ty = lookup_export_expr(&exp_exprs, ty_idx, line_no)?;
                         let level_params = { let alloc = self.alloc;
-                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
+                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no, alloc)?
                         };
                         self.check_decl(Decl::Ctor {
                             name,
@@ -3922,7 +3922,7 @@ impl<'a> KernelEnv<'a> {
                             }
                         }
                         let level_params = { let alloc = self.alloc;
-                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
+                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no, alloc)?
                         };
                         self.check_decl(Decl::Recursor {
                             name,
@@ -3943,7 +3943,7 @@ impl<'a> KernelEnv<'a> {
                         let name = lookup_export_name(&exp_names, nidx, line_no)?;
                         let ty = lookup_export_expr(&exp_exprs, eidx, line_no)?;
                         let level_params = { let alloc = self.alloc;
-                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
+                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no, alloc)?
                         };
                         self.check_decl(Decl::Axiom { name, level_params, ty })?;
                         summary.decls += 1;
@@ -3965,7 +3965,7 @@ impl<'a> KernelEnv<'a> {
                             }
                         }
                         let level_params = { let alloc = self.alloc;
-                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
+                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no, alloc)?
                         };
                         self.check_decl(Decl::Def {
                             name,
@@ -3984,7 +3984,7 @@ impl<'a> KernelEnv<'a> {
                         let ty = lookup_export_expr(&exp_exprs, ty_idx, line_no)?;
                         let value = lookup_export_expr(&exp_exprs, val_idx, line_no)?;
                         let level_params = { let alloc = self.alloc;
-                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
+                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no, alloc)?
                         };
                         self.check_decl(Decl::Def {
                             name,
@@ -4001,7 +4001,7 @@ impl<'a> KernelEnv<'a> {
                         let name = lookup_export_name(&exp_names, nidx, line_no)?;
                         let ty = lookup_export_expr(&exp_exprs, ty_idx, line_no)?;
                         let level_params = { let alloc = self.alloc;
-                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
+                            parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no, alloc)?
                         };
                         self.check_decl(Decl::Quot { name, level_params, ty })?;
                         summary.decls += 1;

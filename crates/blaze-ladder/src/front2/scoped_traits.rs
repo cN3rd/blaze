@@ -21,7 +21,7 @@ impl Clone for Scope {
     fn clone(&self) -> Self {
         let (bindings, owner) = self.0.get();
         { let alloc = *owner;
-            Self(Covariant::new(bindings.clone_in(), *owner))
+            Self(Covariant::new(bindings.clone_in(alloc), *owner))
         }
     }
 }

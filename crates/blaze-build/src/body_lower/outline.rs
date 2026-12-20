@@ -94,8 +94,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             self.expr_scratch.0.operands.push(if live.is_copy { Operand::Copy(place) } else { Operand::Move(place) });
         }
         let instance = mono_outline_instance(target, self.subst.ground)?;
-        let callee = self.direct_callee(instance.item, instance.args, false)?;
-        let args = self.commit_operands(mark)?;
-        self.emit_call_ranges(callee, args, Range::EMPTY, dest, expr, false)
+        let callee = self.direct_callee(instance.item, instance.args, false, alloc)?;
+        let args = self.commit_operands(mark, alloc)?;
+        self.emit_call_ranges(callee, args, Range::EMPTY, dest, expr, false, alloc)
     }
 }

@@ -823,7 +823,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             Err(Refused::Lower(BodyError::Lowered { findings, .. })) if findings.iter().all(|f| matches!(
                 f, super::body::BodyFinding::Diag { .. } | super::body::BodyFinding::PointerRow { .. }
             )) => {
-                { lowering_errors(&findings, &mut verdict); }
+                { lowering_errors(&findings, &mut verdict, alloc); }
                 return verdict;
             }
             Err(why) => {
@@ -836,7 +836,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             if let Err(err) = super::inline_for::expand_concrete_body(&mut r, prepared, &mut lowered) {
                 match err {
                     CheckFail::Diags { owner, diags, filed } => {
-                        { check_diagnostics(&r, &lowered, owner, &diags, &filed, &mut verdict); }
+                        { check_diagnostics(&r, &lowered, owner, &diags, &filed, &mut verdict, alloc); }
                     }
                     CheckFail::Gap { gaps, .. } => {
                         for g in gaps {
@@ -927,7 +927,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 // Release the spelling table's borrowed text before publishing mutates the body.
                 drop(spell);
                 for f in done.findings.iter() {
-                    { verdict.findings.push(lint_finding(&r, f)); }
+                    { verdict.findings.push(lint_finding(&r, f, alloc)); }
                 }
                 append_semantic_findings(&mut verdict, &semantic, alloc);
                 for u in done.undecided.iter() {
@@ -961,7 +961,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 then(&mut r, &*lowered, &done);
             }
             Err(CheckFail::Diags { owner, diags, filed }) => {
-                { check_diagnostics(&r, &lowered, owner, &diags, &filed, &mut verdict); }
+                { check_diagnostics(&r, &lowered, owner, &diags, &filed, &mut verdict, alloc); }
             }
             Err(CheckFail::Gap { gaps, .. }) => {
                 for g in gaps {
@@ -1082,7 +1082,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             typed: Some(Ok(typed)),
         };
         for finding in checked.findings.iter() {
-            { verdict.findings.push(lint_finding(&r, finding)); }
+            { verdict.findings.push(lint_finding(&r, finding, alloc)); }
         }
         // Semantic findings are outside the checked columns. Recompute them
         // on replay, requesting a full check if the saved facts are incomplete.
@@ -2828,7 +2828,7 @@ fn project_effect_operands<'a>(
     b.lir.head = view.lir.head;
     { let alloc = output;
         for &id in view.tys.list_words() {
-            b.tys.push_list(&[AirTy(id)]);
+            b.tys.push_list(&[AirTy(id)], alloc);
         }
         for (index, _) in (0u32..).zip(view.tys.words()) {
             let ty = view.tys.get(AirTy(index)).ok_or_else(bad)?;
@@ -3537,7 +3537,7 @@ fn check_contracts<'n, 'a, S: NamesSource<'n>>(
 ) {
     let diagnostics = &mut verdict.diagnostics;
     r.with_callee_facts(|r| {
-        { run_effect_check_inner(r, prepared, body, done, diagnostics, &mut verdict.effect_witnesses); }
+        { run_effect_check_inner(r, prepared, body, done, diagnostics, &mut verdict.effect_witnesses, alloc); }
     });
 }
 
@@ -3602,7 +3602,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
         blaze_effects::ItemRow::Trusted { bound, trusted } if bound.union(trusted).contains(blaze_effects::EffectSet::HOST_ALL)
     );
     let mut closure_rows = Covariant::new(OrderMap::new(), alloc);
-    if let Err(error) = collect_closure_rows(r.names, body, done, &mut closure_rows) {
+    if let Err(error) = collect_closure_rows(r.names, body, done, &mut closure_rows, alloc) {
         diagnostics.push(BodyDiagnostic {
             code: EFFECT_CODE,
             text: format_covariant(alloc, format_args!("could not read closure effect row: {error:?}")),
@@ -3687,6 +3687,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
             check_body_effects_with_solver(
                 &mut solver, root_inst, done.callees.column::<1>(), root_summary,
                 owner_blaze_edition, &provider, &mut bodies,
+                alloc,
             )
         };
         if let EffectCheckOutcome::Need(need) = &outcome {
@@ -3964,7 +3965,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                         if !callee_done.diags.is_empty() {
                             return Err(EffectBodyRefusal::Unavailable("callee typeck produced diagnostics"));
                         }
-                        collect_closure_rows(r.names, &callee_body, &callee_done, &mut closure_rows)
+                        collect_closure_rows(r.names, &callee_body, &callee_done, &mut closure_rows, alloc)
                             .map_err(EffectBodyRefusal::Spell)?;
                         let closure_expr = match body_key {
                             EffectInst::Item { .. } => None,

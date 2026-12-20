@@ -169,7 +169,7 @@ pub fn encode(input: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), A
 
 /// Appends the decoding of `input` to `out`, or says why it is no Huffman string.
 pub fn decode(input: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), super::Halt> {
-    decode_bounded(input, out, u64::MAX)?;
+    decode_bounded(input, out, u64::MAX, alloc)?;
     Ok(())
 }
 

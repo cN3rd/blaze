@@ -488,7 +488,7 @@ fn a_dictionary_filter_cannot_hide_a_stored_task() {
     {
         let mut dict = DictBuilder::new(0, 0);
         let name = Name { kind: Kind::FileItems, subject: ContentId([9; 32]) };
-        dict.push_task(name);
+        dict.push_task(name, alloc);
         let mut bytes = dict.encode(Serial(1));
         let at = crate::must_some(dict_layout(1, filter_words(1), 0, filter_words(0)), "dictionary layout");
         bytes[at[3]..at[4]].fill(0);
@@ -1396,7 +1396,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let kind = SegmentKind::OwedCells;
-            let mut bytes = must_ok(encode_cells(kind, &[(0, 1)], Serial(1)), "encode owed cells");
+            let mut bytes = must_ok(encode_cells(kind, &[(0, 1)], Serial(1), alloc), "encode owed cells");
             assert!(CellsView::open(&bytes, kind, 0).is_ok());
             bytes[15] = 1;
             assert!(CellsView::open(&bytes, kind, 0).is_err());
@@ -1462,7 +1462,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut entries = [(1, 0, 1), (2, 1, 1)];
-            let bytes = encode_run(SegmentKind::Run, &mut entries, RunSums::Request, Plant::None, Serial(1));
+            let bytes = encode_run(SegmentKind::Run, &mut entries, RunSums::Request, Plant::None, Serial(1), alloc);
             let mut bytes = must_some(must_ok(bytes, "encode postings"), "nonempty run");
             bytes[RUN_HEAD + 8 + 4] = 0; // starts [0, 0, 2] moves both postings to key 2
             assert!(RunView::open(&bytes, SegmentKind::Run, 0).is_err());

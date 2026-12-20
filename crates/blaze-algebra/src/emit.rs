@@ -24,7 +24,7 @@ pub fn format_expr<A: Allocator + Copy>(
     let n = g.root_len(root)?;
     let storage = Erased::new(g.alloc());
     { let alloc = storage.handle();
-        let mut seen = filled_table(n, false)?;
+        let mut seen = filled_table(n, false, alloc)?;
         // A tree never spends this budget. Charge repeated nodes, including
         // the bytes copied for variable names, even when an operand is empty.
         let mut charge = crate::expansion_budget(n);
@@ -95,14 +95,14 @@ pub fn format_expr<A: Allocator + Copy>(
                             // as the base must keep its parentheses.
                             stack.push(FmtTask::Node(a, 5));
                         }
-                        Op::Sin(a) => push_call(&mut out, &mut stack, "sin", a),
-                        Op::Cos(a) => push_call(&mut out, &mut stack, "cos", a),
-                        Op::Tan(a) => push_call(&mut out, &mut stack, "tan", a),
-                        Op::Exp(a) => push_call(&mut out, &mut stack, "exp", a),
-                        Op::Ln(a) => push_call(&mut out, &mut stack, "ln", a),
-                        Op::Sqrt(a) => push_call(&mut out, &mut stack, "sqrt", a),
-                        Op::Tanh(a) => push_call(&mut out, &mut stack, "tanh", a),
-                        Op::Abs(a) => push_call(&mut out, &mut stack, "abs", a),
+                        Op::Sin(a) => push_call(&mut out, &mut stack, "sin", a, alloc),
+                        Op::Cos(a) => push_call(&mut out, &mut stack, "cos", a, alloc),
+                        Op::Tan(a) => push_call(&mut out, &mut stack, "tan", a, alloc),
+                        Op::Exp(a) => push_call(&mut out, &mut stack, "exp", a, alloc),
+                        Op::Ln(a) => push_call(&mut out, &mut stack, "ln", a, alloc),
+                        Op::Sqrt(a) => push_call(&mut out, &mut stack, "sqrt", a, alloc),
+                        Op::Tanh(a) => push_call(&mut out, &mut stack, "tanh", a, alloc),
+                        Op::Abs(a) => push_call(&mut out, &mut stack, "abs", a, alloc),
                         Op::Select(c, t, e) => {
                             out.push_str("select(");
                             stack.push(FmtTask::Str(")"));
@@ -172,7 +172,7 @@ pub fn emit_rust_fn<A: Allocator + Copy>(
     root: ExprId,
 ) -> Result<OwnString<A>, AlgebraError> {
     let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle(); emit_ssa_body(g, fn_name, &[root], false) }
+    { let alloc = storage.handle(); emit_ssa_body(g, fn_name, &[root], false, alloc) }
 }
 
 /// Emit a zero-allocation, multi-output CSE-shared SSA Rust function returning `[f64; K]`
@@ -184,7 +184,7 @@ pub fn emit_rust_multi_fn<A: Allocator + Copy>(
     roots: &[ExprId],
 ) -> Result<OwnString<A>, AlgebraError> {
     let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle(); emit_ssa_body(g, fn_name, roots, true) }
+    { let alloc = storage.handle(); emit_ssa_body(g, fn_name, roots, true, alloc) }
 }
 
 fn emit_ssa_body<A: Allocator + Copy>(
@@ -200,10 +200,10 @@ fn emit_ssa_body<A: Allocator + Copy>(
     }
     // Topological post-order walk across ALL roots (guarantees every child precedes its parent
     // and every node shared across multiple outputs is emitted exactly once).
-    let mut visited = filled_table(n, false)?;
+    let mut visited = filled_table(n, false, alloc)?;
     let mut order = cap::Vec::<ExprId>::new();
     for &root in roots {
-        collect_reachable_postorder(g, root, visited.as_mut_slice(), &mut order)?;
+        collect_reachable_postorder(g, root, visited.as_mut_slice(), &mut order, alloc)?;
     }
 
     let mut out = OwnString::new_in(g.alloc());

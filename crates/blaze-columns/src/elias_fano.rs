@@ -142,14 +142,14 @@ pub fn encode_u32_to(
     values: &[u32], #[blaze::consumes] out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<usize, EliasFanoError> {
-    encode_to(values, out)
+    encode_to(values, out, alloc)
 }
 
 pub fn encode_u64_to(
     values: &[u64], #[blaze::consumes] out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<usize, EliasFanoError> {
-    encode_to(values, out)
+    encode_to(values, out, alloc)
 }
 
 /// A verified, allocation-free view. The high length and both directories
@@ -454,7 +454,7 @@ mod tests {
             *slot = i.widen_to::<u64>() * 9;
         }
         let layout = Layout::new(values.len(), values[512]).unwrap();
-        ({ encode_u64_to(&values, &mut out) }).unwrap();
+        ({ encode_u64_to(&values, &mut out, alloc) }).unwrap();
         assert_eq!(out.len(), layout.end);
         assert_eq!(EliasFanoView::from_bytes(&out).unwrap().low_bits(), 3);
         for end in 0..out.len() {
@@ -475,7 +475,7 @@ mod tests {
         assert!(patch32(&mut out, 8, u32::MAX).is_ok());
         assert!(EliasFanoView::from_bytes(&out).is_err());
         out.clear();
-        ({ encode_u64_to(&[], &mut out) }).unwrap();
+        ({ encode_u64_to(&[], &mut out, alloc) }).unwrap();
         assert_eq!(out.len(), HEADER);
         out[16] = 1;
         assert!(EliasFanoView::from_bytes(&out).is_err());

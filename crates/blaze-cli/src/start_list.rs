@@ -524,7 +524,7 @@ impl<'a> Rows<'a> {
     /// The groups as a list under `certificate` with the run's `head`, onto the end of `out`
     /// ([`encode`], with nothing gathered first).
     pub(crate) fn encode(&self, certificate: &Certificate, head: StartHead, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {
-        encode_groups(certificate, head, self.groups(), out)
+        encode_groups(certificate, head, self.groups(), out, alloc)
     }
 }
 
@@ -533,7 +533,7 @@ impl<'a> Rows<'a> {
 /// row (a group's data rows, its named rows, its values rows, its code row). Groups past
 /// [`MOST_ROWS`] rows are refused, naming the first that does not fit, and nothing is written.
 pub(crate) fn encode(certificate: &Certificate, head: StartHead, groups: &[Group<'_>], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {
-    encode_groups(certificate, head, groups.iter().copied(), out)
+    encode_groups(certificate, head, groups.iter().copied(), out, alloc)
 }
 
 fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl Iterator<Item = Group<'g>> + Clone, buffer: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {

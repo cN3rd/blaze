@@ -187,7 +187,7 @@ impl CopyNodes<'_> {
         start.checked_add(list.len).ok_or(CheckError::Limit(Limit::Table))?;
         let segments = self.source.segment_list(list)?;
         for (i, mut segment) in list.range().zip(segments.iter().copied()) {
-            segment.generic_args = self.generic_args(segment.generic_args)?;
+            segment.generic_args = self.generic_args(segment.generic_args, alloc)?;
             self.out.segments.try_push(segment).map_err(|r| table_alloc(r.why))?;
             self.out.segment_ranges.try_push(self.source.segment_ranges.get(i).copied().unwrap_or_default()).map_err(|r| table_alloc(r.why))?;
         }
@@ -314,19 +314,19 @@ impl CopyNodes<'_> {
             Expr::Return { value } => *value = value.map(|id| self.expr(id)).transpose()?,
             Expr::Call { callee, args } => {
                 *callee = self.expr(*callee)?;
-                *args = self.expressions(*args)?;
+                *args = self.expressions(*args, alloc)?;
             }
             Expr::MethodCall { receiver, generic_args, args, .. } => {
                 *receiver = self.expr(*receiver)?;
-                *generic_args = self.generic_args(*generic_args)?;
-                *args = self.expressions(*args)?;
+                *generic_args = self.generic_args(*generic_args, alloc)?;
+                *args = self.expressions(*args, alloc)?;
             }
             Expr::Binary { lhs, rhs, .. } | Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. }
             | Expr::Index { base: lhs, index: rhs } => {
                 *lhs = self.expr(*lhs)?;
                 *rhs = self.expr(*rhs)?;
             }
-            Expr::Tuple { elems } | Expr::Array { elems } => *elems = self.expressions(*elems)?,
+            Expr::Tuple { elems } | Expr::Array { elems } => *elems = self.expressions(*elems, alloc)?,
             Expr::Repeat { elem, count, .. } => {
                 *elem = self.expr(*elem)?;
                 *count = count.map(|id| self.expr(id)).transpose()?;
@@ -344,16 +344,16 @@ impl CopyNodes<'_> {
                 }
             }
             Expr::Closure { params, param_tys, body, .. } => {
-                *params = self.patterns(*params)?;
+                *params = self.patterns(*params, alloc)?;
                 *param_tys = append(&mut self.out.opt_types, source.opt_type_list(*param_tys)?.iter().copied().map(Ok))?;
                 *body = self.expr(*body)?;
             }
             Expr::FormatArgs { args, uses } => {
-                *args = self.expressions(*args)?;
+                *args = self.expressions(*args, alloc)?;
                 *uses = append(&mut self.out.fmt_uses, source.fmt_use_list(*uses)?.iter().copied().map(Ok))?;
             }
             Expr::OffsetOf { fields, .. } => *fields = self.segments(*fields)?,
-            Expr::Asm { pieces, operands, clobber_abis, .. } => self.assembly(pieces, operands, clobber_abis)?,
+            Expr::Asm { pieces, operands, clobber_abis, .. } => self.assembly(pieces, operands, clobber_abis, alloc)?,
         }
         if let Expr::Struct { path, .. } = &mut node {
             *path = self.path(*path, PathNs::Type)?;
@@ -368,11 +368,11 @@ impl CopyNodes<'_> {
             Pat::Ref { inner, .. } => *inner = self.pat(*inner)?,
             Pat::Path(path) => *path = self.path(*path, PathNs::Value)?,
             Pat::Tuple { elems, .. } | Pat::Or { alts: elems } | Pat::Slice { elems, .. } => {
-                *elems = self.patterns(*elems)?;
+                *elems = self.patterns(*elems, alloc)?;
             }
             Pat::TupleStruct { path, elems, .. } => {
                 *path = self.path(*path, PathNs::Value)?;
-                *elems = self.patterns(*elems)?;
+                *elems = self.patterns(*elems, alloc)?;
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                 let start = index(self.out.field_pats.len())?;
@@ -437,22 +437,22 @@ impl CopyNodes<'_> {
                 let node = if ids.units.binary_search(&old).is_ok() {
                     Expr::Tuple { elems: List::EMPTY }
                 } else {
-                    self.copy_expr(body.expr(old)?)?
+                    self.copy_expr(body.expr(old)?, alloc)?
                 };
                 self.out.exprs.try_push(node).map_err(|r| table_alloc(r.why))?;
                 self.out.source_exprs.try_push(body.source_expr(old)).map_err(|r| table_alloc(r.why))?;
                 self.out.expr_ranges.try_push(body.expr_range(old)).map_err(|r| table_alloc(r.why))?;
-                push_run(&mut self.out.expr_editions, id, body.expr_edition(old), body.edition);
+                push_run(&mut self.out.expr_editions, id, body.expr_edition(old), body.edition, alloc);
             }
         }
         for (i, &new) in ids.pats.iter().enumerate() {
             if let Some(id) = new {
                 let old = PatId(index(i)?);
-                let node = self.copy_pat(body.pat(old)?)?;
+                let node = self.copy_pat(body.pat(old)?, alloc)?;
                 self.out.pats.try_push(node).map_err(|r| table_alloc(r.why))?;
                 self.out.source_pats.try_push(body.source_pat(old)).map_err(|r| table_alloc(r.why))?;
                 self.out.pat_ranges.try_push(body.pat_range(old)).map_err(|r| table_alloc(r.why))?;
-                push_run(&mut self.out.pat_editions, id, body.pat_edition(old), body.edition);
+                push_run(&mut self.out.pat_editions, id, body.pat_edition(old), body.edition, alloc);
             }
         }
         for (i, new) in ids.stmts.iter().enumerate() {
@@ -518,7 +518,7 @@ fn side_columns(body: &BodyView<'_>, ids: &Remap, out: &mut TypeckBody, alloc: A
             out.pat_regions.try_push((id, name)).map_err(|r| table_alloc(r.why))?;
         }
     }
-    copy_rows(ids, body.method_name_ranges, &mut out.method_name_ranges)?;
+    copy_rows(ids, body.method_name_ranges, &mut out.method_name_ranges, alloc)?;
     let mut previous = None;
     for &(key, value) in body.call_arg_ints {
         if previous.is_some_and(|old| old > key) {
@@ -533,11 +533,11 @@ fn side_columns(body: &BodyView<'_>, ids: &Remap, out: &mut TypeckBody, alloc: A
             out.call_arg_ints.try_push((id, value)).map_err(|r| table_alloc(r.why))?;
         }
     }
-    copy_rows(ids, body.legacy_args, &mut out.legacy_args)?;
-    copy_rows(ids, body.record_expr_schemas, &mut out.record_expr_schemas)?;
-    copy_rows(ids, body.loop_marks, &mut out.loop_marks)?;
-    copy_rows(ids, body.mut_method_bases, &mut out.mut_method_bases)?;
-    copy_rows(ids, body.expr_regions, &mut out.expr_regions)?;
+    copy_rows(ids, body.legacy_args, &mut out.legacy_args, alloc)?;
+    copy_rows(ids, body.record_expr_schemas, &mut out.record_expr_schemas, alloc)?;
+    copy_rows(ids, body.loop_marks, &mut out.loop_marks, alloc)?;
+    copy_rows(ids, body.mut_method_bases, &mut out.mut_method_bases, alloc)?;
+    copy_rows(ids, body.expr_regions, &mut out.expr_regions, alloc)?;
     for &row in body.closure_param_regions {
         if let Some(closure) = ids.operation(row.closure)? {
             out.closure_param_regions.try_push(crate::ClosureParamRegion { closure, ..row }).map_err(|r| table_alloc(r.why))?;
@@ -573,8 +573,8 @@ pub(super) fn compact<'a>(
         ids: &ids,
         paths: paths.as_mut_slice(),
         out: out.value_mut(),
-    }.copy_nodes()?;
-    side_columns(body, &ids, out.value_mut())?;
+    }.copy_nodes(alloc)?;
+    side_columns(body, &ids, out.value_mut(), alloc)?;
     // Only occurrence IDs change. Keep the source table available to verification.
     let types = body.types;
     if types.fn_hazards.is_some() || !types.param_callables.is_empty() || !types.block_hazards.is_empty()

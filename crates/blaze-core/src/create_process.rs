@@ -31,7 +31,7 @@ pub fn command_line<'a>(
     let program: Vec<u16> = program.as_os_str().encode_wide().collect();
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
     let args: Vec<Vec<u16>> = args.iter().map(|it| it.encode_wide().collect()).collect();
-    let line = wide_command_line(&program, &args)?;
+    let line = wide_command_line(&program, &args, alloc)?;
     Ok(LinearGuard::new(line, move |v| v.drop_with(alloc)))
 }
 
@@ -47,7 +47,7 @@ pub fn environment<'a>(
     let units: Vec<(Vec<u16>, Vec<u16>)> = env.iter()
         .map(|(name, value)| (name.encode_wide().collect(), value.encode_wide().collect()))
         .collect();
-    let block = wide_environment(&units)?;
+    let block = wide_environment(&units, alloc)?;
     Ok(LinearGuard::new(block, move |v| v.drop_with(alloc)))
 }
 
@@ -190,7 +190,7 @@ mod tests {
     fn line(program: &str, args: &[&str]) -> io::Result<String> {
         let args: Vec<Vec<u16>> = args.iter().map(|it| wide(it)).collect();
         let alloc = blaze_own::testing::heap().alloc();
-        let units = { wide_command_line(&wide(program), &args) }?;
+        let units = { wide_command_line(&wide(program), &args, alloc) }?;
         let line = units.as_slice().strip_suffix(&[0]).map(String::from_utf16);
         units.drop_with(alloc);
         Ok(crate::ok(crate::some(line)))
@@ -199,7 +199,7 @@ mod tests {
     fn environment(env: &[(&str, &str)]) -> io::Result<String> {
         let units: Vec<_> = env.iter().map(|(name, value)| (wide(name), wide(value))).collect();
         let alloc = blaze_own::testing::heap().alloc();
-        let block = { wide_environment(&units) }?;
+        let block = { wide_environment(&units, alloc) }?;
         let text = String::from_utf16(block.as_slice());
         block.drop_with(alloc);
         Ok(crate::ok(text))
@@ -399,7 +399,7 @@ mod tests {
             let args = tape.vec(0..=4, "args", |tape| units(tape, "a \t\"\\\né", 0..8, "arg"));
             let program = wide(r"C:\p q\a.exe");
             let alloc = blaze_own::testing::heap().alloc();
-            let units = crate::ok({ wide_command_line(&program, &args) });
+            let units = crate::ok({ wide_command_line(&program, &args, alloc) });
             let units = LinearGuard::new(units, move |v| v.drop_with(alloc));
             let ours = units.as_slice();
             assert_eq!(&split(&ours[..ours.len() - 1]), &args);
@@ -422,7 +422,7 @@ mod tests {
                 .collect();
             let alloc = blaze_own::testing::heap().alloc();
             let expected = reference_environment(&env);
-            let block = crate::ok({ wide_environment(&env) });
+            let block = crate::ok({ wide_environment(&env, alloc) });
             let matches = block.as_slice() == expected.as_slice();
             block.drop_with(alloc);
             assert!(matches, "environment differs from the reference for {env:?}");

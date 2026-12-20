@@ -422,7 +422,7 @@ fn distinct_private_definitions_share_exact_lir_without_source_text() {
         descriptor: Symbol([11; 32]), getter: Symbol([12; 32]),
     };
     {
-        crate::must_some(runtime.plan_shapes(TargetSpec::LinuxX86_64), "plan function shapes");
+        crate::must_some(runtime.plan_shapes(TargetSpec::LinuxX86_64, alloc), "plan function shapes");
     }
     assert_eq!(runtime.canonical(0), Some(0));
     assert_eq!(runtime.canonical(1), Some(1));
@@ -1190,7 +1190,7 @@ fn check_midopt_wrapper(open: bool, sourced: bool, repeated: Option<blaze_lir::f
         descriptor: Symbol([3; 32]), getter: Symbol([4; 32]),
     };
     {
-        crate::must_some(runtime.plan_shapes(TargetSpec::LinuxArm64), "plan function shapes");
+        crate::must_some(runtime.plan_shapes(TargetSpec::LinuxArm64, alloc), "plan function shapes");
     }
     let caller = &program.functions[0];
     let row = crate::must_some(view.fn_emit_view(WorldFnId(0)), "function emission row");
@@ -1548,7 +1548,7 @@ mod cache_tests {
         };
         let target = TargetSpec::LinuxArm64;
         {
-            crate::must_some(runtime.plan_shapes(target), "plan function shapes");
+            crate::must_some(runtime.plan_shapes(target, alloc), "plan function shapes");
         }
         let (bytes, tier) = crate::must_ok(
             emit_one(&runtime, 0, target, arena.bump(), out, cache),
@@ -1851,7 +1851,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
         }
     }
 
-    let planned = { let alloc = declarations.alloc(); runtime.plan_shapes(target) };
+    let planned = { let alloc = declarations.alloc(); runtime.plan_shapes(target, alloc) };
     planned.ok_or_else(|| BootstrapError::Emit(
         fmt_msg(format_args!("invalid function reference during address escape analysis"), alloc),
     ))?;
@@ -2052,6 +2052,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
         export_records_par_vec(
             &program_in, &[], None, target.platform(), ElfLinkMode::DynamicGlibc,
             &mut out_bytes, slots, runner,
+            alloc,
         )
     }.map_err(|err| BootstrapError::Export(fmt_msg(format_args!("{err}"), alloc)))?;
     if need_placements {
@@ -2082,9 +2083,9 @@ pub fn emit_and_link<'a, R: ExportRunner>(
             {
                 match target {
                     TargetSpec::MacosArm64 => {
-                        let text = macho_data_symbols(&mut out_bytes, &rows, &exported.identity, bin_name)
+                        let text = macho_data_symbols(&mut out_bytes, &rows, &exported.identity, bin_name, alloc)
                             .map_err(layout_error)?;
-                        match blaze_export::sign::sign_par(&mut out_bytes, bin_name, text, true, runner) {
+                        match blaze_export::sign::sign_par(&mut out_bytes, bin_name, text, true, runner, alloc) {
                             Ok(true) => {}
                             Ok(false) => return Err(layout_error("Mach-O signing identifier or image size is unrepresentable")),
                             Err(err) => return Err(BootstrapError::Export(fmt_msg(
@@ -2093,7 +2094,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
                         }
                     }
                     TargetSpec::LinuxArm64 | TargetSpec::LinuxX86_64 => {
-                        elf_data_symbols(&mut out_bytes, &rows, &exported.identity).map_err(layout_error)?;
+                        elf_data_symbols(&mut out_bytes, &rows, &exported.identity, alloc).map_err(layout_error)?;
                     }
                 }
             }
@@ -2233,11 +2234,11 @@ fn elf_data_symbols(
         let writable = index != 0;
         if rows.iter().any(|row| row.writable == writable) {
             let name: &[u8] = if writable { b".data" } else { b".rodata" };
-            *slot = elf_section(&mut headers, image, names_at, name, 1)?;
+            *slot = elf_section(&mut headers, image, names_at, name, 1, alloc)?;
         }
     }
-    let strings = elf_section(&mut headers, image, names_at, b".strtab", 3)?;
-    let symbols = elf_section(&mut headers, image, names_at, b".symtab", 2)?;
+    let strings = elf_section(&mut headers, image, names_at, b".strtab", 3, alloc)?;
+    let symbols = elf_section(&mut headers, image, names_at, b".symtab", 2, alloc)?;
     let names_len = crate::len64(image.len() - names_at);
     write_field(&mut headers, names + 32, &names_len.to_le_bytes())?;
 

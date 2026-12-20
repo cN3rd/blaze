@@ -311,7 +311,7 @@ impl SourceMap {
         raw: &[u8],
         alloc: Alloc<'_>,
     ) -> Result<HeaderId, SourceError> {
-        self.add_internal(root, path.as_str(), raw, false)
+        self.add_internal(root, path.as_str(), raw, false, alloc)
     }
 
     /// Adds a synthetic source buffer (e.g., `<predefined>` or `<command-line>`).
@@ -321,7 +321,7 @@ impl SourceMap {
         raw: &[u8],
         alloc: Alloc<'_>,
     ) -> Result<HeaderId, SourceError> {
-        self.add_internal(Root::Shelf, label, raw, true)
+        self.add_internal(Root::Shelf, label, raw, true, alloc)
     }
 
     fn add_internal(
@@ -358,7 +358,7 @@ impl SourceMap {
         };
         let mut file = LinearGuard::new(file, move |f: SourceFile| f.drop_with(alloc));
         let SourceFile { spliced, splices, raw_line_starts, .. } = &mut *file;
-        splice_phase_1_2(raw, spliced, splices, raw_line_starts)?;
+        splice_phase_1_2(raw, spliced, splices, raw_line_starts, alloc)?;
         self.files.try_reserve(1)?;
         if let Err(refused) = self.files.try_push(LinearGuard::dismiss(file)) {
             refused.value.free();
@@ -454,7 +454,7 @@ fn splice_phase_1_2(
     // Strip UTF-8 BOM if present at byte 0.
     if raw.starts_with(b"\xEF\xBB\xBF") {
         i = 3;
-        record_removal(splices, 0, 3, &mut removed)?;
+        record_removal(splices, 0, 3, &mut removed, alloc)?;
     }
 
     // Each cursor advances only over bytes observed in raw, whose length
@@ -469,14 +469,14 @@ fn splice_phase_1_2(
                 let crlf = raw.get(j) == Some(&b'\r') && raw.get(j + 1) == Some(&b'\n');
                 let nl_end = j + if crlf { 2 } else { 1 };
                 raw_line_starts.try_push(offset(nl_end)?)?;
-                record_removal(splices, offset(spliced.len())?, offset(nl_end - i)?, &mut removed)?;
+                record_removal(splices, offset(spliced.len())?, offset(nl_end - i)?, &mut removed, alloc)?;
                 i = nl_end;
                 continue;
             }
         }
         if b == b'\r' || b == b'\n' {
             if b == b'\r' && raw.get(i + 1) == Some(&b'\n') {
-                record_removal(splices, offset(spliced.len())?, 1, &mut removed)?;
+                record_removal(splices, offset(spliced.len())?, 1, &mut removed, alloc)?;
                 i += 1;
             }
             spliced.try_push(b'\n')?;

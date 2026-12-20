@@ -506,7 +506,7 @@ fn report_from_verdict<'v, 'a>(
                     return report_refused(item, kind, copy_text(err.as_str(), alloc), alloc);
                 }
             };
-            let pcc_wire = { copy_text(serialize_envelope(&env).as_str(), alloc) };
+            let pcc_wire = { copy_text(serialize_envelope(&env, alloc).as_str(), alloc) };
             let digest = bytes_to_hex(&verified.envelope_blake3(), alloc);
             let export_text = copy_text(cert.export_text.as_str(), alloc);
 
@@ -6278,7 +6278,7 @@ fn report_verified_lrat<'a>(
     if verified.envelope_blake3() != envelope.envelope_blake3 {
         return report_refused(item, kind, copy_text("LRAT envelope differs from verified proof", alloc), alloc);
     }
-    let wire = { copy_text(serialize_envelope(envelope).as_str(), alloc) };
+    let wire = { copy_text(serialize_envelope(envelope, alloc).as_str(), alloc) };
     let mut proof_steps = cert.num_proof_steps;
     let mut fuel_used = cert.conflicts;
     for base in bases {
@@ -6567,7 +6567,7 @@ pub fn run_language_safety_suite<'a>(
     reports: &mut Scratch<'a, ObligationReport<'a>>,
 ) {
     {
-        let suite = { verify_language_safety_suite() };
+        let suite = { verify_language_safety_suite(alloc) };
         for rep in suite.as_slice() {
             let kind = if rep.kind == LangPropertyKind::PlantedSoundnessControl {
                 ObligationKind::LanguageControl
@@ -6660,7 +6660,7 @@ fn run_suites_with_conflict_limit<'a>(
     run_language_safety_suite(alloc, reports);
 
     {
-        let suite = { verify_flow_soundness_suite() };
+        let suite = { verify_flow_soundness_suite(alloc) };
         for rep in suite.as_slice() {
             let kind = if rep.kind == FlowSoundnessKind::PlantedSoundnessRegressionControl {
                 ObligationKind::FlowControl
@@ -6676,7 +6676,7 @@ fn run_suites_with_conflict_limit<'a>(
         }
     }
     {
-        let suite = { verify_backend_and_runtime_suite() };
+        let suite = { verify_backend_and_runtime_suite(alloc) };
         for rep in suite.as_slice() {
             let kind = if rep.kind == BackendRuntimeKind::PlantedBugControl {
                 ObligationKind::BackendControl
@@ -6692,7 +6692,7 @@ fn run_suites_with_conflict_limit<'a>(
         }
     }
     {
-        let suite = { verify_memory_and_array_suite() };
+        let suite = { verify_memory_and_array_suite(alloc) };
         for rep in suite.as_slice() {
             let kind = if rep.kind == MemoryArrayKind::PlantedOobControl {
                 ObligationKind::MemoryControl
@@ -6708,7 +6708,7 @@ fn run_suites_with_conflict_limit<'a>(
         }
     }
 
-    let rewrites = { guard(verify_optimizer_rewrite_suite(), alloc) };
+    let rewrites = { guard(verify_optimizer_rewrite_suite(alloc), alloc) };
     for rep in rewrites.0.as_slice() {
         let kind = if rep.is_planted_control {
             ObligationKind::CertifiedOptControl

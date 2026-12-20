@@ -183,19 +183,19 @@ pub(crate) fn prove_invariant<'a, K: ProofKind<'a>>(
     let name = sys.name();
     let (phase, ce) = match prove_coinductive_invariant(sys, BvOpts::default_fast(), alloc) {
         CoindVerdict::Proved { init_cert, step_cert, envelope, verified, .. } => {
-            let wire = serialize_envelope(&envelope);
+            let wire = serialize_envelope(&envelope, alloc);
             let summary = success(init_cert.num_proof_steps, step_cert.num_proof_steps, verified.checked_steps());
             return kind.report(name, true, summary, Some((verified, wire)), None);
         }
         CoindVerdict::InitViolated(ce) => ("init", ce),
         CoindVerdict::StepViolated(ce) => ("step", ce),
         CoindVerdict::BudgetExceeded { phase, conflicts } => {
-            return failed_report(name, kind, budget(phase, conflicts), None);
+            return failed_report(name, kind, budget(phase, conflicts), None, alloc);
         }
-        CoindVerdict::Refused { reason } => return failed_report(name, kind, reason, None),
+        CoindVerdict::Refused { reason } => return failed_report(name, kind, reason, None, alloc),
     };
-    let ce = format_counterexample(&ce);
-    failed_report(name, kind, violation(phase, ce.as_str()), Some(ce))
+    let ce = format_counterexample(&ce, alloc);
+    failed_report(name, kind, violation(phase, ce.as_str()), Some(ce), alloc)
 }
 
 pub(crate) fn expect_step_violation<'a, K: ProofKind<'a>>(
@@ -208,7 +208,7 @@ pub(crate) fn expect_step_violation<'a, K: ProofKind<'a>>(
     let name = sys.name();
     match prove_coinductive_invariant(sys, BvOpts::default_fast(), alloc) {
         CoindVerdict::StepViolated(ce) => {
-            let ce = format_counterexample(&ce);
+            let ce = format_counterexample(&ce, alloc);
             let summary = format_scratch(alloc, format_args!("{caught} ({})", ce.as_str()));
             kind.report(name, true, summary, None, Some(ce))
         }
@@ -216,7 +216,7 @@ pub(crate) fn expect_step_violation<'a, K: ProofKind<'a>>(
         | CoindVerdict::InitViolated(_)
         | CoindVerdict::BudgetExceeded { .. }
         | CoindVerdict::Refused { .. }) => {
-            failed_report(name, kind, format_scratch(alloc, format_args!("{expected}, got {other:?}")), None)
+            failed_report(name, kind, format_scratch(alloc, format_args!("{expected}, got {other:?}")), None, alloc)
         }
     }
 }
@@ -234,12 +234,13 @@ pub(crate) fn seal_and_audit_bv_proof<'a, K: ProofKind<'a>>(
     let cert = match prove_bv(bv, opts, alloc) {
         BvVerdict::Proved(c) => c,
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             return failed_report(
                 name,
                 kind,
                 format_scratch(alloc, format_args!("{detail} refuted: {}", ce_str.as_str())),
                 Some(ce_str),
+                alloc,
             );
         }
         BvVerdict::BudgetExceeded { conflicts } => {
@@ -248,10 +249,11 @@ pub(crate) fn seal_and_audit_bv_proof<'a, K: ProofKind<'a>>(
                 kind,
                 format_scratch(alloc, format_args!("{detail} exceeded SAT conflict budget ({conflicts} conflicts)")),
                 None,
+                alloc,
             );
         }
         BvVerdict::Refused { reason } => {
-            return failed_report(name, kind, reason, None);
+            return failed_report(name, kind, reason, None, alloc);
         }
     };
 
@@ -261,6 +263,7 @@ pub(crate) fn seal_and_audit_bv_proof<'a, K: ProofKind<'a>>(
             kind,
             format_scratch(alloc, format_args!("{detail}: LRAT certificate was not fresh-verified by TCB")),
             None,
+            alloc,
         );
     }
 
@@ -282,10 +285,11 @@ pub(crate) fn seal_and_audit_bv_proof<'a, K: ProofKind<'a>>(
                 kind,
                 format_scratch(alloc, format_args!("{detail}: BLAZE-PCC-V1 audit failed: {}", err.as_str())),
                 None,
+                alloc,
             );
         }
     };
-    let wire = serialize_envelope(&pcc_env);
+    let wire = serialize_envelope(&pcc_env, alloc);
     let summary = format_scratch(
         alloc,
         format_args!(

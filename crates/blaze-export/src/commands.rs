@@ -486,7 +486,7 @@ mod tests {
         let mut cmds = Commands::new();
         let text = Segment { name: "__TEXT", vmaddr: 0, vm_size: 0x8000, file: 0, file_size: 0x8000, prot: 5, flags: 0 };
         let section = Section { name: "__text", seg: "__TEXT", addr: 0x4000, size: 4, offset: 0x4000, align: 2, flags: 0, reserved1: 0 };
-        cmds.segment(text, [section, Section { name: "__const", addr: 0x4004, offset: 0x4004, ..section }]);
+        cmds.segment(text, [section, Section { name: "__const", addr: 0x4004, offset: 0x4004, ..section }], alloc);
         cmds.push(Command::Dylib { cmd: macho::LC_LOAD_DYLIB, name: install, timestamp: 2, current: 1 << 16, compat: 1 << 16 });
         cmds.push(Command::Uuid);
         cmds.push(Command::Dylinker { name: "/usr/lib/dyld" });
@@ -564,7 +564,7 @@ mod tests {
             assert_eq!(cmds.write(&mut short, Header { filetype: 6, flags: 0 }, need - 1), Err(CommandsError::Room { need, room: need - 1 }));
             // Control: a 17-byte segment name is no segname, refused by its field.
             let mut long = Commands::new();
-            long.segment(Segment { name: "__SEVENTEEN_BYTES", vmaddr: 0, vm_size: 0, file: 0, file_size: 0, prot: 0, flags: 0 }, []);
+            long.segment(Segment { name: "__SEVENTEEN_BYTES", vmaddr: 0, vm_size: 0, file: 0, file_size: 0, prot: 0, flags: 0 }, [], alloc);
             long.push(Command::Uuid);
             let mut bad = Vec::new();
             assert_eq!(long.write(&mut bad, Header { filetype: 6, flags: 0 }, 0x4000), Err(CommandsError::Field { what: "segment_command_64.segname", value: 17 }));

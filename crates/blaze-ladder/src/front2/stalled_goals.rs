@@ -167,7 +167,7 @@ impl<'a> AsyncInteriors<'a> {
         let Some(out) = self.out.as_mut() else { return };
         let first_field = self.fields.len();
         let tuple = {
-            storage_tuple(w, done, block, out, &mut self.fields)
+            storage_tuple(w, done, block, out, &mut self.fields, alloc)
         };
         match tuple {
             Ok(t) => {
@@ -501,7 +501,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             if steps.is_empty() {
                 if let Some(&(_, block, field)) = failed_fields.0.iter().find(|(finding, _, _)| finding == d) {
                     if let Err(why) = ({
-                            interiors.describe_storage(block, field, &written, lowered_view.item(), &mut text)
+                            interiors.describe_storage(block, field, &written, lowered_view.item(), &mut text, alloc)
                         })
                     {
                         return check(why);

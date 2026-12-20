@@ -271,7 +271,7 @@ impl Bound {
             let Found::Key(item) = found.found(r) else { continue };
             let at = bound.text.len();
             {
-                encode_instance_into(item, List::EMPTY, ground.view(), &mut bound.text)?;
+                encode_instance_into(item, List::EMPTY, ground.view(), &mut bound.text, alloc)?;
             }
             let (Ok(start), Ok(len)) = (u32::try_from(at), u32::try_from(bound.text.len() - at)) else {
                 return Err(SymbolError::NotGround { what: "a soft-float routine's instance name past 4 GiB" });

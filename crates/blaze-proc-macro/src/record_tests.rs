@@ -51,7 +51,7 @@ fn short_reads_do_not_replace_a_valid_list() {
     let mut whole = other.to_vec();
     whole.extend_from_slice(&ContentId::of(super::SEAL, other).0);
     let result = { let alloc = blaze_own::testing::heap().alloc();
-        store.files.repair_sealed(lock, &name, other, &whole, None, false)
+        store.files.repair_sealed(lock, &name, other, &whole, None, false, alloc)
     };
     assert!(matches!(result, Err(FilesError::OtherBytes { .. })));
     assert_eq!(store.get(Kind::List, &id).required("get again").as_deref(), Some(original.as_slice()));
@@ -289,7 +289,7 @@ fn run_concurrent_repair_trial(plant: RecordPlant) -> Result<(), &'static str> {
     let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(|_| "frame")?;
     let erased = blaze_own::Erased::new(&frame);
     let f_alloc = erased.handle();
-    let repair_res = { let alloc = f_alloc; s_clean.repair_c_probe_after_invalid(&name, want_b) };
+    let repair_res = { let alloc = f_alloc; s_clean.repair_c_probe_after_invalid(&name, want_b, alloc) };
     let _ = std::fs::remove_dir_all(&dir_path);
     match repair_res {
         Err(FilesError::OtherBytes { .. }) => Ok(()),
@@ -356,7 +356,7 @@ fn c_probe_repair_sim_program(io: &Io, plant: RecordPlant) -> Result<(), FilesEr
         // commit MUST be rejected with `OtherBytes` once it enters the locked repair check.
         let mut conflict = std::vec::Vec::from(want);
         conflict.push(0x5A);
-        match ({ store.repair_c_probe_after_invalid(&name, &conflict) }) {
+        match ({ store.repair_c_probe_after_invalid(&name, &conflict, alloc) }) {
             Err(FilesError::OtherBytes { .. }) => {}
             Ok(()) => assert!(
                 false,

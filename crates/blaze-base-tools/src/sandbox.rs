@@ -179,11 +179,11 @@ fn line(out: &mut String, op: &str, filter: &str, path: &str, alloc: Alloc<'_>) 
 pub fn profile_lines(root: &HostRoot<'_>, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let path = root.path;
     let mut out = guard(String::new(), alloc);
-    line(&mut out, "process-exec", "subpath", path)?;
-    line(&mut out, "file-read*", "subpath", path)?;
+    line(&mut out, "process-exec", "subpath", path, alloc)?;
+    line(&mut out, "file-read*", "subpath", path, alloc)?;
     for (at, _) in path.match_indices('/').filter(|(at, _)| *at > 0) {
         if let Some(parent) = path.get(..at) {
-            line(&mut out, "file-read-metadata", "literal", parent)?;
+            line(&mut out, "file-read-metadata", "literal", parent, alloc)?;
         }
     }
     Ok(LinearGuard::dismiss(out))

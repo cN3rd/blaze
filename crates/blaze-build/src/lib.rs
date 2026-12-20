@@ -1870,7 +1870,7 @@ fn exec_body<'a>(
         });
     }
     { let alloc = scratch;
-        blaze_typeck::project_exec(body, checked)
+        blaze_typeck::project_exec(body, checked, alloc)
             .map_err(BuildError::Erasure)?
             .ok_or(BuildError::Malformed { what: "a verification owner reached runtime lowering" })
     }

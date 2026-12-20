@@ -85,7 +85,7 @@ impl<T: Clone> Clone for Covariant<'_, Vec<T>> {
     fn clone(&self) -> Self {
         let (values, owner) = self.get();
         { let alloc = *owner;
-            Self::new(values.clone_in(), *owner)
+            Self::new(values.clone_in(alloc), *owner)
         }
     }
 }

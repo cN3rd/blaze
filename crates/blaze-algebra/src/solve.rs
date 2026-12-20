@@ -63,7 +63,7 @@ fn validate_const_root<A: Allocator + Copy>(
             // never excuse a nonzero side rounded away by substitution.
             if value == 0.0 || (a == 0.0 && g.const_of(lhs) != Some(0.0))
                 || (b == 0.0 && g.const_of(rhs) != Some(0.0))
-                || !polynomial_in(g, lhs, target)? || !polynomial_in(g, rhs, target)?
+                || !polynomial_in(g, lhs, target, alloc)? || !polynomial_in(g, rhs, target, alloc)?
             {
                 return Ok(false);
             }
@@ -94,18 +94,18 @@ pub fn solve_for<A: Allocator + Copy>(
 ) -> Result<Solution, AlgebraError> {
     let storage = Erased::new(g.alloc());
     { let alloc = storage.handle();
-        let solution = solve_candidate(g, lhs, rhs, target)?;
+        let solution = solve_candidate(g, lhs, rhs, target, alloc)?;
         match solution {
             Solution::Exact(root) => {
-                if validate_const_root(g, lhs, rhs, target, root)? {
+                if validate_const_root(g, lhs, rhs, target, root, alloc)? {
                     Ok(solution)
                 } else {
                     Ok(Solution::Unsupported)
                 }
             }
             Solution::Two(first, second) => {
-                if validate_const_root(g, lhs, rhs, target, first)?
-                    && validate_const_root(g, lhs, rhs, target, second)?
+                if validate_const_root(g, lhs, rhs, target, first, alloc)?
+                    && validate_const_root(g, lhs, rhs, target, second, alloc)?
                 {
                     Ok(solution)
                 } else {
@@ -133,7 +133,7 @@ fn polynomial_in<A: Allocator + Copy>(
     }
     use Form::{Coefficient, Invalid, Polynomial};
 
-    let mut forms = filled_table(g.root_len(root)?, Invalid)?;
+    let mut forms = filled_table(g.root_len(root)?, Invalid, alloc)?;
     for index in 0..=root.0 {
         let form = |id: ExprId| forms.get(u32_to_usize(id.0)).copied().unwrap_or(Invalid);
         let current = match g.node(ExprId(index))? {
@@ -179,7 +179,7 @@ fn solve_candidate<A: Allocator + Copy>(
     // for the validated prefix, independent of nodes added while isolating.
     let last = lhs.0.max(rhs.0);
     let node_count = g.root_len(ExprId(last))?;
-    let mut depends = filled_table(node_count, false)?;
+    let mut depends = filled_table(node_count, false, alloc)?;
     let lookup = |table: &[bool], expr: ExprId| {
         table.get(u32_to_usize(expr.0)).copied().ok_or(AlgebraError::InvalidExpr { expr, node_count })
     };
@@ -229,7 +229,7 @@ fn solve_candidate<A: Allocator + Copy>(
     let f = g.sub(lhs, rhs);
     // A zero third derivative cannot prove polynomiality for piecewise
     // expressions, or exclude poles removed by rational cancellation.
-    if !polynomial_in(g, f, target)? {
+    if !polynomial_in(g, f, target, alloc)? {
         return Ok(Solution::Unsupported);
     }
     let f = simplify_poly_expr(g, f)?;

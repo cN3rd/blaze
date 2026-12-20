@@ -93,7 +93,7 @@ impl<'a> Ignores<'a> {
         let ends = core::iter::once(0).chain(parent.match_indices('/').map(|(at, _)| at)).chain((!parent.is_empty()).then_some(parent.len()));
         for end in ends {
             let base = parent.get(..end).ok_or(Refused::QuotedPath)?;
-            if let Some(value) = self.folder_rule(work, base, path, directory, files)? {
+            if let Some(value) = self.folder_rule(work, base, path, directory, files, alloc)? {
                 answer = value;
             }
         }

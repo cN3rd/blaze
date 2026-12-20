@@ -169,7 +169,7 @@ fn pkg_caps_pure_json_direct_net_violation_caught() {
                 dep_names: Vec::new(),
             });
 
-            let res = verify_capability_sandbox(policies.as_slice(), observed.as_slice());
+            let res = verify_capability_sandbox(policies.as_slice(), observed.as_slice(), alloc);
             let violations = match res {
                 Ok(proof) => panic!("expected violation, got proof: {proof:?}"),
                 Err(v) => LinearGuard::new(v, |v| v.drop_with_alloc_elems(cap)),
@@ -240,7 +240,7 @@ fn pkg_caps_transitive_fs_escalation_caught_across_multiple_hops() {
                 dep_names: Vec::new(),
             });
 
-            let res = verify_capability_sandbox(policies.as_slice(), observed.as_slice());
+            let res = verify_capability_sandbox(policies.as_slice(), observed.as_slice(), alloc);
             let violations = match res {
                 Ok(proof) => panic!("expected transitive escalation error, got {proof:?}"),
                 Err(v) => LinearGuard::new(v, |v| v.drop_with_alloc_elems(cap)),
@@ -280,7 +280,7 @@ allowed = []
 allow_transitive_escalation = false
 "#;
             let policies = LinearGuard::new(
-                parse_package_cap_policies(manifest).expect("manifest parses"),
+                parse_package_cap_policies(manifest, alloc).expect("manifest parses"),
                 |v| v.drop_with_alloc_elems(cap),
             );
             assert_eq!(policies.len(), 3);
@@ -317,7 +317,7 @@ allow_transitive_escalation = false
                 dep_names: Vec::new(),
             });
 
-            let proof = match verify_capability_sandbox(policies.as_slice(), observed.as_slice()) {
+            let proof = match verify_capability_sandbox(policies.as_slice(), observed.as_slice(), alloc) {
                 Ok(proof) => proof,
                 Err(violations) => {
                     let count = violations.len();
@@ -345,7 +345,7 @@ name = "parser_crate"
 [package.metadata.blaze.capabilities]
 allowed = ["net", "teleport"]
 "#;
-            let err = match parse_package_cap_policy(bad_cap) {
+            let err = match parse_package_cap_policy(bad_cap, alloc) {
                 Ok(Some(p)) => {
                     p.drop_with(cap);
                     panic!("expected UnknownCapability");
@@ -369,7 +369,7 @@ name = "parser_crate"
 allowed = []
 allow_magic = true
 "#;
-            let err2 = match parse_package_cap_policy(bad_field) {
+            let err2 = match parse_package_cap_policy(bad_field, alloc) {
                 Ok(Some(p)) => {
                     p.drop_with(cap);
                     panic!("expected UnknownField");
@@ -453,20 +453,20 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
             );
 
             let attestation = LinearGuard::new(
-                sign_sbom(&input, &signing_key).expect("sign_sbom succeeds"),
+                sign_sbom(&input, &signing_key, alloc).expect("sign_sbom succeeds"),
                 |v| v.drop_with(cap),
             );
 
             // Verify canonical signature & decode into proof-carrying VerifiedSbom.
             let verified = LinearGuard::new(
-                verify_attestation(signing_key.public_key(), &attestation)
+                verify_attestation(signing_key.public_key(), &attestation, alloc)
                     .expect("valid attestation verifies"),
                 |v| v.drop_with(cap),
             );
 
             // 1. Dead CVE function inside a present crate proves Unreachable { emitted_bytes: 0 }.
             let dead_verdict = LinearGuard::new(
-                audit_cve(&verified, "xml_parser", "unused_xxe"),
+                audit_cve(&verified, "xml_parser", "unused_xxe", alloc),
                 |v| v.drop_with(cap),
             );
             match &*dead_verdict {
@@ -484,7 +484,7 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
 
             // 2. Absent crate proves Unreachable { crate_present: false, emitted_bytes: 0 }.
             let absent_verdict = LinearGuard::new(
-                audit_cve(&verified, "openssl_sys", "SSL_read"),
+                audit_cve(&verified, "openssl_sys", "SSL_read", alloc),
                 |v| v.drop_with(cap),
             );
             match &*absent_verdict {
@@ -497,7 +497,7 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
 
             // 3. Reachable CVE reconstructs exact chain: main -> handle_req -> vuln_parse.
             let live_verdict = LinearGuard::new(
-                audit_cve(&verified, "vuln_crate", "vuln_"),
+                audit_cve(&verified, "vuln_crate", "vuln_", alloc),
                 |v| v.drop_with(cap),
             );
             match &*live_verdict {
@@ -515,7 +515,7 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
             }
 
             // 4. CycloneDX JSON emission is deterministic and contains zero timestamps/host paths.
-            let cdx = LinearGuard::new(emit_cyclonedx_json(&verified), |s| s.drop_with(cap));
+            let cdx = LinearGuard::new(emit_cyclonedx_json(&verified, alloc), |s| s.drop_with(cap));
             let cdx_str = cdx.as_str();
             assert!(cdx_str.contains(r#""purl":"pkg:cargo/a%0A%0D%09%22%5C@1%00%1F""#));
             assert!(!cdx_str.bytes().any(|b| b < 0x20));
@@ -539,7 +539,7 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
                 },
                 |v| v.drop_with(cap),
             );
-            match verify_attestation(signing_key.public_key(), &tampered_att) {
+            match verify_attestation(signing_key.public_key(), &tampered_att, alloc) {
                 Ok(v) => {
                     v.drop_with(cap);
                     panic!("expected DigestMismatch");
@@ -558,7 +558,7 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
                 },
                 |v| v.drop_with(cap),
             );
-            match verify_attestation(signing_key.public_key(), &forged_att) {
+            match verify_attestation(signing_key.public_key(), &forged_att, alloc) {
                 Ok(v) => {
                     v.drop_with(cap);
                     panic!("expected InvalidSignature(Mismatch)");
@@ -567,7 +567,7 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
             }
 
             // 7. Wrong public key rejected immediately.
-            match verify_attestation(wrong_key.public_key(), &attestation) {
+            match verify_attestation(wrong_key.public_key(), &attestation, alloc) {
                 Ok(v) => {
                     v.drop_with(cap);
                     panic!("expected PublicKeyMismatch");
@@ -653,11 +653,11 @@ fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
             );
 
             let bytes_a = LinearGuard::new(
-                encode_canonical_sbom(&in_a).expect("encode a"),
+                encode_canonical_sbom(&in_a, alloc).expect("encode a"),
                 |v| v.drop_with(cap),
             );
             let bytes_b = LinearGuard::new(
-                encode_canonical_sbom(&in_b).expect("encode b"),
+                encode_canonical_sbom(&in_b, alloc).expect("encode b"),
                 |v| v.drop_with(cap),
             );
             assert_eq!(bytes_a.as_slice(), bytes_b.as_slice());
@@ -667,7 +667,7 @@ fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
                 for (i, caller) in callers.iter().enumerate() {
                     in_a.reachable_fns.as_mut_slice()[i].caller_idx = Some(*caller);
                 }
-                match encode_canonical_sbom(&in_a) {
+                match encode_canonical_sbom(&in_a, alloc) {
                     Ok(v) => {
                         v.drop_with(cap);
                         panic!("accepted cyclic caller graph");
@@ -702,7 +702,7 @@ fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
                 },
                 |v| v.drop_with(cap),
             );
-            match encode_canonical_sbom(&cyclic_in) {
+            match encode_canonical_sbom(&cyclic_in, alloc) {
                 Ok(v) => {
                     v.drop_with(cap);
                     panic!("expected CallerCycle");
@@ -745,13 +745,14 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             let mut approvals = LinearGuard::new(Vec::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            approvals.push(sign_unsafe_approval(def_hash, "alice@sec.ix.dev", &alice_key));
+            approvals.push(sign_unsafe_approval(def_hash, "alice@sec.ix.dev", &alice_key, alloc));
 
             // 1. Valid trusted signature over exact def_hash passes!
             let proof = match verify_unsafe_audit_trail(
                 blocks.as_slice(),
                 approvals.as_slice(),
                 trusted.as_slice(),
+                alloc,
             ) {
                 Ok(proof) => proof,
                 Err(failures) => {
@@ -782,6 +783,7 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
                 edited_blocks.as_slice(),
                 approvals.as_slice(),
                 trusted.as_slice(),
+                alloc,
             ) {
                 Ok(p) => panic!("1-byte edited unsafe block must fail, got {p:?}"),
                 Err(f) => LinearGuard::new(f, |v| v.drop_with_alloc_elems(cap)),
@@ -801,11 +803,13 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
                 def_hash,
                 "alice@sec.ix.dev",
                 &rogue_key,
+                alloc,
             ));
             let rogue_failures = match verify_unsafe_audit_trail(
                 blocks.as_slice(),
                 rogue_approvals.as_slice(),
                 trusted.as_slice(),
+                alloc,
             ) {
                 Ok(p) => panic!("untrusted key must fail, got {p:?}"),
                 Err(f) => LinearGuard::new(f, |v| v.drop_with_alloc_elems(cap)),
@@ -819,7 +823,7 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             );
 
             // 4. Tampered signature from trusted key fails with InvalidSignature(Mismatch).
-            let mut bad_sig_approval = sign_unsafe_approval(def_hash, "alice@sec.ix.dev", &alice_key);
+            let mut bad_sig_approval = sign_unsafe_approval(def_hash, "alice@sec.ix.dev", &alice_key, alloc);
             bad_sig_approval.signature[0] ^= 0x80;
             let mut bad_approvals = LinearGuard::new(Vec::new(), |v| {
                 v.drop_with_alloc_elems(cap);
@@ -829,6 +833,7 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
                 blocks.as_slice(),
                 bad_approvals.as_slice(),
                 trusted.as_slice(),
+                alloc,
             ) {
                 Ok(p) => panic!("tampered signature must fail, got {p:?}"),
                 Err(f) => LinearGuard::new(f, |v| v.drop_with_alloc_elems(cap)),
@@ -843,11 +848,12 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             let mut spoofed_approvals = LinearGuard::new(Vec::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            spoofed_approvals.push(sign_unsafe_approval(def_hash, "bob@sec.ix.dev", &alice_key));
+            spoofed_approvals.push(sign_unsafe_approval(def_hash, "bob@sec.ix.dev", &alice_key, alloc));
             let spoof_failures = match verify_unsafe_audit_trail(
                 blocks.as_slice(),
                 spoofed_approvals.as_slice(),
                 trusted.as_slice(),
+                alloc,
             ) {
                 Ok(p) => panic!("spoofed auditor_id must fail, got {p:?}"),
                 Err(f) => LinearGuard::new(f, |v| v.drop_with_alloc_elems(cap)),
@@ -874,6 +880,7 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
                 blank_reason_blocks.as_slice(),
                 approvals.as_slice(),
                 trusted.as_slice(),
+                alloc,
             ) {
                 Ok(p) => panic!("blank safety reason must fail, got {p:?}"),
                 Err(f) => LinearGuard::new(f, |v| v.drop_with_alloc_elems(cap)),
@@ -930,7 +937,7 @@ fn pkg_caps_undeclared_fail_closed_cycles_and_missing_dep() {
                 dep_names: b_deps,
             });
 
-            let violations = match verify_capability_sandbox(policies.as_slice(), observed.as_slice())
+            let violations = match verify_capability_sandbox(policies.as_slice(), observed.as_slice(), alloc)
             {
                 Ok(p) => panic!("expected violations on cyclic/missing graph, got {p:?}"),
                 Err(v) => LinearGuard::new(v, |v| v.drop_with_alloc_elems(cap)),
@@ -1066,7 +1073,7 @@ fn tlog_rejects_a_changed_root_after_signing() {
                 |p| p.drop_with(cap),
             );
             let root = crate::hash_leaf(b"release");
-            let mut head = LinearGuard::new(sign_tree_head(1, root, &[&key]), |s| s.drop_with(cap));
+            let mut head = LinearGuard::new(sign_tree_head(1, root, &[&key], alloc), |s| s.drop_with(cap));
             assert!(verify_signed_tree_head(&policy, &head).is_ok());
             *head.root_hash.last_mut().expect("root byte") ^= 1;
             assert!(matches!(
@@ -1107,7 +1114,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
                 let tree_size_u64 = u64::try_from(tree_size).expect("usize fits u64");
                 for leaf_idx in 0..tree_size {
                     let proof = LinearGuard::new(
-                        build_inclusion_proof(slice, leaf_idx).expect("build inclusion proof"),
+                        build_inclusion_proof(slice, leaf_idx, alloc).expect("build inclusion proof"),
                         |p| p.drop_with(cap),
                     );
                     let leaf_idx_u64 = u64::try_from(leaf_idx).expect("usize fits u64");
@@ -1120,7 +1127,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
             let full = leaf_hashes.as_slice();
             let root = compute_merkle_root(full);
             let mut tampered = LinearGuard::new(
-                build_inclusion_proof(full, 5).expect("build inclusion proof"),
+                build_inclusion_proof(full, 5, alloc).expect("build inclusion proof"),
                 |p| p.drop_with(cap),
             );
             tampered.hashes.as_mut_slice()[0][0] ^= 0xff;
@@ -1131,7 +1138,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
 
             // Truncated inclusion proof fails with InvalidProofLength.
             let mut truncated = LinearGuard::new(
-                build_inclusion_proof(full, 5).expect("build inclusion proof"),
+                build_inclusion_proof(full, 5, alloc).expect("build inclusion proof"),
                 |p| p.drop_with(cap),
             );
             assert!(truncated.hashes.pop().is_some());
@@ -1142,7 +1149,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
 
             // Extra trailing hash fails with InvalidProofLength.
             let mut extra = LinearGuard::new(
-                build_inclusion_proof(full, 5).expect("build inclusion proof"),
+                build_inclusion_proof(full, 5, alloc).expect("build inclusion proof"),
                 |p| p.drop_with(cap),
             );
             extra.hashes.push([0xab; 32]);
@@ -1168,9 +1175,9 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
                     .expect("policy"),
                 |p| p.drop_with(cap),
             );
-            let sth = LinearGuard::new(sign_tree_head(9, root, &[&k1, &k3]), |s| s.drop_with(cap));
+            let sth = LinearGuard::new(sign_tree_head(9, root, &[&k1, &k3], alloc), |s| s.drop_with(cap));
             let valid_proof = LinearGuard::new(
-                build_inclusion_proof(full, 5).expect("build inclusion proof"),
+                build_inclusion_proof(full, 5, alloc).expect("build inclusion proof"),
                 |p| p.drop_with(cap),
             );
             let tproof = verify_release_in_log(&policy, &sth, &full[5], 5, &valid_proof)
@@ -1178,7 +1185,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
             assert_eq!(tproof.verified_signers(), 2);
 
             let under_sth =
-                LinearGuard::new(sign_tree_head(9, root, &[&k1]), |s| s.drop_with(cap));
+                LinearGuard::new(sign_tree_head(9, root, &[&k1], alloc), |s| s.drop_with(cap));
             assert_eq!(
                 verify_release_in_log(&policy, &under_sth, &full[5], 5, &valid_proof),
                 Err(TlogError::Threshold(ThresholdError::InsufficientSignatures {
@@ -1189,7 +1196,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
 
             // Size-0 STH with non-empty root fails closed.
             let bogus_empty_sth =
-                LinearGuard::new(sign_tree_head(0, [0xde; 32], &[&k1, &k2]), |s| s.drop_with(cap));
+                LinearGuard::new(sign_tree_head(0, [0xde; 32], &[&k1, &k2], alloc), |s| s.drop_with(cap));
             assert!(matches!(
                 verify_signed_tree_head(&policy, &bogus_empty_sth),
                 Err(TlogError::RootMismatch { .. })
@@ -1198,7 +1205,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
             // Stateful end-to-end verification checks STH threshold + consistency + inclusion.
             let prev_root = compute_merkle_root(&full[..4]);
             let cons_proof = LinearGuard::new(
-                build_consistency_proof(full, 4).expect("consistency 4->9"),
+                build_consistency_proof(full, 4, alloc).expect("consistency 4->9"),
                 |p| p.drop_with(cap),
             );
             let stateful_proof = verify_release_in_log_after(
@@ -1237,7 +1244,7 @@ fn tlog_consistency_proof_verifies_append_only_and_catches_split_view() {
                     let old_root = compute_merkle_root(&new_slice[..old_size]);
                     let old_u64 = u64::try_from(old_size).expect("usize fits u64");
                     let proof = LinearGuard::new(
-                        build_consistency_proof(new_slice, old_size)
+                        build_consistency_proof(new_slice, old_size, alloc)
                             .expect("build consistency proof"),
                         |p| p.drop_with(cap),
                     );
@@ -1255,7 +1262,7 @@ fn tlog_consistency_proof_verifies_append_only_and_catches_split_view() {
             let forked_new_root = compute_merkle_root(forked_leaves.as_slice());
 
             let forked_proof = LinearGuard::new(
-                build_consistency_proof(forked_leaves.as_slice(), 4)
+                build_consistency_proof(forked_leaves.as_slice(), 4, alloc)
                     .expect("build forked consistency proof"),
                 |p| p.drop_with(cap),
             );
@@ -1268,7 +1275,7 @@ fn tlog_consistency_proof_verifies_append_only_and_catches_split_view() {
             // Non-power-of-two split-view attack (old_size = 3 -> new_size = 7):
             let honest_3_root = compute_merkle_root(&leaves.as_slice()[..3]);
             let forked_3_proof = LinearGuard::new(
-                build_consistency_proof(forked_leaves.as_slice(), 3)
+                build_consistency_proof(forked_leaves.as_slice(), 3, alloc)
                     .expect("build forked 3->7 proof"),
                 |p| p.drop_with(cap),
             );
@@ -1280,7 +1287,7 @@ fn tlog_consistency_proof_verifies_append_only_and_catches_split_view() {
             // Tampered consistency proof hash on honest roots fails loudly.
             let honest_7_root = compute_merkle_root(&leaves.as_slice()[..7]);
             let mut tampered = LinearGuard::new(
-                build_consistency_proof(&leaves.as_slice()[..7], 3).expect("honest 3->7 proof"),
+                build_consistency_proof(&leaves.as_slice()[..7], 3, alloc).expect("honest 3->7 proof"),
                 |p| p.drop_with(cap),
             );
             tampered.hashes.as_mut_slice()[0][3] ^= 0x01;
@@ -1343,7 +1350,7 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
                 unsafe_digest: None,
             });
 
-            let diff = match verify_lock_transition(old_lock.as_slice(), new_lock.as_slice()) {
+            let diff = match verify_lock_transition(old_lock.as_slice(), new_lock.as_slice(), alloc) {
                 Ok(d) => LinearGuard::new(d, |d| d.drop_with(cap)),
                 Err(err) => {
                     err.drop_with(cap);
@@ -1369,7 +1376,7 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
 
             // Canonical serialization is order-independent and round-trips losslessly.
             let encoded_a = LinearGuard::new(
-                encode_cap_lock(old_lock.as_slice()).expect("encode old_lock"),
+                encode_cap_lock(old_lock.as_slice(), alloc).expect("encode old_lock"),
                 |v| v.drop_with(cap),
             );
             let mut reversed_old = LinearGuard::new(Vec::<CapLockEntry>::new(), |v| {
@@ -1390,13 +1397,13 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
                 unsafe_digest: None,
             });
             let encoded_b = LinearGuard::new(
-                encode_cap_lock(reversed_old.as_slice()).expect("encode reversed_old"),
+                encode_cap_lock(reversed_old.as_slice(), alloc).expect("encode reversed_old"),
                 |v| v.drop_with(cap),
             );
             assert_eq!(encoded_a.as_slice(), encoded_b.as_slice());
 
             let decoded = LinearGuard::new(
-                decode_cap_lock(encoded_a.as_slice()).expect("decode canonical lock"),
+                decode_cap_lock(encoded_a.as_slice(), alloc).expect("decode canonical lock"),
                 |v| v.drop_with_alloc_elems(cap),
             );
             assert_eq!(decoded.len(), 2);
@@ -1409,7 +1416,7 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
             let mut bad_magic = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
             bad_magic.extend_from_slice(encoded_a.as_slice());
             bad_magic.as_mut_slice()[0] = b'X';
-            match decode_cap_lock(bad_magic.as_slice()) {
+            match decode_cap_lock(bad_magic.as_slice(), alloc) {
                 Ok(v) => {
                     v.drop_with_alloc_elems(cap);
                     panic!("bad magic must fail");
@@ -1420,7 +1427,7 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
             let mut trailing = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
             trailing.extend_from_slice(encoded_a.as_slice());
             trailing.push(0x00);
-            match decode_cap_lock(trailing.as_slice()) {
+            match decode_cap_lock(trailing.as_slice(), alloc) {
                 Ok(v) => {
                     v.drop_with_alloc_elems(cap);
                     panic!("trailing byte must fail");
@@ -1459,7 +1466,7 @@ fn cap_lock_silent_pure_to_net_escalation_fails_loudly() {
                 unsafe_digest: None,
             });
 
-            let err = match verify_lock_transition(old_lock.as_slice(), new_lock.as_slice()) {
+            let err = match verify_lock_transition(old_lock.as_slice(), new_lock.as_slice(), alloc) {
                 Ok(d) => {
                     d.drop_with(cap);
                     panic!("silent PURE -> NET escalation must fail");
@@ -1500,6 +1507,7 @@ fn cap_lock_silent_pure_to_net_escalation_fails_loudly() {
                 old_lock.as_slice(),
                 new_lock.as_slice(),
                 wrong_approvals.as_slice(),
+                alloc,
             ) {
                 Ok(d) => {
                     d.drop_with(cap);
@@ -1523,6 +1531,7 @@ fn cap_lock_silent_pure_to_net_escalation_fails_loudly() {
                 old_lock.as_slice(),
                 new_lock.as_slice(),
                 exact_approvals.as_slice(),
+                alloc,
             ) {
                 Ok(d) => LinearGuard::new(d, |d| d.drop_with(cap)),
                 Err(e) => {
@@ -1565,7 +1574,7 @@ fn cap_lock_silent_unsafe_addition_and_mutation_fail_loudly() {
             });
 
             let err =
-                match verify_lock_transition(old_lock.as_slice(), added_unsafe_lock.as_slice()) {
+                match verify_lock_transition(old_lock.as_slice(), added_unsafe_lock.as_slice(), alloc) {
                     Ok(d) => {
                         d.drop_with(cap);
                         panic!("silent unsafe block addition must fail");
@@ -1603,6 +1612,7 @@ fn cap_lock_silent_unsafe_addition_and_mutation_fail_loudly() {
             let err2 = match verify_lock_transition(
                 added_unsafe_lock.as_slice(),
                 mutated_lock.as_slice(),
+                alloc,
             ) {
                 Ok(d) => {
                     d.drop_with(cap);
@@ -1713,9 +1723,9 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             let mut hops = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            hops.push(sign_bootstrap_hop(hop0, &[&k1, &k2]));
-            hops.push(sign_bootstrap_hop(hop1, &[&k2, &k3]));
-            hops.push(sign_bootstrap_hop(hop2, &[&k1, &k3]));
+            hops.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc));
+            hops.push(sign_bootstrap_hop(hop1, &[&k2, &k3], alloc));
+            hops.push(sign_bootstrap_hop(hop2, &[&k1, &k3], alloc));
 
             let tip = verify_hop_chain(hops.as_slice(), expected_genesis_mblaze, &policy)
                 .expect("valid 3-hop 2-of-3 chain must verify");
@@ -1745,7 +1755,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             let mut bad_magic = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
             bad_magic.extend_from_slice(encoded.as_slice());
             bad_magic.as_mut_slice()[0] = b'X';
-            match decode_hop_chain(bad_magic.as_slice()) {
+            match decode_hop_chain(bad_magic.as_slice(), alloc) {
                 Ok(c) => {
                     c.drop_with(cap);
                     panic!("bad magic must fail");
@@ -1756,7 +1766,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             let mut bad_ver = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
             bad_ver.extend_from_slice(encoded.as_slice());
             bad_ver.as_mut_slice()[6] = 2;
-            match decode_hop_chain(bad_ver.as_slice()) {
+            match decode_hop_chain(bad_ver.as_slice(), alloc) {
                 Ok(c) => {
                     c.drop_with(cap);
                     panic!("unsupported version must fail");
@@ -1767,7 +1777,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             let mut bad_reserved = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
             bad_reserved.extend_from_slice(encoded.as_slice());
             bad_reserved.as_mut_slice()[HOP_CHAIN_HEADER_LEN + 4] = 1;
-            match decode_hop_chain(bad_reserved.as_slice()) {
+            match decode_hop_chain(bad_reserved.as_slice(), alloc) {
                 Ok(c) => {
                     c.drop_with(cap);
                     panic!("non-zero body reserved bytes must fail");
@@ -1776,7 +1786,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             }
 
             let trunc_slice = &encoded.as_slice()[..encoded.len() - 1];
-            match decode_hop_chain(trunc_slice) {
+            match decode_hop_chain(trunc_slice, alloc) {
                 Ok(c) => {
                     c.drop_with(cap);
                     panic!("truncated BZHC01 must fail");
@@ -1787,7 +1797,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             let mut trailing = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
             trailing.extend_from_slice(encoded.as_slice());
             trailing.push(0x00);
-            match decode_hop_chain(trailing.as_slice()) {
+            match decode_hop_chain(trailing.as_slice(), alloc) {
                 Ok(c) => {
                     c.drop_with(cap);
                     panic!("trailing byte must fail");
@@ -1795,7 +1805,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
                 Err(err) => assert_eq!(err, HopChainCodecError::TrailingBytes { remaining: 1 }),
             }
 
-            match encode_hop_chain(&[]) {
+            match encode_hop_chain(&[], alloc) {
                 Ok(v) => {
                     v.drop_with(cap);
                     panic!("empty chain encode must fail");
@@ -1832,7 +1842,7 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut bad_gen_idx = hop0;
             bad_gen_idx.hop_index = 1;
             let s_bad_gen_idx =
-                LinearGuard::new(sign_bootstrap_hop(bad_gen_idx, &[&k1, &k2]), |s| s.drop_with(cap));
+                LinearGuard::new(sign_bootstrap_hop(bad_gen_idx, &[&k1, &k2], alloc), |s| s.drop_with(cap));
             assert_eq!(
                 verify_hop_chain(core::slice::from_ref(&*s_bad_gen_idx), expected_genesis_mblaze, &policy),
                 Err(HopChainError::InvalidGenesisIndex { actual: 1 })
@@ -1842,7 +1852,7 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut bad_gen_prev = hop0;
             bad_gen_prev.prev_hop_hash[0] = 0x01;
             let s_bad_gen_prev =
-                LinearGuard::new(sign_bootstrap_hop(bad_gen_prev, &[&k1, &k2]), |s| {
+                LinearGuard::new(sign_bootstrap_hop(bad_gen_prev, &[&k1, &k2], alloc), |s| {
                     s.drop_with(cap);
                 });
             assert_eq!(
@@ -1855,7 +1865,7 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             );
 
             // 4. Mismatched expected_genesis_mblaze rejected.
-            let s0 = LinearGuard::new(sign_bootstrap_hop(hop0, &[&k1, &k2]), |s| s.drop_with(cap));
+            let s0 = LinearGuard::new(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc), |s| s.drop_with(cap));
             let wrong_mblaze = hop_pattern(0xff);
             assert_eq!(
                 verify_hop_chain(core::slice::from_ref(&*s0), wrong_mblaze, &policy),
@@ -1871,8 +1881,8 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut skip_chain = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            skip_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2]));
-            skip_chain.push(sign_bootstrap_hop(skipped, &[&k1, &k2]));
+            skip_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc));
+            skip_chain.push(sign_bootstrap_hop(skipped, &[&k1, &k2], alloc));
             assert_eq!(
                 verify_hop_chain(skip_chain.as_slice(), expected_genesis_mblaze, &policy),
                 Err(HopChainError::NonConsecutiveHopIndex { expected: 1, actual: 2 })
@@ -1884,8 +1894,8 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut prev_chain = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            prev_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2]));
-            prev_chain.push(sign_bootstrap_hop(bad_prev, &[&k1, &k2]));
+            prev_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc));
+            prev_chain.push(sign_bootstrap_hop(bad_prev, &[&k1, &k2], alloc));
             assert_eq!(
                 verify_hop_chain(prev_chain.as_slice(), expected_genesis_mblaze, &policy),
                 Err(HopChainError::BrokenPrevHopHash {
@@ -1901,9 +1911,9 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut comp_chain = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            comp_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2]));
-            comp_chain.push(sign_bootstrap_hop(hop1, &[&k1, &k2]));
-            comp_chain.push(sign_bootstrap_hop(bad_compiler, &[&k1, &k2]));
+            comp_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc));
+            comp_chain.push(sign_bootstrap_hop(hop1, &[&k1, &k2], alloc));
+            comp_chain.push(sign_bootstrap_hop(bad_compiler, &[&k1, &k2], alloc));
             assert_eq!(
                 verify_hop_chain(comp_chain.as_slice(), expected_genesis_mblaze, &policy),
                 Err(HopChainError::BrokenCompilerLink {
@@ -1917,8 +1927,8 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut under_chain = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            under_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2]));
-            under_chain.push(sign_bootstrap_hop(hop1, &[&k1]));
+            under_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc));
+            under_chain.push(sign_bootstrap_hop(hop1, &[&k1], alloc));
             assert_eq!(
                 verify_hop_chain(under_chain.as_slice(), expected_genesis_mblaze, &policy),
                 Err(HopChainError::ThresholdFailed {
@@ -1931,7 +1941,7 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut rogue_chain = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            rogue_chain.push(sign_bootstrap_hop(hop0, &[&k1, &rogue]));
+            rogue_chain.push(sign_bootstrap_hop(hop0, &[&k1, &rogue], alloc));
             assert_eq!(
                 verify_hop_chain(rogue_chain.as_slice(), expected_genesis_mblaze, &policy),
                 Err(HopChainError::ThresholdFailed {
@@ -1960,13 +1970,13 @@ fn hop_chain_verify_latest_hop_with_tlog_passes_and_rejects_tampering() {
 
             let leaf_hashes = [hop0.tlog_leaf_hash(), hop1.tlog_leaf_hash(), hop2.tlog_leaf_hash()];
             let root = compute_merkle_root(&leaf_hashes);
-            let sth = LinearGuard::new(sign_tree_head(3, root, &[&k1, &k3]), |s| s.drop_with(cap));
+            let sth = LinearGuard::new(sign_tree_head(3, root, &[&k1, &k3], alloc), |s| s.drop_with(cap));
             let inclusion = LinearGuard::new(
-                build_inclusion_proof(&leaf_hashes, 2).expect("build inclusion proof"),
+                build_inclusion_proof(&leaf_hashes, 2, alloc).expect("build inclusion proof"),
                 |p| p.drop_with(cap),
             );
             let latest =
-                LinearGuard::new(sign_bootstrap_hop(hop2, &[&k1, &k2]), |s| s.drop_with(cap));
+                LinearGuard::new(sign_bootstrap_hop(hop2, &[&k1, &k2], alloc), |s| s.drop_with(cap));
 
             // 1. Valid 1-hop transparency-log verification succeeds and returns hop 2 digest.
             let verified_digest = verify_latest_hop_with_tlog(&latest, &policy, &sth, &inclusion)
@@ -1975,7 +1985,7 @@ fn hop_chain_verify_latest_hop_with_tlog_passes_and_rejects_tampering() {
 
             // 2. Tampered inclusion proof fails with TlogFailed(RootMismatch).
             let mut bad_inclusion = LinearGuard::new(
-                build_inclusion_proof(&leaf_hashes, 2).expect("build inclusion proof"),
+                build_inclusion_proof(&leaf_hashes, 2, alloc).expect("build inclusion proof"),
                 |p| p.drop_with(cap),
             );
             assert_eq!(*bad_inclusion, *inclusion);
@@ -1987,7 +1997,7 @@ fn hop_chain_verify_latest_hop_with_tlog_passes_and_rejects_tampering() {
             ));
 
             // 3. Under-quorum STH fails with TlogFailed(Threshold(InsufficientSignatures)).
-            let weak_sth = LinearGuard::new(sign_tree_head(3, root, &[&k1]), |s| s.drop_with(cap));
+            let weak_sth = LinearGuard::new(sign_tree_head(3, root, &[&k1], alloc), |s| s.drop_with(cap));
             assert_eq!(
                 verify_latest_hop_with_tlog(&latest, &policy, &weak_sth, &inclusion),
                 Err(HopChainError::TlogFailed(TlogError::Threshold(
@@ -1997,7 +2007,7 @@ fn hop_chain_verify_latest_hop_with_tlog_passes_and_rejects_tampering() {
 
             // 4. Tampered hop signature fails with ThresholdFailed(InvalidSignature).
             let mut bad_latest =
-                LinearGuard::new(sign_bootstrap_hop(hop2, &[&k1, &k2]), |s| s.drop_with(cap));
+                LinearGuard::new(sign_bootstrap_hop(hop2, &[&k1, &k2], alloc), |s| s.drop_with(cap));
             bad_latest.signatures.as_mut_slice()[1].signature[32] ^= 0x01;
             assert!(matches!(
                 verify_latest_hop_with_tlog(&bad_latest, &policy, &sth, &inclusion),
@@ -2009,9 +2019,9 @@ fn hop_chain_verify_latest_hop_with_tlog_passes_and_rejects_tampering() {
 
             // 5. Historical hop rollback (hop 1 against tree_size 3) fails with NotLatestHop.
             let old_hop =
-                LinearGuard::new(sign_bootstrap_hop(hop1, &[&k1, &k2]), |s| s.drop_with(cap));
+                LinearGuard::new(sign_bootstrap_hop(hop1, &[&k1, &k2], alloc), |s| s.drop_with(cap));
             let old_inclusion = LinearGuard::new(
-                build_inclusion_proof(&leaf_hashes, 1).expect("build hop 1 inclusion proof"),
+                build_inclusion_proof(&leaf_hashes, 1, alloc).expect("build hop 1 inclusion proof"),
                 |p| p.drop_with(cap),
             );
             assert_eq!(
@@ -2023,7 +2033,7 @@ fn hop_chain_verify_latest_hop_with_tlog_passes_and_rejects_tampering() {
             let mut zero_prev_hop = hop2;
             zero_prev_hop.prev_hop_hash = [0u8; 32];
             let bad_zero_prev = LinearGuard::new(
-                sign_bootstrap_hop(zero_prev_hop, &[&k1, &k2]),
+                sign_bootstrap_hop(zero_prev_hop, &[&k1, &k2], alloc),
                 |s| s.drop_with(cap),
             );
             assert_eq!(

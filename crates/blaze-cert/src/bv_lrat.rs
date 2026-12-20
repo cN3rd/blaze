@@ -571,7 +571,7 @@ pub fn verify_lrat_text<'a>(
             if num_vars.is_some() {
                 return Err(format_scratch(alloc, format_args!("duplicate DIMACS header")));
             }
-            let (nv, nc) = parse_dimacs_header(line)?;
+            let (nv, nc) = parse_dimacs_header(line, alloc)?;
             if nv > MAX_LRAT_VARS || nc > MAX_LRAT_CLAUSES {
                 return Err(format_scratch(
                     alloc,
@@ -598,7 +598,7 @@ pub fn verify_lrat_text<'a>(
             ));
         };
         for tok in line.split_ascii_whitespace() {
-            let lit = parse_i32_tok(Some(tok))?;
+            let lit = parse_i32_tok(Some(tok), alloc)?;
             if lit == 0 {
                 if clauses.len() > idx(declared_clauses) {
                     return Err(format_scratch(
@@ -638,7 +638,7 @@ pub fn verify_lrat_text<'a>(
             format_args!("CNF declared {declared_clauses} clauses, found {parsed_clauses}"),
         ));
     }
-    verify_lrat_unsat(nv, parsed_clauses, lit_pool, clauses, lrat_text)
+    verify_lrat_unsat(nv, parsed_clauses, lit_pool, clauses, lrat_text, alloc)
 }
 
 fn verify_lrat_unsat<'a>(
@@ -667,7 +667,7 @@ fn verify_lrat_unsat<'a>(
             continue;
         }
         let mut it = line.split_ascii_whitespace();
-        let id = parse_u32_tok(it.next())?;
+        let id = parse_u32_tok(it.next(), alloc)?;
         if id == 0 {
             return Err(format_scratch(alloc, format_args!("LRAT step ID must be positive")));
         }
@@ -680,7 +680,7 @@ fn verify_lrat_unsat<'a>(
         if second == "d" {
             let mut saw_zero = false;
             for tok in it.by_ref() {
-                let del_id = parse_u32_tok(Some(tok))?;
+                let del_id = parse_u32_tok(Some(tok), alloc)?;
                 if del_id == 0 {
                     saw_zero = true;
                     break;
@@ -712,7 +712,7 @@ fn verify_lrat_unsat<'a>(
         step_hints.get_mut().clear();
         let mut saw_clause_zero = false;
         for tok in core::iter::once(second).chain(it.by_ref()) {
-            let lit = parse_i32_tok(Some(tok))?;
+            let lit = parse_i32_tok(Some(tok), alloc)?;
             if lit == 0 {
                 saw_clause_zero = true;
                 break;
@@ -732,7 +732,7 @@ fn verify_lrat_unsat<'a>(
 
         let mut saw_hint_zero = false;
         for tok in it.by_ref() {
-            let h = parse_i32_tok(Some(tok))?;
+            let h = parse_i32_tok(Some(tok), alloc)?;
             if h == 0 {
                 saw_hint_zero = true;
                 break;
@@ -760,7 +760,7 @@ fn verify_lrat_unsat<'a>(
                 ));
             }
             if v == 0 {
-                tcb_assign(vals.get_mut(), trail.get_mut(), -lit).ok_or_else(bad_var)?;
+                tcb_assign(vals.get_mut(), trail.get_mut(), -lit, alloc).ok_or_else(bad_var)?;
             }
         }
 
@@ -812,7 +812,7 @@ fn verify_lrat_unsat<'a>(
             if unassigned == 0 {
                 conflict = true;
             } else {
-                tcb_assign(vals.get_mut(), trail.get_mut(), unit_lit).ok_or_else(bad_var)?;
+                tcb_assign(vals.get_mut(), trail.get_mut(), unit_lit, alloc).ok_or_else(bad_var)?;
             }
         }
         tcb_undo(vals.get_mut(), trail.get_mut()).ok_or_else(bad_var)?;
@@ -890,8 +890,8 @@ fn parse_dimacs_header<'a>(line: &str, alloc: Alloc<'a>) -> Result<(u32, u32), G
     if p_tok != Some("p") || cnf_tok != Some("cnf") || it.next().is_some() {
         return Err(format_scratch(alloc, format_args!("malformed DIMACS header: {line}")));
     }
-    let nv = parse_u32_tok(v_tok)?;
-    let nc = parse_u32_tok(c_tok)?;
+    let nv = parse_u32_tok(v_tok, alloc)?;
+    let nc = parse_u32_tok(c_tok, alloc)?;
     Ok((nv, nc))
 }
 
@@ -937,7 +937,7 @@ fn parse_dimacs_clause_count<'a>(cnf_text: &str, alloc: Alloc<'a>) -> Result<u32
             continue;
         }
         if line.starts_with('p') {
-            return parse_dimacs_header(line).map(|(_, clauses)| clauses);
+            return parse_dimacs_header(line, alloc).map(|(_, clauses)| clauses);
         }
         return Err(format_scratch(alloc, format_args!("CNF literals appeared before `p cnf` header")));
     }
@@ -974,7 +974,7 @@ pub fn trim_lrat_proof<'a>(
             continue;
         }
         let mut it = line.split_ascii_whitespace();
-        let id = parse_u32_tok(it.next())?;
+        let id = parse_u32_tok(it.next(), alloc)?;
         if id == 0 {
             return Err(format_scratch(
                 alloc,
@@ -990,7 +990,7 @@ pub fn trim_lrat_proof<'a>(
         if second == "d" {
             let mut saw_zero = false;
             for tok in it.by_ref() {
-                let del_id = parse_u32_tok(Some(tok))?;
+                let del_id = parse_u32_tok(Some(tok), alloc)?;
                 if del_id == 0 {
                     saw_zero = true;
                     break;
@@ -1015,7 +1015,7 @@ pub fn trim_lrat_proof<'a>(
         let lit_start = count32(lit_pool.len());
         let mut saw_clause_zero = false;
         for tok in core::iter::once(second).chain(it.by_ref()) {
-            let lit = parse_i32_tok(Some(tok))?;
+            let lit = parse_i32_tok(Some(tok), alloc)?;
             if lit == 0 {
                 saw_clause_zero = true;
                 break;
@@ -1036,7 +1036,7 @@ pub fn trim_lrat_proof<'a>(
         let hint_start = count32(hint_pool.len());
         let mut saw_hint_zero = false;
         for tok in it.by_ref() {
-            let h = parse_i32_tok(Some(tok))?;
+            let h = parse_i32_tok(Some(tok), alloc)?;
             if h == 0 {
                 saw_hint_zero = true;
                 break;
@@ -1187,8 +1187,8 @@ pub fn trim_lrat_for_cnf<'a>(
     alloc: Alloc<'a>,
 ) -> Result<LratTrimStats, Guarded<'a, String>>
 {
-    let num_orig_clauses = parse_dimacs_clause_count(cnf_text)?;
-    trim_lrat_proof(num_orig_clauses, lrat_text, push)
+    let num_orig_clauses = parse_dimacs_clause_count(cnf_text, alloc)?;
+    trim_lrat_proof(num_orig_clauses, lrat_text, push, alloc)
 }
 
 // =================================================================================================
@@ -3084,7 +3084,7 @@ pub fn prove_bv<'a>(b: &BvBuilder<'a>, opts: BvOpts, alloc: Alloc<'a>) -> BvVerd
             SolveOutcome::Unsat { lrat_text: raw_lrat_text, conflicts } => {
                 let raw = raw_lrat_text.as_str();
                 let mut lrat_text = guard(String::with_capacity(raw.len()), alloc);
-                let trim_stats = match trim_lrat_proof(num_orig_clauses, raw, |ch| lrat_text.get_mut().push(ch)) {
+                let trim_stats = match trim_lrat_proof(num_orig_clauses, raw, |ch| lrat_text.get_mut().push(ch), alloc) {
                     Ok(stats) => stats,
                     Err(err) => {
                         return BvVerdict::Refused {
@@ -3105,7 +3105,7 @@ pub fn prove_bv<'a>(b: &BvBuilder<'a>, opts: BvOpts, alloc: Alloc<'a>) -> BvVerd
                     return BvVerdict::Refused { reason: Guarded::from_str("invalid DIMACS clause span") };
                 }
                 // Neither the solver nor the backward trimmer is trusted.
-                let num_proof_steps = match verify_lrat_text(cnf_text.as_str(), lrat_text.as_str()) {
+                let num_proof_steps = match verify_lrat_text(cnf_text.as_str(), lrat_text.as_str(), alloc) {
                     Ok(steps) if steps == trim_stats.trimmed_steps => steps,
                     Ok(_) => return BvVerdict::Refused {
                         reason: Guarded::from_str("LRAT replay disagrees with trimmed step count"),
@@ -3365,13 +3365,13 @@ mod tests {
                 ("p cnf 1 1000", "CNF too short"),
                 ("p cnf 1 0\n0", "CNF has more than"),
             ] {
-                let err = verify_lrat_text(cnf, "").expect_err("invalid CNF");
+                let err = verify_lrat_text(cnf, "", alloc).expect_err("invalid CNF");
                 assert!(err.as_str().starts_with(reason));
             }
             // Deletions bypass the per-addition gap check but still need an absolute cap.
             let cnf = "p cnf 1 2\n1 0\n-1 0\n";
-            assert!(verify_lrat_text(cnf, "16000000 d 0\n3 0 1 2 0").is_ok());
-            assert!(verify_lrat_text(cnf, "16000001 d 0\n3 0 1 2 0").is_err());
+            assert!(verify_lrat_text(cnf, "16000000 d 0\n3 0 1 2 0", alloc).is_ok());
+            assert!(verify_lrat_text(cnf, "16000001 d 0\n3 0 1 2 0", alloc).is_err());
         }
     }
 
@@ -3384,7 +3384,7 @@ mod tests {
                 clauses.get_mut().push(None);
                 clauses.get_mut().push(Some(span));
                 let pool = guard(super::Vec::new(), a);
-                let err = super::verify_lrat_unsat(0, 1, pool, clauses, "2 0 1 0")
+                let err = super::verify_lrat_unsat(0, 1, pool, clauses, "2 0 1 0", alloc)
                     .expect_err("bad hint span");
                 assert!(err.as_str().contains("invalid literal range"));
             }
@@ -3426,7 +3426,7 @@ mod tests {
 6 -1 0 3 4 0
 7 0 5 6 0
 ";
-        let verify = |proof: &str| { let alloc = a; verify_lrat_text(cnf, proof) };
+        let verify = |proof: &str| { let alloc = a; verify_lrat_text(cnf, proof, alloc) };
         let steps = verify(valid_lrat)
             .unwrap_or_else(|err| panic!("valid LRAT proof must pass: {}", err.as_str()));
         assert_eq!(steps, 3);
@@ -3724,12 +3724,12 @@ mod tests {
 11 0 6 9 0
 ";
         { let alloc = a;
-            let orig_checked = verify_lrat_text(cnf, redundant_lrat)
+            let orig_checked = verify_lrat_text(cnf, redundant_lrat, alloc)
                 .unwrap_or_else(|err| panic!("untrimmed proof must pass TCB: {}", err.as_str()));
             assert_eq!(orig_checked, 7);
 
             let mut trimmed = guard(String::new(), a);
-            let stats = trim_lrat_proof(4, redundant_lrat, |ch| trimmed.get_mut().push(ch))
+            let stats = trim_lrat_proof(4, redundant_lrat, |ch| trimmed.get_mut().push(ch), alloc)
                 .unwrap_or_else(|err| panic!("lrat-trim must succeed: {}", err.as_str()));
             assert_eq!(stats.original_steps, 7);
             assert_eq!(stats.trimmed_steps, 3);
@@ -3746,7 +3746,7 @@ mod tests {
                 redundant_lrat.len()
             );
 
-            let trimmed_checked = verify_lrat_text(cnf, trimmed.as_str())
+            let trimmed_checked = verify_lrat_text(cnf, trimmed.as_str(), alloc)
                 .unwrap_or_else(|err| {
                     panic!("trimmed proof must pass unmodified zero-TCB LRAT checker: {}", err.as_str())
                 });
@@ -3754,13 +3754,13 @@ mod tests {
 
             // `trim_lrat_for_cnf` must agree and be idempotent on an already-trimmed proof.
             let mut trimmed_via_cnf = guard(String::new(), a);
-            let cnf_stats = trim_lrat_for_cnf(cnf, redundant_lrat, |ch| trimmed_via_cnf.get_mut().push(ch))
+            let cnf_stats = trim_lrat_for_cnf(cnf, redundant_lrat, |ch| trimmed_via_cnf.get_mut().push(ch), alloc)
                 .unwrap_or_else(|err| panic!("trim_lrat_for_cnf must succeed: {}", err.as_str()));
             assert_eq!(cnf_stats, stats);
             assert_eq!(trimmed_via_cnf.as_str(), trimmed.as_str());
 
             let mut retrimmed = guard(String::new(), a);
-            let retrim_stats = trim_lrat_proof(4, trimmed.as_str(), |ch| retrimmed.get_mut().push(ch))
+            let retrim_stats = trim_lrat_proof(4, trimmed.as_str(), |ch| retrimmed.get_mut().push(ch), alloc)
                 .unwrap_or_else(|err| panic!("re-trimming must be idempotent: {}", err.as_str()));
             assert_eq!(retrim_stats.original_steps, 3);
             assert_eq!(retrim_stats.trimmed_steps, 3);
@@ -3787,7 +3787,7 @@ mod tests {
                 assert_eq!(cert.num_proof_steps, cert.trim_stats.trimmed_steps);
                 assert!(cert.trim_stats.trimmed_steps <= cert.trim_stats.original_steps);
                 let checked = { let alloc = a;
-                    verify_lrat_text(cert.cnf_text.as_str(), cert.lrat_text.as_str())
+                    verify_lrat_text(cert.cnf_text.as_str(), cert.lrat_text.as_str(), alloc)
                 }
                 .unwrap_or_else(|err| {
                     panic!("trimmed prove_bv LRAT must pass unmodified TCB checker: {}", err.as_str())

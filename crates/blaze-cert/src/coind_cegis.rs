@@ -104,7 +104,7 @@ fn add_named_vars<'a>(
 ) -> Guarded<'a, Vec<BvId>> {
     {
         let mut out = guard(Vec::with_capacity(widths.len().min(1024)), alloc);
-        append_named_vars(b, prefix, widths, out.get_mut());
+        append_named_vars(b, prefix, widths, out.get_mut(), alloc);
         out
     }
 }
@@ -140,7 +140,7 @@ fn add_state_frames<'a>(
     {
         for frame in 0..count {
             let prefix = format_scratch(alloc, format_args!("s{frame}::"));
-            append_named_vars(b, prefix.as_str(), widths, frames.get_mut());
+            append_named_vars(b, prefix.as_str(), widths, frames.get_mut(), alloc);
         }
     }
     frames
@@ -1510,19 +1510,19 @@ fn remap_children(
         SynthExpr::Var(i) => SynthExpr::Var(i),
         SynthExpr::Const(v) => SynthExpr::Const(v),
         SynthExpr::Un(op, a) => {
-            let ma = copy_reachable_node(pool, a, remap, out, depth)?;
+            let ma = copy_reachable_node(pool, a, remap, out, depth, alloc)?;
             SynthExpr::Un(op, ma)
         }
         SynthExpr::Bin(op, a, c) => {
-            let ma = copy_reachable_node(pool, a, remap, out, depth)?;
-            let mc = copy_reachable_node(pool, c, remap, out, depth)?;
+            let ma = copy_reachable_node(pool, a, remap, out, depth, alloc)?;
+            let mc = copy_reachable_node(pool, c, remap, out, depth, alloc)?;
             SynthExpr::Bin(op, ma, mc)
         }
         SynthExpr::Ite { cmp, lhs, rhs, then_e, else_e } => {
-            let ml = copy_reachable_node(pool, lhs, remap, out, depth)?;
-            let mr = copy_reachable_node(pool, rhs, remap, out, depth)?;
-            let mt = copy_reachable_node(pool, then_e, remap, out, depth)?;
-            let me = copy_reachable_node(pool, else_e, remap, out, depth)?;
+            let ml = copy_reachable_node(pool, lhs, remap, out, depth, alloc)?;
+            let mr = copy_reachable_node(pool, rhs, remap, out, depth, alloc)?;
+            let mt = copy_reachable_node(pool, then_e, remap, out, depth, alloc)?;
+            let me = copy_reachable_node(pool, else_e, remap, out, depth, alloc)?;
             SynthExpr::Ite { cmp, lhs: ml, rhs: mr, then_e: mt, else_e: me }
         }
     })
@@ -1541,7 +1541,7 @@ fn copy_reachable_node(
     if saved != u32::MAX {
         return Some(saved);
     }
-    let mapped = remap_children(*pool.get(pos)?, pool, remap, out, depth.checked_sub(1)?)?;
+    let mapped = remap_children(*pool.get(pos)?, pool, remap, out, depth.checked_sub(1)?, alloc)?;
     let Ok(new_id) = len32(out.len()) else { return None };
     out.push(mapped);
     *remap.get_mut(pos)? = new_id;
@@ -1557,7 +1557,7 @@ fn extract_minimal_program<'a>(
     let mut remap = guard(Vec::from_elem(u32::MAX, pool.len()), alloc);
     let mut nodes = guard(Vec::new(), alloc);
     // Enumeration builds at most two edges from the candidate to a leaf.
-    let root_expr = remap_children(candidate, pool, remap.get_mut().as_mut_slice(), nodes.get_mut(), 2)?;
+    let root_expr = remap_children(candidate, pool, remap.get_mut().as_mut_slice(), nodes.get_mut(), 2, alloc)?;
     let Ok(root) = len32(nodes.len()) else { return None };
     nodes.get_mut().push(root_expr);
     Some(SynthProgram { nodes, root, width })
@@ -1852,7 +1852,7 @@ fn enumerate_candidate_for_corpus<'a>(
     let mut consider = |expr, store: bool, pool: &mut ObsEquivPool<'a>, checked: &mut u32| {
         *checked = checked.checked_add(1)?;
         {
-            eval_expr_across_corpus(expr, out_width, corpus, num_params, corpus_len, pool, scratch_outs)?;
+            eval_expr_across_corpus(expr, out_width, corpus, num_params, corpus_len, pool, scratch_outs, alloc)?;
         }
         if scratch_outs.len() != corpus_len {
             return None;
@@ -1861,7 +1861,7 @@ fn enumerate_candidate_for_corpus<'a>(
             eval_b, ens_pred, corpus, num_params, corpus_len, scratch_outs.as_slice(), eval_env,
         ) {
             let prog = {
-                extract_minimal_program(pool.nodes.as_slice(), expr, out_width)?
+                extract_minimal_program(pool.nodes.as_slice(), expr, out_width, alloc)?
             };
             return Some(RoundSearchResult { candidate: Some(prog), checked: *checked, pruned });
         }
@@ -2795,7 +2795,7 @@ pub fn synthesize_cic_spec<'a>(
     opts: CegisOpts,
     alloc: Alloc<'a>,
 ) -> SynthVerdict<'a> {
-    let checked = { DynamicBvSpec::try_from_cic(spec_fn) };
+    let checked = { DynamicBvSpec::try_from_cic(spec_fn, alloc) };
     let Ok(dyn_spec) = checked else {
         return SynthVerdict::NotFound { candidates_checked: 0, cegis_rounds: 0 };
     };

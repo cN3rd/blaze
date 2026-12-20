@@ -1957,7 +1957,7 @@ pub(super) fn build_jit_program<'f>(
                     }, heap))?;
                 #[cfg(target_os = "macos")]
                 { let alloc = owner;
-                    crate::launcher_stub::resign_macho_after_patch(launcher_bytes, slot_offset, crate::launcher_stub::STUB_SLOT_SIZE)
+                    crate::launcher_stub::resign_macho_after_patch(launcher_bytes, slot_offset, crate::launcher_stub::STUB_SLOT_SIZE, alloc)
                 }.map_err(|why| box_err(ExportCliError::JitLauncher {
                     shown: owned_fmt(format_args!("Mach-O ad-hoc re-sign failed: {why}"), frame, heap.alloc()),
                 }, heap))?;
@@ -2062,7 +2062,7 @@ pub(super) fn build_jit_program<'f>(
                 })?;
                 #[cfg(target_os = "macos")]
                 {
-                    crate::launcher_stub::resign_macho_after_patch(&mut launcher_bytes, slot_offset, crate::launcher_stub::STUB_SLOT_SIZE)
+                    crate::launcher_stub::resign_macho_after_patch(&mut launcher_bytes, slot_offset, crate::launcher_stub::STUB_SLOT_SIZE, alloc)
                 }.map_err(|why| {
                     box_err(
                         ExportCliError::JitLauncher { shown: owned_fmt(format_args!("Mach-O ad-hoc re-sign failed: {why}"), frame, heap.alloc()) },

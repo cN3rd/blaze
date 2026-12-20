@@ -544,7 +544,7 @@ fn draw_value(tape: &Tape, depth: u32) -> V {
 /// `value` as JSON in `options`, through the planted writer.
 fn written(value: &V, options: WriteOptions, plant: impl Planted<JsonPlant>) -> Result<TestString, Broken<TripBroken>> {
     { let alloc = heap();
-        let out = to_string_planted(value, options, plant)
+        let out = to_string_planted(value, options, plant, alloc)
             .map_err(|e| Broken::Harness(blaze_own::text::format(heap(), core::format_args!("{e}")).as_str().into()))?;
         Ok(String::from_str_in(out.as_str(), heap()))
     }

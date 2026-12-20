@@ -408,7 +408,7 @@ impl CloneShim {
     ) -> Result<ClonePlan, NoteError> {
         let mut key = guard(Vec::new(), alloc);
         { key.0.push(self.me) };
-        let captures = { capture_keys(self.me, facts, ground, &mut key.0)? };
+        let captures = { capture_keys(self.me, facts, ground, &mut key.0, alloc)? };
         let bytes = match (self.rule, copy) {
             (CopyRule::Always, _) => true,
             (CopyRule::Solver, None) => false,

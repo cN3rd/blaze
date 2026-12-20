@@ -300,7 +300,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
         let mut schema = Schema { leaves: cap::Vec::new(), fields: cap::Vec::new(), alloc };
         let storage = Erased::new(alloc);
         { let alloc = storage.handle();
-            leaves(&meta.schema, schema.alloc, &mut schema.leaves, &mut schema.fields)?;
+            leaves(&meta.schema, schema.alloc, &mut schema.leaves, &mut schema.fields, alloc)?;
         }
         for group in meta.row_groups.iter() {
             if group.columns.len() != schema.leaves.len() {
@@ -554,7 +554,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
                     }
                     let body = self.inflate(name, meta.codec, &header, size, stored, &mut inflated)?;
                     { let alloc = storage.handle();
-                        state.page(body, &data, counts, dict.as_ref(), &mut defs, &mut reps)?;
+                        state.page(body, &data, counts, dict.as_ref(), &mut defs, &mut reps, alloc)?;
                     }
                 }
                 page::INDEX_PAGE => {
@@ -1093,7 +1093,8 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
                     return Err(corrupt(self.name, "a level past its maximum"));
                 }
                 Ok(level.truncate_to::<u8>())
-            })?;
+            },
+            alloc)?;
         if used != bytes.len() {
             return Err(corrupt(self.name, "trailing bytes in levels"));
         }
@@ -1133,7 +1134,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
             let end = at.checked_add(len).ok_or_else(|| corrupt(name, "levels past memory"))?;
             let bytes = body.get(at..end).ok_or_else(|| corrupt(name, "a page ends inside its levels"))?;
             at = end;
-            self.levels(bytes, max, count, out)
+            self.levels(bytes, max, count, out, alloc)
         };
         if !v2 {
             for level in [data.repetition_level_encoding, data.definition_level_encoding] {
@@ -1182,7 +1183,8 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
                             return Err(corrupt(name, "a dictionary index past its dictionary"));
                         }
                         Ok(it)
-                    })?;
+                    },
+                    alloc)?;
                 if used != packed.len() {
                     return Err(corrupt(name, "trailing bytes in dictionary indices"));
                 }

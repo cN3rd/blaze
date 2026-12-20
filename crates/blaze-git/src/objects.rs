@@ -291,7 +291,7 @@ impl<'a> StagedDiff<'a> {
 
         let Some(root_tree) = head_tree else {
             // Unborn HEAD: all stage-0 paths are index-only.
-            diff.record_index_only(index, index.entries);
+            diff.record_index_only(index, index.entries, alloc);
             return diff;
         };
         if index.cache_tree_root_oid() == Some(root_tree) {
@@ -318,7 +318,7 @@ impl<'a> StagedDiff<'a> {
     pub fn needed_trees(&self, out: &mut Vec<Oid>, alloc: Alloc<'_>) -> Result<(), GitError> {
         out.clear();
         let mut seen = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
-        self.append_missing_trees(out, &mut seen.0, |_| false)
+        self.append_missing_trees(out, &mut seen.0, |_| false, alloc)
     }
 
     /// Preserve queue order across repeated subtrees, sharing the request set with
@@ -384,7 +384,7 @@ impl<'a> StagedDiff<'a> {
                     file: GitFile::TreeObject(dir.tree_oid), at: 0, kind: ErrorKind::BudgetExceeded,
                 });
             }
-            self.diff_one_dir(index, dir, tree_bytes)?;
+            self.diff_one_dir(index, dir, tree_bytes, alloc)?;
         }
         Ok(())
     }
@@ -449,11 +449,11 @@ impl<'a> StagedDiff<'a> {
             match (next_tree, idx_group) {
                 (None, None) => break,
                 (Some(te), None) => {
-                    self.record_head_only(index, te, dir)?;
+                    self.record_head_only(index, te, dir, alloc)?;
                     next_tree = tree_iter.next_entry()?;
                 }
                 (None, Some((_, _, g_start, g_end))) => {
-                    self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?);
+                    self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?, alloc);
                     idx_pos = g_end;
                 }
                 (Some(te), Some((idx_name, idx_is_dir, g_start, g_end))) => {
@@ -461,11 +461,11 @@ impl<'a> StagedDiff<'a> {
                         Ordering::Less => {
                             // A run of HEAD-only siblings must not rescan the same index span.
                             pending_group = idx_group;
-                            self.record_head_only(index, te, dir)?;
+                            self.record_head_only(index, te, dir, alloc)?;
                             next_tree = tree_iter.next_entry()?;
                         }
                         Ordering::Greater => {
-                            self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?);
+                            self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?, alloc);
                             idx_pos = g_end;
                         }
                         Ordering::Equal => {
@@ -489,6 +489,7 @@ impl<'a> StagedDiff<'a> {
                                         child_cache,
                                         g_start,
                                         g_end,
+                                        alloc,
                                     )?;
                                 }
                             } else if !te.is_dir() && !idx_is_dir {
@@ -502,6 +503,7 @@ impl<'a> StagedDiff<'a> {
                                         self.record_staged_bytes(
                                             index.path_bytes(entry),
                                             FileStatus::TypeChanged,
+                                            alloc,
                                         );
                                     } else if te.oid != entry.oid
                                         || normalize_mode(te.mode) != normalize_mode(entry.mode)
@@ -511,17 +513,18 @@ impl<'a> StagedDiff<'a> {
                                         self.record_staged_bytes(
                                             index.path_bytes(entry),
                                             FileStatus::Modified,
+                                            alloc,
                                         );
                                     }
                                 }
                             } else if te.is_dir() && !idx_is_dir {
                                 // Directory replaced by file in index.
-                                self.record_head_only(index, te, dir)?;
-                                self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?);
+                                self.record_head_only(index, te, dir, alloc)?;
+                                self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?, alloc);
                             } else {
                                 // File replaced by directory in index.
-                                self.record_head_only(index, te, dir)?;
-                                self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?);
+                                self.record_head_only(index, te, dir, alloc)?;
+                                self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?, alloc);
                             }
                             next_tree = tree_iter.next_entry()?;
                             idx_pos = g_end;
@@ -552,12 +555,12 @@ impl<'a> StagedDiff<'a> {
     {
         if te.is_dir() {
             // Even a non-empty Git tree may consist entirely of empty directories.
-            self.enqueue_subdir(dir, te.name, te.oid, None, 0, 0)
+            self.enqueue_subdir(dir, te.name, te.oid, None, 0, 0, alloc)
         } else {
             // Skip paths that are unmerged conflicts in the index (stages 1..=3): Git reports
             // them as unmerged (`UU`/`UD`/etc.), not as staged deletions.
             if !index.conflicts.is_empty() || self.detail == Detail::Full {
-                let full = dir.child_path(te.name)?;
+                let full = dir.child_path(te.name, alloc)?;
                 if !index.conflicts.is_empty() && index.has_conflict(full.0.as_bytes()) {
                     return Ok(());
                 }
@@ -577,7 +580,7 @@ impl<'a> StagedDiff<'a> {
             if !entry.intent_to_add {
                 self.counts.added = self.counts.added.saturating_add(1);
                 if self.detail == Detail::Full {
-                    self.record_staged_bytes(index.path_bytes(entry), FileStatus::Added);
+                    self.record_staged_bytes(index.path_bytes(entry), FileStatus::Added, alloc);
                 }
                 if self.detail == Detail::Presence {
                     return;
@@ -606,7 +609,7 @@ impl<'a> StagedDiff<'a> {
             });
         }
         self.queue.0.push(DiffDir {
-            prefix: parent.child_path(name)?,
+            prefix: parent.child_path(name, alloc)?,
             tree_oid,
             cache_node,
             index_start,
@@ -744,7 +747,7 @@ pub struct AheadBehindWalker<'a> {
 impl<'a> AheadBehindWalker<'a> {
     pub fn new(head: Oid, upstream: Oid, limits: Limits, alloc: Alloc<'a>) -> AheadBehindWalker<'a> {
         {
-            Self::new_inner(head, upstream, limits)
+            Self::new_inner(head, upstream, limits, alloc)
         }
     }
 
@@ -800,7 +803,7 @@ impl<'a> AheadBehindWalker<'a> {
         plant: impl Planted<GitStatusPlant>,
     ) -> WalkStep {
         { let alloc = self.colors.1;
-            self.advance_inner(graph, plant)
+            self.advance_inner(graph, plant, alloc)
         }
     }
 
@@ -820,7 +823,7 @@ impl<'a> AheadBehindWalker<'a> {
         let mut i = 0;
         while let Some(&(oid, color)) = self.pending_push.get(i) {
             i += 1;
-            if let Some(info) = self.lookup_info(oid, graph) {
+            if let Some(info) = self.lookup_info(oid, graph, alloc) {
                 self.heap.0.push(QueueItem {
                     generation: info.generation,
                     commit_time: info.commit_time,
@@ -858,7 +861,7 @@ impl<'a> AheadBehindWalker<'a> {
             }
             self.explored += 1;
 
-            let Some(info) = self.lookup_info(item.oid, graph) else {
+            let Some(info) = self.lookup_info(item.oid, graph, alloc) else {
                 // Re-queue to fetch info.
                 self.pending_push.push((item.oid, my_color));
                 self.pending_lookup.push(item.oid);
@@ -890,7 +893,7 @@ impl<'a> AheadBehindWalker<'a> {
                     next_flags |= IN_HEAP_NON_COMMON;
                 }
                 self.colors.0.insert(parent, next_flags);
-                if let Some(p_info) = self.lookup_info(parent, graph) {
+                if let Some(p_info) = self.lookup_info(parent, graph, alloc) {
                     self.heap.0.push(QueueItem {
                         generation: p_info.generation,
                         commit_time: p_info.commit_time,

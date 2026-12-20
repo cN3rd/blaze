@@ -248,7 +248,7 @@ fn run_events<'s>(
             expansions: m.expansions(),
         };
         let local = super::by_name::local_index(call.path, call.path_mark, call.locals);
-        let expansion = { expand.expand_body(call, &mut *cfg, &mut out) };
+        let expansion = { expand.expand_body(call, &mut *cfg, &mut out, alloc) };
         m.return_cfg(cfg);
         match expansion {
             Expansion::Expanded => {
@@ -751,7 +751,7 @@ fn feed_zir_item(
     };
     let scratch = m.scratch_allocator();
     let mut ends = vector::<Close>(scratch);
-    let valid = { let alloc = scratch; valid_item_events(zir, start, end, &mut ends) };
+    let valid = { let alloc = scratch; valid_item_events(zir, start, end, &mut ends, alloc) };
     if !valid {
         m.parse_error();
         return;
@@ -891,7 +891,7 @@ fn item_preflight_rejects_unknown_tags_and_conflicting_token_flags() -> Result<(
     let end = start.checked_add(size).ok_or("invalid item extent")?;
     let valid = |file: &ZirFile| {
         let mut ends = vector::<Close>(alloc);
-        { valid_item_events(file.view(), start, end, &mut ends) }
+        { valid_item_events(file.view(), start, end, &mut ends, alloc) }
     };
     assert!(valid(&file));
     *file.flags.get_mut(start).ok_or("missing flags")? |= inst_flags::TOKEN;

@@ -1859,7 +1859,7 @@ pub fn to_path<'t, 'a>(abs: bool, segments: &[&'t str], krate: CrateItemKey, all
 pub fn to_path_marked<'t, 'a>(abs: bool, segments: &[&'t str], first_mark: Option<blaze_expand::origin_column::TextMark>, krate: CrateItemKey, alloc: Alloc<'a>) -> Path<'a, &'t str> {
     let (kind, taken) = to_path_head(abs, segments, first_mark, krate);
     let rest = segments.iter().skip(taken);
-    { Path::from_segments(kind, rest.copied()) }
+    { Path::from_segments(kind, rest.copied(), alloc) }
 }
 
 /// The kind of the path of `segments` as written in the crate `krate`, and how many of its
@@ -1990,7 +1990,7 @@ fn parse_path_marked_with<'t, 'a>(
         false => to_path_head(abs, &segments, first_mark, krate),
     };
     let rest = segments.get(taken..)?;
-    Some({ Path::from_segments(kind, rest.iter().copied()) })
+    Some({ Path::from_segments(kind, rest.iter().copied(), alloc) })
 }
 
 /// One leaf of a `use` tree.
@@ -2010,7 +2010,7 @@ pub fn use_leaves<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<GuardedVec<
         base: usize,
         abs: bool,
     }
-    let tokens = { path_tokens(text) }?;
+    let tokens = { path_tokens(text, alloc) }?;
     let t = tokens.0.as_slice();
     let mut out = GuardedVec::new_in(alloc);
     let mut segments: GuardedVec<'a, &'t str> = GuardedVec::new_in(alloc);

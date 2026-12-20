@@ -432,7 +432,7 @@ fn streaming_output_and_named_projection_match_the_whole_file() -> Result<(), Pa
     assert_eq!(bytes.as_slice(), expected.as_slice());
     let file = File::open(bytes.as_slice(), TestHeap)?;
     let storage = Erased::new(TestHeap);
-    let projection = { let alloc = storage.handle(); file.read_named(&["build_id"]) };
+    let projection = { let alloc = storage.handle(); file.read_named(&["build_id"], alloc) };
     let projection = match projection {
         Ok(batches) => LinearGuard::new(batches, |v| v.drop_with(storage.handle())),
         Err(error) => return Err(error),

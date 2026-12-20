@@ -463,7 +463,7 @@ impl<'id> KernelGraph<'id> {
         }
         // Lists rolls back an unfinished row but cannot pop a committed one.
         // Commit children last so every earlier mutation can still be undone.
-        let children = { let alloc = erased.handle(); self.children.try_push_slice(input.children) };
+        let children = { let alloc = erased.handle(); self.children.try_push_slice(input.children, alloc) };
         if let Err(failure) = children {
             self.nodes.truncate(prev_len);
             self.payloads.truncate(prev_bytes);

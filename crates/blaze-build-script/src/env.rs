@@ -258,7 +258,7 @@ fn version_parts(version: &str) -> (&str, &str, &str, &str) {
 
 /// The script's environment.
 pub fn env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
-    { build_env(given) }
+    { build_env(given, alloc) }
 }
 
 fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
@@ -285,7 +285,7 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
     for feature in given.features {
         name.0.clear();
         name.0.push_str("CARGO_FEATURE_");
-        shout(&mut name.0, feature);
+        shout(&mut name.0, feature, alloc);
         set(name.0.as_str(), "1");
     }
 
@@ -309,7 +309,7 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
         if cfg_name != "test" && cfg_name != "proc_macro" {
             name.0.clear();
             name.0.push_str("CARGO_CFG_");
-            shout(&mut name.0, cfg_name);
+            shout(&mut name.0, cfg_name, alloc);
             set(name.0.as_str(), text.0.as_str());
         }
         at = end;
@@ -357,9 +357,9 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
     for dep in given.deps {
         name.0.clear();
         name.0.push_str("DEP_");
-        shout(&mut name.0, dep.links);
+        shout(&mut name.0, dep.links, alloc);
         name.0.push('_');
-        shout(&mut name.0, dep.key);
+        shout(&mut name.0, dep.key, alloc);
         set(name.0.as_str(), dep.value);
     }
 

@@ -590,7 +590,7 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         } else if scratch.reads.iter().any(|&r| !precedes(ci, r)) {
             return None;
         }
-        self.stable(ci, src, scratch)?;
+        self.stable(ci, src, scratch, alloc)?;
         Some(src)
     }
 }
@@ -670,7 +670,7 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         unique.dedup();
         let alternate = *alternates.get(p).ok_or_else(invalid)?;
         let candidate = { let alloc = grant;
-            analysis.source(p, alternate, &unique, &classify_call, &mut scratch)
+            analysis.source(p, alternate, &unique, &classify_call, &mut scratch, alloc)
         };
         if let Some(src) = candidate {
             *source.get_mut(p).ok_or_else(invalid)? = src;

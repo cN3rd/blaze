@@ -24,30 +24,30 @@ mod spectre {
         { let alloc = Alloc::of(&heap);
             // 1. SpectrePolicy::Off emits 0 barrier bytes everywhere.
             let mut off_buf = scratch_vec(cap::Vec::new());
-            assert_eq!(emit_indirect_target_pad(&mut off_buf.0, SpectrePolicy::Off), 0);
-            assert_eq!(emit_tenant_entry_barrier(&mut off_buf.0, SpectrePolicy::Off), 0);
-            assert_eq!(emit_csdb_if_enabled(&mut off_buf.0, SpectrePolicy::Off), 0);
-            assert_eq!(emit_tenant_exit_barrier(&mut off_buf.0, SpectrePolicy::Off), 0);
+            assert_eq!(emit_indirect_target_pad(&mut off_buf.0, SpectrePolicy::Off, alloc), 0);
+            assert_eq!(emit_tenant_entry_barrier(&mut off_buf.0, SpectrePolicy::Off, alloc), 0);
+            assert_eq!(emit_csdb_if_enabled(&mut off_buf.0, SpectrePolicy::Off, alloc), 0);
+            assert_eq!(emit_tenant_exit_barrier(&mut off_buf.0, SpectrePolicy::Off, alloc), 0);
             assert!(off_buf.is_empty(), "SpectrePolicy::Off must emit 0 bytes");
 
             // 2. SpectrePolicy::Slh emits BTI c + SB at entry, CSEL + CSDB on clamp, 0 SSBS on exit.
             let mut slh_buf = scratch_vec(cap::Vec::new());
-            assert_eq!(emit_tenant_entry_barrier(&mut slh_buf.0, SpectrePolicy::Slh), 8);
-            assert_eq!(emit_slh_csel_barrier(&mut slh_buf.0, SpectrePolicy::Slh, 0, 1, 31, 3), 8);
-            assert_eq!(emit_tenant_exit_barrier(&mut slh_buf.0, SpectrePolicy::Slh), 0);
+            assert_eq!(emit_tenant_entry_barrier(&mut slh_buf.0, SpectrePolicy::Slh, alloc), 8);
+            assert_eq!(emit_slh_csel_barrier(&mut slh_buf.0, SpectrePolicy::Slh, 0, 1, 31, 3, alloc), 8);
+            assert_eq!(emit_tenant_exit_barrier(&mut slh_buf.0, SpectrePolicy::Slh, alloc), 0);
             assert_eq!(
-                decode_words(slh_buf.as_slice()).as_slice(),
+                decode_words(slh_buf.as_slice(), alloc).as_slice(),
                 &[BTI_C, SB, encode_csel_x(0, 1, 31, 3), CSDB]
             );
 
             // 3. SpectrePolicy::Strict emits BTI c + MSR SSBS #0 + SB at entry, CSEL + CSDB on clamp,
             //    and MSR SSBS #1 + SB at exit.
             let mut strict_buf = scratch_vec(cap::Vec::new());
-            assert_eq!(emit_tenant_entry_barrier(&mut strict_buf.0, SpectrePolicy::Strict), 12);
-            assert_eq!(emit_slh_csel_barrier(&mut strict_buf.0, SpectrePolicy::Strict, 2, 3, 31, 3), 8);
-            assert_eq!(emit_tenant_exit_barrier(&mut strict_buf.0, SpectrePolicy::Strict), 8);
+            assert_eq!(emit_tenant_entry_barrier(&mut strict_buf.0, SpectrePolicy::Strict, alloc), 12);
+            assert_eq!(emit_slh_csel_barrier(&mut strict_buf.0, SpectrePolicy::Strict, 2, 3, 31, 3, alloc), 8);
+            assert_eq!(emit_tenant_exit_barrier(&mut strict_buf.0, SpectrePolicy::Strict, alloc), 8);
             assert_eq!(
-                decode_words(strict_buf.as_slice()).as_slice(),
+                decode_words(strict_buf.as_slice(), alloc).as_slice(),
                 &[BTI_C, MSR_SSBS_0, SB, encode_csel_x(2, 3, 31, 3), CSDB, MSR_SSBS_1, SB]
             );
         }
@@ -84,11 +84,11 @@ mod spectre {
             // 1. LFI `Uxtw4GiB`: 0 extra mask instructions; all widths + `ldur`/`stur` pass verifier.
             let mut uxtw_buf = scratch_vec(cap::Vec::new());
             assert_eq!(
-                emit_tenant_load(&mut uxtw_buf.0, SpectreMitigationMode::Uxtw4GiB, 1, 0, 0, 0),
+                emit_tenant_load(&mut uxtw_buf.0, SpectreMitigationMode::Uxtw4GiB, 1, 0, 0, 0, alloc),
                 4
             );
             assert_eq!(
-                emit_tenant_store(&mut uxtw_buf.0, SpectreMitigationMode::Uxtw4GiB, 1, 2, 2, 0),
+                emit_tenant_store(&mut uxtw_buf.0, SpectreMitigationMode::Uxtw4GiB, 1, 2, 2, 0, alloc),
                 4
             );
             push_word(&mut uxtw_buf.0, encode_ldr_uxtw_base_sized(UxtwAccessWidth::B8, 3, 0));
@@ -100,7 +100,7 @@ mod spectre {
             push_word(&mut uxtw_buf.0, encode_ldur_base(6, 16));
             push_word(&mut uxtw_buf.0, encode_stur_base(6, 24));
             push_word(&mut uxtw_buf.0, AARCH64_RET);
-            let uxtw_words = decode_words(uxtw_buf.as_slice());
+            let uxtw_words = decode_words(uxtw_buf.as_slice(), alloc);
             assert_eq!(uxtw_words.as_slice()[0], encode_ldr_uxtw_base(1, 0));
             assert_eq!(uxtw_words.as_slice()[0], 0xF860_4B41);
             assert_eq!(uxtw_words.as_slice()[1], encode_str_uxtw_base(1, 2));
@@ -128,15 +128,15 @@ mod spectre {
             // 2. Monocle `AndMaskPht`: 1-word data-flow `and` before `[x26, rm]` passes verifier without SLH.
             let mut monocle_buf = scratch_vec(cap::Vec::new());
             assert_eq!(
-                emit_tenant_load(&mut monocle_buf.0, SpectreMitigationMode::AndMaskPht, 1, 0, 0, 0),
+                emit_tenant_load(&mut monocle_buf.0, SpectreMitigationMode::AndMaskPht, 1, 0, 0, 0, alloc),
                 8
             );
             assert_eq!(
-                emit_tenant_store(&mut monocle_buf.0, SpectreMitigationMode::AndMaskPht, 1, 2, 3, 0),
+                emit_tenant_store(&mut monocle_buf.0, SpectreMitigationMode::AndMaskPht, 1, 2, 3, 0, alloc),
                 8
             );
             push_word(&mut monocle_buf.0, AARCH64_RET);
-            let monocle_words = decode_words(monocle_buf.as_slice());
+            let monocle_words = decode_words(monocle_buf.as_slice(), alloc);
             assert_eq!(&monocle_words.as_slice()[0..2], encode_and_mask_pht_load(1, 0, 0).as_slice());
             assert_eq!(&monocle_words.as_slice()[2..4], encode_and_mask_pht_store(1, 2, 3).as_slice());
             assert!(
@@ -164,12 +164,12 @@ mod spectre {
             push_word(&mut slh_buf.0, BTI_C); // 0: bti c
             // 1..=5: cmp x0, x24; b.hs +5 (-> 7: brk); csel x0, x0, xzr, lo; csdb; ldr x1, [x26, x0]
             assert_eq!(
-                emit_tenant_load(&mut slh_buf.0, SpectreMitigationMode::CselSlh, 1, 0, 0, 5),
+                emit_tenant_load(&mut slh_buf.0, SpectreMitigationMode::CselSlh, 1, 0, 0, 5, alloc),
                 20
             );
             push_word(&mut slh_buf.0, AARCH64_RET); // 6: ret x30
             push_word(&mut slh_buf.0, 0xD420_0000 | (0xFE12u32 << 5)); // 7: brk #0xfe12
-            let slh_words = decode_words(slh_buf.as_slice());
+            let slh_words = decode_words(slh_buf.as_slice(), alloc);
             let slh_proof = match verify_aarch64_blob(slh_words.as_slice(), SfiVerifyPolicy::Slh) {
                 Ok(p) => p,
                 Err(e) => panic!("emitted CselSlh sequence rejected by verifier: {}", e.reason()),

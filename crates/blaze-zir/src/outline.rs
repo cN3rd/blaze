@@ -109,7 +109,7 @@ impl<'a> Outline<'a> {
     /// Parse each deferred body directly from its recorded token words. File lexing and
     /// top-level parsing are already complete, and the original outline stays immutable.
     pub fn errors_with_bodies<'b>(self, alloc: Alloc<'b>) -> OutlineErrors<'b> {
-        { self.collect_errors() }
+        { self.collect_errors(alloc) }
     }
 
     fn collect_errors<'b>(self, alloc: Alloc<'b>) -> OutlineErrors<'b> {
@@ -168,7 +168,7 @@ impl<'a> Outline<'a> {
     }
 
     pub fn errors_with_bodies_exact<'b>(self, alloc: Alloc<'b>) -> Option<OutlineErrors<'b>> {
-        let errors = self.collect_errors();
+        let errors = self.collect_errors(alloc);
         (!errors.rows.is_empty()).then_some(errors)
     }
 
@@ -558,7 +558,7 @@ fn token_bytes(view: ZirView<'_>, range: RangeU32) -> Option<RangeU32> {
 
 /// Parse a file's outline. Borrow the directory with [`ZirView::outline`].
 pub fn outline(text: &str, edition: Edition, alloc: Alloc<'_>) -> Result<ZirFile, ParseError> {
-    outline_with(text, edition, Bodies::Skipped)
+    outline_with(text, edition, Bodies::Skipped, alloc)
 }
 
 /// Parse a source part with byte and item indices local to that part.
@@ -576,25 +576,25 @@ pub fn outline_with(
 pub fn outline_auto_extensions(
     text: &str, edition: Edition, bodies: Bodies, alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
-    { OutlineScratch::new_in(alloc).outline_auto_extensions(text, edition, bodies) }
+    { OutlineScratch::new_in(alloc).outline_auto_extensions(text, edition, bodies, alloc) }
 }
 
 pub fn outline_with_extensions(
     text: &str, edition: Edition, bodies: Bodies, extensions: Extensions, alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
-    { OutlineScratch::new_in(alloc).outline_with_extensions(text, edition, bodies, extensions) }
+    { OutlineScratch::new_in(alloc).outline_with_extensions(text, edition, bodies, extensions, alloc) }
 }
 
 impl OutlineScratch<'_> {
     pub fn outline(&mut self, text: &str, edition: Edition, alloc: Alloc<'_>) -> Result<ZirFile, ParseError> {
-        self.outline_with(text, edition, Bodies::Skipped)
+        self.outline_with(text, edition, Bodies::Skipped, alloc)
     }
 
     pub fn outline_with(
         &mut self, text: &str, edition: Edition, bodies: Bodies,
         alloc: Alloc<'_>,
     ) -> Result<ZirFile, ParseError> {
-        self.outline_with_extensions(text, edition, bodies, Extensions::NONE)
+        self.outline_with_extensions(text, edition, bodies, Extensions::NONE, alloc)
     }
 
     pub fn outline_auto_extensions(
@@ -666,7 +666,7 @@ pub fn outline_tokens(
     text: &str, words: &[u32], ranges: &[RangeU32], edition: Edition, extensions: Extensions,
     alloc: Alloc<'_>,
 ) -> Result<ZirFile, TokensRefused> {
-    OutlineScratch::new_in(alloc).outline_tokens(text, words, ranges, edition, extensions)
+    OutlineScratch::new_in(alloc).outline_tokens(text, words, ranges, edition, extensions, alloc)
 }
 
 impl OutlineScratch<'_> {
@@ -707,7 +707,8 @@ impl OutlineScratch<'_> {
             file.strings.try_extend_from_slice(text.as_bytes()).map_err(ParseError::allocation)?;
             file.raw_tokens.try_extend_from_slice(words).map_err(ParseError::allocation)?;
             file.token_ranges.try_extend_from_slice(ranges).map_err(ParseError::allocation)
-        }).map_err(TokensRefused::Parse)?;
+        },
+        alloc).map_err(TokensRefused::Parse)?;
         crate::lower::lower_tokens_in::<SideBySide, ByTokens>(
             file, TopEntryPoint::SourceFile, true, true, None, false, self,
         ).map_err(TokensRefused::Parse)
@@ -790,7 +791,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let text = "pub(pkg) struct S;";
         let lexed = parser::LexedStr::new(Edition::CURRENT, text);
-        let (_, ranges) = { body::input_columns(&lexed, Edition::CURRENT) };
+        let (_, ranges) = { body::input_columns(&lexed, Edition::CURRENT, alloc) };
         let base = guard({ outline(text, Edition::CURRENT) }
             .map_err(|_| "plain outline")?, alloc);
         for (start, package) in [(2, true), (3, false)] {

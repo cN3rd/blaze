@@ -14148,8 +14148,8 @@ fn lower_sfi_mfunc<'a>(
     let (entry_bytes, exit_bytes) = {
         let mut entry = scratch_vec(cap::Vec::with_capacity(12));
         let mut exit = scratch_vec(cap::Vec::new());
-        crate::aarch64_spectre::emit_tenant_entry_barrier(&mut entry.0, sfi.policy);
-        crate::aarch64_spectre::emit_tenant_exit_barrier(&mut exit.0, sfi.policy);
+        crate::aarch64_spectre::emit_tenant_entry_barrier(&mut entry.0, sfi.policy, alloc);
+        crate::aarch64_spectre::emit_tenant_exit_barrier(&mut exit.0, sfi.policy, alloc);
         (entry, exit)
     };
 

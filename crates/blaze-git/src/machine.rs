@@ -397,7 +397,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         plant: P,
     ) -> StatusMachine<'a, P> {
         {
-            Self::with_alloc(opts, worktree_kind, plant)
+            Self::with_alloc(opts, worktree_kind, plant, alloc)
         }
     }
 
@@ -475,7 +475,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
     pub fn poll(&mut self) -> Result<Step<'a>, GitError> {
         let alloc = self.alloc;
         {
-            self.poll_with_alloc()
+            self.poll_with_alloc(alloc)
         }
     }
 
@@ -591,7 +591,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     }
 
                     if self.opts.untracked == UntrackedMode::Off {
-                        self.queue_unverified_stats(view)?;
+                        self.queue_unverified_stats(view, alloc)?;
                         self.phase = Phase::StatRemaining;
                     } else {
                         collect_tracked_dirs(
@@ -602,6 +602,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             n,
                             self.opts.limits.most_dir_depth,
                             &mut self.walk_queue,
+                            alloc,
                         )?;
                         self.tracked_dirs_prequeued = true;
                         self.phase = Phase::WalkDirs;
@@ -611,7 +612,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 Phase::WalkDirs => {
                     if self.walk_queue.is_empty() {
                         // Wavefront complete! Sweep any remaining unverified index entries.
-                        self.prepare_remaining_stats()?;
+                        self.prepare_remaining_stats(alloc)?;
                         self.phase = Phase::StatRemaining;
                         continue;
                     }
@@ -688,12 +689,12 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     return Ok(Step::Need(Want::ReadLinks(paths)));
                 }
                 Phase::ObjectsStart => {
-                    if let Some(want) = self.drive_objects_phase()? {
+                    if let Some(want) = self.drive_objects_phase(alloc)? {
                         return Ok(Step::Need(want));
                     }
                     self.phase = Phase::Finish;
                 }
-                Phase::ObjectsReadLoose => return Ok(Step::Need(self.loose_files())),
+                Phase::ObjectsReadLoose => return Ok(Step::Need(self.loose_files(alloc))),
                 Phase::ObjectsListPacks => {
                     let mut dirs = Scratch::with_capacity(1);
                     dirs.push(ScopedPath::new(PathScope::CommonDir, "objects/pack", self.alloc));
@@ -755,7 +756,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 }
                 Phase::Finish => {
                     self.phase = Phase::Done;
-                    return Ok(Step::Done(self.build_result()));
+                    return Ok(Step::Done(self.build_result(alloc)));
                 }
                 Phase::Done => {
                     return Err(unexpected_reply(GitFile::Worktree));
@@ -768,7 +769,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
     pub fn feed(&mut self, got: Got<'a>) -> Result<(), GitError> {
         let alloc = self.alloc;
         {
-            self.feed_with_alloc(got)
+            self.feed_with_alloc(got, alloc)
         }
     }
 
@@ -837,7 +838,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
 
                 // Parse optional commit-graph-chain.
                 if let Some(chain_bytes) = file(5) {
-                    self.graph_layer_oids = parse_graph_chain(chain_bytes)?;
+                    self.graph_layer_oids = parse_graph_chain(chain_bytes, alloc)?;
                 }
 
                 self.phase = Phase::ReadBinaryMeta;
@@ -969,7 +970,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 if !self.pending_ignore_dirs.is_empty() {
                     self.phase = Phase::WalkReadIgnores;
                 } else {
-                    self.process_buffered_dirs()?;
+                    self.process_buffered_dirs(alloc)?;
                     self.phase = Phase::WalkDirs;
                 }
                 Ok(())
@@ -986,7 +987,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 }
                 self.truncated.ignore_rules_capped |= self.ignores.rules_capped;
                 self.pending_ignore_dirs.clear();
-                self.process_buffered_dirs()?;
+                self.process_buffered_dirs(alloc)?;
                 self.phase = Phase::WalkDirs;
                 Ok(())
             }
@@ -1011,7 +1012,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             file: GitFile::Worktree, at: u64::from(entry.path_start), kind: ErrorKind::Malformed,
                         });
                     }
-                    self.check_tracked_stat(idx, entry, path, st.stat);
+                    self.check_tracked_stat(idx, entry, path, st.stat, alloc);
                 }
                 self.index = Some(owned_idx);
                 self.phase = Phase::HashFiles;
@@ -1035,15 +1036,15 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     let path_bytes = view.path_bytes(entry);
                     let Some(bytes) = maybe_bytes.as_deref() else {
                         self.counts.deleted = self.counts.deleted.saturating_add(1);
-                        self.record_sample_bytes(path_bytes, ChangeKind::Deleted);
-                        self.record_worktree_entry(path_bytes, FileStatus::Deleted);
+                        self.record_sample_bytes(path_bytes, ChangeKind::Deleted, alloc);
+                        self.record_worktree_entry(path_bytes, FileStatus::Deleted, alloc);
                         continue;
                     };
-                    let blob_oid = hash_worktree_blob(bytes, autocrlf);
+                    let blob_oid = hash_worktree_blob(bytes, autocrlf, alloc);
                     if blob_oid != entry.oid {
                         self.counts.modified = self.counts.modified.saturating_add(1);
-                        self.record_sample_bytes(path_bytes, ChangeKind::Modified);
-                        self.record_worktree_entry(path_bytes, FileStatus::Modified);
+                        self.record_sample_bytes(path_bytes, ChangeKind::Modified, alloc);
+                        self.record_worktree_entry(path_bytes, FileStatus::Modified, alloc);
                     }
                 }
                 self.index = Some(owned_idx);
@@ -1067,8 +1068,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     let path_bytes = view.path_bytes(entry);
                     let Some(target) = maybe_target.as_deref() else {
                         self.counts.typechanged = self.counts.typechanged.saturating_add(1);
-                        self.record_sample_bytes(path_bytes, ChangeKind::Modified);
-                        self.record_worktree_entry(path_bytes, FileStatus::TypeChanged);
+                        self.record_sample_bytes(path_bytes, ChangeKind::Modified, alloc);
+                        self.record_worktree_entry(path_bytes, FileStatus::TypeChanged, alloc);
                         continue;
                     };
                     let depth = path_bytes.iter().filter(|&&b| b == b'/').count();
@@ -1079,8 +1080,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     }
                     if oid_of(ObjectKind::Blob, target) != entry.oid {
                         self.counts.modified = self.counts.modified.saturating_add(1);
-                        self.record_sample_bytes(path_bytes, ChangeKind::Modified);
-                        self.record_worktree_entry(path_bytes, FileStatus::Modified);
+                        self.record_sample_bytes(path_bytes, ChangeKind::Modified, alloc);
+                        self.record_worktree_entry(path_bytes, FileStatus::Modified, alloc);
                     }
                 }
                 self.index = Some(owned_idx);
@@ -1123,7 +1124,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 } else if !self.packs_listed {
                     self.phase = Phase::ObjectsListPacks;
                 } else {
-                    self.locate_in_packs()?;
+                    self.locate_in_packs(alloc)?;
                 }
                 Ok(())
             }
@@ -1228,7 +1229,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     self.pack_offsets.push(offsets);
                     self.pack_idx_bytes.push(bytes);
                 }
-                self.locate_in_packs()?;
+                self.locate_in_packs(alloc)?;
                 Ok(())
             }
 
@@ -1236,7 +1237,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 if ranges.len() != self.pack_range_map.len() || ranges.len() != self.pending_pack_objs.len() {
                     return Err(unexpected_reply(GitFile::Worktree));
                 }
-                self.process_pack_ranges(&ranges)?;
+                self.process_pack_ranges(&ranges, alloc)?;
                 Ok(())
             }
 
@@ -1272,7 +1273,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         let Some(owned) = self.index.take() else {
             return Ok(());
         };
-        self.queue_unverified_stats(owned.view())?;
+        self.queue_unverified_stats(owned.view(), alloc)?;
         self.index = Some(owned);
         Ok(())
     }
@@ -1376,7 +1377,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         && !idx_entry.is_gitlink()
                     {
                         let path_bytes = idx.path_bytes(idx_entry);
-                        self.check_tracked_stat(idx_pos, idx_entry, path_bytes, entry.stat);
+                        self.check_tracked_stat(idx_pos, idx_entry, path_bytes, entry.stat, alloc);
                     }
                     continue;
                 }
@@ -1498,7 +1499,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         if !*found {
                             *found = true;
                             self.counts.untracked = self.counts.untracked.saturating_add(1);
-                            self.record_child_scratch(ChangeKind::Untracked);
+                            self.record_child_scratch(ChangeKind::Untracked, alloc);
                             if let Some(root) = self.collapse_roots.get(group_id)
                                 .filter(|_| self.opts.detail == Detail::Full)
                             {
@@ -1513,7 +1514,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         break;
                     } else {
                         self.counts.untracked = self.counts.untracked.saturating_add(1);
-                        self.record_child_scratch(ChangeKind::Untracked);
+                        self.record_child_scratch(ChangeKind::Untracked, alloc);
                         if self.opts.detail == Detail::Full && !self.child_scratch.0.is_empty() {
                             self.entries.push(StatusEntry {
                                 path: Text::new(self.child_scratch.0.as_str()),
@@ -1552,8 +1553,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                     let p2 = idx.path_bytes(e2);
                                     self.counts.deleted = self.counts.deleted.saturating_add(1);
                                     *self.verified_entries.get_mut(k).ok_or_else(|| unexpected_reply(GitFile::Index))? = true;
-                                    self.record_sample_bytes(p2, ChangeKind::Deleted);
-                                    self.record_worktree_entry(p2, FileStatus::Deleted);
+                                    self.record_sample_bytes(p2, ChangeKind::Deleted, alloc);
+                                    self.record_worktree_entry(p2, FileStatus::Deleted, alloc);
                                 }
                             }
                         }
@@ -1568,8 +1569,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             let p = idx.path_bytes(entry);
                             self.counts.deleted = self.counts.deleted.saturating_add(1);
                             *self.verified_entries.get_mut(i).ok_or_else(|| unexpected_reply(GitFile::Index))? = true;
-                            self.record_sample_bytes(p, ChangeKind::Deleted);
-                            self.record_worktree_entry(p, FileStatus::Deleted);
+                            self.record_sample_bytes(p, ChangeKind::Deleted, alloc);
+                            self.record_worktree_entry(p, FileStatus::Deleted, alloc);
                         }
                         i += 1;
                     }
@@ -1626,14 +1627,14 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
     ) {
         if stat.kind == FileKind::Gone {
             self.counts.deleted = self.counts.deleted.saturating_add(1);
-            self.record_sample_bytes(path_bytes, ChangeKind::Deleted);
-            self.record_worktree_entry(path_bytes, FileStatus::Deleted);
+            self.record_sample_bytes(path_bytes, ChangeKind::Deleted, alloc);
+            self.record_worktree_entry(path_bytes, FileStatus::Deleted, alloc);
             return;
         }
         if entry.intent_to_add {
             self.counts.modified = self.counts.modified.saturating_add(1);
-            self.record_sample_bytes(path_bytes, ChangeKind::Modified);
-            self.record_worktree_entry(path_bytes, FileStatus::Added);
+            self.record_sample_bytes(path_bytes, ChangeKind::Modified, alloc);
+            self.record_worktree_entry(path_bytes, FileStatus::Added, alloc);
             return;
         }
         let want_kind = if entry.is_symlink() {
@@ -1645,8 +1646,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         };
         if stat.kind != want_kind {
             self.counts.typechanged = self.counts.typechanged.saturating_add(1);
-            self.record_sample_bytes(path_bytes, ChangeKind::Modified);
-            self.record_worktree_entry(path_bytes, FileStatus::TypeChanged);
+            self.record_sample_bytes(path_bytes, ChangeKind::Modified, alloc);
+            self.record_worktree_entry(path_bytes, FileStatus::TypeChanged, alloc);
             return;
         }
 
@@ -1655,8 +1656,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
             && stat.executable() != entry.is_executable();
         if mode_differs {
             self.counts.modified = self.counts.modified.saturating_add(1);
-            self.record_sample_bytes(path_bytes, ChangeKind::Modified);
-            self.record_worktree_entry(path_bytes, FileStatus::Modified);
+            self.record_sample_bytes(path_bytes, ChangeKind::Modified, alloc);
+            self.record_worktree_entry(path_bytes, FileStatus::Modified, alloc);
             return;
         }
 
@@ -1668,8 +1669,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
             && (want_kind == FileKind::Symlink || self.config.autocrlf == AutoCrlf::False);
         if size_differs_definitively {
             self.counts.modified = self.counts.modified.saturating_add(1);
-            self.record_sample_bytes(path_bytes, ChangeKind::Modified);
-            self.record_worktree_entry(path_bytes, FileStatus::Modified);
+            self.record_sample_bytes(path_bytes, ChangeKind::Modified, alloc);
+            self.record_worktree_entry(path_bytes, FileStatus::Modified, alloc);
             return;
         }
 
@@ -1791,6 +1792,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     &mut needed,
                     &mut requested.0,
                     |oid| self.objects.0.contains_key(oid),
+                    alloc,
                 )?;
                 if !needed.is_empty() {
                     break;
@@ -1865,7 +1867,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         } else {
             self.fetching_oids = needed;
             self.phase = Phase::ObjectsReadLoose;
-            Ok(Some(self.loose_files()))
+            Ok(Some(self.loose_files(alloc)))
         }
     }
 
@@ -2274,6 +2276,7 @@ fn collect_tracked_dirs<'a>(
                 child_end,
                 max_depth,
                 out,
+                alloc,
             )?;
         }
         i = child_end.max(i + 1);

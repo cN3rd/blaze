@@ -66,7 +66,7 @@ fn bytes() -> Bytes {
 /// definition is a `ret` of its own in `__TEXT,__text`.
 pub fn macho(symbols: &[Sym<'_>]) -> Bytes {
     let mut out = bytes();
-    { let alloc = Alloc::global(); write_macho(&mut out, symbols) }
+    { let alloc = Alloc::global(); write_macho(&mut out, symbols, alloc) }
     out
 }
 
@@ -91,49 +91,49 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
     }
 
     // mach_header_64
-    u32le(out, 0xfeed_facf);
-    u32le(out, 0x0100_000c);
-    u32le(out, 0);
-    u32le(out, 1);
-    u32le(out, 2);
-    u32le(out, 152 + 24);
-    u32le(out, 0);
-    u32le(out, 0);
+    u32le(out, 0xfeed_facf, alloc);
+    u32le(out, 0x0100_000c, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 1, alloc);
+    u32le(out, 2, alloc);
+    u32le(out, 152 + 24, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 0, alloc);
     // LC_SEGMENT_64 with one section
-    u32le(out, 0x19);
-    u32le(out, 152);
+    u32le(out, 0x19, alloc);
+    u32le(out, 152, alloc);
     name16(out, "");
-    u64le(out, 0);
-    u64le(out, u64::from(text_size));
-    u64le(out, u64::from(text_off));
-    u64le(out, u64::from(text_size));
-    u32le(out, 7);
-    u32le(out, 7);
-    u32le(out, 1);
-    u32le(out, 0);
+    u64le(out, 0, alloc);
+    u64le(out, u64::from(text_size), alloc);
+    u64le(out, u64::from(text_off), alloc);
+    u64le(out, u64::from(text_size), alloc);
+    u32le(out, 7, alloc);
+    u32le(out, 7, alloc);
+    u32le(out, 1, alloc);
+    u32le(out, 0, alloc);
     // section_64 __TEXT,__text
     name16(out, "__text");
     name16(out, "__TEXT");
-    u64le(out, 0);
-    u64le(out, u64::from(text_size));
-    u32le(out, text_off);
-    u32le(out, 2);
-    u32le(out, 0);
-    u32le(out, 0);
-    u32le(out, 0x8000_0400);
-    u32le(out, 0);
-    u32le(out, 0);
-    u32le(out, 0);
+    u64le(out, 0, alloc);
+    u64le(out, u64::from(text_size), alloc);
+    u32le(out, text_off, alloc);
+    u32le(out, 2, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 0x8000_0400, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 0, alloc);
     // LC_SYMTAB
-    u32le(out, 2);
-    u32le(out, 24);
-    u32le(out, sym_off);
-    u32le(out, nsyms);
-    u32le(out, str_off);
-    u32le(out, strings.len() as u32);
+    u32le(out, 2, alloc);
+    u32le(out, 24, alloc);
+    u32le(out, sym_off, alloc);
+    u32le(out, nsyms, alloc);
+    u32le(out, str_off, alloc);
+    u32le(out, strings.len() as u32, alloc);
     // __text
     for _ in 0..text_size / 4 {
-        u32le(out, RET);
+        u32le(out, RET, alloc);
     }
     while (out.len() as u32) < sym_off {
         out.push(0);
@@ -152,11 +152,11 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
             Sym::WeakUndef(_) => (N_EXT, 0, N_WEAK_REF, 0),
             Sym::Common(_, size, align_log2) => (N_EXT, 0, (u16::from(align_log2) & 0x0f) << 8, size),
         };
-        u32le(out, strx[i]);
+        u32le(out, strx[i], alloc);
         out.push(n_type);
         out.push(n_sect);
-        u16le(out, n_desc);
-        u64le(out, n_value);
+        u16le(out, n_desc, alloc);
+        u64le(out, n_value, alloc);
     }
     out.extend_from_slice(&strings);
 }
@@ -164,7 +164,7 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
 /// A GNU `ar` archive (`!<arch>\n`, 60-byte headers, short names ending in `/`) of `members`.
 pub fn archive(members: &[(&str, &[u8])]) -> Bytes {
     let mut out = bytes();
-    { let alloc = Alloc::global(); write_archive(&mut out, members) }
+    { let alloc = Alloc::global(); write_archive(&mut out, members, alloc) }
     out
 }
 

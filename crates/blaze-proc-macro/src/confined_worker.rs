@@ -1464,7 +1464,7 @@ unsafe extern "C" fn worker_cb_env_var(
                 return -1;
             };
             // Only keep an owned name if the caller still needs a second call.
-            let key = GuardedVec::from_slice_in(if val.len() > capacity { name_bytes } else { &[] }, ctx.alloc);
+            let key = GuardedVec::from_slice_in(if val.len() > capacity { name_bytes } else { &[] }, ctx.alloc, alloc);
             (key, val)
         }
     };

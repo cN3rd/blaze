@@ -25,9 +25,9 @@ pub fn outline_parallel<'a>(
     }
     let shared = par.shared_alloc();
     let ranges = { let alloc = shared.local();
-        split_top_level_par_with(text, chunks, skip_options(edition), par)
+        split_top_level_par_with(text, chunks, skip_options(edition), par, alloc)
     };
-    outline_parts(text, edition, bodies, extensions, chunks, par, &ranges)
+    outline_parts(text, edition, bodies, extensions, chunks, par, &ranges, alloc)
 }
 
 /// [`outline_parallel`] plus the exact split ranges for hashing or incremental
@@ -42,8 +42,8 @@ pub fn outline_parallel_with_ranges<'a>(
     alloc: Alloc<'a>,
 ) -> (Outline<'a>, crate::Guarded<'a, Vec<Range>>) {
     // The CLI retains these ranges alongside its outline through this boundary.
-    let ranges = split_top_level_par_with(text, chunks, skip_options(edition), par);
-    let outline = outline_parts(text, edition, bodies, extensions, chunks, par, &ranges);
+    let ranges = split_top_level_par_with(text, chunks, skip_options(edition), par, alloc);
+    let outline = outline_parts(text, edition, bodies, extensions, chunks, par, &ranges, alloc);
     (outline, ranges)
 }
 
@@ -162,7 +162,7 @@ fn outline_parts<'a>(
     let count = chunks.min(ranges.len());
     if count > 1 {
         if let Some(outline) =
-            try_outline_parts(text, edition, bodies, extensions, count, par, ranges)
+            try_outline_parts(text, edition, bodies, extensions, count, par, ranges, alloc)
         {
             return outline;
         }
@@ -184,7 +184,7 @@ fn try_outline_parts<'a>(
     let mut rows = vector::<Option<SharedRows<'_>>>(shared.local());
     let mut jobs = { let alloc = shared.local();
         rows.extend_from_iter(ranges.iter().map(|_| None));
-        batches(ranges, rows.as_mut_slice(), text.len(), count)?
+        batches(ranges, rows.as_mut_slice(), text.len(), count, alloc)?
     };
     let edition = parser_edition(edition);
     let verification = crate::detect_verification_enabled(text);
@@ -236,7 +236,7 @@ fn try_outline_parts<'a>(
     drop(rows);
     let parts = ranges.iter().zip(outlines.iter()).map(|(range, out)| (range.start, out));
     let assembled = { let alloc = shared.local(); Assembled::new(parts) };
-    Some(assembled.to_outline())
+    Some(assembled.to_outline(alloc))
 }
 
 #[cfg(test)]

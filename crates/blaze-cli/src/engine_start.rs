@@ -538,7 +538,7 @@ pub(crate) fn command(
     let configured_peers = { let alloc = erased_peers.handle();
         if command == Command::Run {
             let env_peers = crate::env_var(env, crate::prebuilt_run::BLAZE_PEERS_VAR)?;
-            crate::prebuilt_run::collect_configured_peers(flags.swarm_peers.as_slice(), env_peers)
+            crate::prebuilt_run::collect_configured_peers(flags.swarm_peers.as_slice(), env_peers, alloc)
                 .map_err(|e| crate::prebuilt_run::stream_error_to_cli(&e))?
         } else {
             crate::guarded::Scratch::new()
@@ -4386,7 +4386,7 @@ mod tests {
             };
             let pgo = blaze_own::LinearGuard::new(pgo_raw, |p: PortablePgo<'_>| p.free(ba));
             let alloc = heap.alloc();
-            let Ok(bytes) = ({ encode_blzpgo(&pgo) }) else {
+            let Ok(bytes) = ({ encode_blzpgo(&pgo, alloc) }) else {
                 panic!("encode BLZPGO");
             };
             blaze_ladder::Covariant::new(bytes, alloc)

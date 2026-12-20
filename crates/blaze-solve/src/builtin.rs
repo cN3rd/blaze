@@ -1237,7 +1237,7 @@ fn step_copy_clone<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> 
                 let p = trait_pred(cx, clone, &[cand.a])?;
                 cx.add(GoalSource::ImplWhereBound, p)?;
             }
-            ({ let alloc = cx.alloc; adt_fields(cx, def, args, &mut tys.0) })?;
+            ({ let alloc = cx.alloc; adt_fields(cx, def, args, &mut tys.0, alloc) })?;
         }
         // An async coroutine is immovable: never `Copy` or `Clone`.
         TyKind::Coroutine(..) => return Ok(Step::No),
@@ -1328,7 +1328,7 @@ fn step_auto_pub_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &
         cx.add(GoalSource::ImplWhereBound, p)?;
     }
     let mut tys = guard(CapVec::new(), cx.alloc);
-    ({ let alloc = cx.alloc; adt_fields(cx, def, args, &mut tys.0) })?;
+    ({ let alloc = cx.alloc; adt_fields(cx, def, args, &mut tys.0, alloc) })?;
     if lang == Lang::PartialEq {
         for &ft in tys.0.iter() {
             let p = trait_pred(cx, cand.d, &[ft, ft])?;
@@ -2038,7 +2038,7 @@ fn portable_params(p: Portable<'_>, roots: &[Ty], out: &mut [bool], scratch: &mu
         if let TyKind::Param(x) | TyKind::ConstParam(x) = k { Some(x) } else { None }
     };
     let (alloc, _, work) = scratch.params_buffers();
-    ({ params_reached(p, roots, any, out, work) }).map_err(Stop::Error)
+    ({ params_reached(p, roots, any, out, work, alloc) }).map_err(Stop::Error)
 }
 
 /// Marks in `out` every parameter `which` picks among the nodes of `p` the `roots` reach, and

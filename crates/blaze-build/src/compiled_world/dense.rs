@@ -193,7 +193,7 @@ impl<'a> DenseShardWorld<'a> {
         };
         if matches!(storage, Storage::Vacant) {
             let remaining = PHASES * count;
-            let slots = Vec::try_from_elem(None, remaining).map_err(InsertError::Allocation)?;
+            let slots = Vec::try_from_elem(None, remaining, alloc).map_err(InsertError::Allocation)?;
             replace_linear(storage, Storage::Hot { slots, remaining }).drop_with(alloc);
         }
         let Storage::Hot { slots, remaining } = storage else {

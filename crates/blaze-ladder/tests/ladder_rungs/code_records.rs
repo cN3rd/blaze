@@ -199,7 +199,7 @@ fn check_entry(rung: &str, store: &dyn CodeStore, met: &Met, all: &[Met]) -> Res
                 let a = Alloc::global();
                 let mut again = blaze_ladder::body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), a);
                 { let alloc = a;
-                    encode_instance_into(item, args, ground.view(), &mut again).map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
+                    encode_instance_into(item, args, ground.view(), &mut again, alloc).map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
                 }
                 if &again[..] != d.name {
                     return Err(format!("instance {} encodes back as {}: not equal bytes", canonical(d.name), canonical(&again)));

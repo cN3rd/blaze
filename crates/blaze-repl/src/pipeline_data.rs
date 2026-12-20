@@ -90,7 +90,7 @@ impl CrateRecord {
         let mut dep_vec = CompactVec::with_capacity(deps.len().min(MAX_CATALOG_CRATES));
         let mut seen = BTreeSet::new();
         for &d in deps {
-            push_unique_ustr(&mut dep_vec, &mut seen, d);
+            push_unique_ustr(&mut dep_vec, &mut seen, d, alloc);
         }
         seen.free();
         Self {
@@ -227,7 +227,7 @@ impl WorkspaceCatalog {
         }
 
         // Kahn's algorithm with deterministic alphabetical tie-breaking (indices are name-sorted).
-        let mut in_degree = ws_deps_count.clone_in();
+        let mut in_degree = ws_deps_count.clone_in(alloc);
         let mut ready = Heap4::new();
         for (idx, &degree) in in_degree.iter().enumerate() {
             if degree == 0 {
@@ -340,24 +340,24 @@ impl WorkspaceCatalog {
             }
         }
         by_dir.free();
-        CrateSet::from_indices_topo(self, indices)
+        CrateSet::from_indices_topo(self, indices, alloc)
     }
 
     /// Deep-clone into `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         let mut crates = CompactVec::with_capacity(self.crates.len().min(MAX_CATALOG_CRATES));
         for c in self.crates.iter() {
-            crates.push(c.clone_in());
+            crates.push(c.clone_in(alloc));
         }
         let mut dependents = CompactVec::with_capacity(self.dependents.len().min(MAX_CATALOG_CRATES));
         for edges in self.dependents.iter() {
-            dependents.push(edges.clone_in());
+            dependents.push(edges.clone_in(alloc));
         }
         Self {
             crates,
-            topo_order: self.topo_order.clone_in(),
-            topo_rank: self.topo_rank.clone_in(),
-            ws_deps_count: self.ws_deps_count.clone_in(),
+            topo_order: self.topo_order.clone_in(alloc),
+            topo_rank: self.topo_rank.clone_in(alloc),
+            ws_deps_count: self.ws_deps_count.clone_in(alloc),
             dependents,
             fingerprint: self.fingerprint,
         }
@@ -416,7 +416,7 @@ impl CrateSet {
 
     /// All workspace crates in deterministic topological order.
     pub fn all(catalog: &WorkspaceCatalog, alloc: Alloc<'_>) -> Self {
-        Self { indices: catalog.topo_order.clone_in() }
+        Self { indices: catalog.topo_order.clone_in(alloc) }
     }
 
     /// Normalize a raw list of catalog indices (deduplicate + sort by topological rank).
@@ -453,7 +453,7 @@ impl CrateSet {
             }
         }
         seen.free();
-        Self::from_indices_topo(catalog, raw)
+        Self::from_indices_topo(catalog, raw, alloc)
     }
 
     pub fn indices(&self) -> &[usize] {
@@ -474,7 +474,7 @@ impl CrateSet {
 
     /// Deep-clone into `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        Self { indices: self.indices.clone_in() }
+        Self { indices: self.indices.clone_in(alloc) }
     }
 
     /// Collect package names in deterministic topological order into `alloc`.
@@ -560,7 +560,7 @@ impl CrateSet {
                 }
             }
         }
-        Self::from_indices_topo(catalog, raw)
+        Self::from_indices_topo(catalog, raw, alloc)
     }
 
     /// Direct 1-hop reverse dependents of every crate in `self` (building block for `fixpoint`).
@@ -575,7 +575,7 @@ impl CrateSet {
                 raw.extend_from_slice(edges.as_slice());
             }
         }
-        Self::from_indices_topo(catalog, raw)
+        Self::from_indices_topo(catalog, raw, alloc)
     }
 
     /// Strict transitive workspace dependencies of `seed_name` (when `Some`) or of `self` (when
@@ -586,7 +586,7 @@ impl CrateSet {
         seed_name: Option<&str>,
         alloc: Alloc<'_>,
     ) -> Self {
-        self.transitive(catalog, seed_name, true, false, true)
+        self.transitive(catalog, seed_name, true, false, true, alloc)
     }
 
     /// Strict transitive reverse workspace dependents of `seed_name` (when `Some`) or of `self`
@@ -597,7 +597,7 @@ impl CrateSet {
         seed_name: Option<&str>,
         alloc: Alloc<'_>,
     ) -> Self {
-        self.transitive(catalog, seed_name, false, true, true)
+        self.transitive(catalog, seed_name, false, true, true, alloc)
     }
 
     /// Built-in relations include the seeds and only inspect actual edges.
@@ -608,7 +608,7 @@ impl CrateSet {
         rdeps: bool,
         alloc: Alloc<'_>,
     ) -> Self {
-        self.transitive(catalog, None, deps, rdeps, false)
+        self.transitive(catalog, None, deps, rdeps, false, alloc)
     }
 
     fn transitive(
@@ -694,7 +694,7 @@ impl CrateSet {
         );
         raw.extend_from_slice(self.indices());
         raw.extend_from_slice(other.indices());
-        Self::from_indices_topo(catalog, raw)
+        Self::from_indices_topo(catalog, raw, alloc)
     }
 
     /// Set intersection (`self ∩ other`) preserving deterministic topological order.
@@ -703,7 +703,7 @@ impl CrateSet {
         other: &CrateSet,
         alloc: Alloc<'_>,
     ) -> Self {
-        self.filter_membership(other, true)
+        self.filter_membership(other, true, alloc)
     }
 
     /// Set difference (`self \ other`, stratified Datalog negation).
@@ -712,7 +712,7 @@ impl CrateSet {
         other: &CrateSet,
         alloc: Alloc<'_>,
     ) -> Self {
-        self.filter_membership(other, false)
+        self.filter_membership(other, false, alloc)
     }
 
     fn filter_membership(&self, other: &Self, present: bool, alloc: Alloc<'_>) -> Self {
@@ -882,7 +882,7 @@ pub fn reachable_from_edge<E>(
     }
 
     remaining.free();
-    Ok(CrateSet::from_indices_topo(catalog, queue))
+    Ok(CrateSet::from_indices_topo(catalog, queue, alloc))
 }
 
 /// Iterative Tarjan strongly connected components over the subgraph induced by `subset`.
@@ -1168,7 +1168,7 @@ impl CellValue {
             Self::Bool(true) => out.push_str("true"),
             Self::Bool(false) => out.push_str("false"),
             Self::Int(n) => push_i64(out, *n),
-            Self::Float(n) => push_f64(out, *n),
+            Self::Float(n) => push_f64(out, *n, alloc),
             Self::Text(s) => out.push_str(s.as_str()),
             Self::List(items) => {
                 out.push('[');
@@ -1290,7 +1290,7 @@ impl TableValue {
             out.push_str(")\n");
         } else {
             for (depth, step) in self.plan_steps.iter().rev().enumerate() {
-                push_indent(&mut out, depth + 1);
+                push_indent(&mut out, depth + 1, alloc);
                 out.push_str(step.as_str());
                 out.push('\n');
             }
@@ -1321,42 +1321,42 @@ impl TableValue {
         }
         let mut depth = 1usize;
         for &l in limits.iter().rev() {
-            push_indent(&mut out, depth);
+            push_indent(&mut out, depth, alloc);
             out.push_str(l);
             out.push('\n');
             depth += 1;
         }
         for &p in projects.iter().rev() {
-            push_indent(&mut out, depth);
+            push_indent(&mut out, depth, alloc);
             out.push_str(p);
             out.push('\n');
             depth += 1;
         }
         for &s in sorts.iter().rev() {
-            push_indent(&mut out, depth);
+            push_indent(&mut out, depth, alloc);
             out.push_str(s);
             out.push('\n');
             depth += 1;
         }
         for &o in others.iter().rev() {
-            push_indent(&mut out, depth);
+            push_indent(&mut out, depth, alloc);
             out.push_str(o);
             out.push('\n');
             depth += 1;
         }
         if filters.len() > 1 {
-            push_indent(&mut out, depth);
+            push_indent(&mut out, depth, alloc);
             out.push_str("Filter(fused ");
             push_i64(&mut out, i64::try_from(filters.len()).unwrap_or(i64::MAX));
             out.push_str(" pure predicates)\n");
             depth += 1;
         } else if let Some(&f) = filters.as_slice().first() {
-            push_indent(&mut out, depth);
+            push_indent(&mut out, depth, alloc);
             out.push_str(f);
             out.push_str(" [pushed down]\n");
             depth += 1;
         }
-        push_indent(&mut out, depth);
+        push_indent(&mut out, depth, alloc);
         if let Some(scan) = scan_line {
             out.push_str(scan);
         } else {
@@ -1385,7 +1385,7 @@ impl TableValue {
     }
 
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        let mut out = self.clone_rows_in();
+        let mut out = self.clone_rows_in(alloc);
         if let Some(old) =
             replace_linear(&mut out.tty_view, self.tty_view.as_ref().map(|v| CompactString::from_str(v.as_str())))
         {
@@ -1405,7 +1405,7 @@ impl TableValue {
         for r in self.rows.iter() {
             let mut row = CompactVec::with_capacity(r.len().min(MAX_PREALLOC));
             for cell in r.iter() {
-                row.push(cell.clone_in());
+                row.push(cell.clone_in(alloc));
             }
             rows.push(row);
         }
@@ -1458,7 +1458,7 @@ impl TableValue {
             if seen.insert(r.as_slice()) {
                 let mut row = CompactVec::with_capacity(r.len().min(MAX_PREALLOC));
                 for cell in r.iter() {
-                    row.push(cell.clone_in());
+                    row.push(cell.clone_in(alloc));
                 }
                 rows.push(row);
             }
@@ -1499,7 +1499,7 @@ impl TableValue {
             let mut row = CompactVec::with_capacity(col_indices.len().min(MAX_PREALLOC));
             for &idx in col_indices.iter() {
                 let cell = match r.as_slice().get(idx) {
-                    Some(c) => c.clone_in(),
+                    Some(c) => c.clone_in(alloc),
                     None => CellValue::Null,
                 };
                 row.push(cell);
@@ -1653,13 +1653,13 @@ impl TableValue {
             for &(_, _, rr) in right.iter().skip(start).take(end - start) {
                 let mut joined = CompactVec::with_capacity(columns.len().min(MAX_PREALLOC));
                 for cell in lr.iter() {
-                    joined.push(cell.clone_in());
+                    joined.push(cell.clone_in(alloc));
                 }
                 for (ri, cell) in rr.iter().enumerate() {
                     if ri == r_idx && shared_key {
                         continue;
                     }
-                    joined.push(cell.clone_in());
+                    joined.push(cell.clone_in(alloc));
                 }
                 rows.push(joined);
             }
@@ -1736,7 +1736,7 @@ impl TableValue {
             let mut frow = CompactVec::with_capacity(ncols.min(r.len()).min(MAX_PREALLOC));
             for (width, cell) in widths.as_mut_slice().iter_mut().zip(r.iter()) {
                 let mut s = CompactString::new();
-                cell.format_plain_in(&mut s);
+                cell.format_plain_in(&mut s, alloc);
                 let w = s.as_str().chars().take(MAX_ALIGNMENT).count();
                 *width = (*width).max(w);
                 frow.push(s);
@@ -1805,10 +1805,10 @@ impl TableValue {
         alloc: Alloc<'_>,
     ) -> CompactString {
         match format {
-            OutputFormat::Tab => self.render_tab_in(),
+            OutputFormat::Tab => self.render_tab_in(alloc),
             OutputFormat::Tty => match &self.tty_view {
                 Some(view) => CompactString::from_str(view.as_str()),
-                None => self.render_tty_table_in(),
+                None => self.render_tty_table_in(alloc),
             },
         }
     }
@@ -1943,7 +1943,7 @@ pub fn parse_cargo_toml_crate_record(
         if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             if section == Section::DepSubtable && !subtable_renamed {
                 if let Some(dep_name) = subtable_default.take() {
-                    push_unique_ustr(&mut deps, &mut seen, dep_name);
+                    push_unique_ustr(&mut deps, &mut seen, dep_name, alloc);
                 }
             }
             subtable_default = None;
@@ -2002,13 +2002,13 @@ pub fn parse_cargo_toml_crate_record(
                 let dep_key = key.split('.').next().unwrap_or(key).trim().trim_matches('"');
                 if !dep_key.is_empty() {
                     let actual = extract_inline_package_rename(val).unwrap_or(dep_key);
-                    push_unique_ustr(&mut deps, &mut seen, actual);
+                    push_unique_ustr(&mut deps, &mut seen, actual, alloc);
                 }
             }
             Section::DepSubtable => {
                 if key == "package" {
                     if let Some(actual) = parse_toml_string(val) {
-                        push_unique_ustr(&mut deps, &mut seen, actual);
+                        push_unique_ustr(&mut deps, &mut seen, actual, alloc);
                         subtable_renamed = true;
                     }
                 }
@@ -2019,7 +2019,7 @@ pub fn parse_cargo_toml_crate_record(
 
     if section == Section::DepSubtable && !subtable_renamed {
         if let Some(dep_name) = subtable_default {
-            push_unique_ustr(&mut deps, &mut seen, dep_name);
+            push_unique_ustr(&mut deps, &mut seen, dep_name, alloc);
         }
     }
 

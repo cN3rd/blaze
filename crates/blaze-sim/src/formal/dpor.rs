@@ -505,6 +505,7 @@ fn insert_into_wut<M: ConcurrentModel>(
         ws.race_v.as_slice(),
         ws.used.as_mut_slice(),
         &mut ws.cover_stack,
+        alloc,
     )? {
         return Ok(true);
     }
@@ -540,7 +541,7 @@ fn insert_into_wut<M: ConcurrentModel>(
     // Attach all remaining unmatched events of `v` as a linear chain under `parent`.
     for (&ev, &used) in ws.race_v.as_slice().iter().zip(ws.used.as_slice()) {
         if used == 0 {
-            let Some(new_node) = alloc_wut_node(&mut ws.wut_nodes, ev, max_wut_nodes)?
+            let Some(new_node) = alloc_wut_node(&mut ws.wut_nodes, ev, max_wut_nodes, alloc)?
             else {
                 return Ok(false);
             };
@@ -668,7 +669,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
                         .try_push(Event::new(ej.thread, access))
                         .map_err(|_| DporError::AllocFailure)?;
 
-                    if !insert_into_wut(model, thread_count, i, max_wut_nodes, ws)? {
+                    if !insert_into_wut(model, thread_count, i, max_wut_nodes, ws, alloc)? {
                         return Ok(false);
                     }
                 }
@@ -701,7 +702,7 @@ pub fn explore<M: ConcurrentModel>(
 
     let dummy_root_ev = Event::new(ThreadId(0), Access::Read(ObjId(0)));
     let Some(root_wut) =
-        alloc_wut_node(&mut ws.wut_nodes, dummy_root_ev, config.max_wut_nodes)?
+        alloc_wut_node(&mut ws.wut_nodes, dummy_root_ev, config.max_wut_nodes, alloc)?
     else {
         return Ok(DporOutcome::BoundExceeded { bound: DporBound::MaxWutNodes, stats });
     };
@@ -781,7 +782,7 @@ pub fn explore<M: ConcurrentModel>(
             if pending == NO_NODE {
                 if let Some(ev) = chosen {
                     let Some(child_id) =
-                        alloc_wut_node(&mut ws.wut_nodes, ev, config.max_wut_nodes)?
+                        alloc_wut_node(&mut ws.wut_nodes, ev, config.max_wut_nodes, alloc)?
                     else {
                         return Ok(DporOutcome::BoundExceeded {
                             bound: DporBound::MaxWutNodes,
@@ -800,6 +801,7 @@ pub fn explore<M: ConcurrentModel>(
                         config.max_wut_nodes,
                         &mut ws,
                         &mut stats,
+                        alloc,
                     )? {
                         return Ok(DporOutcome::BoundExceeded {
                             bound: DporBound::MaxWutNodes,
@@ -877,7 +879,7 @@ pub fn explore<M: ConcurrentModel>(
                 }
                 if sibling == NO_NODE {
                     let Some(child) =
-                        alloc_wut_node(wut_nodes, alternative, config.max_wut_nodes)?
+                        alloc_wut_node(wut_nodes, alternative, config.max_wut_nodes, alloc)?
                     else {
                         return Ok(DporOutcome::BoundExceeded {
                             bound: DporBound::MaxWutNodes,

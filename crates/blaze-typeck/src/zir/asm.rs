@@ -70,7 +70,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     fn asm_name(&mut self, n: NameIdx, alloc: Alloc<'_>) -> Result<(u32, u32), Refused> {
         let text = self.v.name_text(n)?;
-        self.asm_text_push(text)
+        self.asm_text_push(text, alloc)
     }
 
     /// `Expr::Asm { row }` as blaze-typeck's `Expr::Asm`.
@@ -90,7 +90,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     let raw = self.v.text_at(text)?;
                     let first = len(self.out.asm_text.len())?;
                     if cooked {
-                        if cook(raw, &mut self.out.asm_text).is_none() {
+                        if cook(raw, &mut self.out.asm_text, alloc).is_none() {
                             return self.refuse(
                                 "an escape in an `asm!` template that is no string escape",
                                 r,
@@ -126,11 +126,11 @@ impl Conv<'_, '_, '_, '_, '_> {
             };
             let reg = match o.reg {
                 Some(AsmReg::Class(c)) => {
-                    let (first, len) = self.asm_name(c)?;
+                    let (first, len) = self.asm_name(c, alloc)?;
                     Some(tc::AsmReg::Class { first, len })
                 }
                 Some(AsmReg::Explicit(x)) => {
-                    let (first, len) = self.asm_name(x)?;
+                    let (first, len) = self.asm_name(x, alloc)?;
                     Some(tc::AsmReg::Explicit { first, len })
                 }
                 None => None,
@@ -144,7 +144,7 @@ impl Conv<'_, '_, '_, '_, '_> {
         }
         let clobber_abis = list_span(self.out.asm_clobbers.len(), form.clobber_abis.len)?;
         for &id in self.v.ids(form.clobber_abis)? {
-            let range = self.asm_name(NameIdx(id))?;
+            let range = self.asm_name(NameIdx(id), alloc)?;
             self.out.asm_clobbers.push(range);
         }
         Ok(tc::Expr::Asm {

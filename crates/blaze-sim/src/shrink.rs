@@ -270,7 +270,7 @@ impl<A: Allocator + Clone> ShrinkerIn<A> {
             plant: Plant::None,
         };
         { let alloc = handle(&shrinker.alloc);
-            record.values_cap(&mut shrinker.best);
+            record.values_cap(&mut shrinker.best, alloc);
         }
         shrinker.take_spans(record);
         let first = fingerprint(shrinker.best());
@@ -325,7 +325,7 @@ impl<A: Allocator> ShrinkerIn<A> {
         self.waiting = false;
         self.runs += 1;
         { let alloc = handle(&self.alloc);
-            record.values_cap(&mut self.values);
+            record.values_cap(&mut self.values, alloc);
         }
         let fate = self.keeps(fails);
         if fate == Fate::Kept {

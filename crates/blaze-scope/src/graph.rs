@@ -361,7 +361,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
             depth += 1;
         }
         if order.len() < n {
-            return Err(GraphError::Cycle { crates: cycle_of(&crates, left.0.as_slice(), &built_from) });
+            return Err(GraphError::Cycle { crates: cycle_of(&crates, left.0.as_slice(), &built_from, alloc) });
         }
         Ok(CrateGraph { crates, sysroot, order, wave, built_from, alloc })
     }

@@ -2723,7 +2723,7 @@ impl Out<'_, '_, '_, '_> {
             } else {
                 { let alloc = self.alloc;
                     self.stack.push((t, true));
-                    self.push_children(node)?;
+                    self.push_children(node, alloc)?;
                 }
             }
         }
@@ -2754,7 +2754,7 @@ impl Out<'_, '_, '_, '_> {
             }
             PNode::Pat(base, ranges) => {
                 self.kids.push(base);
-                self.kid_list(ranges)?;
+                self.kid_list(ranges, alloc)?;
             }
             PNode::Tuple(l)
             | PNode::Record(_, l)
@@ -2765,9 +2765,9 @@ impl Out<'_, '_, '_, '_> {
             | PNode::Alias { args: l, .. }
             | PNode::Opaque(_, l)
             | PNode::Dynamic(l)
-            | PNode::ExTrait(_, l) => self.kid_list(l)?,
+            | PNode::ExTrait(_, l) => self.kid_list(l, alloc)?,
             PNode::ExProj { args, term, .. } => {
-                self.kid_list(args)?;
+                self.kid_list(args, alloc)?;
                 self.kids.push(term);
             }
             PNode::Infer => return Err(E::Unencoded { what: "an inference hole `_` (a body's type, never a head's)" }),
@@ -5146,7 +5146,7 @@ impl FiledRegions {
                     match node {
                         PNode::Adt(k, _) => note(&mut arity.adts, k, own),
                         PNode::Opaque(k, _) => note(&mut arity.opaques, k, own),
-                        PNode::Alias { trait_, name, .. } | PNode::ExProj { trait_, name, .. } => note_alias(&mut arity.aliases, trait_, name, own),
+                        PNode::Alias { trait_, name, .. } | PNode::ExProj { trait_, name, .. } => note_alias(&mut arity.aliases, trait_, name, own, alloc),
                         PNode::ExTrait(k, _) => note(&mut arity.traits, k, own),
                         PNode::Bool | PNode::Char | PNode::Never | PNode::Str | PNode::Int(_) | PNode::Uint(_)
                         | PNode::Float(_) | PNode::Ref(..) | PNode::Ptr(..) | PNode::OutRef(_) | PNode::Slice(_)

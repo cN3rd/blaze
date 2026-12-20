@@ -133,7 +133,7 @@ pub fn lower_zir_item_to_typeck<'a>(
         return Err(ZirTypeckError::NoItem(item));
     }
     let body = zir.lower_item_body(item, cfg, values, alloc).map_err(ZirTypeckError::Lower)?;
-    typeck_item(zir, item, body.view(), cfg, owner, tys, types)
+    typeck_item(zir, item, body.view(), cfg, owner, tys, types, alloc)
 }
 
 /// As [`lower_zir_item_to_typeck`], expanding body macros through `expand`.
@@ -152,7 +152,7 @@ pub fn lower_zir_item_to_typeck_expanding<'a>(
         return Err(ZirTypeckError::NoItem(item));
     }
     let body = zir.lower_item_body_expanding(item, cfg, values, expand, alloc).map_err(ZirTypeckError::Lower)?;
-    typeck_item(zir, item, body.view(), cfg, owner, tys, types)
+    typeck_item(zir, item, body.view(), cfg, owner, tys, types, alloc)
 }
 
 fn typeck_item<'a>(
@@ -166,7 +166,7 @@ fn typeck_item<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> {
     check_lowering(&view)?;
-    let mut body = to_typeck(&view, owner, tys, types).map_err(ZirTypeckError::Typeck)?;
+    let mut body = to_typeck(&view, owner, tys, types, alloc).map_err(ZirTypeckError::Typeck)?;
     // Body replay skips root parameter types. Read the signature's own type
     // IDs and row binders, then carry only the positional contracts across.
     if !zir.extensions.is_none() && !body.params.is_empty()
@@ -1786,14 +1786,14 @@ impl Conv<'_, '_, '_, '_, '_> {
                     let TypeRef::Path(tp) = self.v.ty(tt)? else {
                         return self.refuse("a path anchor whose trait is not a path", r);
                     };
-                    Some(self.trait_path(tp, scope)?)
+                    Some(self.trait_path(tp, scope, alloc)?)
                 }
             };
             let ty_range = range(self.v.site(self.v.type_range(t)?)?);
             anchor = Some(tc::Anchor { ty, trait_, ty_range });
             rest = after;
         }
-        self.push_segments(p, rest, r, &mut segs, &mut seg_ranges)?;
+        self.push_segments(p, rest, r, &mut segs, &mut seg_ranges, alloc)?;
         // A segment naming a type alias whose aliased type fixes arguments takes the aliased
         // type's arguments ([`Types::alias_args`]: the alias expanded at the path).
         if anchor.is_none() {
@@ -1844,7 +1844,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             seg_ranges.push(tc::Range::default());
         }
         let rows = self.v.segments(path)?;
-        self.push_segments(p, rows, r, &mut segs, &mut seg_ranges)?;
+        self.push_segments(p, rows, r, &mut segs, &mut seg_ranges, alloc)?;
         let segments = list_span(self.out.segments.len(), len(segs.len())?)?;
         self.out.segments.extend_from_slice(&segs);
         self.out.segment_ranges.resize(idx(segments.start), tc::Range::default());
@@ -1922,7 +1922,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             if s.parenthesized || s.return_notation {
                 return self.refuse("parenthesized arguments in a body path", r);
             }
-            let (generic_args, has_args) = if s.has_args { self.type_args(s.args, r, ArgList::Path { path: p, segment })? } else { (List::EMPTY, false) };
+            let (generic_args, has_args) = if s.has_args { self.type_args(s.args, r, ArgList::Path { path: p, segment }, alloc)? } else { (List::EMPTY, false) };
             segs.push(tc::Segment { name, generic_args, has_args });
             ranges.push(written);
         }
@@ -1965,7 +1965,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             Expr::Path(p) => tc::Expr::Path(self.path(p, true, PathNs::Value)?),
             Expr::Paren(i) => tc::Expr::Paren(i),
             Expr::Block { stmts, tail, scope, kind } => {
-                let stmts = self.stmts(stmts)?;
+                let stmts = self.stmts(stmts, alloc)?;
                 match kind {
                     // A `try` block is a block its `?`s break to, its tail already `Try::from_output`.
                     BlockKind::Plain | BlockKind::Try => {}
@@ -2012,12 +2012,12 @@ impl Conv<'_, '_, '_, '_, '_> {
             Expr::Become { value } => tc::Expr::Become { value },
             Expr::Yield { .. } => return self.refuse("`yield`", r),
             Expr::Call { callee, args } => {
-                self.legacy_args(callee, args)?;
-                tc::Expr::Call { callee, args: self.exprs(args)? }
+                self.legacy_args(callee, args, alloc)?;
+                tc::Expr::Call { callee, args: self.exprs(args, alloc)? }
             }
             Expr::MethodCall { row, scope } => {
                 let m = MethodCall::decode(self.v.row(row)?)?;
-                let generic_args = if m.has_args { self.type_args(m.generic_args, r, ArgList::Method(scope))?.0 } else { List::EMPTY };
+                let generic_args = if m.has_args { self.type_args(m.generic_args, r, ArgList::Method(scope), alloc)?.0 } else { List::EMPTY };
                 if m.has_args {
                     let rows = self.v.rows(m.generic_args)?;
                     let mut only_ty: Option<TypeId> = None;
@@ -2033,7 +2033,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     }
                     if !multi {
                         if let Some(tid) = only_ty {
-                            self.record_callable_type_regions(e, tid)?;
+                            self.record_callable_type_regions(e, tid, alloc)?;
                         }
                     }
                 }
@@ -2052,7 +2052,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     receiver: m.receiver,
                     name: self.name(m.name)?,
                     generic_args,
-                    args: self.exprs(m.args)?,
+                    args: self.exprs(m.args, alloc)?,
                     scope,
                 }
             }
@@ -2066,12 +2066,12 @@ impl Conv<'_, '_, '_, '_, '_> {
             Expr::Ref { mutbl, operand, raw: false } => tc::Expr::Ref { mutbl, operand },
             Expr::OutRef { operand } => tc::Expr::OutRef { operand },
             Expr::Cast { operand, ty } => {
-                self.record_expr_type_regions(e, ty)?;
+                self.record_expr_type_regions(e, ty, alloc)?;
                 self.record_callable(operand, ty)?;
                 tc::Expr::Cast { operand, ty: self.ty(ty)? }
             }
-            Expr::Tuple { elems } => tc::Expr::Tuple { elems: self.exprs(elems)? },
-            Expr::Array { elems } => tc::Expr::Array { elems: self.exprs(elems)? },
+            Expr::Tuple { elems } => tc::Expr::Tuple { elems: self.exprs(elems, alloc)? },
+            Expr::Array { elems } => tc::Expr::Array { elems: self.exprs(elems, alloc)? },
             Expr::Repeat { elem, len } => {
                 // `[x; _]`: the length is an INFERRED CONST (the Reference, "Array expressions":
                 // "the length operand must be either an inferred const or a constant expression
@@ -2197,7 +2197,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                         });
                         if !handled {
                             self.out.closure_param_regions.truncate(before);
-                            self.record_closure_param_regions(e, p_idx, tid)?;
+                            self.record_closure_param_regions(e, p_idx, tid, alloc)?;
                         }
                     }
                     self.out.pat_lists.push(pat);
@@ -2246,7 +2246,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 tc::Expr::Missing
             }
             Expr::InferredVariant { name, fields: None, .. } => {
-                tc::Expr::Path(self.inferred_variant_path(name, PathNs::Value)?)
+                tc::Expr::Path(self.inferred_variant_path(name, PathNs::Value, alloc)?)
             }
             Expr::InferredVariant { name, fields: Some(fields), base } => {
                 let base = match base {
@@ -2257,7 +2257,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                         return self.refuse("multiple spread bases are only supported on structural record literals", r);
                     }
                 };
-                let path = self.inferred_variant_path(name, PathNs::Type)?;
+                let path = self.inferred_variant_path(name, PathNs::Type, alloc)?;
                 let list = list_span(self.out.field_inits.len(), fields.len)?;
                 for &n in self.v.rows(fields)? {
                     let f = FieldInit::decode(n)?;
@@ -2346,13 +2346,13 @@ impl Conv<'_, '_, '_, '_, '_> {
             Pat::Missing => tc::Pat::Missing,
             Pat::Wild => tc::Pat::Wild,
             Pat::Bind { ann, name, sub, ty, .. } => tc::Pat::Bind { ann, name: self.name(name)?, sub, ty: self.opt_ty(ty)? },
-            Pat::Tuple { elems, rest } => tc::Pat::Tuple { elems: self.pats(elems)?, rest },
+            Pat::Tuple { elems, rest } => tc::Pat::Tuple { elems: self.pats(elems, alloc)?, rest },
             Pat::Ref { mutbl, inner } => tc::Pat::Ref { mutbl, inner },
             Pat::Lit(l) => tc::Pat::Lit(self.lit(l, r)?),
             Pat::NegLit(l) => tc::Pat::NegLit(self.lit(l, r)?),
             Pat::Path(x) => tc::Pat::Path(self.path(x, true, PathNs::Value)?),
             Pat::TupleStruct { path, elems, rest } => {
-                tc::Pat::TupleStruct { path: self.path(path, true, PathNs::Value)?, elems: self.pats(elems)?, rest }
+                tc::Pat::TupleStruct { path: self.path(path, true, PathNs::Value)?, elems: self.pats(elems, alloc)?, rest }
             }
             Pat::Struct { path, fields, rest } => {
                 let path = self.path(path, true, PathNs::Type)?;
@@ -2373,8 +2373,8 @@ impl Conv<'_, '_, '_, '_, '_> {
                 }
                 tc::Pat::Record { fields: list, rest }
             }
-            Pat::Or { alts } => tc::Pat::Or { alts: self.pats(alts)? },
-            Pat::Slice { elems, rest } => tc::Pat::Slice { elems: self.pats(elems)?, rest },
+            Pat::Or { alts } => tc::Pat::Or { alts: self.pats(alts, alloc)? },
+            Pat::Slice { elems, rest } => tc::Pat::Slice { elems: self.pats(elems, alloc)?, rest },
             Pat::Box(_) => return self.refuse("a box pattern", r),
             Pat::Range { lo, hi, inclusive } => tc::Pat::Range { lo, hi, inclusive },
             // A slice's `..` is in its list at the slice's `rest`, where the checker types it as
@@ -2385,17 +2385,17 @@ impl Conv<'_, '_, '_, '_, '_> {
             Pat::Rest => tc::Pat::Missing,
             Pat::MacroCall { .. } => return self.refuse("a macro call", r),
             Pat::InferredVariant { name, kind: InferredVariantPat::Unit } => {
-                tc::Pat::Path(self.inferred_variant_path(name, PathNs::Value)?)
+                tc::Pat::Path(self.inferred_variant_path(name, PathNs::Value, alloc)?)
             }
             Pat::InferredVariant { name, kind: InferredVariantPat::Tuple { elems, rest } } => {
                 tc::Pat::TupleStruct {
-                    path: self.inferred_variant_path(name, PathNs::Value)?,
-                    elems: self.pats(elems)?,
+                    path: self.inferred_variant_path(name, PathNs::Value, alloc)?,
+                    elems: self.pats(elems, alloc)?,
                     rest,
                 }
             }
             Pat::InferredVariant { name, kind: InferredVariantPat::Struct { fields, rest } } => {
-                let path = self.inferred_variant_path(name, PathNs::Type)?;
+                let path = self.inferred_variant_path(name, PathNs::Type, alloc)?;
                 let list = list_span(self.out.field_pats.len(), fields.len)?;
                 for &n in self.v.rows(fields)? {
                     let f = FieldPat::decode(n)?;
@@ -2406,7 +2406,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             }
             Pat::Regex { pattern, .. } => {
                 let raw = self.v.name_text(pattern)?;
-                let (first, len) = self.asm_text_push(raw)?;
+                let (first, len) = self.asm_text_push(raw, alloc)?;
                 tc::Pat::Regex { first, len }
             }
         })
@@ -2551,12 +2551,12 @@ impl Conv<'_, '_, '_, '_, '_> {
             Stmt::Let { pat, ty, init, else_ } => {
                 let lowered_ty = self.opt_ty(ty)?;
                 if let Some(tid) = ty {
-                    self.record_pat_type_regions(pat, tid)?;
+                    self.record_pat_type_regions(pat, tid, alloc)?;
                 }
                 if let (Some(tid), Some(init_e)) = (ty, init) {
                     self.record_callable(init_e, tid)?;
-                    self.record_let_fn_ptr_regions(tid, init_e)?;
-                    self.record_callable_type_regions(init_e, tid)?;
+                    self.record_let_fn_ptr_regions(tid, init_e, alloc)?;
+                    self.record_callable_type_regions(init_e, tid, alloc)?;
                 }
                 tc::Stmt::Let { pat, ty: lowered_ty, init, else_ }
             }
@@ -2844,11 +2844,11 @@ pub fn to_typeck<'a>(
         pats: Vec::with_capacity(view.pats.len().min(INITIAL_ROWS)),
         pat_ranges: Vec::with_capacity(view.pats.len().min(INITIAL_ROWS)),
         stmts: Vec::with_capacity(view.stmts.len().min(INITIAL_ROWS)),
-        super_lets: blaze_zir::body::super_let::super_lets(view),
-        ghost_lets: blaze_zir::body::super_let::ghost_lets(view),
-        region_stmts: blaze_zir::body::super_let::region_stmts(view),
-        with_stmts: blaze_zir::body::super_let::with_stmts(view),
-        with_blocks: blaze_zir::body::super_let::with_blocks(view),
+        super_lets: blaze_zir::body::super_let::super_lets(view, alloc),
+        ghost_lets: blaze_zir::body::super_let::ghost_lets(view, alloc),
+        region_stmts: blaze_zir::body::super_let::region_stmts(view, alloc),
+        with_stmts: blaze_zir::body::super_let::with_stmts(view, alloc),
+        with_blocks: blaze_zir::body::super_let::with_blocks(view, alloc),
         ensures_ret: view.ensures_ret(),
         ..TypeckBody::empty(owner, edition(ed), root)
     }, alloc);
@@ -2920,7 +2920,7 @@ pub fn to_typeck<'a>(
         let id = ExprId(len(i)?);
         let mark = view.mark_of_expr(id)?;
         let ed = mark.map_or(body_edition, |m| edition(m.edition));
-        push_run(&mut c.out.expr_editions, id, ed, body_edition);
+        push_run(&mut c.out.expr_editions, id, ed, body_edition, alloc);
         if let Some(origin) = view.is_pattern_expr(id) {
             c.tys.body.is_patterns.try_push((id, origin)).map_err(|r| tc::error::table_alloc(r.why))?;
         }
@@ -2931,7 +2931,7 @@ pub fn to_typeck<'a>(
         if synth_id.ix() != c.out.exprs.len() {
             return Err(CheckError::Malformed(tc::Malformed::Expr(synth_id)).into());
         }
-        push_run(&mut c.out.expr_editions, synth_id, synth_ed, body_edition);
+        push_run(&mut c.out.expr_editions, synth_id, synth_ed, body_edition, alloc);
         c.out.exprs.push(tc::Expr::Tuple { elems });
         c.out.expr_ranges.push(synth_range);
     }
@@ -2953,7 +2953,7 @@ pub fn to_typeck<'a>(
     for i in 0..view.pats.len() {
         let id = PatId(len(i)?);
         let ed = view.mark_of_pat(id)?.map_or(body_edition, |m| edition(m.edition));
-        push_run(&mut c.out.pat_editions, id, ed, body_edition);
+        push_run(&mut c.out.pat_editions, id, ed, body_edition, alloc);
         let p = c.pat(id)?;
         c.out.pats.push(p);
     }
@@ -2966,7 +2966,7 @@ pub fn to_typeck<'a>(
     sort_regions(&mut c.out.pat_regions);
     sort_regions(&mut c.out.expr_regions);
     if !c.out.inline_fors.is_empty() {
-        wire_inline_fors(c.out)?;
+        wire_inline_fors(c.out, alloc)?;
     }
     if c.out.exprs.len() > idx(crate::body::PAT_INT_BASE) {
         return Err(CheckError::Limit(crate::Limit::Table).into());
@@ -3823,7 +3823,7 @@ pub fn lower_record_type_ref(
     types: &mut dyn Types,
     tys: &mut PortableTys<'_>,
 ) -> Result<PTy, Refused> {
-    { let alloc = tys.alloc(); lower_record_type_in(view, fields, range, types, tys) }
+    { let alloc = tys.alloc(); lower_record_type_in(view, fields, range, types, tys, alloc) }
 }
 
 fn lower_record_type_in(
@@ -4024,7 +4024,7 @@ mod record_ops_tests {
         assert!(source.diags.is_empty(), "{:?}", source.diags);
         let mut tys = PortableTys::new_in(alloc);
         let mut env = RecordTestTypes::new(alloc);
-        let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env) });
+        let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env, alloc) });
         let input = body.view(tys.view());
         let operands = input.exprs.iter().filter_map(|expr| {
             let tc::Expr::Binary { lhs, rhs, .. } = expr else { return None };
@@ -4046,7 +4046,7 @@ mod record_ops_tests {
         assert!(source.diags.is_empty(), "{:?}", source.diags);
         let mut tys = PortableTys::new_in(alloc);
         let mut env = RecordTestTypes::new(alloc);
-        let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env) });
+        let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env, alloc) });
         let mut copy = success(blaze_own::CloneIn::try_clone_in(&body, alloc));
         let fork = success(tys.fork_in(alloc));
         tys.clear();
@@ -4087,6 +4087,7 @@ mod record_ops_tests {
                 b"fn run(x: u8, cb: fn[&](u8) -> bool / e) / e { cb(x); }",
                 blaze_zir::Edition::Edition2024,
                 blaze_zir::Extensions::ALL_BLAZE,
+                alloc,
             )
         }), alloc);
         let view = file.view();
@@ -4096,9 +4097,10 @@ mod record_ops_tests {
         let body = success({
             super::lower_zir_item_to_typeck(
                 view, item, tc::ItemKey(1), &mut TestCfg, &mut blaze_zir::body::NoModule, &mut tys, &mut env,
+                alloc,
             )
         });
-        let copy = { body.copy_in() };
+        let copy = { body.copy_in(alloc) };
         let kept = success(tys.keep_in(alloc));
         tys.clear();
         let input = copy.view(success(kept.view(&tys)));
@@ -4328,8 +4330,8 @@ mod record_ops_tests {
         assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
         let mut tys = PortableTys::new_in(alloc);
         let mut env = RecordTestTypes::new(alloc);
-        let body = success({ to_typeck(&view, owner, &mut tys, &mut env) });
-        let body = { body.copy_in() };
+        let body = success({ to_typeck(&view, owner, &mut tys, &mut env, alloc) });
+        let body = { body.copy_in(alloc) };
         assert_eq!(body.fn_mode, mode, "{src}");
         let mut cx = tc::InferCtx::new_in(alloc);
         let input = body.view(tys.view());
@@ -4338,7 +4340,7 @@ mod record_ops_tests {
             tc::Outcome::Need(_) => return Err("unexpected verification dependency"),
         };
         {
-            let projection = { tc::project_exec(&input, &checked) };
+            let projection = { tc::project_exec(&input, &checked, alloc) };
             match mode {
                 FnMode::Spec | FnMode::Proof => assert!(matches!(projection, Ok(None)), "{src}"),
                 FnMode::Exec if checked.diags.is_empty() => {
@@ -4385,7 +4387,7 @@ mod record_ops_tests {
         assert!(view.diags.is_empty(), "{:?}", view.diags);
         let mut tys = PortableTys::new_in(alloc);
         let mut env = RecordTestTypes::new(alloc);
-        let mut body = success({ to_typeck(&view, owner, &mut tys, &mut env) });
+        let mut body = success({ to_typeck(&view, owner, &mut tys, &mut env, alloc) });
         let [first, rest] = body.arms.as_slice() else { return Err("expected two match arms") };
         let (first, rest) = (first.pat, rest.pat);
         // The parser accepts either a type annotation or an @ payload. Supply only the

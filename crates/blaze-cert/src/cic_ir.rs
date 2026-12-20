@@ -1111,14 +1111,14 @@ fn corner_values_for_ty<'a>(
                 0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 31, 32, 63, 64, 100, 127,
                 128, 255, 256, 1_000, 65_535, 1_000_000,
             ] {
-                push_unique_val(vals, EvalVal::Uint(v));
+                push_unique_val(vals, EvalVal::Uint(v), alloc);
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let c = lit.saturating_add(delta);
                     if c >= 0 && c <= i128::from(1u64 << 30) {
                         let u = u64::try_from(c).unwrap_or(0);
-                        push_unique_val(vals, EvalVal::Uint(u));
+                        push_unique_val(vals, EvalVal::Uint(u), alloc);
                     }
                 }
             }
@@ -1155,17 +1155,17 @@ fn corner_values_for_ty<'a>(
                 0xAAAA_AAAA_AAAA_AAAAu64 & m,
             ];
             for v in base {
-                push_unique_val(vals, EvalVal::Uint(v & m));
+                push_unique_val(vals, EvalVal::Uint(v & m), alloc);
             }
             for shift in 0..w.min(64) {
                 let p = (1u64 << shift) & m;
-                push_unique_val(vals, EvalVal::Uint(p));
-                push_unique_val(vals, EvalVal::Uint(p.wrapping_sub(1) & m));
+                push_unique_val(vals, EvalVal::Uint(p), alloc);
+                push_unique_val(vals, EvalVal::Uint(p.wrapping_sub(1) & m), alloc);
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let u = low_u64_of_i128(lit.wrapping_add(delta)) & m;
-                    push_unique_val(vals, EvalVal::Uint(u));
+                    push_unique_val(vals, EvalVal::Uint(u), alloc);
                 }
             }
         }
@@ -1203,17 +1203,17 @@ fn corner_values_for_ty<'a>(
                 wrap_signed(0x2AAA_AAAA_AAAA_AAAAi128, w),
             ];
             for v in base {
-                push_unique_val(vals, EvalVal::Int(wrap_signed(v, w)));
+                push_unique_val(vals, EvalVal::Int(wrap_signed(v, w)), alloc);
             }
             for shift in 0..w.saturating_sub(1).min(63) {
                 let p = 1i128 << shift;
-                push_unique_val(vals, EvalVal::Int(wrap_signed(p, w)));
-                push_unique_val(vals, EvalVal::Int(wrap_signed(-p, w)));
+                push_unique_val(vals, EvalVal::Int(wrap_signed(p, w)), alloc);
+                push_unique_val(vals, EvalVal::Int(wrap_signed(-p, w)), alloc);
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let c = wrap_signed(lit.wrapping_add(delta), w);
-                    push_unique_val(vals, EvalVal::Int(c));
+                    push_unique_val(vals, EvalVal::Int(c), alloc);
                 }
             }
         }
@@ -1315,7 +1315,7 @@ fn visit_test_inputs<T>(
     let corners = corner_storage.get_mut();
     let mut max_corners = 0usize;
     for p in params {
-        let c = corner_values_for_ty(p.ty, literals);
+        let c = corner_values_for_ty(p.ty, literals, alloc);
         max_corners = max_corners.max(c.len());
         corners.push(c);
     }
@@ -1411,7 +1411,7 @@ pub fn falsify_fn<'a>(
     seed: u64,
     alloc: Alloc<'a>,
 ) -> Option<Counterexample<'a>> {
-    let literals = harvest_literals(&[func]);
+    let literals = harvest_literals(&[func], alloc);
     let visit = |args: &[EvalVal]| {
         if !requires_hold(func, args) {
             return None;
@@ -1458,7 +1458,7 @@ pub fn falsify_fn<'a>(
         }
         None
     };
-    visit_test_inputs(func.params.as_slice(), literals.as_slice(), samples, seed, visit)
+    visit_test_inputs(func.params.as_slice(), literals.as_slice(), samples, seed, visit, alloc)
 }
 
 /// Falsifier-first check on refinement `after` refines `before` (`Outcome.Refines (after args) (before args)`).
@@ -1483,7 +1483,7 @@ pub fn falsify_refinement<'a>(
             ),
         ));
     }
-    let literals = harvest_literals(&[before, after]);
+    let literals = harvest_literals(&[before, after], alloc);
     let visit = |args: &[EvalVal]| {
         if !requires_hold(before, args) {
             return None;
@@ -1511,7 +1511,7 @@ pub fn falsify_refinement<'a>(
         }
         None
     };
-    visit_test_inputs(before.params.as_slice(), literals.as_slice(), samples, seed, visit)
+    visit_test_inputs(before.params.as_slice(), literals.as_slice(), samples, seed, visit, alloc)
 }
 
 /// Verify that at least one concrete input satisfies all `requires` clauses of `func`.
@@ -1528,13 +1528,14 @@ pub fn check_vacuity<'a>(
     if func.requires.is_empty() {
         return true;
     }
-    let literals = harvest_literals(&[func]);
+    let literals = harvest_literals(&[func], alloc);
     visit_test_inputs(
         func.params.as_slice(),
         literals.as_slice(),
         samples.max(256),
         seed,
         |args| requires_hold(func, args).then_some(()),
+        alloc,
     )
     .is_some()
 }
@@ -2390,7 +2391,7 @@ mod tests {
         f.set_body(gt);
         f.set_theorem(true);
 
-        let ce = { let alloc = a; falsify_fn(&f, 128, 0) }.expect("x > x must be falsified");
+        let ce = { let alloc = a; falsify_fn(&f, 128, 0, alloc) }.expect("x > x must be falsified");
         assert_eq!(ce.output, EvalVal::Bool(false));
         assert_eq!(ce.inputs.len(), 1);
     }
@@ -2409,7 +2410,7 @@ mod tests {
         f.add_requires(both);
         f.set_body(px);
 
-        let satisfiable = { let alloc = a; check_vacuity(&f, 256, 0) };
+        let satisfiable = { let alloc = a; check_vacuity(&f, 256, 0, alloc) };
         assert!(!satisfiable, "x > 10 && x < 5 must be flagged vacuous");
     }
 
@@ -2465,7 +2466,7 @@ mod tests {
         let a = alloc();
         { let alloc = a;
             for w in [8u8, 32, 64] {
-                let corners = corner_values_for_ty(CicTy::Int(w), &[]);
+                let corners = corner_values_for_ty(CicTy::Int(w), &[], alloc);
                 let grid = &corners.as_slice()[..16];
                 assert!(grid.contains(&EvalVal::Int(min_signed(w))));
                 assert!(grid.contains(&EvalVal::Int(-1)));
@@ -2487,7 +2488,7 @@ mod tests {
         f_add.set_body(eq);
         f_add.set_theorem(true);
         assert_eq!(eval_fn_checked(&f_add, &[EvalVal::Uint(1)]), None);
-        assert!({ let alloc = a; falsify_fn(&f_add, 128, 0) }.is_none());
+        assert!({ let alloc = a; falsify_fn(&f_add, 128, 0, alloc) }.is_none());
 
         // `(x << 64) >> 64 == x` overflows `u64` at `x = 1` (in Nat corners).
         let mut f_shl = CicFn::new_in("nat_shl_shr_64", CicTy::Bool, a);
@@ -2500,7 +2501,7 @@ mod tests {
         f_shl.set_body(eq2);
         f_shl.set_theorem(true);
         assert_eq!(eval_fn_checked(&f_shl, &[EvalVal::Uint(1)]), None);
-        assert!({ let alloc = a; falsify_fn(&f_shl, 128, 0) }.is_none());
+        assert!({ let alloc = a; falsify_fn(&f_shl, 128, 0, alloc) }.is_none());
     }
 
     #[test]
@@ -2556,8 +2557,8 @@ mod tests {
         after_zero.set_body(z);
 
         { let alloc = a;
-            assert!(falsify_refinement(&before_ub, &after_zero, 128, 0).is_none());
-            assert!(falsify_refinement(&after_zero, &before_ub, 128, 0).is_some());
+            assert!(falsify_refinement(&before_ub, &after_zero, 128, 0, alloc).is_none());
+            assert!(falsify_refinement(&after_zero, &before_ub, 128, 0, alloc).is_some());
         }
     }
 }

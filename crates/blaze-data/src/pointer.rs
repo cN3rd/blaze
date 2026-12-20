@@ -673,7 +673,7 @@ pub fn merge_patch<A: Allocator + Copy>(
     let storage = alloc;
     let erased = Erased::new(&storage);
     { let alloc = erased.handle();
-        merge_maps(root_target_map, root_patch_map, max_depth, storage)
+        merge_maps(root_target_map, root_patch_map, max_depth, storage, alloc)
     }
 }
 
@@ -687,7 +687,7 @@ fn merge_maps<A: Allocator + Copy>(
     let mut stack = LinearGuard::new(CapVec::<MergeFrame<A>>::new(), move |v| v.drop_with(alloc));
     let mut pending = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     stack
-        .try_push(merge_frame(None, root_target_map, root_patch_map, &mut pending, storage)?)
+        .try_push(merge_frame(None, root_target_map, root_patch_map, &mut pending, storage, alloc)?)
         .map_err(|r| PointerError::Alloc(r.why))?;
 
     loop {
@@ -712,7 +712,7 @@ fn merge_maps<A: Allocator + Copy>(
                         None => Map::new_in(storage),
                     };
                     stack
-                        .try_push(merge_frame(Some(key), child_target_map, child_patch_map, &mut pending, storage)?)
+                        .try_push(merge_frame(Some(key), child_target_map, child_patch_map, &mut pending, storage, alloc)?)
                         .map_err(|r| PointerError::Alloc(r.why))?;
                 }
                 Value::Bool(_)
@@ -794,8 +794,8 @@ pub fn query<'a, A: Allocator + Copy>(
     let scratch = erased.handle();
     { let alloc = scratch;
         let mut steps = LinearGuard::new(CapVec::new(), move |v| v.drop_with(scratch));
-        parse_jsonpath_into(expr, limits.most_segments, &mut steps)?;
-        eval_parsed_path(root, steps.as_slice(), expr, limits, out_alloc)
+        parse_jsonpath_into(expr, limits.most_segments, &mut steps, alloc)?;
+        eval_parsed_path(root, steps.as_slice(), expr, limits, out_alloc, alloc)
     }
 }
 
@@ -845,6 +845,7 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
                     &mut next,
                     &mut steps_used,
                     limits,
+                    alloc,
                 )?;
             } else {
                 worklist.clear();
@@ -860,6 +861,7 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
                         &mut next,
                         &mut steps_used,
                         limits,
+                        alloc,
                     )?;
                     // Every pending node still needs a visit. Check the whole fanout
                     // before allocating worklist space, even for a selector with no hits.
@@ -1013,7 +1015,7 @@ fn apply_selector<'a, A: Allocator>(
         },
         Selector::Slice { start, end, step } => match node {
             Value::List(items) => {
-                apply_slice(items.as_slice(), start, end, step, out, steps_used, limits)
+                apply_slice(items.as_slice(), start, end, step, out, steps_used, limits, alloc)
             }
             Value::Null
             | Value::Bool(_)

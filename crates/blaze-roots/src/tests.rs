@@ -337,7 +337,7 @@ fn globs_match_by_segments() {
 
 #[test]
 fn roots_and_read_list_handle_more_than_255_roots_and_enforce_cap() {
-    { let alloc = heap(); check_many_roots() }
+    { let alloc = heap(); check_many_roots(alloc) }
 }
 
 fn check_many_roots(alloc: Alloc<'_>) {

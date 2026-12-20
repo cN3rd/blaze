@@ -231,7 +231,7 @@ impl<'a, 'd, 't, 'id> Fields<'a, 'd, 't, 'id> {
 
     fn list(&self, key: &str, out: &mut Vec<String>, alloc: Alloc<'_>) -> Result<(), AdvisoryRefused> {
         if let Some(items) = self.table.get(key) {
-            self.read_list(items, out)?;
+            self.read_list(items, out, alloc)?;
         }
         Ok(())
     }
@@ -398,8 +398,8 @@ impl Advisory {
                     for function in found.table.children() {
                         let path = function.key();
                         let mut ranges = crate::scratch(grant);
-                        found.read_list(function, &mut ranges)?;
-                        reqs(file, &format!("affected.functions.{path}"), &ranges, None)?;
+                        found.read_list(function, &mut ranges, alloc)?;
+                        reqs(file, &format!("affected.functions.{path}"), &ranges, None, alloc)?;
                         item.functions.try_reserve(1).map_err(AdvisoryRefused::Allocation)?;
                         item.functions.push((path.to_owned(), LinearGuard::dismiss(ranges)));
                     }
@@ -415,8 +415,8 @@ impl Advisory {
             } else if item.informational.is_none() {
                 return Err(bad("has no `[versions]`, which an advisory that is not informational needs".to_owned()));
             }
-            reqs(file, "versions.patched", &item.patched, Some(&mut item.patched_reqs))?;
-            reqs(file, "versions.unaffected", &item.unaffected, Some(&mut item.unaffected_reqs))?;
+            reqs(file, "versions.patched", &item.patched, Some(&mut item.patched_reqs), alloc)?;
+            reqs(file, "versions.unaffected", &item.unaffected, Some(&mut item.unaffected_reqs), alloc)?;
             let body = body.trim_start_matches('\n');
             let (title, description) = match body.strip_prefix("# ") {
                 Some(rest) => {

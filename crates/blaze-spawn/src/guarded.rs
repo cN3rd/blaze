@@ -202,7 +202,7 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub fn from_elem(value: T, len: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self(guard(Vec::try_from_elem(value, len)?, alloc)))
+        Ok(Self(guard(Vec::try_from_elem(value, len, alloc)?, alloc)))
     }
 
     pub fn try_extend_from_slice(&mut self, values: &[T]) -> Result<(), AllocFailure> {

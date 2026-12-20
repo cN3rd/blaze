@@ -222,7 +222,7 @@ fn seal_and_mint_bv_proof<'a>(
                 alloc,
             );
             let verified = verify_pcc_envelope(&envelope, &effects, alloc)?;
-            let wire_text = serialize_envelope(&envelope);
+            let wire_text = serialize_envelope(&envelope, alloc);
             let env_hash = verified.envelope_blake3();
             let [a, b, c, d, e, f, g, h, ..] = env_hash;
             let fingerprint = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
@@ -359,6 +359,7 @@ impl<'a> CertifiedParamProof<'a> {
             proof,
             builder,
             opts,
+            alloc,
         )
     }
 
@@ -448,6 +449,7 @@ impl<'a> CertifiedParamProof<'a> {
             proof,
             builder,
             opts,
+            alloc,
         )
     }
 
@@ -1923,6 +1925,7 @@ mod tests {
                     x,
                     &mut bv,
                     BvOpts::default_fast(),
+                    alloc,
                 )
             },
             "BV-LRAT + BLAZE-PCC-V1 must certify `(x & 1) == 1 => x != 0`",
@@ -2019,6 +2022,7 @@ mod tests {
                 xe,
                 &mut bv_even,
                 BvOpts::default_fast(),
+                alloc,
             )
         };
         let Err(err) = false_nz else {
@@ -2049,6 +2053,7 @@ mod tests {
                 false,
                 &mut bv_tight,
                 BvOpts::default_fast(),
+                alloc,
             )
         };
         assert!(bad_tight.is_err(), "10..=200 must reject tighter range 10..=199");
@@ -2063,6 +2068,7 @@ mod tests {
                 false,
                 &mut bv_tight,
                 BvOpts::default_fast(),
+                alloc,
             )
         };
         assert!(bad_neg.is_err(), "unsigned range must reject lo < 0");
@@ -2088,6 +2094,7 @@ mod tests {
                     false,
                     &mut bv_range,
                     BvOpts::default_fast(),
+                    alloc,
                 )
             },
             "BV-LRAT + BLAZE-PCC-V1 must certify `10 <= x <= 200`",
@@ -2186,6 +2193,7 @@ mod tests {
                     true,
                     &mut bv_signed,
                     BvOpts::default_fast(),
+                    alloc,
                 )
             },
             "BV-LRAT + BLAZE-PCC-V1 must certify signed `1 <= x <= 100`",

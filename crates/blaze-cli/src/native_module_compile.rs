@@ -1628,7 +1628,7 @@ impl NativeWaveCache {
             .host_feature_rows
             .get_or_make(cx, |_init_cx| {
                 let scanned = {
-                    scan_host_feature_rows(triple, tc, tc_packs, tc_cfg, arena)
+                    scan_host_feature_rows(triple, tc, tc_packs, tc_cfg, arena, alloc)
                 };
                 Ok::<_, core::convert::Infallible>(match scanned {
                     Ok(rows) => Ok(OwnArc::from_slice_in(rows.as_slice(), shared)),
@@ -4221,6 +4221,7 @@ fn scan_host_feature_rows<'a, 'tc>(
             needs,
             listed.declared.as_slice(),
             listed.mentioned.as_slice(),
+            alloc,
         ));
     }
     Ok(rows)
@@ -6682,7 +6683,7 @@ fn encode_bare_instance<'a>(
 ) -> Result<(CodeSymbol, crate::guarded::Scratch<'a, u8>), SelfCompileError> {
     {
         let mut name = crate::guarded::Scratch::with_capacity(20);
-        encode_instance_into(item, List::EMPTY, PTys::EMPTY, &mut name)
+        encode_instance_into(item, List::EMPTY, PTys::EMPTY, &mut name, alloc)
             .map_err(|e| SelfCompileError::Failed(std::format!("encode instance name: {e}")))?;
         Ok((fn_symbol_of_name(name.as_slice()), name))
     }
@@ -7080,7 +7081,7 @@ fn assemble_one_native_row<'r, E: core::fmt::Display>(
             let view = match &rec {
                 NativeAssembledRecord::Borrowed(view) => view,
                 NativeAssembledRecord::Materialized(bytes) => {
-                    decoded = read_record(bytes.as_slice()).map_err(|why| {
+                    decoded = read_record(bytes.as_slice(), alloc).map_err(|why| {
                         compile_err_display(shared, "materialize code record read back: ", &why)
                     })?;
                     &decoded
@@ -7879,7 +7880,7 @@ fn emit_native_from_records<'a, 'p>(
         let has_positions = if kind == RowKind::Instance {
             let rec = statics::entry_record(payload)
                 .map_err(|e| std::format!("native walk row {row} record: {e}"))?;
-            read_record(rec).map_err(|e| std::format!("native walk row {row} positions: {e}"))?.position_slots() > 0
+            read_record(rec, alloc).map_err(|e| std::format!("native walk row {row} positions: {e}"))?.position_slots() > 0
         } else {
             false
         };
@@ -7928,7 +7929,7 @@ fn emit_native_from_records<'a, 'p>(
         if let Some((symbol, rec)) = &assembled.func {
             let view = match rec {
                 NativeAssembledRecord::Borrowed(view) => *view,
-                NativeAssembledRecord::Materialized(bytes) => read_record(bytes.as_slice())
+                NativeAssembledRecord::Materialized(bytes) => read_record(bytes.as_slice(), alloc)
                     .map_err(|why| compile_err_display(shared_alloc, "materialize code record read back: ", &why))?,
             };
             { functions.push(RecordFunction { symbol: *symbol, record: view, tier: Tier::Fast }); }
@@ -7957,7 +7958,7 @@ fn emit_native_from_records<'a, 'p>(
             let bytes = entry.map_err(|why| std::format!("make TLS {name}: {why:?}"))?;
             let copy: &'a [u8] = bump.alloc_slice_copy(bytes.as_slice());
             let rec = statics::entry_record(copy).map_err(|why| std::format!("decode TLS {name} entry: {why}"))?;
-            let record = read_record(rec).map_err(|why| std::format!("decode TLS {name} record: {why}"))?;
+            let record = read_record(rec, alloc).map_err(|why| std::format!("decode TLS {name} record: {why}"))?;
             { functions.push(RecordFunction { symbol, record, tier: Tier::Fast }); }
         }
         Some(TlsRuntime { descriptor: tls_desc_sym, ender: tls_ender_sym })
@@ -8000,6 +8001,7 @@ fn emit_native_from_records<'a, 'p>(
                     &install_name,
                     &mut out_bytes,
                     &export_runner,
+                    alloc,
                 )
             })
             .map_err(|e| SelfCompileError::export(module_name, "proc-macro native dylib", e))
@@ -8012,6 +8014,7 @@ fn emit_native_from_records<'a, 'p>(
                     platform,
                     &mut out_bytes,
                     &export_runner,
+                    alloc,
                 )
             })
             .map_err(|e| SelfCompileError::export(module_name, "build-script native executable", e))
@@ -8732,7 +8735,7 @@ mod tests {
 
         for forbidden in ["open", "stat", "getenv", "custom_c_ffi"] {
             let rec = make_outside_code_record(forbidden, alloc);
-            let view = read_record(rec.as_slice()).must("decode");
+            let view = read_record(rec.as_slice(), alloc).must("decode");
             let err = verify_untrusted_code_no_outside("evil_dep", "my_build", &view)
                 .expect_err("Layer-3 check must refuse direct outside C symbol in untrusted crate");
             let msg = std::format!("{err}");
@@ -8742,7 +8745,7 @@ mod tests {
         for allowed in ["blaze_poll_page", "memcpy", "memmove", "memset", "_Unwind_Resume", "__udivti3"] {
             assert!(is_compiler_emitted_outside_symbol(allowed));
             let rec = make_outside_code_record(allowed, alloc);
-            let view = read_record(rec.as_slice()).must("decode");
+            let view = read_record(rec.as_slice(), alloc).must("decode");
             verify_untrusted_code_no_outside("safe_dep", "my_build", &view)
                 .must("compiler-emitted routine must pass Layer-3 check");
         }
@@ -8800,6 +8803,7 @@ mod tests {
                 "@rpath/module.so",
                 &mut out,
                 &blaze_export::SequentialExportRunner,
+                alloc,
             )
         }
         .must("x86-64 ELF64 proc-macro dylib export must succeed");
@@ -9792,7 +9796,7 @@ mod tests {
                             NativeAssembledRecord::Materialized(pb),
                         ) => {
                             bstd::test::assert_eq!(pb.as_slice(), sb.as_slice());
-                            let pv = read_record(pb.as_slice()).must("read materialized");
+                            let pv = read_record(pb.as_slice(), alloc).must("read materialized");
                             bstd::test::assert_eq!(pv.position_slots(), 0);
                         }
                         (NativeAssembledRecord::Borrowed(_), NativeAssembledRecord::Materialized(_))

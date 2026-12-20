@@ -18,7 +18,8 @@ fn encode<'a>(column: &OriginColumn<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<u8
     {
         crate::ok(column.write_in(|part| {
             { bytes.0.extend_from_slice(part) }
-        }));
+        },
+        alloc));
     }
     bytes
 }

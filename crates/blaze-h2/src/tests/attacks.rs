@@ -39,7 +39,7 @@ fn fault_of<T: core::fmt::Debug>(result: Result<T, H2Error>) -> (ErrorCode, Rule
 fn raw(len: u32, kind: FrameKind, flags: u8, stream: u32) -> Vec<u8> {
     { let alloc = alloc();
         let mut out = cap::Vec::new();
-        ok(frame::write_header(&mut out, len, kind, flags, StreamId(stream)), "frame write header");
+        ok(frame::write_header(&mut out, len, kind, flags, StreamId(stream), alloc), "frame write header");
         bytes(out.as_slice())
     }
 }
@@ -259,7 +259,7 @@ fn a_header_list_bomb_resets_its_stream_and_keeps_hpack_whole() {
     assert!(block.len() < 5100);
     { let alloc = alloc();
         let mut out = cap::Vec::new();
-        ok(frame::write_headers(&mut out, first, &block, true, 16_384), "frame write headers");
+        ok(frame::write_headers(&mut out, first, &block, true, 16_384, alloc), "frame write headers");
         ok(client.received(out.as_slice(), Instant::ZERO), "client receive");
     }
     let rule = Rule::HeaderListOverCap { most: 16 << 10 };
@@ -270,7 +270,7 @@ fn a_header_list_bomb_resets_its_stream_and_keeps_hpack_whole() {
     let second = ok(client.request(&get(b"/b"), true), "client request");
     { let alloc = alloc();
         let mut out = cap::Vec::new();
-        ok(frame::write_headers(&mut out, second, &hex("88 be"), true, 16_384), "frame write headers");
+        ok(frame::write_headers(&mut out, second, &hex("88 be"), true, 16_384, alloc), "frame write headers");
         ok(client.received(out.as_slice(), Instant::ZERO), "client receive");
     }
     let mut seen = false;
@@ -352,7 +352,7 @@ fn a_malformed_response_resets_its_stream() {
     let block = cat(&[&hex("88 00 0a"), b"connection", &hex("05"), b"close"]);
     { let alloc = alloc();
         let mut out = cap::Vec::new();
-        ok(frame::write_headers(&mut out, id, &block, true, 16_384), "frame write headers");
+        ok(frame::write_headers(&mut out, id, &block, true, 16_384, alloc), "frame write headers");
         ok(client.received(out.as_slice(), Instant::ZERO), "client receive");
     }
     let rule = Rule::Malformed(HeadWhy::ConnectionSpecific);
@@ -689,7 +689,7 @@ fn polling_a_head_releases_its_decoded_queue_space() {
         let id = ok(client.request(&get(b"/"), true), "client request");
         let result = { let alloc = alloc();
             let mut out = cap::Vec::new();
-            ok(frame::write_headers(&mut out, id, &block, true, 16_384), "frame write headers");
+            ok(frame::write_headers(&mut out, id, &block, true, 16_384, alloc), "frame write headers");
             client.received(out.as_slice(), Instant::ZERO)
         };
         if response == 4 {

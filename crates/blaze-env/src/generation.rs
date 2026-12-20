@@ -180,8 +180,8 @@ fn diff_dotfiles<'a>(
     out: &mut ArenaGuard<'a, DotfileChange<'a>>,
     alloc: Alloc<'a>,
 ) -> Result<(), EnvError> {
-    let before = sorted_rows(prev)?;
-    let after = sorted_rows(next)?;
+    let before = sorted_rows(prev, alloc)?;
+    let after = sorted_rows(next, alloc)?;
     for &dot in next {
         let same = before.as_slice().binary_search(&dot).is_ok();
         if !same {
@@ -207,8 +207,8 @@ fn diff_services<'a>(
     out: &mut ArenaGuard<'a, ServiceChange<'a>>,
     alloc: Alloc<'a>,
 ) -> Result<(), EnvError> {
-    let before = sorted_rows(prev)?;
-    let after = sorted_rows(next)?;
+    let before = sorted_rows(prev, alloc)?;
+    let after = sorted_rows(next, alloc)?;
     for &svc in next.iter().filter(|svc| svc.auto_start) {
         let old = before.as_slice();
         let prior = match old.binary_search_by_key(&svc.name, |s| s.name) {
@@ -258,7 +258,7 @@ pub fn diff_home_specs<'a>(
     next: &HomeSpec<'a>,
     arena: Arena<'a>,
 ) -> Result<SwitchPlan<'a>, EnvError> {
-    let packages = { let alloc = arena.alloc(); layer_packages(next.packages.as_slice()) }?;
+    let packages = { let alloc = arena.alloc(); layer_packages(next.packages.as_slice(), alloc) }?;
     let mut plan = SwitchPlan::new(SwitchIdentity {
         layer: LayerKind::Home,
         platform,
@@ -271,8 +271,8 @@ pub fn diff_home_specs<'a>(
     });
     let prev_dots = prev.map(|h| h.dotfiles.as_slice()).unwrap_or(&[]);
     let prev_svcs = prev.map(|h| h.services.as_slice()).unwrap_or(&[]);
-    ({ let alloc = arena.alloc(); diff_dotfiles(prev_dots, next.dotfiles.as_slice(), &mut plan.dotfiles) })?;
-    ({ let alloc = arena.alloc(); diff_services(prev_svcs, next.services.as_slice(), &mut plan.services) })?;
+    ({ let alloc = arena.alloc(); diff_dotfiles(prev_dots, next.dotfiles.as_slice(), &mut plan.dotfiles, alloc) })?;
+    ({ let alloc = arena.alloc(); diff_services(prev_svcs, next.services.as_slice(), &mut plan.services, alloc) })?;
 
     plan.action_seal = plan.seal_actions();
     Ok(plan)
@@ -291,7 +291,7 @@ pub fn diff_system_specs<'a>(
     }
     // Host settings cannot be transferred or undone across different targets.
     let prev = prev.filter(|prior| prior.platform == next.platform);
-    let mut packages = { let alloc = arena.alloc(); layer_packages(next.packages.as_slice()) }?;
+    let mut packages = { let alloc = arena.alloc(); layer_packages(next.packages.as_slice(), alloc) }?;
     let mut blaze_version = next.blaze_version;
     let mut vars: &[EnvVar<'a>] = &[];
     if let Some(home) = &next.embedded_home {
@@ -301,7 +301,7 @@ pub fn diff_system_specs<'a>(
             }
             blaze_version = home.blaze_version;
         }
-        let home_packages = { let alloc = arena.alloc(); layer_packages(home.packages.as_slice()) }?;
+        let home_packages = { let alloc = arena.alloc(); layer_packages(home.packages.as_slice(), alloc) }?;
         // A shared package has one lock row. Conflicting requirements for
         // the same name and target remain distinct and fail validation.
         let system_len = packages.len();
@@ -329,7 +329,7 @@ pub fn diff_system_specs<'a>(
 
     // 1. System services.
     let prev_svcs = prev.map(|s| s.services.as_slice()).unwrap_or(&[]);
-    ({ let alloc = arena.alloc(); diff_services(prev_svcs, next.services.as_slice(), &mut plan.services) })?;
+    ({ let alloc = arena.alloc(); diff_services(prev_svcs, next.services.as_slice(), &mut plan.services, alloc) })?;
 
     // 2. Composable embedded `HomeSpec` dotfiles + user services.
     let prev_home_dots = prev
@@ -341,7 +341,7 @@ pub fn diff_system_specs<'a>(
         .as_ref()
         .map(|h| h.dotfiles.as_slice())
         .unwrap_or(&[]);
-    ({ let alloc = arena.alloc(); diff_dotfiles(prev_home_dots, next_home_dots, &mut plan.dotfiles) })?;
+    ({ let alloc = arena.alloc(); diff_dotfiles(prev_home_dots, next_home_dots, &mut plan.dotfiles, alloc) })?;
 
     let prev_home_svcs = prev
         .and_then(|s| s.embedded_home.as_ref())
@@ -352,12 +352,12 @@ pub fn diff_system_specs<'a>(
         .as_ref()
         .map(|h| h.services.as_slice())
         .unwrap_or(&[]);
-    ({ let alloc = arena.alloc(); diff_services(prev_home_svcs, next_home_svcs, &mut plan.services) })?;
+    ({ let alloc = arena.alloc(); diff_services(prev_home_svcs, next_home_svcs, &mut plan.services, alloc) })?;
 
     // 3. macOS `defaults` (DarwinAarch64).
     let prev_defaults = prev.map(|s| s.darwin_defaults.as_slice()).unwrap_or(&[]);
-    let old_defaults = { let alloc = arena.alloc(); sorted_rows(prev_defaults) }?;
-    let new_defaults = { let alloc = arena.alloc(); sorted_rows(next.darwin_defaults.as_slice()) }?;
+    let old_defaults = { let alloc = arena.alloc(); sorted_rows(prev_defaults, alloc) }?;
+    let new_defaults = { let alloc = arena.alloc(); sorted_rows(next.darwin_defaults.as_slice(), alloc) }?;
     for &entry in next.darwin_defaults.as_slice() {
         let same = old_defaults.as_slice().binary_search(&entry).is_ok();
         if !same {
@@ -382,8 +382,8 @@ pub fn diff_system_specs<'a>(
 
     // 4. Linux kernel `sysctl` (LinuxAarch64).
     let prev_sysctls = prev.map(|s| s.linux_sysctls.as_slice()).unwrap_or(&[]);
-    let old_sysctls = { let alloc = arena.alloc(); sorted_rows(prev_sysctls) }?;
-    let new_sysctls = { let alloc = arena.alloc(); sorted_rows(next.linux_sysctls.as_slice()) }?;
+    let old_sysctls = { let alloc = arena.alloc(); sorted_rows(prev_sysctls, alloc) }?;
+    let new_sysctls = { let alloc = arena.alloc(); sorted_rows(next.linux_sysctls.as_slice(), alloc) }?;
     for old in prev_sysctls {
         if new_sysctls.as_slice().binary_search_by_key(&old.key, |e| e.key).is_err() {
             return Err(EnvError::InvalidLedger {
@@ -402,8 +402,8 @@ pub fn diff_system_specs<'a>(
 
     // 5. Firewall / `IXTP01` port rules.
     let prev_fw = prev.map(|s| s.firewall_ports.as_slice()).unwrap_or(&[]);
-    let old_fw = { let alloc = arena.alloc(); sorted_rows(prev_fw) }?;
-    let new_fw = { let alloc = arena.alloc(); sorted_rows(next.firewall_ports.as_slice()) }?;
+    let old_fw = { let alloc = arena.alloc(); sorted_rows(prev_fw, alloc) }?;
+    let new_fw = { let alloc = arena.alloc(); sorted_rows(next.firewall_ports.as_slice(), alloc) }?;
     for &entry in next.firewall_ports.as_slice() {
         if old_fw.as_slice().binary_search(&entry).is_err() {
             ({ let alloc = arena.alloc();

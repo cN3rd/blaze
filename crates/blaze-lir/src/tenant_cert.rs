@@ -876,7 +876,7 @@ fn proof_column<'a, T: Clone>(
     initial: T,
     scratch: Alloc<'a>,
 ) -> Result<GuardedVec<'a, T>, TenantViolation> {
-    let column = { let alloc = scratch; cap::Vec::try_from_elem(initial, len) };
+    let column = { let alloc = scratch; cap::Vec::try_from_elem(initial, len, alloc) };
     Ok(guard_vec(column.map_err(TenantViolation::Allocation)?, scratch))
 }
 

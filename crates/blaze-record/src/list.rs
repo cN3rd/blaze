@@ -42,7 +42,7 @@ pub fn write_list<R: AsRef<[u8]>>(
     reads: impl IntoIterator<Item = R>,
     alloc: Alloc<'_>,
 ) -> Result<(), WriteError> {
-    write_list_with(out, base, |append| append(note), reads)
+    write_list_with(out, base, |append| append(note), reads, alloc)
 }
 
 /// Encode a note directly into the list. The callback can append chunks but

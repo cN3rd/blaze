@@ -4067,7 +4067,7 @@ pub(crate) fn parse_float_bits(raw: &str, ty: PNode, scratch: Alloc<'_>) -> Opti
     if !single && cleaned.len() < 128 {
         return Some(u128::from(cleaned.parse::<f64>().ok()?.to_bits()));
     }
-    let bits = { let alloc = scratch; decimal_bits(cleaned.as_bytes(), single) }?;
+    let bits = { let alloc = scratch; decimal_bits(cleaned.as_bytes(), single, alloc) }?;
     Some(u128::from(bits))
 }
 
@@ -4159,11 +4159,11 @@ fn decimal_bits(text: &[u8], single: bool, alloc: Alloc<'_>) -> Option<u64> {
         if exp == max_exp {
             return Some(infinity);
         }
-        scale_decimal(&mut digits, &mut point, true);
+        scale_decimal(&mut digits, &mut point, true, alloc);
         exp += 1;
     }
     while point < 1 && exp > min_exp {
-        scale_decimal(&mut digits, &mut point, false);
+        scale_decimal(&mut digits, &mut point, false, alloc);
         exp -= 1;
     }
 
@@ -4184,7 +4184,7 @@ fn decimal_bits(text: &[u8], single: bool, alloc: Alloc<'_>) -> Option<u64> {
                 point -= 1;
             }
         }
-        scale_decimal(&mut digits, &mut point, false);
+        scale_decimal(&mut digits, &mut point, false, alloc);
     }
     let mut significand = bits >> 1;
     if bits & 1 != 0 && (sticky || !digits.is_empty() || significand & 1 != 0) {

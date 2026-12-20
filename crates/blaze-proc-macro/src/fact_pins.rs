@@ -147,7 +147,7 @@ fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Comman
 /// `SystemVersion.plist` and kernel release. Nothing below the command reads the machine.
 pub(crate) fn read_apple_userland<'a>(alloc: Alloc<'a>) -> Result<UserlandText<'a>, CommandPinsError<'a>> {
     let read = std::fs::read_to_string(SYSTEM_VERSION_PLIST).map_err(|error| CommandPinsError::ReadUserland { path: SYSTEM_VERSION_PLIST, error })?;
-    let darwin_release = { kernel_release()? };
+    let darwin_release = { kernel_release(alloc)? };
     let plist = { guard(CapString::from_str(&read), alloc) };
     Ok(UserlandText { plist, darwin_release })
 }
@@ -156,9 +156,9 @@ pub(crate) fn read_apple_userland<'a>(alloc: Alloc<'a>) -> Result<UserlandText<'
 /// userland's `text` and the clang pin table ([`CLANG_JSON`], at `pins/clang.json`).
 pub(crate) fn pinned_setting<'a>(host: &str, text: &UserlandText<'_>, alloc: Alloc<'a>) -> Result<SpawnSetting, CommandPinsError<'a>> {
     let userland = fact_pins::apple_userland(text.plist.0.as_str(), text.darwin_release.0.as_str())
-        .map_err(|e| { owned_userland(e) })?;
+        .map_err(|e| { owned_userland(e, alloc) })?;
     let pins = fact_pins::fact_pins(CLANG_JSON, host, &userland, CLANG_GUEST_DIR, alloc)
-        .map_err(|e| { owned_pin(e) })?;
+        .map_err(|e| { owned_pin(e, alloc) })?;
     Ok(SpawnSetting::facts_only(FactPins::from_owned(&pins)))
 }
 
@@ -166,7 +166,7 @@ pub(crate) fn pinned_setting<'a>(host: &str, text: &UserlandText<'_>, alloc: All
 /// the clang pin table ([`CLANG_JSON`], at `pins/clang.json`).
 pub fn linux_pinned_setting<'a>(host: &str, alloc: Alloc<'a>) -> Result<SpawnSetting, CommandPinsError<'a>> {
     let pins = fact_pins::linux_fact_pins(CLANG_JSON, host, CLANG_GUEST_DIR, alloc)
-        .map_err(|e| { owned_pin(e) })?;
+        .map_err(|e| { owned_pin(e, alloc) })?;
     Ok(SpawnSetting::facts_only(FactPins::from_owned(&pins)))
 }
 
@@ -231,7 +231,7 @@ pub fn fact_now_with_probes<'a>(
         .flatten();
         return Ok(FactNow::Answer(now));
     }
-    Ok({ fact_now_pinned(subject, pins) })
+    Ok({ fact_now_pinned(subject, pins, alloc) })
 }
 
 fn fact_now_pinned(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> FactNow {
@@ -274,7 +274,7 @@ fn fact_now_pinned(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> 
 /// `subject` answered now with `pins` (no C probe store: `cc-probe` subjects return
 /// [`FactNow::NoPins`]).
 pub fn fact_now(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> FactNow {
-    { fact_now_pinned(subject, pins) }
+    { fact_now_pinned(subject, pins, alloc) }
 }
 
 /// What the read `subject` is now for a record's lookup: a fact answered with `pins`

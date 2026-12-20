@@ -480,7 +480,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                     if len > Limits::MOST_HEADER_BYTES {
                         return Err(self.err(inner_pos, What::TooLarge { len, most: Limits::MOST_HEADER_BYTES }));
                     }
-                    { let alloc = *self.build.alloc(); self.open_table(inner_pos) }
+                    { let alloc = *self.build.alloc(); self.open_table(inner_pos, alloc) }
                 } else {
                     self.at += 1;
                     self.build.start_list(0);

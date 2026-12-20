@@ -272,7 +272,7 @@ impl BaseSet<'static> {
     /// `platform`'s set in the checked-in `pins/base-tools.json` ([`blaze_pins::BASE_TOOLS_JSON`]).
     pub fn checked_in(platform: Platform, alloc: Alloc<'_>) -> Result<Self, BaseSetError<'static>> {
         let file = PinsFile::parse(blaze_pins::BASE_TOOLS_JSON, alloc)?;
-        BaseSet::from_file(&file, platform)
+        BaseSet::from_file(&file, platform, alloc)
     }
 }
 

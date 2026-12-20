@@ -506,7 +506,7 @@ mod tests {
             launcher.extend_from_slice(&BUNDLE_LAUNCHER_MARKER);
         }
         let payload = b"BZEX01 payload";
-        let bytes = { must_ok(assemble(&launcher, payload), "assemble EOF trailer") };
+        let bytes = { must_ok(assemble(&launcher, payload, alloc), "assemble EOF trailer") };
         let mut file = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
         assert_eq!(must_ok(locate_bytes(&launcher, false), "inspect launcher"), None);
         assert_eq!(file[launcher.len() - 1], BUNDLE_REQUIRED_BYTE);
@@ -576,7 +576,7 @@ mod tests {
         bytes::set64(&mut launcher, link_cmd + 24, 0);
         assert!(matches!(locate_bytes(&launcher, true), Err(LocateError::Format(BundleError::MachoCommands))));
         bytes::set64(&mut launcher, link_cmd + 24, macho::PAGE);
-        let bytes = { must_ok(assemble(&launcher, &payload), "replace signature") };
+        let bytes = { must_ok(assemble(&launcher, &payload, alloc), "replace signature") };
         let mut file = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
         let code_limit = usize::try_from(bytes::get32(&file, sig_cmd + 8))?;
         let sig_len = usize::try_from(bytes::get32(&file, sig_cmd + 12))?;

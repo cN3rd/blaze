@@ -23,7 +23,7 @@ mod edge_first {
         let alloc = crate::root_alloc();
         let tape = Tape::calm();
         let list = {
-            let Some(list) = tape.vec_ordered(2..=2, "list", |_| 7u8, u8::cmp) else {
+            let Some(list) = tape.vec_ordered(2..=2, "list", |_| 7u8, u8::cmp, alloc) else {
                 panic!("fixed length");
             };
             list
@@ -33,7 +33,7 @@ mod edge_first {
         assert!(matches_draw, "the ordered list must contain both draws");
         let empty = core::ops::RangeInclusive::new(2, 1);
         {
-            if let Some(list) = tape.vec_ordered(empty, "empty", |_| 7u8, u8::cmp) {
+            if let Some(list) = tape.vec_ordered(empty, "empty", |_| 7u8, u8::cmp, alloc) {
                 list.drop_with(alloc);
                 panic!("an empty range cannot produce a list");
             }

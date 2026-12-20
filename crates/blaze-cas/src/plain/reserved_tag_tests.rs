@@ -86,7 +86,7 @@ fn fold(w: &mut World<'_>, puts: &[u32]) -> Result<bool, String> {
 fn history(tag: Tag, root: &Frame) -> Result<Walk, String> {
     let mut w = World { sim: Sim::new(67, Faults::default()), next: 0, plant: Plant::None, root };
     { let alloc = Alloc::of(root);
-        let payload = targets_as_keys();
+        let payload = targets_as_keys(alloc);
         let mut puts = Vec::new();
         puts.extend_from_iter(core::iter::once(OWNER).chain(TARGETS).chain(DEAD));
         puts.sort_unstable();
@@ -120,11 +120,11 @@ fn history(tag: Tag, root: &Frame) -> Result<Walk, String> {
             }
             w.sim.advance(Duration::from_secs(1));
         }
-        let dead = readable(&mut w, DEAD)?;
+        let dead = readable(&mut w, DEAD, alloc)?;
         if !dead.is_empty() {
             return Err(format!("{} dead records were not swept: no slice looked at the segment", dead.len()));
         }
-        let kept = readable(&mut w, TARGETS)?;
+        let kept = readable(&mut w, TARGETS, alloc)?;
         match kept.len() {
             0 => Ok(Walk::NotFollowed),
             n if n == TARGETS.len() => Ok(Walk::Followed),

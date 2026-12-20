@@ -179,7 +179,7 @@ fn cap_soa_zst_and_every_failure_zero_leaks() {
                         return Err(refused.why);
                     }
                 }
-                let copy = soa.try_clone_in()?;
+                let copy = soa.try_clone_in(alloc)?;
                 assert_eq!(copy.column::<0>(), soa.column::<0>());
                 assert_eq!(copy.column::<1>(), soa.column::<1>());
                 assert_eq!(copy.column::<2>(), soa.column::<2>());
@@ -434,7 +434,7 @@ fn cap_buckets_every_failure_and_blaze_sim() {
         let erased = Erased::new(alloc);
         { let alloc = erased.handle();
             let pairs = [(2usize, 10u32), (0, 20), (2, 30), (3, 40), (0, 50)];
-            let b = cap::Buckets::<u32, 4>::try_from_tagged_slice(&pairs)?;
+            let b = cap::Buckets::<u32, 4>::try_from_tagged_slice(&pairs, alloc)?;
             assert_eq!(b.bucket(0), &[20, 50]);
             assert_eq!(b.bucket(1), &[]);
             assert_eq!(b.bucket(2), &[10, 30]);

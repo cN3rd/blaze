@@ -24,7 +24,7 @@ fn sh(script: &str) -> Box<Command> {
 fn listed(pid: blaze_sys::posix::types::pid_t) -> Option<Unreaped> {
     let heap = blaze_own::Erased::new(blaze_own::testing::TestHeap);
     { let alloc = heap.handle();
-        let report = crate::ok(unreaped());
+        let report = crate::ok(unreaped(alloc));
         let found = report.iter().find(|it| it.pid == pid).cloned();
         report.free();
         found

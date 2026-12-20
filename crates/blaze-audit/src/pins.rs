@@ -143,7 +143,7 @@ impl SourcePins {
                 }
                 let text = tree.as_str().ok_or_else(|| bad(format!("has `{at}`, which is not a string{}", place(&tree))))?;
                 let tree = digest_of(text, &at, bad)?;
-                self.set_git(GitPin { url: url.to_owned(), commit: commit.to_owned(), tree })
+                self.set_git(GitPin { url: url.to_owned(), commit: commit.to_owned(), tree }, alloc)
                     .map_err(|why| bad(format!("cannot record `{at}`: {why}")))?;
             }
         }

@@ -174,7 +174,7 @@ impl<'a> Encoder<'a> {
                 return Err(DwarfError::Invalid("DWARF directory index out of bounds"));
             }
             name(bytes, file.name)?;
-            append_leb(bytes, encode_u64(u64::from(file.dir_index)))?;
+            append_leb(bytes, encode_u64(u64::from(file.dir_index)), alloc)?;
             bytes.try_extend_from_slice(&[0, 0]).map_err(DwarfError::Allocation)?; // Modification time and file size.
         }
         bytes.try_push(0).map_err(refused)?;
@@ -240,7 +240,8 @@ impl<'a> Encoder<'a> {
             previous = row;
         }
         self.advance_pc(end.checked_sub(previous.address_offset)
-            .ok_or(DwarfError::Invalid("DWARF sequence end before last row"))?)?;
+            .ok_or(DwarfError::Invalid("DWARF sequence end before last row"))?,
+            alloc)?;
         self.bytes.try_extend_from_slice(&[0, 1, 1]).map_err(DwarfError::Allocation)?;
         Ok(())
     }
@@ -249,11 +250,11 @@ impl<'a> Encoder<'a> {
         let out = &mut *self.bytes;
         if row.file_idx != previous.file_idx {
             out.try_push(4).map_err(refused)?;
-            append_leb(out, encode_u64(u64::from(row.file_idx)))?;
+            append_leb(out, encode_u64(u64::from(row.file_idx)), alloc)?;
         }
         if row.column != previous.column {
             out.try_push(5).map_err(refused)?;
-            append_leb(out, encode_u64(u64::from(row.column)))?;
+            append_leb(out, encode_u64(u64::from(row.column)), alloc)?;
         }
         if row.is_stmt != previous.is_stmt {
             out.try_push(6).map_err(refused)?;
@@ -283,9 +284,9 @@ impl<'a> Encoder<'a> {
         }
         if line_delta != 0 {
             out.try_push(3).map_err(refused)?;
-            append_leb(out, encode_i64(line_delta))?;
+            append_leb(out, encode_i64(line_delta), alloc)?;
         }
-        self.advance_pc(pc_delta)?;
+        self.advance_pc(pc_delta, alloc)?;
         self.bytes.try_push(1).map_err(refused)?;
         Ok(())
     }
@@ -300,7 +301,7 @@ impl<'a> Encoder<'a> {
             out.try_push(8).map_err(refused)?;
         } else if operations != 0 {
             out.try_push(2).map_err(refused)?;
-            append_leb(out, encode_u64(operations))?;
+            append_leb(out, encode_u64(operations), alloc)?;
         }
         if remainder != 0 {
             // DW_LNS_fixed_advance_pc measures bytes even on fixed-width targets.
@@ -332,7 +333,7 @@ pub fn encode_debug_line(
     let mut encoder = Encoder::new(program.directories, program.files, min_inst_len, &mut bytes)?;
     let mut order = LinearGuard::new(Vec::<usize>::new(), move |v| v.drop_with(alloc));
     for sequence in program.sequences {
-        encoder.sequence(sequence.start, sequence.end, 0, sequence.rows, &mut order)?;
+        encoder.sequence(sequence.start, sequence.end, 0, sequence.rows, &mut order, alloc)?;
     }
     encoder.finish()?;
     Ok(LinearGuard::dismiss(bytes))
@@ -403,7 +404,7 @@ pub fn encode_placed(
         previous = Some(item.at);
         let start = image_base.checked_add(item.at).ok_or(DwarfError::Invalid("DWARF function address overflow"))?;
         let end = start.checked_add(item.len).ok_or(DwarfError::Invalid("DWARF function end overflow"))?;
-        encoder.sequence(start, end, start, rows, &mut order)?;
+        encoder.sequence(start, end, start, rows, &mut order, alloc)?;
     }
     encoder.finish()?;
     Ok(LinearGuard::dismiss(bytes))
@@ -727,7 +728,7 @@ fn decode_unit<'r>(
                         if !operand.empty() {
                             return Err(DwarfError::Invalid("extra bytes in DWARF end_sequence"));
                         }
-                        close_row(ranges, previous.take(), state.address)?;
+                        close_row(ranges, previous.take(), state.address, alloc)?;
                         state = State::new(header.default_is_stmt);
                         in_sequence = false;
                         continue;
@@ -807,7 +808,7 @@ fn decode_unit<'r>(
         }
         if emit {
             let row = state.emit(&directories, &files)?;
-            close_row(ranges, previous.replace(row), row.address)?;
+            close_row(ranges, previous.replace(row), row.address, alloc)?;
         }
     }
     if in_sequence {
@@ -834,7 +835,7 @@ pub fn decode_debug_line<'r: 'a, 'a>(
         let unit_len = usize::try_from(unit_len)
             .map_err(|cause| DwarfError::Integer { what: "DWARF line unit too large", cause })?;
         { let alloc = bump.alloc();
-            decode_unit(section.take(unit_len)?, dwarf64, &mut table.ranges)?;
+            decode_unit(section.take(unit_len)?, dwarf64, &mut table.ranges, alloc)?;
         }
     }
     table.ranges.sort_unstable_by_key(|range| (range.line.address, range.end, range.max_end));

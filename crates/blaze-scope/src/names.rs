@@ -401,7 +401,7 @@ pub fn macro_path<N: Name, W: World<N>>(world: &W, module: ItemKey, written: Wri
 /// imports, the traits its globs reach (each source once per layer), and the standard prelude's;
 /// sorted, without repeats.
 pub fn traits_in_scope<'a, N: Name, W: World<N>>(world: &W, module: ItemKey, alloc: Alloc<'a>) -> Result<GuardedVec<'a, ItemKey>, PathError> {
-    { traits_from(world, module, module, true) }
+    { traits_from(world, module, module, true, alloc) }
 }
 
 /// Traits visible to `caller` through `use target::*;`, including anonymous imports
@@ -412,7 +412,7 @@ pub fn traits_exported_for<'a, N: Name, W: World<N>>(
     caller: ItemKey,
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, ItemKey>, PathError> {
-    { traits_from(world, target, caller, false) }
+    { traits_from(world, target, caller, false, alloc) }
 }
 
 fn require_scope<'w, N: Name, W: World<N>>(world: &'w W, origin: ItemKey, target: ItemKey, layer: Unheld) -> Result<W::Scope<'w>, PathError> {

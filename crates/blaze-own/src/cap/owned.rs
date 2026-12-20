@@ -409,7 +409,7 @@ impl<C: CloneColumns, A: OwnerAlloc> Clone for Owner<Soa<C>, A> {
     fn clone(&self) -> Self {
         { let alloc = self.alloc.handle();
             // SAFETY: the clone was allocated with this same handle.
-            unsafe { Self::from_parts(self.value.clone_in(), self.alloc) }
+            unsafe { Self::from_parts(self.value.clone_in(alloc), self.alloc) }
         }
     }
 }

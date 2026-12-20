@@ -80,7 +80,7 @@ pub fn to_string<'a, T: ToValue<Alloc<'a>> + ?Sized>(
     value: &T,
     alloc: Alloc<'a>,
 ) -> Result<cap::String, WriteError<Alloc<'a>>> {
-    to_string_planted(&value.to_value(alloc), WriteOptions::COMPACT, NoPlant)
+    to_string_planted(&value.to_value(alloc), WriteOptions::COMPACT, NoPlant, alloc)
 }
 
 /// Sorted keys and a two-space indent. Release the result with the same capability.
@@ -88,5 +88,5 @@ pub fn to_string_pretty<'a, T: ToValue<Alloc<'a>> + ?Sized>(
     value: &T,
     alloc: Alloc<'a>,
 ) -> Result<cap::String, WriteError<Alloc<'a>>> {
-    to_string_planted(&value.to_value(alloc), WriteOptions::PRETTY, NoPlant)
+    to_string_planted(&value.to_value(alloc), WriteOptions::PRETTY, NoPlant, alloc)
 }

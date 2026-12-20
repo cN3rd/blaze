@@ -311,7 +311,7 @@ impl<'a> OwnedIndex<'a> {
         alloc: Alloc<'a>,
     ) -> Result<OwnedIndex<'a>, GitError> {
         let ParsedIndex { v4_paths, is_v4, entries, conflicts, cache_tree, .. } =
-            parse_index_body(&raw, limits, plant)?;
+            parse_index_body(&raw, limits, plant, alloc)?;
         Ok(OwnedIndex { raw, v4_paths, is_v4, entries, conflicts, cache_tree })
     }
 
@@ -357,7 +357,7 @@ pub fn parse_index<'i, 'a>(
     alloc: Alloc<'a>,
     plant: impl Planted<GitStatusPlant>,
 ) -> Result<ParsedIndex<'i, 'a>, GitError> {
-    { parse_index_body(bytes, limits, plant) }
+    { parse_index_body(bytes, limits, plant, alloc) }
 }
 
 fn index_header(bytes: &[u8], limits: Limits) -> Result<(u32, u32), GitError> {
@@ -593,7 +593,7 @@ fn parse_index_body<'i, 'a>(
                 if cache_tree.is_some() {
                     return Err(err(at, ErrorKind::Malformed));
                 }
-                cache_tree = Some(parse_cache_tree(bytes, data_start, data_end, limits, count)?);
+                cache_tree = Some(parse_cache_tree(bytes, data_start, data_end, limits, count, alloc)?);
             }
             b"sdir" if ext_len == 0 => {}
             tag if tag.first().is_some_and(u8::is_ascii_uppercase) => {}

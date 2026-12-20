@@ -64,7 +64,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
         if attrs.derives.len() <= run || !matches!(item.detail, ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union) {
             return;
         }
-        { let alloc = self.scratch; self.member_checks(idx, item, &attrs.others); }
+        { let alloc = self.scratch; self.member_checks(idx, item, &attrs.others, alloc); }
     }
 
     /// One stage of item `item` (at `idx`, a struct, an enum or a union) that has a derive and,
@@ -148,7 +148,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
         let src = CallSrc { module: self.module, owner: None, name: KEEP_PATH, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, implicit: false, place, tokens, answered: answered_here, on: None };
         self.out.calls.push((call, src));
         if upto == attrs.derives.len() {
-            { let alloc = self.scratch; self.member_checks(idx, item, &attrs.others); }
+            { let alloc = self.scratch; self.member_checks(idx, item, &attrs.others, alloc); }
         }
     }
 

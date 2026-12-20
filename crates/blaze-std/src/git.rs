@@ -259,12 +259,12 @@ impl Repo {
         alloc: Alloc<'a>,
     ) -> Result<Got<'a>, RepoError> {
         match want {
-            Want::ReadFiles(paths) => self.exec_read_files(cx, scratch, &paths),
-            Want::ReadWithStat(paths) => self.exec_read_with_stat(cx, &paths),
-            Want::ListDirs(dirs) => self.exec_list_dirs(cx, scratch, &dirs),
-            Want::StatPaths(paths) => self.exec_stat_paths(cx, scratch, &paths),
-            Want::ReadLinks(paths) => self.exec_read_links(cx, scratch, &paths),
-            Want::ReadRanges(reads) => self.exec_read_ranges(cx, scratch, &reads),
+            Want::ReadFiles(paths) => self.exec_read_files(cx, scratch, &paths, alloc),
+            Want::ReadWithStat(paths) => self.exec_read_with_stat(cx, &paths, alloc),
+            Want::ListDirs(dirs) => self.exec_list_dirs(cx, scratch, &dirs, alloc),
+            Want::StatPaths(paths) => self.exec_stat_paths(cx, scratch, &paths, alloc),
+            Want::ReadLinks(paths) => self.exec_read_links(cx, scratch, &paths, alloc),
+            Want::ReadRanges(reads) => self.exec_read_ranges(cx, scratch, &reads, alloc),
         }
     }
 
@@ -286,7 +286,7 @@ impl Repo {
             };
             let mut slot_indices = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut parsed_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths);
+            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths, alloc);
             if parsed_paths.is_empty() {
                 continue;
             }
@@ -335,7 +335,7 @@ impl Repo {
             };
             let mut slot_indices = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut parsed_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths);
+            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths, alloc);
             if parsed_paths.is_empty() {
                 continue;
             }
@@ -437,7 +437,7 @@ impl Repo {
             };
             let mut slot_indices = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut parsed_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths);
+            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths, alloc);
             if parsed_paths.is_empty() {
                 continue;
             }

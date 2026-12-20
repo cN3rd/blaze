@@ -179,7 +179,7 @@ pub unsafe fn apply_overlay_from_paths(
 
     let exe_path = std::env::current_exe().map_err(StartupOverlayError::CurrentExe)?;
     let alloc = crate::PROCESS_ALLOC.handle();
-    let bytes = { blaze_own::cap::Vec::try_from_elem(0u8, 64 * 1024) }
+    let bytes = { blaze_own::cap::Vec::try_from_elem(0u8, 64 * 1024, alloc) }
         .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "executable header", cause }))?;
     let mut exe_head = crate::guarded::guard(bytes, alloc);
     let read_error = |error| StartupOverlayError::ReadCurrentExe { path: exe_path.clone(), error };
@@ -672,7 +672,7 @@ mod tests {
     ) -> crate::guarded::Guarded<'static, blaze_own::cap::Vec<u8>> {
         let alloc = blaze_own::testing::heap().alloc();
         let bytes = {
-            encode_overlay(slots.platform(), slots.binary_uuid(), slots.generation(), &[entry])
+            encode_overlay(slots.platform(), slots.binary_uuid(), slots.generation(), &[entry], alloc)
                 .expect("encode BZOV01")
         };
         crate::guarded::guard(bytes, alloc)

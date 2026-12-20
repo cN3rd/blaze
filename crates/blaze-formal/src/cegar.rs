@@ -198,7 +198,7 @@ pub fn verify_cegar(
     alloc: Alloc<'_>,
 ) -> Result<CegarOutcome, CegarError> {
     // Octagon's matrix operations require an invariant allocator brand.
-    BrandedAlloc::scope(alloc, |branded| verify_branded(system, branded))
+    BrandedAlloc::scope(alloc, |branded| verify_branded(system, branded, alloc))
 }
 
 fn verify_branded<'id>(
@@ -453,6 +453,7 @@ fn verify_branded<'id>(
             system.init,
             &mut preds,
             branded,
+            alloc,
         )?;
         if added == 0 {
             return Err(CegarError::RefinementStalled);
@@ -578,7 +579,7 @@ fn discover_interpolants<'id, A: Allocator>(
         }
         if let Some(neg) = fc.negate() {
             if strong_oct.entails(neg).map_err(CegarError::Domain)?
-                && add_unique_pred(preds, neg)?
+                && add_unique_pred(preds, neg, alloc)?
             {
                 added = added.saturating_add(1);
             }
@@ -600,13 +601,13 @@ fn discover_interpolants<'id, A: Allocator>(
         let (lo, hi) = strong_oct.interval(vi).map_err(CegarError::Domain)?;
         if let Some(u) = hi {
             let cand = OctConstraint::Upper { var: vi, bound: u };
-            if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+            if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                 return Ok(1);
             }
         }
         if let Some(l) = lo {
             let cand = OctConstraint::Lower { var: vi, bound: l };
-            if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+            if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                 return Ok(1);
             }
         }
@@ -615,25 +616,25 @@ fn discover_interpolants<'id, A: Allocator>(
             let vj = VarId(j);
             if let Bound::Finite(d) = strong_oct.entry(vj.pos_idx(), vi.pos_idx()) {
                 let cand = OctConstraint::Diff { lhs: vi, rhs: vj, bound: d };
-                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                     return Ok(1);
                 }
             }
             if let Bound::Finite(d) = strong_oct.entry(vi.pos_idx(), vj.pos_idx()) {
                 let cand = OctConstraint::Diff { lhs: vj, rhs: vi, bound: d };
-                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                     return Ok(1);
                 }
             }
             if let Bound::Finite(d) = strong_oct.entry(vj.neg_idx(), vi.pos_idx()) {
                 let cand = OctConstraint::SumUpper { lhs: vi, rhs: vj, bound: d };
-                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                     return Ok(1);
                 }
             }
             if let Bound::Finite(d) = strong_oct.entry(vj.pos_idx(), vi.neg_idx()) {
                 let cand = OctConstraint::SumLower { lhs: vi, rhs: vj, bound: d };
-                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                     return Ok(1);
                 }
             }
@@ -643,13 +644,13 @@ fn discover_interpolants<'id, A: Allocator>(
     }
     // 3. Try conjunctions from the target and initial conditions.
     for &fc in failing_target {
-        added = added.saturating_add(add_decomposed_pred(preds, fc)?);
+        added = added.saturating_add(add_decomposed_pred(preds, fc, alloc)?);
     }
     if added > 0 {
         return Ok(added);
     }
     for &ic in init_constraints {
-        added = added.saturating_add(add_decomposed_pred(preds, ic)?);
+        added = added.saturating_add(add_decomposed_pred(preds, ic, alloc)?);
     }
     Ok(added)
 }
@@ -682,32 +683,33 @@ fn add_decomposed_pred(
     let mut count = 0u32;
     match c {
         OctConstraint::EqConst { var, value } => {
-            if add_unique_pred(preds, OctConstraint::Upper { var, bound: value })? {
+            if add_unique_pred(preds, OctConstraint::Upper { var, bound: value }, alloc)? {
                 count = count.saturating_add(1);
             }
-            if add_unique_pred(preds, OctConstraint::Lower { var, bound: value })? {
+            if add_unique_pred(preds, OctConstraint::Lower { var, bound: value }, alloc)? {
                 count = count.saturating_add(1);
             }
         }
         OctConstraint::EqOffset { lhs, rhs, offset } => {
-            if add_unique_pred(preds, OctConstraint::Diff { lhs, rhs, bound: offset })? {
+            if add_unique_pred(preds, OctConstraint::Diff { lhs, rhs, bound: offset }, alloc)? {
                 count = count.saturating_add(1);
             }
             if let Some(neg) = offset.checked_neg() {
                 if add_unique_pred(
                     preds,
                     OctConstraint::Diff { lhs: rhs, rhs: lhs, bound: neg },
+                    alloc,
                 )? {
                     count = count.saturating_add(1);
                 }
-            } else if add_unique_pred(preds, c)? {
+            } else if add_unique_pred(preds, c, alloc)? {
                 count = count.saturating_add(1);
             }
         }
         OctConstraint::Upper { .. } | OctConstraint::Lower { .. }
         | OctConstraint::Diff { .. } | OctConstraint::SumLower { .. }
         | OctConstraint::SumUpper { .. } => {
-            if add_unique_pred(preds, c)? {
+            if add_unique_pred(preds, c, alloc)? {
                 count = count.saturating_add(1);
             }
         }

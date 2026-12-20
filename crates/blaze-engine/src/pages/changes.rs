@@ -107,14 +107,14 @@ fn file_record<'a>(
     let initial = if replacement.is_some() { capacity } else { wire_reserve::<u8>(capacity) };
     let mut record = guarded_column(initial, alloc.local());
     { let alloc = alloc.local();
-        put_flat_name(&mut record, file);
+        put_flat_name(&mut record, file, alloc);
         record.extend_from_slice(&wire_count);
     }
     Ok(record)
 }
 
 pub(super) fn put_member(bytes: &mut CapVec<u8>, name: Name, claim: Option<Claim>, alloc: Alloc<'_>) {
-    put_flat_name(bytes, name);
+    put_flat_name(bytes, name, alloc);
     bytes.push(u8::from(claim.is_some()));
     match claim {
         Some(claim) => {
@@ -161,7 +161,7 @@ pub fn plan_digest(file: Name, plans: &[Planned], tools: &crate::Tools, alloc: S
     };
     let mut bytes = guarded_column(capacity, alloc.local());
     { let alloc = alloc.local();
-        put_flat_name(&mut bytes, file);
+        put_flat_name(&mut bytes, file, alloc);
         bytes.extend_from_slice(count);
         let mut mixed = false;
         for plan in plans {
@@ -170,13 +170,14 @@ pub fn plan_digest(file: Name, plans: &[Planned], tools: &crate::Tools, alloc: S
                 &mut bytes,
                 plan.name,
                 Some(Claim { key: tools.key(plan.name, &plan.source), phase: plan.phase, source: plan.source }),
+                alloc,
             );
         }
         // The stored representation encodes the common file only once. A mixed
         // group must never certify a standing file, even if all task keys match.
         if mixed {
             for plan in plans {
-                put_flat_name(&mut bytes, plan.file);
+                put_flat_name(&mut bytes, plan.file, alloc);
             }
             return ContentId::of("blaze-engine mixed file plan 1", &bytes);
         }
@@ -2033,7 +2034,7 @@ where
                 if let Some(base_page) = base {
                     if let Some(saved) = base_page.member_v7(old_members, name, None) {
                         all_stand &= { let alloc = local;
-                            bep7::write_flat_file_member_from_v7(base_page.dicts(), None, saved, &mut record)
+                            bep7::write_flat_file_member_from_v7(base_page.dicts(), None, saved, &mut record, alloc)
                                 .map_err(|count| PagesError::Count { page: content_page_of(file, last.bits), count })?
                         };
                         return Ok(());
@@ -2051,7 +2052,7 @@ where
                 }
             };
             all_stand &= claim.is_some();
-            { let alloc = local; put_member(&mut record, name, claim) };
+            { let alloc = local; put_member(&mut record, name, claim, alloc) };
             Ok(())
         };
         if let Some(Some(names)) = replacement {
@@ -2302,7 +2303,7 @@ where
         for &(k, page, old_bytes) in old_readers.iter() {
             while let Some((id, changes)) = updates.next_if(|entry| entry.0 < k) {
                 if let Some(span) =
-                    merge_one_reader_names(id, None, Some(changes), blooms_opt, &mut reader_scratch, &mut merged_arena)?
+                    merge_one_reader_names(id, None, Some(changes), blooms_opt, &mut reader_scratch, &mut merged_arena, alloc)?
                 {
                     merged_readers_store.push((readers_page_of(&id, new_bits), span));
                 }
@@ -2318,6 +2319,7 @@ where
                     blooms_opt,
                     &mut reader_scratch,
                     &mut merged_arena,
+                    alloc,
                 )? {
                     merged_readers_store.push((readers_page_of(&k, new_bits), span));
                 }
@@ -2327,7 +2329,7 @@ where
         }
         for (id, changes) in updates {
             if let Some(span) =
-                merge_one_reader_names(id, None, Some(changes), blooms_opt, &mut reader_scratch, &mut merged_arena)?
+                merge_one_reader_names(id, None, Some(changes), blooms_opt, &mut reader_scratch, &mut merged_arena, alloc)?
             {
                 merged_readers_store.push((readers_page_of(&id, new_bits), span));
             }
@@ -2647,6 +2649,7 @@ fn merge_page<'a>(
                                 bloom_edits,
                                 &mut reader_scratch,
                                 &mut names_arena,
+                                alloc,
                             )
                         }).transpose()?.flatten() {
                             let slot = merged_spans.len();
@@ -2663,6 +2666,7 @@ fn merge_page<'a>(
                                 bloom_edits,
                                 &mut reader_scratch,
                                 &mut names_arena,
+                                alloc,
                             )
                         }).transpose()?.flatten() {
                             let slot = merged_spans.len();
@@ -2676,7 +2680,7 @@ fn merge_page<'a>(
             }
             for (&id, &cell_edits) in edits {
                 if let Some(span) =
-                    merge_one_reader_names(id, None, cell_edits, bloom_edits, &mut reader_scratch, &mut names_arena)?
+                    merge_one_reader_names(id, None, cell_edits, bloom_edits, &mut reader_scratch, &mut names_arena, alloc)?
                 {
                     let slot = merged_spans.len();
                     merged_spans.push(span);
@@ -2706,7 +2710,7 @@ fn merge_page<'a>(
         for (slot, section) in slices.iter_mut().zip(sections.iter()) {
             *slot = section.as_slice();
         }
-        return bep7::encode_page_from_sources(bits, index, page_flags, None, slices, out_alloc);
+        return bep7::encode_page_from_sources(bits, index, page_flags, None, slices, out_alloc, alloc);
     }
 
     // Compact BEP9 mode: task sections are ordered strictly ascending by `TaskId(u32)`,
@@ -2896,6 +2900,7 @@ fn merge_page<'a>(
                         t,
                         &mut reader_scratch,
                         &mut ids_arena,
+                        alloc,
                     )? {
                         let slot = merged_spans.len();
                         merged_spans.push(span);
@@ -2910,7 +2915,7 @@ fn merge_page<'a>(
     for (&id, &cell_edits) in change.readers.iter() {
         let already_on_base = base.is_some_and(|bp| bp.readers_ids(&id, Some(t)).len() > 0);
         if !already_on_base {
-            if let Some(span) = merge_one_reader_ids(id, None, cell_edits, bloom_edits, t, &mut reader_scratch, &mut ids_arena)? {
+            if let Some(span) = merge_one_reader_ids(id, None, cell_edits, bloom_edits, t, &mut reader_scratch, &mut ids_arena, alloc)? {
                 let slot = merged_spans.len();
                 merged_spans.push(span);
                 reader_keyed.push((cell_key(id)?, Ok(slot)));
@@ -2940,7 +2945,7 @@ fn merge_page<'a>(
     for (slot, section) in slices.iter_mut().zip(sections.iter()) {
         *slot = section.as_slice();
     }
-    bep7::encode_page_from_sources(bits, index, page_flags, Some(t), slices, out_alloc)
+    bep7::encode_page_from_sources(bits, index, page_flags, Some(t), slices, out_alloc, alloc)
 }
 
 enum PageJobKind<'b, 'c, 'a, 'm, 't> {
@@ -3022,7 +3027,7 @@ impl PageJob<'_, '_, '_, '_, '_> {
             PageJobKind::Merge { base, change, bloom_edits, page_flags, tasks, last_key } => {
                 let base_len = base.map_or(0, |p| u64::try_from(p.len()).unwrap_or(u64::MAX));
                 let (bytes, records) = { let alloc = local.handle();
-                    merge_page(base, change, bloom_edits, page_flags, tasks, self.bits, self.index, out_alloc)?
+                    merge_page(base, change, bloom_edits, page_flags, tasks, self.bits, self.index, out_alloc, alloc)?
                 };
                 let new_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
                 let key = if bytes.is_empty() { Key::default() } else { content_key(&bytes) };
@@ -3035,7 +3040,7 @@ impl PageJob<'_, '_, '_, '_, '_> {
                 MergedPage { index: self.index, base_len, new_len, key, bytes, records, changed }
             }
             PageJobKind::Repage { buf } => match { let alloc = local.handle();
-                buf.finish_in(self.bits, self.index, out_alloc)?
+                buf.finish_in(self.bits, self.index, out_alloc, alloc)?
             } {
                 Some((bytes, records)) => {
                     let new_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -3166,7 +3171,7 @@ fn file_changes<'w, 'm, 'a>(
                 if let Some(base_page) = base {
                     if let Some(saved) = base_page.member_v7(old_members, name, tasks) {
                         all_stand &= { let alloc = local;
-                            bep7::write_flat_file_member_from_v7(base_page.dicts(), tasks, saved, &mut record)
+                            bep7::write_flat_file_member_from_v7(base_page.dicts(), tasks, saved, &mut record, alloc)
                                 .map_err(|count| PagesError::Count { page: content_page_of(file, last.bits), count })?
                         };
                         return Ok(());
@@ -3184,7 +3189,7 @@ fn file_changes<'w, 'm, 'a>(
                 }
             };
             all_stand &= claim.is_some();
-            { let alloc = local; put_member(&mut record, name, claim) };
+            { let alloc = local; put_member(&mut record, name, claim, alloc) };
             Ok(())
         };
         if let Some(Some(names)) = replacement {
@@ -3790,7 +3795,7 @@ mod tests {
         sections[OWED_CELLS] = core::slice::from_ref(&cell);
         let shared = alloc;
         let (bytes, _) = { let alloc = alloc.local();
-            bep7::encode_page_from_sources(1, 0, 0, None, sections, shared).require("base page")
+            bep7::encode_page_from_sources(1, 0, 0, None, sections, shared, alloc).require("base page")
         };
         let key = content_key(&bytes);
         let page = VerifiedPage::open(Sealed::hashed(key, &bytes).require("seal"), 0, 1).require("lazy page");
@@ -3820,12 +3825,12 @@ mod tests {
             let shared = alloc;
             let result = { let alloc = alloc.local();
                 for &name in members {
-                    put_member(&mut flat, name, None);
+                    put_member(&mut flat, name, None, alloc);
                 }
                 let entry = EntrySource::FileFlat(flat.as_slice());
                 let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
                 sections[FILES] = core::slice::from_ref(&entry);
-                bep7::encode_page_from_sources(1, 0, 0, None, sections, shared)
+                bep7::encode_page_from_sources(1, 0, 0, None, sections, shared, alloc)
             };
             if members.is_empty() || members == &[first, second] {
                 let (bytes, _) = result.require("ordered members");

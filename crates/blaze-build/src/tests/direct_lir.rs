@@ -217,7 +217,7 @@ fn verification_only_owners_have_no_executable_body() {
         view.fn_mode = mode;
         let checked = check_source(&world, &view);
         { let alloc = blaze_own::testing::heap().alloc();
-            match blaze_typeck::project_exec(&view, &checked) {
+            match blaze_typeck::project_exec(&view, &checked, alloc) {
                 Ok(exec) => assert!(exec.is_none()),
                 Err(err) => panic!("project verification owner: {err:?}"),
             }
@@ -268,7 +268,7 @@ fn erased_tail_is_a_unit_value_with_no_operands() {
         }
         let checked = check_source(&world, &view);
         let exec = {
-            match blaze_typeck::project_exec(&view, &checked) {
+            match blaze_typeck::project_exec(&view, &checked, alloc) {
                 Ok(Some(exec)) => exec,
                 Ok(None) => panic!("runtime owner"),
                 Err(err) => panic!("project runtime owner: {err:?}"),
@@ -338,7 +338,7 @@ fn only_runtime_locals_and_calls_reach_air() {
     assert_eq!(checked.captures.len(), 1);
     assert!(checked.types.view().nodes().any(|ty| *ty == logical_ty));
     let exec = {
-        match blaze_typeck::project_exec(&view, &checked) {
+        match blaze_typeck::project_exec(&view, &checked, alloc) {
             Ok(Some(exec)) => exec,
             Ok(None) => panic!("runtime owner"),
             Err(err) => panic!("project runtime owner: {err:?}"),

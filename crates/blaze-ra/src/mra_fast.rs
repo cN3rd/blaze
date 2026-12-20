@@ -1028,7 +1028,7 @@ pub fn allocate_mfunc_fast_with_traffic<'a>(
     opts: MRaOpts<'_>,
     alloc: Alloc<'a>,
 ) -> Result<(MRaOut, TpdeRaStats), MRaError> {
-    { allocate_fast(func, opts, None) }
+    { allocate_fast(func, opts, None, alloc) }
 }
 
 pub fn allocate_mfunc_tpde_forward<'a>(
@@ -1037,7 +1037,7 @@ pub fn allocate_mfunc_tpde_forward<'a>(
     free_on_last_use: bool,
     alloc: Alloc<'a>,
 ) -> Result<(MRaOut, TpdeRaStats), MRaError> {
-    { allocate_fast(func, opts, Some(free_on_last_use)) }
+    { allocate_fast(func, opts, Some(free_on_last_use), alloc) }
 }
 
 fn allocate_fast<'a>(
@@ -1684,9 +1684,9 @@ fn allocate_fast<'a>(
                 stats.parallel_copies_lowered = stats.parallel_copies_lowered.saturating_add(1);
 
                 // Forward order: `[body_snip, post_stores, post_evict]` -> push reversed!
-                post_evict.flush_reversed_into(&mut rev_block.0);
-                post_stores.flush_reversed_into(&mut rev_block.0);
-                body_snip.flush_reversed_into(&mut rev_block.0);
+                post_evict.flush_reversed_into(&mut rev_block.0, alloc);
+                post_stores.flush_reversed_into(&mut rev_block.0, alloc);
+                body_snip.flush_reversed_into(&mut rev_block.0, alloc);
                 continue;
             }
 
@@ -1730,7 +1730,7 @@ fn allocate_fast<'a>(
                     op
                 };
 
-                post_evict.flush_reversed_into(&mut rev_block.0);
+                post_evict.flush_reversed_into(&mut rev_block.0, alloc);
                 rev_block.0.push(RevInst { op: rewritten, flags: fl, vdef, vuse, note });
                 continue;
             }
@@ -1741,7 +1741,7 @@ fn allocate_fast<'a>(
             if matches!(op, MOp::Ret) {
                 st.evacuate_mask(ret_impl_phys_uses, ret_impl_phys_uses, false, &mut post_evict)?;
                 st.phys_live |= ret_impl_phys_uses;
-                post_evict.flush_reversed_into(&mut rev_block.0);
+                post_evict.flush_reversed_into(&mut rev_block.0, alloc);
                 rev_block.0.push(RevInst { op, flags: fl, vdef, vuse, note });
                 continue;
             }
@@ -1750,7 +1750,7 @@ fn allocate_fast<'a>(
                 let op_pu = u64::from(uses_gpr) | (u64::from(uses_fp) << 32);
                 st.evacuate_mask(op_pd | op_pu, op_pd | op_pu, false, &mut post_evict)?;
                 st.phys_live = (st.phys_live & !op_pd) | op_pu;
-                post_evict.flush_reversed_into(&mut rev_block.0);
+                post_evict.flush_reversed_into(&mut rev_block.0, alloc);
                 rev_block.0.push(RevInst { op, flags: fl, vdef, vuse, note });
                 continue;
             }
@@ -2022,9 +2022,9 @@ fn allocate_fast<'a>(
             }
 
             // Forward order: `[body_snip, post_stores, post_evict]` -> push reversed!
-            post_evict.flush_reversed_into(&mut rev_block.0);
-            post_stores.flush_reversed_into(&mut rev_block.0);
-            body_snip.flush_reversed_into(&mut rev_block.0);
+            post_evict.flush_reversed_into(&mut rev_block.0, alloc);
+            post_stores.flush_reversed_into(&mut rev_block.0, alloc);
+            body_snip.flush_reversed_into(&mut rev_block.0, alloc);
         }
 
         // Top of block: every `VReg` still live in a register is upward-exposed (global) and
@@ -2043,7 +2043,7 @@ fn allocate_fast<'a>(
                 st.mark_spill_read(v);
                 body_snip.emit_spill_load_safe(preg_from_bit(bit), off, size, st.phys_live)?;
             }
-            body_snip.flush_reversed_into(&mut rev_block.0);
+            body_snip.flush_reversed_into(&mut rev_block.0, alloc);
         }
 
         // Flush `rev_block` in reverse into final forward `out_*` SoA columns and accumulate

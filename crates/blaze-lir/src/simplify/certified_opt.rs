@@ -183,7 +183,7 @@ fn check_rewrite_rule<'a, const N: usize>(
     } else {
         match verdict {
             BvTranslationVerdict::Certified(cert) => {
-                let pcc_wire = { serialize_envelope(&cert.envelope) };
+                let pcc_wire = { serialize_envelope(&cert.envelope, alloc) };
                 let summary = cert_text(alloc, format_args!(
                     "certified ({} vars, {} clauses, {} LRAT steps, fresh={})",
                     cert.lrat_cert.num_vars,
@@ -893,7 +893,7 @@ mod tests {
     fn optimizer_rewrite_suite_certifies_all_widths_and_catches_planted_miscompiles() {
         let erased = Erased::new(TestHeap);
         let alloc = erased.handle();
-        let reports = crate::guard_vec({ verify_optimizer_rewrite_suite() }, alloc);
+        let reports = crate::guard_vec({ verify_optimizer_rewrite_suite(alloc) }, alloc);
 
         assert_eq!(
             reports.len(),
@@ -961,7 +961,7 @@ mod tests {
         for ty in SCALAR_INT_TYS {
             let width_tag = scalar_int_width_tag(ty);
             let reports = crate::guard_vec(
-                { verify_optimizer_rewrite_suite_for_width(ty, width_tag) },
+                { verify_optimizer_rewrite_suite_for_width(ty, width_tag, alloc) },
                 alloc,
             );
             assert_eq!(

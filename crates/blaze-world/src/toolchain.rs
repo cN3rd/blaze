@@ -258,7 +258,7 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
     /// reaches for `triple`.
     pub fn open<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, alloc: Bump<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
         let bump = alloc;
-        { let alloc = bump.alloc(); Self::open_inner(shelf, id, triple, needs, true, true, bump) }
+        { let alloc = bump.alloc(); Self::open_inner(shelf, id, triple, needs, true, true, bump, alloc) }
     }
 
     /// Opens toolchain `id`'s manifest on `shelf` with `std`'s optional `backtrace` DWARF
@@ -269,7 +269,7 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
     /// distinct content-addressed keys (Rule 21).
     pub fn open_without_std_backtrace<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, alloc: Bump<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
         let bump = alloc;
-        { let alloc = bump.alloc(); Self::open_inner(shelf, id, triple, needs, true, false, bump) }
+        { let alloc = bump.alloc(); Self::open_inner(shelf, id, triple, needs, true, false, bump, alloc) }
     }
 
     /// Opens toolchain `id`'s manifest on `shelf` and computes every kept toolchain crate's
@@ -277,7 +277,7 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
     /// toolchain pack from the shelf. Packs are opened on demand through `SyncLazyTrees`.
     pub fn open_manifest_only<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, alloc: Bump<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
         let bump = alloc;
-        { let alloc = bump.alloc(); Self::open_inner(shelf, id, triple, needs, false, true, bump) }
+        { let alloc = bump.alloc(); Self::open_inner(shelf, id, triple, needs, false, true, bump, alloc) }
     }
 
     fn open_inner<S: Shelf<Bytes = B>>(

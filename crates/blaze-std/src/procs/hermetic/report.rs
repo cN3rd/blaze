@@ -50,7 +50,7 @@ pub(super) fn read<'a, P: Planted<HermeticPlant>>(
         return Err(Fault::Machine { state: machine.state(), event: "a report asked of a spec without one" });
     };
     let mut text = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
-    ({ files.read_output(file, MOST_REPORT, &mut text) })?;
+    ({ files.read_output(file, MOST_REPORT, &mut text, alloc) })?;
     // normalize_into requires blaze-roots' allocator-bearing destination.
     let mut rel = blaze_own::Vec::new_in(alloc);
     parser.paths(&text, &mut |spelling| {

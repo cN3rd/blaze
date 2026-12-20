@@ -133,7 +133,7 @@ impl<'a> TermMemo<'a> {
     fn grow(&mut self) -> Result<(), SolveError> {
         let cap = self.slots.len().checked_mul(2).ok_or(SolveError::Limit(Limit::Table))?.max(64);
         let alloc = self.alloc;
-        let slots = { cap::Vec::try_from_elem(MemoSlot::EMPTY, cap).map_err(SolveError::Allocation)? };
+        let slots = { cap::Vec::try_from_elem(MemoSlot::EMPTY, cap, alloc).map_err(SolveError::Allocation)? };
         let old = core::mem::replace(self, Self { alloc, slots, gen_now: 1, len: 0 });
         let mask = cap - 1;
         for s in old.slots.iter() {
@@ -675,7 +675,7 @@ pub fn import_at<T: Tys>(
         node: root.0, len: u32::try_from(p.nodes.len()).unwrap_or(u32::MAX),
     }))?;
     let mut ordered = guard(cap::Vec::new(), s.memo.alloc);
-    let inst = { let alloc = s.memo.alloc; import_args(tys, inst, &mut ordered.0)? };
+    let inst = { let alloc = s.memo.alloc; import_args(tys, inst, &mut ordered.0, alloc)? };
     if let Some(r) = import_leaf(tys, s, k, inst, at) {
         return r;
     }
@@ -709,7 +709,7 @@ pub fn import_slice<T: Tys>(
     }
     let wb = s.stacks.work.len();
     let mut ordered = guard(cap::Vec::new(), s.memo.alloc);
-    let inst = { let alloc = s.memo.alloc; import_args(tys, inst, &mut ordered.0)? };
+    let inst = { let alloc = s.memo.alloc; import_args(tys, inst, &mut ordered.0, alloc)? };
     let mut memo_started = false;
     let r = import_slice_inner(tys, s, p, roots, inst, out, at, &mut memo_started);
     s.stacks.work.truncate(wb);
@@ -1045,7 +1045,7 @@ pub fn visit<T: Tys>(
     root: Ty,
     f: impl FnMut(Ty, TyKind) -> bool,
 ) -> Result<(), SolveError> {
-    { let alloc = *work.allocator(); visit_cap(tys, work, root, f) }
+    { let alloc = *work.allocator(); visit_cap(tys, work, root, f, alloc) }
 }
 
 pub(crate) fn visit_cap<T: Tys, #[blaze::linear] W: WorkBuffer<(Ty, u32)>>(

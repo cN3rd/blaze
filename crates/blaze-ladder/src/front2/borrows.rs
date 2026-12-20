@@ -1385,7 +1385,7 @@ fn auto_copy_of<'n, 'a, S: NamesSource<'n>>(
     let offset = u32::try_from(start).map_err(|_| bound)?;
     let end = offset.checked_add(generics).ok_or(bound)?;
     need.resize(usize::try_from(end).map_err(|_| bound)?, false);
-    let walked = auto_copy_walk(r, langs, root, start, need);
+    let walked = auto_copy_walk(r, langs, root, start, need, alloc);
     if matches!(walked, Ok(true)) && generics > 0 {
         return Ok((true, Some((offset, generics))));
     }
@@ -1463,7 +1463,7 @@ fn auto_copy_walk<'n, 'a, S: NamesSource<'n>>(
                     })?;
                     ensure_fact(r, nested_k, Want::Adt(lib), "an ADT an auto-`Copy` struct's field names")?;
                 }
-                let copy = copy_impl_state(r, langs.copy, nested_k).map_err(|why| FactUnread::Impls { adt: nested_k, fact: "Copy", why })?;
+                let copy = copy_impl_state(r, langs.copy, nested_k, alloc).map_err(|why| FactUnread::Impls { adt: nested_k, fact: "Copy", why })?;
                 match copy {
                     CopyImpl::Positive => {
                         nested_need.clear();
@@ -1494,7 +1494,7 @@ fn auto_copy_walk<'n, 'a, S: NamesSource<'n>>(
                         if has_drop {
                             return Ok(false);
                         }
-                        match copy_impl_state(r, langs.clone, nested_k) {
+                        match copy_impl_state(r, langs.clone, nested_k, alloc) {
                             Ok(CopyImpl::Negative) => return Ok(false),
                             Ok(CopyImpl::None | CopyImpl::Positive) | Err(ImplsUnknown::NoLangItem) => {}
                             Err(why) => return Err(FactUnread::Impls { adt: nested_k, fact: "Clone", why }),
@@ -1687,7 +1687,7 @@ pub fn gather_facts_planted<'n, 'a, S: NamesSource<'n>>(
     alloc: Alloc<'a>,
 ) -> BorrowFacts<'a> {
     {
-        gather_facts_in(r, owner, c, langs, plant)
+        gather_facts_in(r, owner, c, langs, plant, alloc)
     }
 }
 
@@ -1748,17 +1748,17 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
                 | super::by_origin::KeyKind::Anon { .. }
         )
     );
-    let param_outlives = gather_owner_param_bounds(r, owner, langs, &mut g);
+    let param_outlives = gather_owner_param_bounds(r, owner, langs, &mut g, alloc);
     let mut work = GatherWork::new_in(alloc);
-    gather_callees_and_seeds(r, ctx, &mut g, &mut work);
-    gather_selected_impls_and_traits(r, ctx, &mut g, &mut work);
-    gather_transitive_trait_heads(r, owner, &mut g, &mut work);
+    gather_callees_and_seeds(r, ctx, &mut g, &mut work, alloc);
+    gather_selected_impls_and_traits(r, ctx, &mut g, &mut work, alloc);
+    gather_transitive_trait_heads(r, owner, &mut g, &mut work, alloc);
     let mut owner_copy_adts = Covariant::new(Vec::<u128>::new(), alloc);
     if let Some(copy_tr) = langs.copy {
-        gather_alias_copy(r, ctx, copy_tr, &mut g, &mut owner_copy_adts);
+        gather_alias_copy(r, ctx, copy_tr, &mut g, &mut owner_copy_adts, alloc);
     }
-    gather_rpitit_metadata(r, &mut g, &mut work);
-    let adts = collect_body_adts(r, c, &g, &work);
+    gather_rpitit_metadata(r, &mut g, &mut work, alloc);
+    let adts = collect_body_adts(r, c, &g, &work, alloc);
     // The types the owner assumes well-formed (RFC 1214): its signature's and its impl's
     // header's, laid now; the ADTs they name join the roots of the ADT facts.
     let implied_in = owner_implied_input(r, owner, alloc);
@@ -1771,7 +1771,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     // fields name, and their outlives requirements (adt_facts.rs, D190 point 2): one fixed
     // point per group, before the rows below take each answer. Each ADT it read is a row of
     // the body's read list (rule 21).
-    let adt_facts = if plant == FactsPlant::NoVariances { None } else { Some(adt_facts_of(r, &roots)) };
+    let adt_facts = if plant == FactsPlant::NoVariances { None } else { Some(adt_facts_of(r, &roots, alloc)) };
     if let Some(t) = &adt_facts {
         for (k, input) in t.reads() {
             g.reads.push(Read {
@@ -1789,9 +1789,9 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
             });
         }
     }
-    gather_adt_rows(r, ctx, &adts, adt_facts.as_ref(), &mut g);
-    gather_inst_drop_and_copy(r, ctx, adt_facts.as_ref(), owner_copy_adts.as_slice(), &mut g);
-    ensure_deref_selected_impls(r, &mut g, &mut work.selected);
+    gather_adt_rows(r, ctx, &adts, adt_facts.as_ref(), &mut g, alloc);
+    gather_inst_drop_and_copy(r, ctx, adt_facts.as_ref(), owner_copy_adts.as_slice(), &mut g, alloc);
+    ensure_deref_selected_impls(r, &mut g, &mut work.selected, alloc);
     // From here the records are only read. Each head's regions (D148) are its head record's,
     // read in place through ONE reader (head_record.rs `RegionReader` over `Store::regions`):
     // no fn's text is read here, and a head whose regions were not made (no record, the head
@@ -1799,10 +1799,10 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     // (`Form::RegionsUnread`), never related under a guess.
     {
         let regions = r.store.regions.reader(alloc);
-        gather_head_reads_and_shapes(r, ctx, &param_outlives, &work, &regions, &mut g);
-        gather_trait_and_alias_counts(r, ctx, &work, &roots, &regions, &mut g);
+        gather_head_reads_and_shapes(r, ctx, &param_outlives, &work, &regions, &mut g, alloc);
+        gather_trait_and_alias_counts(r, ctx, &work, &roots, &regions, &mut g, alloc);
     }
-    resolve_rpitit_alias_counts(r, &mut g);
+    resolve_rpitit_alias_counts(r, &mut g, alloc);
     g.items = work.items;
     g
 }
@@ -1946,7 +1946,7 @@ impl<'a> CopySupers<'a> {
             }
             return false;
         };
-        trait_self_supers(def, r.store.tys.view(), &mut self.direct, &mut self.outlives);
+        trait_self_supers(def, r.store.tys.view(), &mut self.direct, &mut self.outlives, alloc);
         if self.recorded.insert(t) {
             g.reads.push(copy_supertrait_read(t.0, Some((&self.direct, &self.outlives))));
         }
@@ -1964,7 +1964,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
     let mut param_outlives = Covariant::new(Vec::<(u32, tc::regions::Region)>::new(), alloc);
     let mut lt_pool = Covariant::new(Vec::<Option<tc::regions::Region>>::new(), alloc);
     let mut param_traits = Covariant::new(Vec::<(u32, tc::ItemKey, usize, usize)>::new(), alloc);
-    collect_owner_param_traits(r, owner, langs, g, &mut lt_pool, &mut param_traits);
+    collect_owner_param_traits(r, owner, langs, g, &mut lt_pool, &mut param_traits, alloc);
     if !param_traits.is_empty() {
         let mut visited = Covariant::new(Vec::<(tc::ItemKey, usize, usize)>::new(), alloc);
         let mut stack = Covariant::new(Vec::<(tc::ItemKey, usize, usize)>::new(), alloc);
@@ -2180,7 +2180,7 @@ fn gather_callees_and_seeds<'n, 'a, S: NamesSource<'n>>(
             g.reads.push(head_read(k, HeadAnswer::NotMade));
         }
     }
-    noted(&mut g.unread, gather_callee_param_views(r, owner, items.as_slice(), &mut g.callee_param_views));
+    noted(&mut g.unread, gather_callee_param_views(r, owner, items.as_slice(), &mut g.callee_param_views, alloc));
 }
 
 type ViewAlloc = blaze_own::SharedAlloc<'static>;
@@ -2338,7 +2338,7 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
     }
     let mut source = body.typeck.view(r.store.tys.view());
     super::check::configure_body(r, body.module, &mut source);
-    let projected = { let alloc = scratch; tc::project_exec(&source, &done) };
+    let projected = { let alloc = scratch; tc::project_exec(&source, &done, alloc) };
     let Some(exec) = projected.map_err(|error| FactUnread::Table {
         item: Some(item), what: "a method's executable body", error,
     })? else {
@@ -3202,7 +3202,8 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
                 if let tc::PNode::Opaque(ok, _) = node {
                     opaques.push(ok.0);
                 }
-            });
+            },
+            alloc);
         } else {
             g.reads.push(head_read(impl_fn.0, HeadAnswer::NotMade));
         }
@@ -3325,7 +3326,8 @@ fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
             if let tc::PNode::Adt(a, _) = node {
                 adts.push(a.0);
             }
-        });
+        },
+        alloc);
     });
     adts.sort_unstable();
     dedup_sorted(&mut adts);
@@ -3344,7 +3346,7 @@ fn gather_adt_rows<'n, 'a, S: NamesSource<'n>>(
     let mut variant_lens = Covariant::new(Vec::new(), alloc);
     for &k in adts.iter() {
         variant_lens.clear();
-        gather_one_adt(r, ctx, k, adt_facts, &mut alias_guard, &mut variant_lens, g);
+        gather_one_adt(r, ctx, k, adt_facts, &mut alias_guard, &mut variant_lens, g, alloc);
     }
     if let Some(guard) = alias_guard {
         guard.push_reads(&mut g.reads);
@@ -3363,7 +3365,7 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
 ) -> (Option<bool>, Option<(u32, u32)>, Option<bool>) {
     let GatherCtx { langs, plant, .. } = ctx;
     let k = key.0;
-    let copy_state = copy_impl_state(r, langs.copy, key);
+    let copy_state = copy_impl_state(r, langs.copy, key, alloc);
     // A `Copy` type has no `Drop` impl: the Reference, "Special types and traits", `Copy`:
     // "Copy cannot be implemented for types that implement Drop" (rustc E0184), so YES to
     // `Copy` is NO to `Drop` without asking (an unread candidate cannot be its `Drop`).
@@ -3397,7 +3399,7 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
             // An auto-`Copy` ADT's `Clone` answer decides it (a negative `Clone` impl: not
             // `Copy`); an answer not given is the body's refusal, not "has no `Clone`"
             // (before, `!matches!(.., Ok(Negative))` took every error as a pass).
-            let clone_negative = match copy_impl_state(r, langs.clone, key) {
+            let clone_negative = match copy_impl_state(r, langs.clone, key, alloc) {
                 Ok(state) => state == CopyImpl::Negative,
                 Err(ImplsUnknown::NoLangItem) => false,
                 Err(why) => {
@@ -3408,7 +3410,7 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
             if clone_negative {
                 (Some(false), None)
             } else {
-                match auto_copy_of(r, langs, key, &mut g.copy_need) {
+                match auto_copy_of(r, langs, key, &mut g.copy_need, alloc) {
                     Ok((true, mask)) => (Some(true), if plant == FactsPlant::NoCopyArgs { None } else { mask }),
                     Ok((false, _)) => (Some(false), None),
                     Err(why) => {
@@ -3486,7 +3488,7 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
         && fields::adt_has_alias_field(r.store.tys.view(), &row.fields);
     let field_count = row.fields.len();
     let variant_count = row.variants.len();
-    let (copy, copy_need, drop_impl) = gather_copy_drop(r, ctx, key, g);
+    let (copy, copy_need, drop_impl) = gather_copy_drop(r, ctx, key, g, alloc);
     if let Some((start, len)) = copy_need {
         g.copy_args.push((k, start, len));
     }
@@ -3495,7 +3497,7 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
     // ADT's row too (rule 21).
     let variances = match adt_facts {
         None => None,
-        Some(t) => adt_variances_in(t, k, &mut g.variance_list),
+        Some(t) => adt_variances_in(t, k, &mut g.variance_list, alloc),
     };
     if let Some((lo, hi)) = variances {
         g.variance_at.push((k, lo, hi));
@@ -3836,9 +3838,9 @@ fn gather_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
 ) {
     let GatherCtx { owner, c, plant, .. } = ctx;
     for &node in c.types.view().nodes() {
-        count_node(node, g);
+        count_node(node, g, alloc);
     }
-    walk_store_trait_and_alias_counts(r, owner, work, roots, regions, g);
+    walk_store_trait_and_alias_counts(r, owner, work, roots, regions, g, alloc);
     for p in c.selected.iter() {
         g.trait_counts.push((p.trait_.0, None));
         if let Some(name) = p.name {
@@ -3986,7 +3988,7 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     let predicates = |key: tc::ItemKey, walk: &mut TypeWalk<'_>, g: &mut BorrowFacts<'_>| {
         if let Some(p) = r.store.preds.get(&key) {
             for cl in p.clauses.iter() {
-                walk.clause(tys, cl, g);
+                walk.clause(tys, cl, g, alloc);
             }
         }
     };
@@ -4027,7 +4029,7 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     for &k in work.traits.iter() {
         if let Some(def) = r.store.trait_defs.probe(tc::ItemKey(k)).loaded() {
             for cl in def.supertraits.iter() {
-                walk.clause(tys, cl, g);
+                walk.clause(tys, cl, g, alloc);
             }
         }
     }
@@ -4038,7 +4040,7 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
             }
         }
     }
-    walk.visit(tys, None, |node| count_node(node, g));
+    walk.visit(tys, None, |node| count_node(node, g, alloc));
 }
 
 // Synthetic RPITIT associated types (`async fn` / `-> impl Trait` in traits) are not
@@ -4626,7 +4628,7 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
         // This path also runs directly from body_reads, before publication.
         let mut source = body.typeck.view(tc::PTys::EMPTY);
         super::check::configure_body(r, body.module, &mut source);
-        let projected = { let alloc = scratch; tc::project_exec(&source, done) };
+        let projected = { let alloc = scratch; tc::project_exec(&source, done, alloc) };
         let exec = match projected {
             Ok(Some(exec)) => exec,
             Ok(None) => return Decision::Nothing,
@@ -4831,7 +4833,7 @@ pub(super) fn call_arguments<'a>(
             names.len()
         };
         let params = names.get(..through).ok_or_else(bad)?;
-        let plan = { tc::bind_named_call_args(params, specs) }
+        let plan = { tc::bind_named_call_args(params, specs, alloc) }
             .map_err(|error| match error {
                 tc::ArgBindingError::Alloc(cause) => allocation(cause),
                 tc::ArgBindingError::DuplicateLabel(_) | tc::ArgBindingError::UnknownLabel(_)
@@ -4893,7 +4895,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     let facts = gather_facts_planted(r, body.owner, done, langs, plant, alloc);
     // Gather against real item keys before borrowing the completed head table.
     let linear = if facts.unknown().is_empty() && facts.unread().is_none() {
-        match linear::summaries(r, body, done, &facts, langs, reads) {
+        match linear::summaries(r, body, done, &facts, langs, reads, alloc) {
             Ok(summary) => summary,
             Err(why) => {
                 verdict.refused = Some(BorrowRefused::FactUnread(why));
@@ -5360,7 +5362,7 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
     let result = super::check::with_round_scratch(&mut slot, |scratch| {
         let mut interiors = AsyncInteriors::new_in(done, scratch);
         let mut rows = Covariant::new(Vec::new(), scratch);
-        let checked = { let alloc = scratch; borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant) };
+        let checked = { let alloc = scratch; borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant, alloc) };
         let decision = if done.stalled.is_empty() || !done.diags.is_empty() {
             Decision::Nothing
         } else if let Some(exec) = tc::CheckedExecBody::from_published(&body.typeck.view(tc::PTys::EMPTY), done) {
@@ -8698,7 +8700,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
             let callee = crate::must_some(done.callees.column::<1>().first(), "relay").0;
             let mut views = super::Covariant::new(super::Vec::new(), alloc);
             {
-                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee], &mut views), "receiver view");
+                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee], &mut views, alloc), "receiver view");
             }
             let &(key, param, view) = crate::must_some(views.as_slice().first(), "partial receiver view");
             assert_eq!((key, param), (callee, 0));
@@ -8745,7 +8747,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
                 let callee = done.callees.column::<1>()[0];
                 let expected = crate::must_some(r.store.fns.get(&callee), "callee head").param_views[0];
                 let mut views = super::Covariant::new(super::Vec::new(), alloc);
-                { crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee.0], &mut views), "gather callee parameter views"); }
+                { crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee.0], &mut views, alloc), "gather callee parameter views"); }
                 assert_eq!(views.as_slice(), &[(callee.0, expected.0, expected.1)]);
                 assert!(r.store.reads.get(callee).is_none());
                 callers += 1;
@@ -8761,7 +8763,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
             assert_eq!(expected.len(), 1);
             for _ in 0..20 {
                 let mut views = super::Covariant::new(super::Vec::new(), alloc);
-                { crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &items, &mut views), "gather callee parameter views"); }
+                { crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &items, &mut views, alloc), "gather callee parameter views"); }
                 assert_eq!(views.as_slice(), expected.as_slice());
             }
         });

@@ -806,7 +806,7 @@ pub(super) fn semantic_lints<'a>(
     let findings = if view.blaze_edition.is_some() && done.diags.is_empty() {
         // Replay already has projected IDs. Project both fresh columns together
         // so a ghost tuple containing &T cannot change capability diagnostics.
-        let projected = { tc::project_exec(view, done) };
+        let projected = { tc::project_exec(view, done, alloc) };
         let projected = projected?;
         let (body, checked) = match &projected {
             Some(exec) => (exec.body(), exec.checked()),

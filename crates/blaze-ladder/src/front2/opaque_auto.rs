@@ -348,7 +348,7 @@ impl<'a> HiddenTable<'a> {
                 }
             }
         }
-        let copied = copy_reached(from, &roots, &mut self.tys, body, head).map_err(|why| HiddenFail::Copy { owner, why })?;
+        let copied = copy_reached(from, &roots, &mut self.tys, body, head, alloc).map_err(|why| HiddenFail::Copy { owner, why })?;
         let missing = || HiddenFail::Copy { owner, why: "a root missing from the copied hidden types" };
         let mut hidden = Covariant::new(CapVec::with_capacity(done.hidden.len()), alloc);
         for (i, &(k, _)) in done.hidden.iter().enumerate() {
@@ -362,7 +362,7 @@ impl<'a> HiddenTable<'a> {
                 InteriorRoots::Superset => FiledInterior::Superset(single()?),
                 InteriorRoots::CapturesUnknown => FiledInterior::CapturesUnknown(single()?),
                 InteriorRoots::Checked => FiledInterior::Exact(single()?),
-                InteriorRoots::Flow(parts) => FiledInterior::Exact(self.exact_tuple(owner, parts, rest.get(..parts.len()).ok_or_else(missing)?)?),
+                InteriorRoots::Flow(parts) => FiledInterior::Exact(self.exact_tuple(owner, parts, rest.get(..parts.len()).ok_or_else(missing)?, alloc)?),
             };
             coroutines.push((at, output, interior));
         }
@@ -538,7 +538,7 @@ pub(crate) fn file<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, body: &Bo
     // The witness, its type roots and its ordinal must use the same executable
     // numbering. This hook can run before the front end publishes the record.
     let source = body.verification_body(tc::PTys::EMPTY, done);
-    let projected = { tc::project_exec(&source.body, source.checked) };
+    let projected = { tc::project_exec(&source.body, source.checked, alloc) };
     let Some(exec) = projected.map_err(|error| CheckFail::Check { owner, error })? else {
         return Ok(());
     };
@@ -565,7 +565,7 @@ pub(crate) fn file<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, body: &Bo
         owner, why: "missing function head for the coroutine owner's generic arguments",
     }))?;
     ({ let alloc = r.store.hidden.alloc;
-        r.store.hidden.file_row(&view, head, done, exacts.as_ref())
+        r.store.hidden.file_row(&view, head, done, exacts.as_ref(), alloc)
     })
     .map_err(|f| gap(owner, f))
 }
@@ -858,7 +858,7 @@ fn copy_reached<'a>(
         let node = from.node(t).map_err(|_| PAST)?;
         // A nested future becomes a coroutine carrying `owner_args`, never its own output/interior.
         if !matches!(node, PNode::Future(..)) {
-            super::types::type_children_into(from, node, work).map_err(|_| PAST)?;
+            super::types::type_children_into(from, node, work, alloc).map_err(|_| PAST)?;
         }
     }
     let mut mapped = guard(CapVec::with_capacity(n), alloc);
@@ -1118,7 +1118,7 @@ fn main() {}
             let view = lowered.typeck.view(blaze_typeck::PTys::EMPTY);
             let head = crate::must_some(r.store.fns.get(&view.owner), "the defining fn's signature");
             { let alloc = provisional.alloc;
-                crate::must_ok(provisional.file_row(&view, head, done, None), "file without flow facts");
+                crate::must_ok(provisional.file_row(&view, head, done, None, alloc), "file without flow facts");
             }
             let (ordinal, ..) = crate::must_some(crate::must_ok(done.coroutine_at(&view, view.root), "the root block's facts"), "an async fn");
             root_coroutine = Some((view.owner, ordinal));
@@ -1130,7 +1130,7 @@ fn main() {}
             let view = lowered.typeck.view(blaze_typeck::PTys::EMPTY);
             let head = crate::must_some(r.store.fns.get(&view.owner), "the defining fn's signature");
             { let alloc = provisional.alloc;
-                crate::must_ok(provisional.file_row(&view, head, done, None), "file without flow facts");
+                crate::must_ok(provisional.file_row(&view, head, done, None, alloc), "file without flow facts");
             }
             let (ordinal, ..) = crate::must_some(crate::must_ok(done.coroutine_at(&view, view.root), "the root block's facts"), "an async fn");
             bytes_coroutine = Some((view.owner, ordinal));

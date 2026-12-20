@@ -285,7 +285,7 @@ fn rich_answer(source: &str) -> Vec<u8> {
     use blaze_expand::{Edition, ProcDiagnostic as D, ProcLevel, Reads, Text, TokenOrigin as O, Transparency};
     let alloc = blaze_own::testing::heap().alloc();
     let tokens = blaze_expand::lex(source, Edition::E2021, alloc).required("the source lexes");
-    let mut produced = { crate::record::new_produced(tokens, Reads::new_in(alloc)) };
+    let mut produced = { crate::record::new_produced(tokens, Reads::new_in(alloc), alloc) };
     // Input 3, 4, 5 (stride 1), one made token, the same definition token twice (stride 0),
     // then the rest made: a run of one, a run that steps, a run that stays, a long run.
     let pattern = [O::Input(3), O::Input(4), O::Input(5), O::Made(Transparency::Opaque), O::Def(7), O::Def(7), O::AttrArgs(0)];

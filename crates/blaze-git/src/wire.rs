@@ -110,7 +110,7 @@ pub fn collect_closure<'a, S: ObjectStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<(), GitError> {
     let mut boundary = Scratch::new();
-    collect_with_boundary(store, wants, haves, &[], deepen, limits, out, &mut boundary)
+    collect_with_boundary(store, wants, haves, &[], deepen, limits, out, &mut boundary, alloc)
 }
 
 // Remember the expected kind even when an untyped tip was queued first.
@@ -180,14 +180,14 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
         let mut queued_parents = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
         for &oid in tips {
             if !excluding || store.has_object(&oid) {
-                queue_object(&mut seen.0, &mut current, oid, None, limit)?;
+                queue_object(&mut seen.0, &mut current, oid, None, limit, alloc)?;
             }
         }
         if !excluding {
             for update in updates {
                 if update.new != ZERO_OID {
                     let want = update.name.as_str().starts_with("refs/heads/").then_some(ObjectKind::Commit);
-                    queue_object(&mut seen.0, &mut current, update.new, want, limit)?;
+                    queue_object(&mut seen.0, &mut current, update.new, want, limit, alloc)?;
                 }
             }
         }
@@ -196,7 +196,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
         let mut depth = 1u32;
         while !current.is_empty() {
             while let Some(oid) = current.pop() {
-                let Some(kind) = store.read_object_into(&oid, &mut buf)? else {
+                let Some(kind) = store.read_object_into(&oid, &mut buf, alloc)? else {
                     if excluding {
                         // The local side may have only part of the peer's history.
                         seen.0.remove(&oid);
@@ -220,7 +220,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                             commits.try_push(oid)
                                 .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                         }
-                        queue_object(&mut seen.0, &mut current, c.tree, Some(ObjectKind::Tree), limit)?;
+                        queue_object(&mut seen.0, &mut current, c.tree, Some(ObjectKind::Tree), limit, alloc)?;
                         if !excluding && deepen.is_some_and(|d| depth >= d) {
                             if c.parents().next().is_some() {
                                 boundary.try_push(oid)
@@ -244,7 +244,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                             tags.try_push(oid)
                                 .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                         }
-                        queue_object(&mut seen.0, &mut current, tag.object, Some(tag.target_kind), limit)?;
+                        queue_object(&mut seen.0, &mut current, tag.object, Some(tag.target_kind), limit, alloc)?;
                     }
                     ObjectKind::Tree => {
                         if emit {
@@ -257,7 +257,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                                 continue;
                             }
                             let want = if e.is_dir() { ObjectKind::Tree } else { ObjectKind::Blob };
-                            queue_object(&mut seen.0, &mut current, e.oid, Some(want), limit)?;
+                            queue_object(&mut seen.0, &mut current, e.oid, Some(want), limit, alloc)?;
                         }
                     }
                     ObjectKind::Blob => {
@@ -272,7 +272,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                 }
             }
             while let Some(parent) = parents.pop() {
-                queue_object(&mut seen.0, &mut current, parent, Some(ObjectKind::Commit), limit)?;
+                queue_object(&mut seen.0, &mut current, parent, Some(ObjectKind::Commit), limit, alloc)?;
             }
             if !current.is_empty() {
                 depth = depth.checked_add(1).ok_or_else(|| wire_budget(0))?;
@@ -329,7 +329,7 @@ fn advertised_refs<'a, S: RepoStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<Scratch<'a, RefEntry<'a>>, GitError> {
     let mut refs = Scratch::new_in(alloc);
-    ({ store.list_refs_into("", &mut refs) })?;
+    ({ store.list_refs_into("", &mut refs, alloc) })?;
     if refs.len() > WireLimits::SHIPPED.most_commands {
         return Err(wire_budget(0));
     }
@@ -584,7 +584,7 @@ impl UploadPackServer {
 
                     let mut closure = Scratch::new();
                     let mut shallow_oids = Scratch::new();
-                    collect_with_boundary(store, &wants, &haves, &[], deepen, limits, &mut closure, &mut shallow_oids)?;
+                    collect_with_boundary(store, &wants, &haves, &[], deepen, limits, &mut closure, &mut shallow_oids, alloc)?;
 
                     let mut effective_opts = pack_opts;
                     effective_opts.use_ofs_delta = pack_opts.use_ofs_delta && ofs_delta;
@@ -910,6 +910,7 @@ impl ReceivePackServer {
                 let mut boundary = Scratch::new();
                 if let Err(e) = collect_with_boundary(
                     store, &[], &[], &updates, None, limits, &mut closure, &mut boundary,
+                    alloc,
                 ) {
                     unpack_ok = false;
                     unpack_err_msg = b"unpack error invalid target object\n";
@@ -1412,7 +1413,7 @@ impl WireClient {
                     }
                 }
                 let mut closure = Scratch::new();
-                collect_closure(store, &wants, &haves, None, limits, &mut closure)?;
+                collect_closure(store, &wants, &haves, None, limits, &mut closure, alloc)?;
                 let mut pack_bytes = Scratch::new();
                 let mut opts = pack_opts;
                 opts.use_ofs_delta = pack_opts.use_ofs_delta && advert.ofs_delta;
@@ -1668,6 +1669,7 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
                 "application/x-git-upload-pack-advertisement",
                 &payload,
                 out,
+                alloc,
             )?;
             return Ok(());
         }
@@ -1679,10 +1681,11 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
                 "application/x-git-receive-pack-advertisement",
                 &payload,
                 out,
+                alloc,
             )?;
             return Ok(());
         }
-        write_http_response(403, "Forbidden", "text/plain", b"dumb http unsupported\n", out)?;
+        write_http_response(403, "Forbidden", "text/plain", b"dumb http unsupported\n", out, alloc)?;
         return Ok(());
     }
 
@@ -1695,17 +1698,17 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
             alloc,
             &mut payload,
         )?;
-        write_http_response(200, "OK", "application/x-git-upload-pack-result", &payload, out)?;
+        write_http_response(200, "OK", "application/x-git-upload-pack-result", &payload, out, alloc)?;
         return Ok(());
     }
 
     if req.method.as_str() == "POST" && path.ends_with("/git-receive-pack") {
         ReceivePackServer::handle_push(&req.body, store, limits, alloc, &mut payload)?;
-        write_http_response(200, "OK", "application/x-git-receive-pack-result", &payload, out)?;
+        write_http_response(200, "OK", "application/x-git-receive-pack-result", &payload, out, alloc)?;
         return Ok(());
     }
 
-    write_http_response(404, "Not Found", "text/plain", b"not found\n", out)?;
+    write_http_response(404, "Not Found", "text/plain", b"not found\n", out, alloc)?;
     Ok(())
 }
 

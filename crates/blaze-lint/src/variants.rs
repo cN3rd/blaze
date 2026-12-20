@@ -250,7 +250,7 @@ impl<'a> Variants<'a> {
     /// file without the bytes `enum` has no enum to count, so it is not lexed.
     pub fn gather(text: &str, alloc: Alloc<'a>) -> Result<Variants<'a>, LintError> {
         {
-            Self::gather_in(text)
+            Self::gather_in(text, alloc)
         }
     }
 

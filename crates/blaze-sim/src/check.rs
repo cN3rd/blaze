@@ -1168,7 +1168,7 @@ fn report_failed(failed: &Failed, place: &str, at: &Location<'_>) -> String {
     let alloc = crate::root_alloc();
     let mut values = CapVec::new();
     {
-        failed.least.values_cap(&mut values);
+        failed.least.values_cap(&mut values, alloc);
     }
     let tape_text = { text::tape_text(&values) };
     let tape = tape_text.as_str();

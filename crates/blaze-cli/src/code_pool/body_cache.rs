@@ -774,14 +774,14 @@ fn emit_opt_code_record_with_cache_in<'a>(
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut funcs, place, callee, Callee::Symbol(CodeSymbol([0; 32])))?;
+                            put_at_place(&mut funcs, place, callee, Callee::Symbol(CodeSymbol([0; 32])), alloc)?;
                         }
                         RefKind::Static => {
                             let Some(&item) = src_built.statics.get(src_place) else {
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut statics, place, item, ItemKey(0))?;
+                            put_at_place(&mut statics, place, item, ItemKey(0), alloc)?;
                             for cs in src_built.c_statics.iter() {
                                 if cs.item == item && !c_statics.iter().any(|e| e.item == item) {
                                     let Some(st) = usize::try_from(cs.start).ok() else {
@@ -808,14 +808,14 @@ fn emit_opt_code_record_with_cache_in<'a>(
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut vtables, place, vsym, CodeSymbol([0; 32]))?;
+                            put_at_place(&mut vtables, place, vsym, CodeSymbol([0; 32]), alloc)?;
                         }
                         RefKind::Tls => {
                             let Some(&item) = src_built.tls.get(src_place) else {
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut tls, place, item, ItemKey(0))?;
+                            put_at_place(&mut tls, place, item, ItemKey(0), alloc)?;
                         }
                         RefKind::Data => {
                             import_ok = false;
@@ -887,7 +887,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
         if !extra_declared.is_empty() {
             return None;
         }
-        let _view = read_record(code.as_slice()).ok()?;
+        let _view = read_record(code.as_slice(), alloc).ok()?;
         let record_id = blaze_blake3::hash(code.as_slice());
         Some((record_id, code, inlined_callees))
     }
@@ -1107,7 +1107,7 @@ mod tests {
 
         // Verify fast O(1)-skip direct callee scanner sees `sym_helper`.
         let mut scanned = { Scratch::new() };
-        { scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned); }
+        { scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned, alloc); }
         assert_eq!(scanned.as_slice(), &[sym_helper]);
 
         // Verify Rule 18 byte/entry bounds and zero-clone Arc sharing in `BlzlirBodyCache`.
@@ -1149,7 +1149,7 @@ mod tests {
         )
         .expect("isolated Tier-1 opt compile succeeds");
         assert!(isolated.inlined_callees.is_empty());
-        let isolated_view = read_record(isolated.code_bytes).expect("valid RecordView");
+        let isolated_view = read_record(isolated.code_bytes, alloc).expect("valid RecordView");
         assert!(isolated_view.targets() >= 1, "isolated compile must keep call target to helper");
 
         // Compile `caller` WITH cache containing `helper_v1` -> inlines `helper_v1` completely!
@@ -1167,7 +1167,7 @@ mod tests {
         .expect("cross-function Tier-1 opt compile succeeds");
         let expected_v1_digest = blaze_blake3::hash(helper_v1.as_slice());
         assert_eq!(inlined_v1.inlined_callees, &[(sym_helper.0, expected_v1_digest)]);
-        let inlined_v1_view = read_record(inlined_v1.code_bytes).expect("valid RecordView");
+        let inlined_v1_view = read_record(inlined_v1.code_bytes, alloc).expect("valid RecordView");
         assert_eq!(
             inlined_v1_view.targets(),
             0,

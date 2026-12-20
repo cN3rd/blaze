@@ -342,7 +342,7 @@ fn group(
         let mut said = BTreeSet::new();
         for &(_, finding) in group {
             if said.insert((finding.severity.label(), finding.message)) {
-                headline(pen, finding, hide_ticks);
+                headline(pen, finding, hide_ticks, alloc);
             }
         }
         said.free();
@@ -470,7 +470,7 @@ fn group(
         hung.retain_mut(|label| seen.insert((label.text, label.ink)));
         seen.free();
         hung.reverse();
-        label_rows(pen, &frame, &hung, hide_ticks);
+        label_rows(pen, &frame, &hung, hide_ticks, alloc);
         while let Some(&(at, _, last)) = fixes.get(next_fix) {
             if last != line {
                 break;
@@ -510,7 +510,7 @@ fn build<'t>(
     let start = lines.start(line);
     let end = lines.end(line, text);
     let bytes = text.get(index_of(start)..index_of(end)).unwrap_or_default();
-    push_cells(cells, bytes, start, 0, &|byte| classes.at(byte), Diff::Same, unicode, plant)
+    push_cells(cells, bytes, start, 0, &|byte| classes.at(byte), Diff::Same, unicode, plant, alloc)
 }
 
 /// A class's look on the span's line: structure by brightness, one tint for literals.
@@ -627,12 +627,12 @@ fn words<'t>(cells: &mut Vec<Cell<'t>>, text: &'t str, unicode: bool, hide_ticks
             seen_ticks += 1;
             let is_paired_tick = tick_idx < paired_spans * 2;
             if !(hide_ticks && is_paired_tick) {
-                col = push_cells(cells, b"`", u32::MAX, col, &|_| Class::Tick, Diff::Same, unicode, Plant::Clean);
+                col = push_cells(cells, b"`", u32::MAX, col, &|_| Class::Tick, Diff::Same, unicode, Plant::Clean, alloc);
             }
         }
         let in_paired_code = at % 2 == 1 && (at / 2) < paired_spans;
         let class = if in_paired_code { Class::Code } else { Class::Plain };
-        col = push_cells(cells, part.as_bytes(), u32::MAX, col, &|_| class, Diff::Same, unicode, Plant::Clean);
+        col = push_cells(cells, part.as_bytes(), u32::MAX, col, &|_| class, Diff::Same, unicode, Plant::Clean, alloc);
     }
     col
 }
@@ -1017,7 +1017,7 @@ fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cell
         let Some(kept) = text.get(index_of(at)..index_of(edit.start)) else { return };
         let mut base = at;
         for (visible, consumed, newline) in preview_lines(kept) {
-            col = push_cells(cells, visible, base, col, &class_of, Diff::Same, unicode, frame.plant);
+            col = push_cells(cells, visible, base, col, &class_of, Diff::Same, unicode, frame.plant, alloc);
             if newline && flush(pen, cells, &mut col) {
                 return;
             }
@@ -1028,7 +1028,7 @@ fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cell
                 marker(cells, &mut col, "[-", Diff::Removed);
             }
             let Some(removed) = text.get(index_of(edit.start)..index_of(edit.end)) else { return };
-            col = push_cells(cells, removed, edit.start, col, &class_of, Diff::Removed, unicode, frame.plant);
+            col = push_cells(cells, removed, edit.start, col, &class_of, Diff::Removed, unicode, frame.plant, alloc);
             if plain {
                 marker(cells, &mut col, "-]", Diff::Removed);
             }
@@ -1038,7 +1038,7 @@ fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cell
                 marker(cells, &mut col, "{+", Diff::Inserted);
             }
             for (visible, _, newline) in preview_lines(edit.insert.as_bytes()) {
-                col = push_cells(cells, visible, u32::MAX, col, &|_| Class::Plain, Diff::Inserted, unicode, frame.plant);
+                col = push_cells(cells, visible, u32::MAX, col, &|_| Class::Plain, Diff::Inserted, unicode, frame.plant, alloc);
                 if newline && flush(pen, cells, &mut col) {
                     return;
                 }
@@ -1177,7 +1177,7 @@ pub(crate) fn fix_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps
         return;
     }
     { let alloc = out.scratch();
-        draw_callout(out, fix, caps);
+        draw_callout(out, fix, caps, alloc);
     }
 }
 
@@ -1205,7 +1205,7 @@ fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: A
     let mut body = String::new();
     let mut rows = Vec::new();
     let mut add = |lead: usize, text: &str| {
-        let room = super::text::word_room(text, max_inner.saturating_sub(lead + pad), max_inner);
+        let room = super::text::word_room(text, max_inner.saturating_sub(lead + pad), max_inner, alloc);
         super::text::styled_rows(text, room, room, |line, cols| {
             let start = body.len();
             body.push_str(line);

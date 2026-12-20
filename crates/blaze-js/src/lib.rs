@@ -332,8 +332,8 @@ pub fn compile_source_to_js(
     let safe = safety::verify_safe_for_js(&cst)?;
     let mut module = scoped(analysis::ModuleInfo::analyze(&safe, limits)?);
 
-    let js = scoped(emit_js::emit_js(&cst, &module, limits)?);
-    let dts = scoped(emit_dts::emit_dts(&cst, &module, limits)?);
+    let js = scoped(emit_js::emit_js(&cst, &module, limits, alloc)?);
+    let dts = scoped(emit_dts::emit_dts(&cst, &module, limits, alloc)?);
     cst.check_reads()?;
 
     let digest = compute_output_digest(js.as_str(), dts.as_str());

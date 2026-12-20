@@ -492,7 +492,7 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own
             }
         }
         kids.clear();
-        types.collect_children(n, &mut kids)?;
+        types.collect_children(n, &mut kids, alloc)?;
         for &child in kids.iter().rev() {
             if child.0 >= p.0 {
                 return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: child.0 }).into());
@@ -524,7 +524,7 @@ pub(crate) fn names_self(t: PTys<'_>, l: &[PTy], alloc: Alloc<'_>) -> Result<boo
             return Ok(true);
         }
         kids.clear();
-        { t.collect_children(n, &mut kids)?; }
+        { t.collect_children(n, &mut kids, alloc)?; }
         for &child in kids.iter() {
             if child.0 >= p.0 {
                 return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: child.0 }).into());

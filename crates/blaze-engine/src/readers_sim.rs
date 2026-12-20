@@ -474,7 +474,7 @@ fn scale<R: ReaderIndex<'static>>() -> Result<(IndexCost, u64), ReaderIndexOverf
             }
         }
         for q in 0..QUESTIONS {
-            { let alloc = cap; index.edits_of(scale_cell((phase * QUESTIONS + q).wrapping_mul(31) % CELLS), &mut out)? };
+            { let alloc = cap; index.edits_of(scale_cell((phase * QUESTIONS + q).wrapping_mul(31) % CELLS), &mut out, alloc)? };
             answered += sat_u64(out.len());
         }
         phase_max = phase_max.max(index.cost().allocations - before);
@@ -561,15 +561,15 @@ fn interned_soa_reader_index_round_trip_and_memory_density() -> Result<(), Reade
         }
         // Trigger seal via a guaranteed-written cell plus 20 spread cells and verify identical answers.
         { let alloc = cap;
-            paired.edits_of(scale_cell(0), &mut out_p)?;
-            mapped.edits_of(scale_cell(0), &mut out_m)?;
+            paired.edits_of(scale_cell(0), &mut out_p, alloc)?;
+            mapped.edits_of(scale_cell(0), &mut out_m, alloc)?;
         }
         assert_eq!(out_p.as_slice(), out_m.as_slice(), "edits_of(cell 0) must match Mapped at phase {phase}");
         for q in 0..20u32 {
             let cell = scale_cell((phase * 97 + q * 31) % cells);
             { let alloc = cap;
-                paired.edits_of(cell, &mut out_p)?;
-                mapped.edits_of(cell, &mut out_m)?;
+                paired.edits_of(cell, &mut out_p, alloc)?;
+                mapped.edits_of(cell, &mut out_m, alloc)?;
             }
             assert_eq!(out_p.as_slice(), out_m.as_slice(), "edits_of must match Mapped exactly at phase {phase} query {q}");
         }
@@ -656,7 +656,7 @@ fn bloom_wake_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let mutated_sym = tape.index(SYMBOLS, "mutated symbol");
         let delta = crate::CellDelta::masked(mod_cell, crate::ModBloom::bit_for_hash(symbol_hashes[mutated_sym]).0);
         woken.clear();
-        ({ let alloc = a.local(); overlay.wake_with_mask(delta, &mut woken) })
+        ({ let alloc = a.local(); overlay.wake_with_mask(delta, &mut woken, alloc) })
             .map_err(|e| Broke::Harness(format!("wake_with_mask failed: {e}")))?;
         let woken_set: BTreeSet<Name> = woken.iter().copied().collect();
         total_candidates += sat_u64(READERS_N);

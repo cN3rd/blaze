@@ -242,10 +242,10 @@ pub fn parse_run_last_table(
     alloc: Alloc<'_>,
 ) -> TableValue {
     let cores = f64::from(telemetry.logical_cores.max(1));
-    let spans = parse_all_spans(telemetry, false);
-    let mut tbl = build_bottleneck_table_from_spans(&spans, cores, false);
+    let spans = parse_all_spans(telemetry, false, alloc);
+    let mut tbl = build_bottleneck_table_from_spans(&spans, cores, false, alloc);
     spans.drop_with_alloc_elems(alloc);
-    tbl.push_plan_step("Scan(runs.last, cols=10)");
+    tbl.push_plan_step("Scan(runs.last, cols=10)", alloc);
     tbl
 }
 
@@ -256,10 +256,10 @@ pub fn parse_run_spans_table(
     alloc: Alloc<'_>,
 ) -> TableValue {
     let cores = f64::from(telemetry.logical_cores.max(1));
-    let spans = parse_all_spans(telemetry, true);
-    let mut tbl = build_bottleneck_table_from_spans(&spans, cores, true);
+    let spans = parse_all_spans(telemetry, true, alloc);
+    let mut tbl = build_bottleneck_table_from_spans(&spans, cores, true, alloc);
     spans.drop_with_alloc_elems(alloc);
-    tbl.push_plan_step("Scan(runs.spans, cols=11)");
+    tbl.push_plan_step("Scan(runs.spans, cols=11)", alloc);
     tbl
 }
 
@@ -380,8 +380,8 @@ pub fn rank_bottlenecks_table(
     });
 
     let mut out = TableValue::new(columns, rows);
-    out.copy_plan_from(tb);
-    out.push_plan_step("Bottlenecks(rank max_recoverable_ms DESC)");
+    out.copy_plan_from(tb, alloc);
+    out.push_plan_step("Bottlenecks(rank max_recoverable_ms DESC)", alloc);
     Ok(out)
 }
 
@@ -571,7 +571,7 @@ fn parse_all_spans(
                     if let Some(ms) = parse_kv_ms(rest, key).filter(|ms| *ms > 0.0) {
                         let cpu = lookup_cpu_or_default(&phase_cpu, key, ms, beside_cpu_total);
                         let leak = lto_cold_fast_leak && key == "lto";
-                        push_span(&mut spans, key, SpanGroup::Build, ms, cpu, leak);
+                        push_span(&mut spans, key, SpanGroup::Build, ms, cpu, leak, alloc);
                     }
                 }
             } else if let Some(rest) = line.strip_prefix("lto phases") {
@@ -582,7 +582,7 @@ fn parse_all_spans(
                             name.push_str(key);
                             let leak = lto_cold_fast_leak && key == "emit";
                             let cpu = lookup_cpu_or_default(&phase_cpu, key, ms, 0.0);
-                            push_span(&mut spans, name.as_str(), SpanGroup::Lto, ms, cpu, leak);
+                            push_span(&mut spans, name.as_str(), SpanGroup::Lto, ms, cpu, leak, alloc);
                             name.free();
                         }
                     }
@@ -596,7 +596,7 @@ fn parse_all_spans(
                         if let Some(ms) = parse_kv_ms(rest, key).filter(|ms| *ms > 0.0) {
                             let mut name = CompactString::from_str("link.");
                             name.push_str(key);
-                            push_span(&mut spans, name.as_str(), SpanGroup::Link, ms, ms, false);
+                            push_span(&mut spans, name.as_str(), SpanGroup::Link, ms, ms, false, alloc);
                             name.free();
                         }
                     }
@@ -609,7 +609,7 @@ fn parse_all_spans(
                 ] {
                     if let Some(ms) = parse_kv_u64(rest, key).filter(|&v| v > 0).map(count_f64) {
                         let leak = jit_cold_fast_leak && key == "jit_loop_ms";
-                        push_span(&mut spans, label, SpanGroup::Run, ms, ms, leak);
+                        push_span(&mut spans, label, SpanGroup::Run, ms, ms, leak, alloc);
                     }
                 }
             } else if let Some(rest) = line.strip_prefix("run jit") {
@@ -621,7 +621,7 @@ fn parse_all_spans(
                     ] {
                         if let Some(ms) = parse_kv_u64(rest, key).filter(|&v| v > 0).map(count_f64) {
                             let leak = jit_cold_fast_leak && key == "make_ms";
-                            push_span(&mut spans, label, SpanGroup::Jit, ms, ms, leak);
+                            push_span(&mut spans, label, SpanGroup::Jit, ms, ms, leak, alloc);
                         }
                     }
                 }
@@ -632,6 +632,7 @@ fn parse_all_spans(
                     beside_cpu_total,
                     lto_cold_fast_leak,
                     &mut spans,
+                    alloc,
                 );
             }
         }
@@ -653,7 +654,7 @@ fn parse_all_spans(
             if let Some(ms) = parse_duration_ms(v.trim()).filter(|ms| *ms > 0.0) {
                 let mut name = CompactString::from_str("start.");
                 name.push_str(k.trim());
-                push_span(&mut spans, name.as_str(), SpanGroup::Start, ms, ms, false);
+                push_span(&mut spans, name.as_str(), SpanGroup::Start, ms, ms, false, alloc);
                 name.free();
             }
         }
@@ -709,7 +710,7 @@ fn parse_main_phases_line(
             let wall_ms = count_f64(ns) / 1_000_000.0;
             let cpu_ms = lookup_cpu_or_default(phase_cpu, name, wall_ms, beside_cpu_total);
             let leak = lto_cold_fast_leak && (name.contains("lto") || name.contains("emit"));
-            push_span(spans, name, SpanGroup::Phase, wall_ms, cpu_ms, leak);
+            push_span(spans, name, SpanGroup::Phase, wall_ms, cpu_ms, leak, alloc);
         }
     }
 }
@@ -950,7 +951,7 @@ pub fn parse_kpis_table(
             let thermal = map_str(map, "thermal").unwrap_or("nominal");
             let ts_epoch_s = map_i64(map, "ts_epoch_s").unwrap_or(0);
 
-            let stratum = format_stratum_in(warm_vs_cold, cores, cpu_load_milli);
+            let stratum = format_stratum_in(warm_vs_cold, cores, cpu_load_milli, alloc);
 
             let mut row = CompactVec::with_capacity(cols.len());
             row.push(CellValue::Text(CompactString::from_str(rev)));
@@ -976,7 +977,7 @@ pub fn parse_kpis_table(
     }
 
     let mut tbl = TableValue::new(columns, rows);
-    tbl.push_plan_step("Scan(runs.kpis, cols=17)");
+    tbl.push_plan_step("Scan(runs.kpis, cols=17)", alloc);
     Ok(tbl)
 }
 
@@ -1005,9 +1006,9 @@ fn cli_start_profile_reports_metered_cpu_and_jit_spans() {
         };
         for granular in [false, true] {
             let table = if granular {
-                parse_run_spans_table(&telemetry)
+                parse_run_spans_table(&telemetry, alloc)
             } else {
-                parse_run_last_table(&telemetry)
+                parse_run_last_table(&telemetry, alloc)
             };
             let Some(cpu) = table.col_index("cpu_ms") else { panic!("missing cpu_ms column") };
             let Some(leak) = table.col_index("cold_fast_leak") else {
@@ -1054,7 +1055,7 @@ fn duplicate_phases_keep_cpu_and_leak_from_the_longest_span() {
                  phase used lto: used: 5 ms user, 0 ms sys\n",
             )),
         };
-        let spans = parse_all_spans(&telemetry, false);
+        let spans = parse_all_spans(&telemetry, false, alloc);
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[0].phase.as_str(), "lto");
         assert_eq!((spans[0].wall_ms, spans[0].cpu_ms), (20.0, 5.0));
@@ -1095,7 +1096,7 @@ fn kpi_ledger_preserves_tab_errors_and_bounds_expanded_keys() {
                 repo_tab: Some(CompactString::from_str("[[crate]; [app]]")),
                 local_tab: Some(CompactString::from_str(text)),
             };
-            let Err(error) = parse_kpis_table(&ledger, None).map(|table| table.free()) else {
+            let Err(error) = parse_kpis_table(&ledger, None, alloc).map(|table| table.free()) else {
                 panic!("accepted invalid local KPI ledger: {text}");
             };
             assert!(error.as_str().contains("local orc/kpis.tab"));
@@ -1370,8 +1371,8 @@ pub fn detect_changepoints_table(
     values.free();
 
     let mut out = TableValue::new(columns, rows);
-    out.copy_plan_from(tb);
-    out.push_plan_step("BocpdChangepoints(NIG+PearlBackdoor)");
+    out.copy_plan_from(tb, alloc);
+    out.push_plan_step("BocpdChangepoints(NIG+PearlBackdoor)", alloc);
     Ok(out)
 }
 
@@ -1467,7 +1468,7 @@ fn changepoints_weight_only_shared_strata() {
             rows.push(row);
         }
         let input = LinearGuard::new(TableValue::new(columns, rows), |t| t.drop_with(alloc));
-        let result = match detect_changepoints_table(&input, None) {
+        let result = match detect_changepoints_table(&input, None, alloc) {
             Ok(t) => LinearGuard::new(t, |t| t.drop_with(alloc)),
             Err(msg) => {
                 msg.free();
@@ -1618,7 +1619,7 @@ pub fn analyze_ab_table(
     rows.push(row);
 
     let mut tbl = TableValue::new(columns, rows);
-    tbl.push_plan_step("InterleavedAB(BF10+HodgesLehmann)");
+    tbl.push_plan_step("InterleavedAB(BF10+HodgesLehmann)", alloc);
     tbl
 }
 

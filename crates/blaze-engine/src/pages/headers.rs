@@ -188,7 +188,7 @@ impl HeaderShardJob<'_, '_, '_> {
                     if row.reads.len() > crate::READS_CAP {
                         return Err(PagesError::Reads { page, at: bep7::sat_u32(table.len()), count: header.reads });
                     }
-                    if has_payload { { let alloc = alloc.local(); put_row(&mut payload, name, row, &header) }; }
+                    if has_payload { { let alloc = alloc.local(); put_row(&mut payload, name, row, &header, alloc) }; }
                     put_header(&mut table, name, header, start, payload.len() - start, page)?;
                 }
                 HeaderChange::Remove(_) => {

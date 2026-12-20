@@ -198,7 +198,7 @@ mod tests {
 
         let pat = Pattern::new_in("**/*.rs", h.alloc()).expect("pat");
         let alloc = h.alloc();
-        let found = { glob_dir(&cx, &root, &pat, 1024) }.expect("walk");
+        let found = { glob_dir(&cx, &root, &pat, 1024, alloc) }.expect("walk");
         let found = LinearGuard::new(found, move |v| v.drop_with(alloc));
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].as_str(), "src/lib.rs");

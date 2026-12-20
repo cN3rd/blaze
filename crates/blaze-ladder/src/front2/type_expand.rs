@@ -146,8 +146,8 @@ pub(super) fn expand_type_text<'n, 'a, 't, S: NamesSource<'n>>(
     }
     let root = view.type_root().ok_or_else(|| Why::TypeMacro(format!("`{text}` expanded to no type").into_boxed_str(), r))?;
     let marks_bytes = {
-        lowered.view().expanded_marks().ok().flatten()
-            .and_then(|(exp_str, marked)| blaze_zir::body::mark_site::column_of_copy(exp_str, &marked).ok())
+        lowered.view().expanded_marks(alloc).ok().flatten()
+            .and_then(|(exp_str, marked)| blaze_zir::body::mark_site::column_of_copy(exp_str, &marked, alloc).ok())
             .map(|bytes| Covariant::new(bytes, alloc))
     };
     Ok(Expanded { lowered, root, marks_bytes })

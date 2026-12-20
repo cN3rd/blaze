@@ -89,7 +89,7 @@ pub fn parse_tokens(
     let mut parser = Parser {
         pp, ast, bindings: &mut bindings, visible: &mut visible, pack_markers: &mut pack_markers, pos: 0,
     };
-    let result = parser.translation_unit();
+    let result = parser.translation_unit(alloc);
     if result.is_err() {
         ast.rollback(checkpoint);
     }
@@ -494,7 +494,7 @@ impl Parser<'_> {
         while self.kind(0) != T::Eof {
             if self.keyword(0) == Some(K::Asm) {
                 let span = self.asm(false)?;
-                let decl = self.ast.push_node(NodeKind::AsmDecl, 0, NONE, NONE, span)?;
+                let decl = self.ast.push_node(NodeKind::AsmDecl, 0, NONE, NONE, span, alloc)?;
                 declarations.try_push(decl)?;
             } else {
                 self.declaration(&mut declarations, 1)?;
@@ -503,13 +503,13 @@ impl Parser<'_> {
         for &marker in self.pack_markers.iter() {
             declarations.try_push(marker)?;
         }
-        let list = self.ast.push_list(declarations.as_slice())?;
+        let list = self.ast.push_list(declarations.as_slice(), alloc)?;
         let span = self.through_previous(start);
-        let root = self.ast.push_translation_unit(list, span)?;
+        let root = self.ast.push_translation_unit(list, span, alloc)?;
         // Also bound trees grown by iterative productions, such as a long chain of additions.
-        self.ast.max_depth(root)?;
+        self.ast.max_depth(root, alloc)?;
         for &decl in declarations.iter() {
-            self.ast.push_root(decl)?;
+            self.ast.push_root(decl, alloc)?;
         }
         Ok(root)
     }
@@ -605,12 +605,12 @@ impl Parser<'_> {
                     self.pos += 1;
                 }
                 Some(word @ (K::Struct | K::Union)) if ty.is_none() && builtin.is_empty() => {
-                    (ty, record) = self.record_type(word, depth + 1)?;
+                    (ty, record) = self.record_type(word, depth + 1, alloc)?;
                 }
                 None if ty.is_none() && builtin.is_empty() && self.named_type(0) => {
                     let at = self.span();
                     let name = self.name()?;
-                    ty = self.ast.push_named_ty(name, at)?;
+                    ty = self.ast.push_named_ty(name, at, alloc)?;
                 }
                 None | Some(
                     K::Break | K::Case | K::Char | K::Const | K::Continue | K::Default | K::Do
@@ -639,10 +639,10 @@ impl Parser<'_> {
         if ty.is_none() {
             let kind = (!builtin.is_empty()).then(|| builtin.kind()).flatten()
                 .ok_or_else(|| self.expected("C type specifier"))?;
-            ty = self.ast.push_builtin_ty(kind, quals, NONE, self.through_previous(span))?;
+            ty = self.ast.push_builtin_ty(kind, quals, NONE, self.through_previous(span), alloc)?;
             builtin_kind = Some(kind);
         } else if quals != 0 {
-            ty = self.ast.push_qualified_ty(ty, quals, self.through_previous(span))?;
+            ty = self.ast.push_qualified_ty(ty, quals, self.through_previous(span), alloc)?;
         }
         Ok(Specifiers { ty, builtin: builtin_kind, record, span, flags, is_typedef, safety })
     }
@@ -729,7 +729,7 @@ impl Parser<'_> {
                 |v: CompactVec<NodeId>| v.drop_with(alloc),
             );
             while !self.eat(T::RBrace) {
-                let spec = self.specifiers(depth + 1)?;
+                let spec = self.specifiers(depth + 1, alloc)?;
                 if spec.is_typedef || spec.safety.is_some() || spec.flags & !QUALIFIERS != 0 {
                     return Err(self.expected("record field type"));
                 }
@@ -737,7 +737,7 @@ impl Parser<'_> {
                     let (name, ty) = if self.kind(0) == T::Colon {
                         (Sym::NONE, spec.ty)
                     } else {
-                        self.object_declarator(spec.ty, DeclaratorMode::Named, depth + 1)?
+                        self.object_declarator(spec.ty, DeclaratorMode::Named, depth + 1, alloc)?
                     };
                     let field_ty = self.ast.get(ty).ok_or(AstError::InvalidNode { id: ty })?;
                     if field_ty.kind == NodeKind::TyArray && field_ty.rhs == NONE {
@@ -755,7 +755,7 @@ impl Parser<'_> {
                     };
                     has_named_field |= !name.is_none();
                     let span = self.through_previous(spec.span);
-                    let field = self.ast.push_field_decl(name, ty, width, span)?;
+                    let field = self.ast.push_field_decl(name, ty, width, span, alloc)?;
                     fields.try_push(field)?;
                     if !self.eat(T::Comma) {
                         break;
@@ -766,17 +766,17 @@ impl Parser<'_> {
             if !has_named_field && self.strict_c() {
                 return Err(self.expected("named C record field"));
             }
-            let range = self.ast.push_list(fields.as_slice())?;
+            let range = self.ast.push_list(fields.as_slice(), alloc)?;
             let span = self.through_previous(start);
-            decl = self.ast.push_record_decl(is_union, tag, range, span)?;
+            decl = self.ast.push_record_decl(is_union, tag, range, span, alloc)?;
             if let Some(pack) = self.record_pack(start_pos)? {
-                let marker = self.ast.push_node(NodeKind::PragmaPack, 0, pack, NONE, span)?;
+                let marker = self.ast.push_node(NodeKind::PragmaPack, 0, pack, NONE, span, alloc)?;
                 self.pack_markers.try_push(marker)?;
             }
         } else if tag.is_none() {
             return Err(self.expected("record tag or definition"));
         }
-        let ty = self.ast.push_record_ty(is_union, tag, decl, self.through_previous(start))?;
+        let ty = self.ast.push_record_ty(is_union, tag, decl, self.through_previous(start), alloc)?;
         Ok((ty, decl))
     }
 
@@ -820,7 +820,7 @@ impl Parser<'_> {
                 || !(self.kind(1) == T::RParen || self.starts_type(1)))
         {
             self.pos += 1;
-            let name = self.declarator(mode, ops, depth + 1)?;
+            let name = self.declarator(mode, ops, depth + 1, alloc)?;
             self.require_token(T::RParen)?;
             name
         } else if matches!(mode, DeclaratorMode::Named)
@@ -857,7 +857,7 @@ impl Parser<'_> {
                 T::LParen => {
                     check_chain(ops.len() + 1)?;
                     self.pos += 1;
-                    let (params, variadic) = self.parameters(depth + 1)?;
+                    let (params, variadic) = self.parameters(depth + 1, alloc)?;
                     Derived::Function { params, variadic, span: self.through_previous(span) }
                 }
                 T::Eof | T::Newline | T::Ident | T::Number | T::StrLit | T::U8StrLit
@@ -907,17 +907,17 @@ impl Parser<'_> {
         for (index, op) in ops.iter().enumerate().rev() {
             let adjust = index == 0 && matches!(mode, DeclaratorMode::Parameter);
             ty = match *op {
-                Derived::Pointer { quals, span } => self.ast.push_pointer_ty(ty, quals, span)?,
+                Derived::Pointer { quals, span } => self.ast.push_pointer_ty(ty, quals, span, alloc)?,
                 Derived::Array { len, .. } if index != 0 && len.is_none()
                     && matches!(ops.get(index - 1), Some(Derived::Array { .. })) => {
                     return Err(self.expected("complete array element type"));
                 }
-                Derived::Array { span, .. } if adjust => self.ast.push_pointer_ty(ty, 0, span)?,
-                Derived::Array { len, span } => self.ast.push_array_ty(ty, len, span)?,
+                Derived::Array { span, .. } if adjust => self.ast.push_pointer_ty(ty, 0, span, alloc)?,
+                Derived::Array { len, span } => self.ast.push_array_ty(ty, len, span, alloc)?,
                 Derived::Function { params, variadic, span } => {
-                    let function = self.ast.push_function_ty(ty, params, variadic, span)?;
+                    let function = self.ast.push_function_ty(ty, params, variadic, span, alloc)?;
                     if adjust {
-                        self.ast.push_pointer_ty(function, 0, span)?
+                        self.ast.push_pointer_ty(function, 0, span, alloc)?
                     } else {
                         function
                     }
@@ -938,8 +938,8 @@ impl Parser<'_> {
             CompactVec::new(),
             |v: CompactVec<Derived>| v.drop_with(alloc),
         );
-        let name = self.declarator(mode, &mut ops, depth)?;
-        let ty = self.apply_declarator(base, ops.as_slice(), mode)?;
+        let name = self.declarator(mode, &mut ops, depth, alloc)?;
+        let ty = self.apply_declarator(base, ops.as_slice(), mode, alloc)?;
         Ok((name, ty))
     }
 
@@ -968,22 +968,22 @@ impl Parser<'_> {
                 {
                     return Err(self.expected("parameter before ellipsis"));
                 }
-                let param = self.ast.push_variadic_param(self.span())?;
+                let param = self.ast.push_variadic_param(self.span(), alloc)?;
                 self.pos += 1;
                 params.try_push(param)?;
                 break true;
             }
-            let spec = self.specifiers(depth)?;
+            let spec = self.specifiers(depth, alloc)?;
             if spec.is_typedef || spec.safety.is_some() || spec.flags & !QUALIFIERS != 0 {
                 return Err(self.expected("parameter type"));
             }
-            let (name, ty) = self.object_declarator(spec.ty, DeclaratorMode::Parameter, depth + 1)?;
+            let (name, ty) = self.object_declarator(spec.ty, DeclaratorMode::Parameter, depth + 1, alloc)?;
             if ty == spec.ty && spec.builtin == Some(BuiltinTyKind::Void) {
                 return Err(self.expected("void only as the sole unnamed parameter"));
             }
             self.bind(name, false)?;
             let span = self.through_previous(spec.span);
-            let param = self.ast.push_param_decl(name, ty, span)?;
+            let param = self.ast.push_param_decl(name, ty, span, alloc)?;
             params.try_push(param)?;
             if !self.eat(T::Comma) {
                 break false;
@@ -991,15 +991,15 @@ impl Parser<'_> {
         };
         self.require_token(T::RParen)?;
         self.leave_scope(scope)?;
-        Ok((self.ast.push_list(params.as_slice())?, variadic))
+        Ok((self.ast.push_list(params.as_slice(), alloc)?, variadic))
     }
 
     fn type_name(&mut self, depth: usize, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
-        let spec = self.specifiers(depth)?;
+        let spec = self.specifiers(depth, alloc)?;
         if spec.is_typedef || spec.safety.is_some() || spec.flags & !QUALIFIERS != 0 {
             return Err(self.expected("type name"));
         }
-        let (_, ty) = self.object_declarator(spec.ty, DeclaratorMode::Abstract, depth + 1)?;
+        let (_, ty) = self.object_declarator(spec.ty, DeclaratorMode::Abstract, depth + 1, alloc)?;
         Ok(ty)
     }
 
@@ -1009,12 +1009,12 @@ impl Parser<'_> {
         depth: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), ParseError> {
-        let spec = self.specifiers(depth)?;
+        let spec = self.specifiers(depth, alloc)?;
         if self.kind(0) == T::Semi && !spec.is_typedef && spec.safety.is_none() {
             let record = if spec.record.is_some() {
                 spec.record
             } else if let Some(row) = self.ast.get(spec.ty).filter(|row| row.kind == NodeKind::TyRecord) {
-                self.ast.push_record_decl(row.flags != 0, Sym(row.lhs), NodeRange::EMPTY, row.span)?
+                self.ast.push_record_decl(row.flags != 0, Sym(row.lhs), NodeRange::EMPTY, row.span, alloc)?
             } else {
                 return Err(self.expected("declarator"));
             };
@@ -1033,24 +1033,24 @@ impl Parser<'_> {
         let mut first = true;
         loop {
             ops.clear();
-            let name = self.declarator(DeclaratorMode::Named, &mut ops, depth + 1)?;
+            let name = self.declarator(DeclaratorMode::Named, &mut ops, depth + 1, alloc)?;
             let mut safety = spec.safety;
             self.safety_attribute(&mut safety)?;
             self.bind(name, spec.is_typedef)?;
             if let (false, [Derived::Function { params, .. }, ret_ops @ ..]) =
                 (spec.is_typedef, ops.as_slice())
             {
-                let ret = self.apply_declarator(spec.ty, ret_ops, DeclaratorMode::Named)?;
+                let ret = self.apply_declarator(spec.ty, ret_ops, DeclaratorMode::Named, alloc)?;
                 let body = if self.kind(0) == T::LBrace {
                     if !first || depth != 1 {
                         return Err(self.expected("function definition at file scope"));
                     }
-                    self.function_body(*params, depth + 1)?
+                    self.function_body(*params, depth + 1, alloc)?
                 } else {
                     NodeId::NONE
                 };
                 let span = self.through_previous(spec.span);
-                let decl = self.ast.push_fn_decl(name, safety, ret, *params, body, span)?;
+                let decl = self.ast.push_fn_decl(name, safety, ret, *params, body, span, alloc)?;
                 out.try_push(decl)?;
                 if body.is_some() {
                     return Ok(());
@@ -1059,18 +1059,18 @@ impl Parser<'_> {
                 if safety.is_some() {
                     return Err(self.expected("function declaration for blaze_safety attribute"));
                 }
-                let ty = self.apply_declarator(spec.ty, ops.as_slice(), DeclaratorMode::Named)?;
+                let ty = self.apply_declarator(spec.ty, ops.as_slice(), DeclaratorMode::Named, alloc)?;
                 let decl = if spec.is_typedef {
                     let span = self.through_previous(spec.span);
-                    self.ast.push_typedef_decl(name, ty, span)?
+                    self.ast.push_typedef_decl(name, ty, span, alloc)?
                 } else {
                     let init = if self.eat(T::Eq) {
-                        self.initializer(depth + 1)?
+                        self.initializer(depth + 1, alloc)?
                     } else {
                         NodeId::NONE
                     };
                     let span = self.through_previous(spec.span);
-                    self.ast.push_var_decl(name, spec.flags, ty, init, span)?
+                    self.ast.push_var_decl(name, spec.flags, ty, init, span, alloc)?
                 };
                 out.try_push(decl)?;
             }
@@ -1111,15 +1111,15 @@ impl Parser<'_> {
             |v: CompactVec<NodeId>| v.drop_with(alloc),
         );
         while self.kind(0) != T::RBrace {
-            let value = self.initializer(depth + 1)?;
+            let value = self.initializer(depth + 1, alloc)?;
             values.try_push(value)?;
             if !self.eat(T::Comma) {
                 break;
             }
         }
         self.require_token(T::RBrace)?;
-        let list = self.ast.push_list(values.as_slice())?;
-        Ok(self.ast.push_init_list(list, self.through_previous(span))?)
+        let list = self.ast.push_list(values.as_slice(), alloc)?;
+        Ok(self.ast.push_init_list(list, self.through_previous(span), alloc)?)
     }
 
     fn compound(&mut self, depth: usize, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
@@ -1140,8 +1140,8 @@ impl Parser<'_> {
             }
         }
         self.leave_scope(scope)?;
-        let list = self.ast.push_list(statements.as_slice())?;
-        Ok(self.ast.push_compound_stmt(list, self.through_previous(start))?)
+        let list = self.ast.push_list(statements.as_slice(), alloc)?;
+        Ok(self.ast.push_compound_stmt(list, self.through_previous(start), alloc)?)
     }
 
     fn optional_expression(
@@ -1189,23 +1189,23 @@ impl Parser<'_> {
                 [only] => *only,
                 many => {
                     // This list has the for statement's scope, including the condition and body.
-                    let list = self.ast.push_list(many)?;
-                    self.ast.push_compound_stmt(list, self.through_previous(init_start))?
+                    let list = self.ast.push_list(many, alloc)?;
+                    self.ast.push_compound_stmt(list, self.through_previous(init_start), alloc)?
                 }
             }
         } else {
-            let expr = self.optional_expression(T::Semi, depth)?;
+            let expr = self.optional_expression(T::Semi, depth, alloc)?;
             if expr.is_none() {
                 expr
             } else {
-                self.ast.push_expr_stmt(expr, self.through_previous(init_start))?
+                self.ast.push_expr_stmt(expr, self.through_previous(init_start), alloc)?
             }
         };
-        let cond = self.optional_expression(T::Semi, depth)?;
-        let step = self.optional_expression(T::RParen, depth)?;
+        let cond = self.optional_expression(T::Semi, depth, alloc)?;
+        let step = self.optional_expression(T::RParen, depth, alloc)?;
         let body = self.statement(depth)?;
         self.leave_scope(scope)?;
-        Ok(self.ast.push_for_stmt(init, cond, step, body, self.through_previous(start))?)
+        Ok(self.ast.push_for_stmt(init, cond, step, body, self.through_previous(start), alloc)?)
     }
 
     // Keep an explicit marker so the safety policy can refuse asm before lowering any body.
@@ -1256,26 +1256,26 @@ impl Parser<'_> {
             return self.compound(depth);
         }
         if self.eat(T::Semi) {
-            return Ok(self.ast.push_empty_stmt(start)?);
+            return Ok(self.ast.push_empty_stmt(start, alloc)?);
         }
         let child = depth + 1;
         Ok(match self.keyword(0) {
             Some(K::If) => {
                 self.pos += 1;
-                let cond = self.parenthesized_expression(child)?;
+                let cond = self.parenthesized_expression(child, alloc)?;
                 let then_stmt = self.statement(child)?;
                 let else_stmt = if self.eat_word(K::Else) {
                     self.statement(child)?
                 } else {
                     NodeId::NONE
                 };
-                self.ast.push_if_stmt(cond, then_stmt, else_stmt, self.through_previous(start))?
+                self.ast.push_if_stmt(cond, then_stmt, else_stmt, self.through_previous(start), alloc)?
             }
             Some(K::While) => {
                 self.pos += 1;
-                let cond = self.parenthesized_expression(child)?;
+                let cond = self.parenthesized_expression(child, alloc)?;
                 let body = self.statement(child)?;
-                self.ast.push_while_stmt(cond, body, self.through_previous(start))?
+                self.ast.push_while_stmt(cond, body, self.through_previous(start), alloc)?
             }
             Some(K::Do) => {
                 self.pos += 1;
@@ -1283,32 +1283,32 @@ impl Parser<'_> {
                 if !self.eat_word(K::While) {
                     return Err(self.expected("while after do body"));
                 }
-                let cond = self.parenthesized_expression(child)?;
+                let cond = self.parenthesized_expression(child, alloc)?;
                 self.require_token(T::Semi)?;
-                self.ast.push_do_while_stmt(body, cond, self.through_previous(start))?
+                self.ast.push_do_while_stmt(body, cond, self.through_previous(start), alloc)?
             }
             Some(K::For) => {
                 self.pos += 1;
-                return self.for_statement(start, child);
+                return self.for_statement(start, child, alloc);
             }
             Some(K::Return) => {
                 self.pos += 1;
-                let expr = self.optional_expression(T::Semi, child)?;
-                self.ast.push_return_stmt(expr, self.through_previous(start))?
+                let expr = self.optional_expression(T::Semi, child, alloc)?;
+                self.ast.push_return_stmt(expr, self.through_previous(start), alloc)?
             }
             Some(word @ (K::Break | K::Continue)) => {
                 self.pos += 1;
                 self.require_token(T::Semi)?;
                 let span = self.through_previous(start);
                 if word == K::Break {
-                    self.ast.push_break_stmt(span)?
+                    self.ast.push_break_stmt(span, alloc)?
                 } else {
-                    self.ast.push_continue_stmt(span)?
+                    self.ast.push_continue_stmt(span, alloc)?
                 }
             }
             Some(K::Asm) => {
                 let span = self.asm(true)?;
-                self.ast.push_asm_stmt(span)?
+                self.ast.push_asm_stmt(span, alloc)?
             }
             None | Some(
                 K::Auto | K::Case | K::Char | K::Const | K::Default | K::Double | K::Else
@@ -1329,7 +1329,7 @@ impl Parser<'_> {
             ) => {
                 let expr = self.expression(COMMA, child)?;
                 self.require_token(T::Semi)?;
-                self.ast.push_expr_stmt(expr, self.through_previous(start))?
+                self.ast.push_expr_stmt(expr, self.through_previous(start), alloc)?
             }
         })
     }
@@ -1351,7 +1351,7 @@ impl Parser<'_> {
                 let yes = self.expression(COMMA, depth + 1)?;
                 self.require_token(T::Colon)?;
                 let no = self.expression(CONDITIONAL, depth + 1)?;
-                lhs = self.ast.push_ternary(lhs, yes, no, self.through_previous(start))?;
+                lhs = self.ast.push_ternary(lhs, yes, no, self.through_previous(start), alloc)?;
                 continue;
             }
             let Some((op, rank)) = infix(self.kind(0)) else {
@@ -1365,7 +1365,7 @@ impl Parser<'_> {
             self.pos += 1;
             let rhs_minimum = rank + u8::from(rank != ASSIGNMENT);
             let rhs = self.expression(rhs_minimum, depth + 1)?;
-            lhs = self.ast.push_binary(op, lhs, rhs, self.through_previous(start))?;
+            lhs = self.ast.push_binary(op, lhs, rhs, self.through_previous(start), alloc)?;
         }
         Ok(lhs)
     }
@@ -1376,19 +1376,19 @@ impl Parser<'_> {
         if self.eat_word(K::Sizeof) {
             if self.kind(0) == T::LParen && self.starts_type(1) {
                 self.pos += 1;
-                let ty = self.type_name(depth + 1)?;
+                let ty = self.type_name(depth + 1, alloc)?;
                 self.require_token(T::RParen)?;
-                return Ok(self.ast.push_sizeof_type(ty, self.through_previous(start))?);
+                return Ok(self.ast.push_sizeof_type(ty, self.through_previous(start), alloc)?);
             }
             let expr = self.prefix(depth + 1)?;
-            return Ok(self.ast.push_sizeof_expr(expr, self.through_previous(start))?);
+            return Ok(self.ast.push_sizeof_expr(expr, self.through_previous(start), alloc)?);
         }
         if self.kind(0) == T::LParen && self.starts_type(1) {
             self.pos += 1;
-            let ty = self.type_name(depth + 1)?;
+            let ty = self.type_name(depth + 1, alloc)?;
             self.require_token(T::RParen)?;
             let expr = self.prefix(depth + 1)?;
-            return Ok(self.ast.push_cast(ty, expr, self.through_previous(start))?);
+            return Ok(self.ast.push_cast(ty, expr, self.through_previous(start), alloc)?);
         }
         let op = match self.kind(0) {
             T::Plus => Some(UnaryOp::Plus),
@@ -1414,9 +1414,9 @@ impl Parser<'_> {
         if let Some(op) = op {
             self.pos += 1;
             let expr = self.prefix(depth + 1)?;
-            return Ok(self.ast.push_unary(op, expr, self.through_previous(start))?);
+            return Ok(self.ast.push_unary(op, expr, self.through_previous(start), alloc)?);
         }
-        self.postfix(depth)
+        self.postfix(depth, alloc)
     }
 
     fn postfix(&mut self, depth: usize, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
@@ -1441,24 +1441,24 @@ impl Parser<'_> {
                         }
                         self.require_token(T::RParen)?;
                     }
-                    let list = self.ast.push_list(args.as_slice())?;
-                    self.ast.push_call(expr, list, self.through_previous(start))?
+                    let list = self.ast.push_list(args.as_slice(), alloc)?;
+                    self.ast.push_call(expr, list, self.through_previous(start), alloc)?
                 }
                 T::LBracket => {
                     self.pos += 1;
                     let index = self.expression(COMMA, depth + 1)?;
                     self.require_token(T::RBracket)?;
-                    self.ast.push_index(expr, index, self.through_previous(start))?
+                    self.ast.push_index(expr, index, self.through_previous(start), alloc)?
                 }
                 kind @ (T::Dot | T::Arrow) => {
                     self.pos += 1;
                     let member = self.name()?;
-                    self.ast.push_member(expr, member, kind == T::Arrow, self.through_previous(start))?
+                    self.ast.push_member(expr, member, kind == T::Arrow, self.through_previous(start), alloc)?
                 }
                 kind @ (T::PlusPlus | T::MinusMinus) => {
                     self.pos += 1;
                     let op = if kind == T::PlusPlus { UnaryOp::PostInc } else { UnaryOp::PostDec };
-                    self.ast.push_unary(op, expr, self.through_previous(start))?
+                    self.ast.push_unary(op, expr, self.through_previous(start), alloc)?
                 }
                 T::Eof | T::Newline | T::Ident | T::Number | T::StrLit | T::U8StrLit
                 | T::U16StrLit | T::U32StrLit | T::WideStrLit | T::CharLit | T::U8CharLit
@@ -1482,27 +1482,27 @@ impl Parser<'_> {
         let token = self.token(0).ok_or_else(|| self.expected("expression"))?;
         let span = token.span;
         if token.kind == T::LParen {
-            return self.parenthesized_expression(depth + 1);
+            return self.parenthesized_expression(depth + 1, alloc);
         }
         let expr = if token.kind == T::Number {
             let literal = self.pp.integer_literal(token)
                 .ok_or_else(|| self.expected("integer literal"))?;
             let (unsigned, wide) = literal.ordinary_type(self.pp.long_is_64)
                 .ok_or_else(|| self.expected("representable C integer literal"))?;
-            self.ast.push_typed_int_lit(literal.bits, unsigned, wide, span)?
+            self.ast.push_typed_int_lit(literal.bits, unsigned, wide, span, alloc)?
         } else if token.kind.is_char_lit() {
             let value = self.pp.char_literal(token)
                 .ok_or_else(|| self.expected("character literal"))?;
             // The lexer returns a sign- or zero-extended 32-bit C value.
             // Store its bit pattern, including negative plain-char promotions.
             let (bits, _) = crate::model::split(u64::from_ne_bytes(value.to_ne_bytes()));
-            self.ast.push_char_lit(bits, span)?
+            self.ast.push_char_lit(bits, span, alloc)?
         } else if token.kind == T::Ident {
             let keyword = self.keyword(0);
             if matches!(keyword, Some(K::True | K::False)) {
-                self.ast.push_bool_lit(keyword == Some(K::True), span)?
+                self.ast.push_bool_lit(keyword == Some(K::True), span, alloc)?
             } else if keyword == Some(K::Nullptr) {
-                self.ast.push_nullptr(span)?
+                self.ast.push_nullptr(span, alloc)?
             } else if keyword.is_none() {
                 self.ast.push_ident(token.sym, span)?
             } else {

@@ -440,13 +440,13 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     for import in image.imports.iter() {
         let name = intern(&mut dynstr, import.name)?;
         let bind = if import.weak { STB_WEAK } else { STB_GLOBAL };
-        sym(&mut dynsym, name, (bind << 4) | STT_NOTYPE, 0, 0);
+        sym(&mut dynsym, name, (bind << 4) | STT_NOTYPE, 0, 0, alloc);
     }
     let nbuckets = (n_exports32 / 4).max(1);
     let mask_words = (n_exports32 / 8 + u32::from(n_exports32 % 8 != 0)).next_power_of_two();
     // Stable counting sort by bucket. Forward insertion preserves the original
     // export index as the tie-breaker, even when two full hashes collide.
-    let mut buckets = LinearGuard::new(Vec::<u32>::try_from_elem(0, index_of(u64::from(nbuckets))?)
+    let mut buckets = LinearGuard::new(Vec::<u32>::try_from_elem(0, index_of(u64::from(nbuckets))?, alloc)
         .map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
     let mut chains = LinearGuard::new(Vec::<u32>::try_with_capacity(n_exports).map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
     for &(name, _) in image.exports.iter() {
@@ -462,7 +462,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         *count = start;
         start += len;
     }
-    let mut order = LinearGuard::new(Vec::<(u32, u32, u32)>::try_from_elem((0, 0, 0), n_exports)
+    let mut order = LinearGuard::new(Vec::<(u32, u32, u32)>::try_from_elem((0, 0, 0), n_exports, alloc)
         .map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
     for (k, &h) in (0..n_exports32).zip(chains.iter()) {
         let b = h % nbuckets;
@@ -492,7 +492,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
             ) => (STT_OBJECT, at),
         };
         let name = intern(&mut dynstr, name)?;
-        sym(&mut dynsym, name, (STB_GLOBAL << 4) | kind, shndx, value);
+        sym(&mut dynsym, name, (STB_GLOBAL << 4) | kind, shndx, value, alloc);
     }
 
     // `.gnu.hash`: header, bloom words, buckets, chains (glibc's `_dl_setup_hash` reads it so).
@@ -623,13 +623,13 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     let mut ph = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
     let rx = PF_R | PF_X;
     let rw = PF_R | PF_W;
-    elf::phdr(&mut ph, PT_LOAD, rx, 0, 0, text_end, text_end, page);
+    elf::phdr(&mut ph, PT_LOAD, rx, 0, 0, text_end, text_end, page, alloc);
     let file_len = init_end.checked_sub(got.at).ok_or(shape("the file ends before the Got", got.at))?;
     let mem_len = image.end.checked_sub(got.at).ok_or(shape("the image ends before the Got", got.at))?;
-    elf::phdr(&mut ph, PT_LOAD, rw, got.at, got.at, file_len, mem_len, page);
-    elf::phdr(&mut ph, PT_LOAD, PF_R, meta_off, meta_vaddr, meta_len, meta_len, page);
-    elf::phdr(&mut ph, PT_LOAD, rw, dyn_off, dyn_vaddr, dyn_len, dyn_len, page);
-    elf::phdr(&mut ph, PT_DYNAMIC, rw, dyn_off, dyn_vaddr, dyn_len, dyn_len, 8);
+    elf::phdr(&mut ph, PT_LOAD, rw, got.at, got.at, file_len, mem_len, page, alloc);
+    elf::phdr(&mut ph, PT_LOAD, PF_R, meta_off, meta_vaddr, meta_len, meta_len, page, alloc);
+    elf::phdr(&mut ph, PT_LOAD, rw, dyn_off, dyn_vaddr, dyn_len, dyn_len, page, alloc);
+    elf::phdr(&mut ph, PT_DYNAMIC, rw, dyn_off, dyn_vaddr, dyn_len, dyn_len, 8, alloc);
     if tls_len > 0 {
         let tls_align = alignment(tdata.align_log2.max(tbss.align_log2), tls_at)?;
         // A zero-file template may start beyond the last initialized byte.
@@ -640,17 +640,17 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         } else {
             tls_at
         };
-        elf::phdr(&mut ph, PT_TLS, PF_R, offset, tls_at, tdata.len, tls_len, tls_align);
+        elf::phdr(&mut ph, PT_TLS, PF_R, offset, tls_at, tdata.len, tls_len, tls_align, alloc);
     }
     if unwind.len > 0 {
-        elf::phdr(&mut ph, PT_GNU_EH_FRAME, PF_R, unwind.at, unwind.at, unwind.len, unwind.len, 4);
+        elf::phdr(&mut ph, PT_GNU_EH_FRAME, PF_R, unwind.at, unwind.at, unwind.len, unwind.len, 4, alloc);
     }
     if got.len > 0 {
         // Up to Data's page, so glibc's rounding down of the end keeps every Got page.
         let relro_len = data_at.checked_sub(got.at).ok_or(shape("Data starts before the Got", data_at))?;
-        elf::phdr(&mut ph, PT_GNU_RELRO, PF_R, got.at, got.at, relro_len, relro_len, 1);
+        elf::phdr(&mut ph, PT_GNU_RELRO, PF_R, got.at, got.at, relro_len, relro_len, 1, alloc);
     }
-    elf::phdr(&mut ph, PT_GNU_STACK, rw, 0, 0, 0, 0, 16);
+    elf::phdr(&mut ph, PT_GNU_STACK, rw, 0, 0, 0, 0, 16, alloc);
     let phnum = u16::try_from(usize_to_u64(ph.len()) / PHDR).map_err(|cause| SoError::Integer {
         what: "ELF program header count", len: usize_to_u64(ph.len()) / PHDR, at: None, cause,
     })?;

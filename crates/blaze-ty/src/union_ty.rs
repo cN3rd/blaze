@@ -417,7 +417,7 @@ pub fn may_overlap(
     scratch: Alloc<'_>,
 ) -> Result<bool, UnionError> {
     let mut stack = guard(cap::Vec::new(), scratch);
-    { let alloc = scratch; may_overlap_with_stack(tys, a, b, disjoint_bounds, &mut stack.0) }
+    { let alloc = scratch; may_overlap_with_stack(tys, a, b, disjoint_bounds, &mut stack.0, alloc) }
 }
 
 fn may_overlap_with_stack(
@@ -766,7 +766,7 @@ impl<'a> UnionTy<'a> {
                 let lhs = ma.key.min(mb.key);
                 let rhs = ma.key.max(mb.key);
                 let overlap = {
-                    may_overlap_with_stack(tys, lhs, rhs, &self.disjoint_bounds, &mut stack.0)
+                    may_overlap_with_stack(tys, lhs, rhs, &self.disjoint_bounds, &mut stack.0, alloc)
                 }?;
                 if overlap {
                     return Err(UnionError::ParamOverlap { lhs, rhs });

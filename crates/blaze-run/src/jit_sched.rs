@@ -836,7 +836,7 @@ impl<'a> JitScheduler<'a> {
                 { let alloc = self.alloc; self.on_tick(now, out); }
             }
             JitEvent::RunEnded { run } => {
-                { let alloc = self.alloc; self.on_run_ended(run, out); }
+                { let alloc = self.alloc; self.on_run_ended(run, out, alloc); }
             }
         }
         Ok(())
@@ -1821,7 +1821,7 @@ impl<'a> JitScheduler<'a> {
             });
         }
 
-        self.escalate_deferred_osr_on_tick(out);
+        self.escalate_deferred_osr_on_tick(out, alloc);
     }
 
     fn on_run_ended(&mut self, run: RunId, out: &mut impl Extend<JitEffect>, alloc: Alloc<'_>) {

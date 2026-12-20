@@ -267,7 +267,7 @@ impl<'a> Engine<'a> {
         ctx: u8,
     ) -> Result<Node, H::Error> {
         { let alloc = self.main.alloc;
-            run_on(&mut self.main, Some(&mut self.spare), tys, vars, vo, h, root, ctx)
+            run_on(&mut self.main, Some(&mut self.spare), tys, vars, vo, h, root, ctx, alloc)
         }
     }
 }
@@ -326,7 +326,7 @@ fn run_on<H: Hook>(
                         // Shift itself never requests another landing.
                         let Some(sp) = spare.as_deref_mut() else { panic!("blaze-ty: nested argument shift") };
                         let mut shift = Shift { by, out: false };
-                        let r = run_on(sp, None, tys, vars, &mut AllInvariant, &mut shift, n, ctx_of(Variance::Invariant))
+                        let r = run_on(sp, None, tys, vars, &mut AllInvariant, &mut shift, n, ctx_of(Variance::Invariant), alloc)
                             .map_err(H::landing_error)?;
                         if let Some(k) = key {
                             st.memo[bank].insert(k, r.bits());

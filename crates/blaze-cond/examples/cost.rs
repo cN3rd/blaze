@@ -207,7 +207,7 @@ fn measure(cx: &Cx, out: &Out, clock: &Clock, src: &Dir<ReadOnly>, path: &str, m
     let mut held = cx.bytes();
     src.read_all(cx, &Path::new(path)?, &mut held)?;
     let text = core::str::from_utf8(held.as_slice())?;
-    { let alloc = arena.alloc(); measure_in(cx, out, clock, path, text, arena) }
+    { let alloc = arena.alloc(); measure_in(cx, out, clock, path, text, arena, alloc) }
 }
 
 fn measure_in(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &str, arena: Arena<'_>, alloc: Alloc<'_>) -> Result<(), Error>
@@ -228,7 +228,7 @@ fn measure_in(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &str, arena: 
     let mut b = SpaceBuilder::new();
     let mut atoms = guarded(CompactVec::<Atom<'static>>::with_capacity(14));
     for row in TARGETS {
-        atoms_of(row, &mut atoms);
+        atoms_of(row, &mut atoms, alloc);
         b.target(arena, row.0, atoms.as_slice())?;
     }
     let mut features = guarded(CompactVec::<&str>::new());
@@ -282,7 +282,7 @@ fn measure_in(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &str, arena: 
     let mut support = guarded(CompactVec::<Var>::new());
     let mut read = guarded(CompactVec::<u16>::new());
     for &c in distinct.iter() {
-        bdd.support(arena, c, &mut support)?;
+        bdd.support(arena, c, &mut support, alloc)?;
         read.extend_from_iter(support.iter().map(|v| v.index()));
     }
     sort_unique(&mut read);
@@ -294,7 +294,7 @@ fn measure_in(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &str, arena: 
     let mut blobs = guarded(CompactVec::<&[u8]>::new());
     let start = clock.now();
     for &c in distinct.iter() {
-        export(arena, &mut bdd, &space, c, &mut bytes)?;
+        export(arena, &mut bdd, &space, c, &mut bytes, alloc)?;
         total += bytes.len();
         most = most.max(bytes.len());
         let blob: &[u8] = arena.put_slice(bytes.as_slice());
@@ -417,7 +417,7 @@ impl Rng {
 fn random(cx: &Cx, out: &Out, clock: &Clock, mem: &Mem) -> Result<(), Error> {
     let room = mem.arena("blaze-cond cost: random", ARENA_BYTES)?;
     let arena = room.as_arena();
-    { let alloc = arena.alloc(); random_in(cx, out, clock, arena) }
+    { let alloc = arena.alloc(); random_in(cx, out, clock, arena, alloc) }
 }
 
 fn random_in(cx: &Cx, out: &Out, clock: &Clock, arena: Arena<'_>, alloc: Alloc<'_>) -> Result<(), Error>

@@ -1073,6 +1073,7 @@ fn dogfood_blaze_subsystem_codedb_queries_proof_cache_and_unsafe_discharge() {
                 &hit.obligation,
                 code_db.item_name(&ffi_rec),
                 &mut diag,
+                alloc,
             )
         }.unwrap_or_else(|_| panic!("writing proof diagnostic failed"));
         assert!(emitted);
@@ -1083,7 +1084,7 @@ fn dogfood_blaze_subsystem_codedb_queries_proof_cache_and_unsafe_discharge() {
         // Proved obligation emits NO diagnostic.
         let slice_obs = code_db.item_obligations(&code_db.item(id_slice_get)?);
         let emitted_proved = { let alloc = *alloc.alloc();
-            write_unproven_diagnostic(some(slice_obs.first()), "blaze_slice::get_unchecked", &mut diag)
+            write_unproven_diagnostic(some(slice_obs.first()), "blaze_slice::get_unchecked", &mut diag, alloc)
         }.unwrap_or_else(|_| panic!("writing proof diagnostic failed"));
         assert!(!emitted_proved);
 

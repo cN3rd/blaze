@@ -410,7 +410,7 @@ pub fn script_deps_digest_with<S: AsRef<str>, E, A: core::alloc::Allocator>(
     let scratch = blaze_own::Erased::new(&frame);
     let scratch_alloc = scratch.handle();
     let Some(digest) = ({ let alloc = scratch_alloc;
-        script_deps_digest_inner(graph, root, wasm_graph, lock, script, path_files)
+        script_deps_digest_inner(graph, root, wasm_graph, lock, script, path_files, alloc)
     })? else {
         return Ok(None);
     };
@@ -442,7 +442,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
         let source = match wasm_graph {
             Some(wg) => {
                 let want_side = graph.host_unit_side(script);
-                let want_feats = sorted_unit_features(root);
+                let want_feats = sorted_unit_features(root, alloc);
                 let mut exact_uid: Option<UnitId> = None;
                 let mut exact_count: usize = 0;
                 let mut superset_uid: Option<UnitId> = None;
@@ -458,7 +458,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                     {
                         continue;
                     }
-                    match classify_unit_features(u, want_feats.as_slice()) {
+                    match classify_unit_features(u, want_feats.as_slice(), alloc) {
                         crate::module::FeatureMatch::Missing => {}
                         crate::module::FeatureMatch::Exact => {
                             exact_uid.get_or_insert(uid);
@@ -494,7 +494,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             *slot = true;
         }
         if let Some(active_root_unit) = active_root_unit {
-            push_unit_deps(active_graph, active_root_unit, &mut visited, &mut stack);
+            push_unit_deps(active_graph, active_root_unit, &mut visited, &mut stack, alloc);
         }
 
         // Memoize `path_files(pkg_id)` inside this call so each `LockId` is hashed at most once even
@@ -516,13 +516,13 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             // (rule 21).
             *lock_seen.get_mut(root.package.index()).ok_or(DepsDigestError::InvalidPackage(root.package))? = true;
             for &child in root_package.deps.iter() {
-                enqueue_package(child, &mut lock_seen, &mut lock_stack)?;
+                enqueue_package(child, &mut lock_seen, &mut lock_stack, alloc)?;
             }
         }
 
         let mut lines = Scratch::new();
         if let Some(active_root_unit) = active_root_unit.filter(|_| source.has_extra_wasm_root_feats()) {
-            let root_feats = sorted_unit_features(active_root_unit);
+            let root_feats = sorted_unit_features(active_root_unit, alloc);
             let mut row = guard(CapString::from_str("root-wasm-features "), scratch_alloc);
             for (i, f) in root_feats.iter().enumerate() {
                 if i > 0 {
@@ -534,19 +534,19 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
         }
         while let Some((u, kind_word)) = stack.pop() {
             let pkg = package(u.package)?;
-            push_unit_deps(active_graph, u, &mut visited, &mut stack);
+            push_unit_deps(active_graph, u, &mut visited, &mut stack, alloc);
             if let Some(dep_bs) = u.build_script {
                 if let Some(slot) = visited.get_mut(dep_bs.index()).filter(|slot| !**slot) {
                     *slot = true;
                     if let Some(bs_unit) = active_graph.units.get(dep_bs.index()) {
-                        push_unit_deps(active_graph, bs_unit, &mut visited, &mut stack);
+                        push_unit_deps(active_graph, bs_unit, &mut visited, &mut stack, alloc);
                     }
                 }
             }
             if !source.is_wasm() {
-                enqueue_package(u.package, &mut lock_seen, &mut lock_stack)?;
+                enqueue_package(u.package, &mut lock_seen, &mut lock_stack, alloc)?;
             }
-            let feats = sorted_unit_features(u);
+            let feats = sorted_unit_features(u, alloc);
             let mut row = format_scratch(scratch_alloc, format_args!("{} {} {} ", u.name.as_str(), u.version.as_str(), kind_word));
             for (i, f) in feats.iter().enumerate() {
                 if i > 0 {
@@ -559,7 +559,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. }) => {
                     format_into(&mut row.0, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()));
                 }
-                (Checksum::Absent, LockSource::Path) => write_path_pin_cached(&mut path_cache, &mut path_files, &mut row.0, u.package)?,
+                (Checksum::Absent, LockSource::Path) => write_path_pin_cached(&mut path_cache, &mut path_files, &mut row.0, u.package, alloc)?,
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
                     format_into(&mut row.0, format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str()));
                 }
@@ -574,7 +574,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
         while let Some(pkg_id) = lock_stack.pop() {
             let pkg = package(pkg_id)?;
             for &child in pkg.deps.iter() {
-                enqueue_package(child, &mut lock_seen, &mut lock_stack)?;
+                enqueue_package(child, &mut lock_seen, &mut lock_stack, alloc)?;
             }
             let mut row = format_scratch(scratch_alloc, format_args!("lock {} {} ", pkg.name.as_str(), pkg.version));
             match (&pkg.checksum, &pkg.source) {
@@ -589,7 +589,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                 // `Cargo.lock` mixes normal/dev deps not in `UnitGraph`'s key (prevents `TwoValues`).
                 (Checksum::Absent, LockSource::Path) => {
                     if wasm_graph.is_some() {
-                        write_path_pin_cached(&mut path_cache, &mut path_files, &mut row.0, pkg_id)?;
+                        write_path_pin_cached(&mut path_cache, &mut path_files, &mut row.0, pkg_id, alloc)?;
                     } else {
                         row.0.push_str("path:lock");
                     }
@@ -1533,7 +1533,7 @@ pub fn outputs_viewing_on<'a>(
     let target_cfg = side_cfg.unwrap_or(target.cfg.as_slice());
     let placement = NativePlacement { script, serves, because: script, target_cfg };
     {
-        native_outputs_in(setting, graph, placement, tree, root, deps, producers).map_err(UnitScriptError::Native)
+        native_outputs_in(setting, graph, placement, tree, root, deps, producers, alloc).map_err(UnitScriptError::Native)
     }
 }
 

@@ -440,7 +440,7 @@ impl<A: Allocator> Response<A> {
         let limit = usize::try_from(most).map_err(Why::Size)?
             .checked_sub(self.interim_bytes).ok_or(Why::HeadOver { most })?;
         let complete = { let alloc = self.alloc.handle();
-            read_line(&mut self.head, input, at, limit, Why::HeadOver { most }, malformed)
+            read_line(&mut self.head, input, at, limit, Why::HeadOver { most }, malformed, alloc)
         }?;
         if !complete {
             return Ok(false);
@@ -558,7 +558,7 @@ impl<A: Allocator> Response<A> {
                 let most = self.limits.most_chunk_line;
                 let over = Why::ChunkLineOver { most };
                 let complete = { let alloc = self.alloc.handle();
-                    read_line(&mut self.line, input, at, usize::from(most), over, Why::ChunkSize)
+                    read_line(&mut self.line, input, at, usize::from(most), over, Why::ChunkSize, alloc)
                 }?;
                 if !complete {
                     return Ok(());
@@ -589,7 +589,7 @@ impl<A: Allocator> Response<A> {
                 let room = most.checked_sub(bytes).ok_or(Why::HeadOver { most })?;
                 let limit = usize::try_from(room).map_err(Why::Size)?;
                 let complete = { let alloc = self.alloc.handle();
-                    read_line(&mut self.line, input, at, limit, Why::HeadOver { most }, Why::HeaderLine)
+                    read_line(&mut self.line, input, at, limit, Why::HeadOver { most }, Why::HeaderLine, alloc)
                 }?;
                 if !complete {
                     return Ok(());

@@ -94,7 +94,7 @@ impl<'f> Scratch<'f> {
 
     fn push_stack(&mut self, entry: Entry) -> Result<(), Bound> {
         { let alloc = self.stack.1;
-            push_match(&mut self.stack.0, entry)
+            push_match(&mut self.stack.0, entry, alloc)
         }
     }
 
@@ -441,7 +441,7 @@ pub(crate) fn transcribe<'f, B: Copying>(
                         return Ok(Ok(Some(CallError::LimitExceeded)));
                     }
                     { let alloc = scratch.nesting.1;
-                        push_match(&mut scratch.nesting.0, Nesting { idx: 0, len })?;
+                        push_match(&mut scratch.nesting.0, Nesting { idx: 0, len }, alloc)?;
                     }
                     let seq = Seq::Repeat { body: at + 1, sep };
                     push_entry(scratch, Entry { at: at + 1, end, seq })?;
@@ -677,7 +677,7 @@ fn count<B: Values>(
     match bindings.kind(binding) {
         NodeKind::Nested(len) => match max == 0 {
             true => return Ok(len),
-            false => push_match(stack, (binding, 0, 0, len))?,
+            false => push_match(stack, (binding, 0, 0, len), alloc)?,
         },
         NodeKind::Empty => return Ok(0),
         NodeKind::Fragment(_) | NodeKind::Missing(_) => return Ok(1),
@@ -695,7 +695,7 @@ fn count<B: Values>(
         match bindings.kind(child) {
             NodeKind::Nested(n) => match next_d == max {
                 true => total = total.checked_add(n).ok_or(Bound::Limit(crate::error::RulesLimit::Steps))?,
-                false => push_match(stack, (child, next_d, 0, n))?,
+                false => push_match(stack, (child, next_d, 0, n), alloc)?,
             },
             NodeKind::Empty => {}
             NodeKind::Fragment(_) | NodeKind::Missing(_) => {

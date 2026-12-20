@@ -185,8 +185,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                         }
                     }
                 }
-                rpc_push_safety(&mut argv, safety);
-                rpc_push_debug(&mut argv, *debug);
+                rpc_push_safety(&mut argv, safety, alloc);
+                rpc_push_debug(&mut argv, *debug, alloc);
                 Ok(RpcDispatch {
                     kind: RpcDispatchKind::Check,
                     argv,
@@ -252,8 +252,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                     argv.push("--output");
                     argv.push(out_path.as_str());
                 }
-                rpc_push_safety(&mut argv, safety);
-                rpc_push_debug(&mut argv, *debug);
+                rpc_push_safety(&mut argv, safety, alloc);
+                rpc_push_debug(&mut argv, *debug, alloc);
                 Ok(RpcDispatch {
                     kind: RpcDispatchKind::Build,
                     argv,
@@ -300,8 +300,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                         });
                     }
                 }
-                rpc_push_safety(&mut argv, safety);
-                rpc_push_debug(&mut argv, *debug);
+                rpc_push_safety(&mut argv, safety, alloc);
+                rpc_push_debug(&mut argv, *debug, alloc);
                 if !args.is_empty() {
                     argv.push("--");
                     for arg in args.iter() {
@@ -354,8 +354,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                         test_filter = filter.as_ref().map(|f| f.as_str());
                     }
                 }
-                rpc_push_safety(&mut argv, safety);
-                rpc_push_debug(&mut argv, *debug);
+                rpc_push_safety(&mut argv, safety, alloc);
+                rpc_push_debug(&mut argv, *debug, alloc);
                 if let Some(flt) = test_filter {
                     argv.push("--");
                     argv.push(flt);

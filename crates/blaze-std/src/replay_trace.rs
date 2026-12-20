@@ -399,7 +399,7 @@ impl<'a> CapabilityReplayer<'a> {
     /// Verifies `BZTR01\0\0` magic, BLAKE3 integrity digest, framing bounds, and strict sequence
     /// ordering **once** and opens a zero-copy replay cursor at `seq = 0`.
     pub fn open(bytes: &'a [u8], alloc: Alloc<'_>) -> Result<Self, ReplayError> {
-        Self::open_inner(bytes, None)
+        Self::open_inner(bytes, None, alloc)
     }
 
     /// Opens a `BZTR01` trace and verifies `header.code_id == expected_code_id` **before**
@@ -410,7 +410,7 @@ impl<'a> CapabilityReplayer<'a> {
         alloc: Alloc<'_>,
     ) -> Result<Self, ReplayError>
     {
-        Self::open_inner(bytes, Some(expected_code_id))
+        Self::open_inner(bytes, Some(expected_code_id), alloc)
     }
 
     fn open_inner(
@@ -681,27 +681,27 @@ mod tests {
                     r.drop_with(alloc);
                 });
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::ClockNowNs, clock_in, &clock_ans)
+                    rec.record_event(CapabilityEventKind::ClockNowNs, clock_in, &clock_ans, alloc)
                         .expect("record clock"),
                     0
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::RngBytes, rng_in, &rng_ans)
+                    rec.record_event(CapabilityEventKind::RngBytes, rng_in, &rng_ans, alloc)
                         .expect("record rng"),
                     1
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::FsRead, fs_in, fs_ans)
+                    rec.record_event(CapabilityEventKind::FsRead, fs_in, fs_ans, alloc)
                         .expect("record fs"),
                     2
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::NetRecv, net_in, net_ans)
+                    rec.record_event(CapabilityEventKind::NetRecv, net_in, net_ans, alloc)
                         .expect("record net"),
                     3
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::Custom(9), custom_in, &custom_ans)
+                    rec.record_event(CapabilityEventKind::Custom(9), custom_in, &custom_ans, alloc)
                         .expect("record custom"),
                     4
                 );
@@ -716,7 +716,7 @@ mod tests {
         // 2. Verify-once open and replay all 5 events deterministically.
         let mut replayer = LinearGuard::new(
             {
-                CapabilityReplayer::open_for_code(sealed.as_slice(), &code_id)
+                CapabilityReplayer::open_for_code(sealed.as_slice(), &code_id, alloc)
                     .expect("valid BZTR01 trace")
             },
             |r: CapabilityReplayer<'_>| r.drop_with(alloc),
@@ -811,7 +811,7 @@ mod tests {
 
         // 6. Any tampered byte (payload, header code_id, or magic) is refused on open.
         let mut tampered_payload = LinearGuard::new(
-            { sealed.clone_in() },
+            { sealed.clone_in(alloc) },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         let last_idx = tampered_payload.len() - 1;
@@ -822,7 +822,7 @@ mod tests {
         assert!(matches!(payload_err, ReplayError::DigestMismatch { .. }));
 
         let mut tampered_header = LinearGuard::new(
-            { sealed.clone_in() },
+            { sealed.clone_in(alloc) },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         tampered_header.as_mut_slice()[8] ^= 0x80;
@@ -832,7 +832,7 @@ mod tests {
         assert!(matches!(header_err, ReplayError::DigestMismatch { .. }));
 
         let mut bad_magic = LinearGuard::new(
-            { sealed.clone_in() },
+            { sealed.clone_in(alloc) },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         bad_magic.as_mut_slice()[0] = b'X';
@@ -843,7 +843,7 @@ mod tests {
 
         let wrong_code = hash_capability_input(b"code", b"other-binary-v2");
         let code_err = {
-            CapabilityReplayer::open_for_code(sealed.as_slice(), &wrong_code).unwrap_err()
+            CapabilityReplayer::open_for_code(sealed.as_slice(), &wrong_code, alloc).unwrap_err()
         };
         assert_eq!(
             code_err,

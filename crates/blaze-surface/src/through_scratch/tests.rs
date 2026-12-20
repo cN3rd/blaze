@@ -103,7 +103,7 @@ pub(super) fn reference<'w, W: Sources<'w>>(
     plant: Plant,
 ) -> Result<Option<Passed>, Through<W::Stop>> {
     {
-        reference_walk(sources, source, plant)
+        reference_walk(sources, source, plant, alloc)
     }
 }
 
@@ -459,7 +459,7 @@ fn a_chain_recomputes_each_importer_once() {
 fn each_edge_is_found_once() {
     let ring: u32 = 40;
     { let alloc = heap();
-        check_ring(ring);
+        check_ring(ring, alloc);
     }
 }
 

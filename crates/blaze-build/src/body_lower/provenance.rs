@@ -200,7 +200,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         }
                     }
                     PNode::Closure { .. } => {
-                        current = Some((self.field_ground_type(field, 0, 0)?, query, depth + 1));
+                        current = Some((self.field_ground_type(field, 0, 0, alloc)?, query, depth + 1));
                     }
                     PNode::Adt(item, args) => {
                         let Some(adt) = self.adts.adt(item) else {
@@ -217,7 +217,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         }
                         for (index, variant) in adt.variants.iter().enumerate() {
                             for i in 0..variant.fields.len {
-                                let child = self.field_ground_type(field, ix(index)?, i)?;
+                                let child = self.field_ground_type(field, ix(index)?, i, alloc)?;
                                 pending.push((child, query, depth + 1));
                             }
                         }

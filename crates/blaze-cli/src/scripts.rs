@@ -1910,7 +1910,7 @@ fn open_native_run(
             ) {
                 Ok(v) => v,
                 Err(error) => {
-                    let msg = { let alloc = scratch_alloc; error.format_message() };
+                    let msg = { let alloc = scratch_alloc; error.format_message(alloc) };
                     return Err(ProbeSetupError::from_str(ProbeErrorKind::NativeRunOpen, msg.as_str(), shared));
                 }
             };
@@ -3083,7 +3083,7 @@ pub(crate) fn admit_reads_with_probes<'a>(
         Some(prefix) => {
             let mut rebased = crate::guarded::Scratch::new();
             for (subject, digest) in tree_reads {
-                let text = rebase_read_subject(prefix, subject).unwrap_or_else(|| {
+                let text = rebase_read_subject(prefix, subject, alloc).unwrap_or_else(|| {
                     {
                         crate::guarded::guard(blaze_own::cap::String::from_str(subject), alloc)
                     }

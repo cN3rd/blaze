@@ -362,7 +362,7 @@ impl TypeBorrowCert {
         alloc: Alloc<'_>,
     ) -> Self {
         let body_blake3 = blaze_blake3::hash(function_name.as_bytes());
-        Self::seal_for_body(function_name, body_blake3, regions, locals, steps, alias_edges)
+        Self::seal_for_body(function_name, body_blake3, regions, locals, steps, alias_edges, alloc)
     }
 
     /// Construct and seal a canonical `BZTC01` certificate bound to an explicit compiled function
@@ -1447,7 +1447,7 @@ mod tests {
     ) -> impl core::ops::DerefMut<Target = TypeBorrowCert> {
         let alloc = blaze_own::testing::heap().alloc();
         let cert = {
-            TypeBorrowCert::seal(function_name, regions, locals, steps, alias_edges)
+            TypeBorrowCert::seal(function_name, regions, locals, steps, alias_edges, alloc)
         };
         LinearGuard::new(cert, move |cert| cert.drop_with(alloc))
     }

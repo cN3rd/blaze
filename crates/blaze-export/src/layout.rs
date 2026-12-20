@@ -625,7 +625,7 @@ pub fn count_shared_stencils(members: &[Member<'_>], alloc: Alloc<'_>) -> usize 
     {
         let mut digests: CapVec<StencilDigest> = CapVec::with_capacity(members.len());
         for m in members {
-            digests.push(stencil_digest(m.record));
+            digests.push(stencil_digest(m.record, alloc));
         }
         digests.sort_unstable();
         let duplicates = digests.windows(2).filter(|pair| pair.first() == pair.last()).count();
@@ -1229,14 +1229,14 @@ fn lay_out_const_and_data<'r>(
     resize_zero(&mut konst, const_head)?;
     pad_to(&mut konst, const_at, 8)?;
     let got_len = usize::try_from(got_len).map_err(|cause| ExportError::Integer { cause, what: "the GOT", len: got_len })?;
-    extend_zeros(&mut konst, got_len)?;
+    extend_zeros(&mut konst, got_len, alloc)?;
     let mut data_home = LinearGuard::new(CapVec::from_elem(0, data.len()), move |v| v.drop_with(alloc));
     let fixed_bytes = init_plan.fixed_slot_bytes();
     let tls_init_at = init_plan.tls_init_fn.map(|_| inits_start);
     let bootstrap_init_at = init_plan.bootstrap_init_fn.map(|_| inits_start + (fixed_bytes - 8));
     let fixed_len = usize::try_from(fixed_bytes)
         .map_err(|cause| ExportError::Integer { cause, what: "initializer slots", len: fixed_bytes })?;
-    extend_zeros(&mut konst, fixed_len)?;
+    extend_zeros(&mut konst, fixed_len, alloc)?;
     for &d in sorted_inits.iter() {
         let idx = to_idx(d);
         let datum = layout_row(data, idx, "initializer datum")?;
@@ -1248,7 +1248,7 @@ fn lay_out_const_and_data<'r>(
         let at = const_at + u64::try_from(konst.len()).unwrap_or(u64::MAX);
         let tail_usize = usize::try_from(native_tail_len)
             .map_err(|cause| ExportError::Integer { cause, what: "native Inits tail", len: native_tail_len })?;
-        extend_zeros(&mut konst, tail_usize)?;
+        extend_zeros(&mut konst, tail_usize, alloc)?;
         Some(at)
     } else {
         None
@@ -1266,7 +1266,7 @@ fn lay_out_const_and_data<'r>(
     }
     let tls_rows_at = const_at + u64::try_from(konst.len()).unwrap_or(u64::MAX);
     let tls_rows_offset = konst.len();
-    extend_zeros(&mut konst, tls_rows_len)?;
+    extend_zeros(&mut konst, tls_rows_len, alloc)?;
     let mut relro_at = LinearGuard::new(CapVec::from_elem(0, n), move |v| v.drop_with(alloc));
     for (pos, &i) in order.iter().enumerate() {
         let r = to_idx(*layout_row(rep, pos, "representative")?);
@@ -1334,7 +1334,7 @@ fn lay_out_const_and_data<'r>(
             match datum.place {
                 DataPlace::Zeroed { len } => {
                     let add = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "a custom section datum", len })?;
-                    extend_zeros(&mut konst, add)?;
+                    extend_zeros(&mut konst, add, alloc)?;
                 }
                 DataPlace::ReadOnly | DataPlace::Writable => konst.extend_from_slice(datum.bytes),
             }
@@ -1413,7 +1413,7 @@ fn lay_out_const_and_data<'r>(
             match datum.place {
                 DataPlace::Zeroed { len } => {
                     let add = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "a custom section datum", len })?;
-                    extend_zeros(&mut bytes, add)?;
+                    extend_zeros(&mut bytes, add, alloc)?;
                 }
                 DataPlace::ReadOnly | DataPlace::Writable => bytes.extend_from_slice(datum.bytes),
             }
@@ -1553,6 +1553,7 @@ impl FastIndices {
         let mut sym_to_member = LinearGuard::new(CapVec::try_from_elem(
             SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT },
             sym_cap,
+            alloc,
         ).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
         if sym_cap > 0 {
             let mask = sym_cap - 1;
@@ -1572,6 +1573,7 @@ impl FastIndices {
         let mut target_to_data = LinearGuard::new(CapVec::try_from_elem(
             TargetSlot { target: Target { space: Space::Func, symbol: Symbol([0; 32]) }, idx: EMPTY_SLOT },
             data_cap,
+            alloc,
         ).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
         if data_cap > 0 {
             let mask = data_cap - 1;
@@ -1590,6 +1592,7 @@ impl FastIndices {
         let mut import_to_idx = LinearGuard::new(CapVec::try_from_elem(
             SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT },
             imp_cap,
+            alloc,
         ).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
         if imp_cap > 0 {
             let mask = imp_cap - 1;
@@ -2181,7 +2184,7 @@ fn pack_tier_ext_tsp(
         }
     }
     LinearGuard::dismiss(slot).free();
-    let packed = LinearGuard::new(crate::exttsp::order_functions_with_cap(&sizes, &hotness, &edges, page), move |v| v.drop_with(alloc));
+    let packed = LinearGuard::new(crate::exttsp::order_functions_with_cap(&sizes, &hotness, &edges, page, alloc), move |v| v.drop_with(alloc));
     for &index in packed.iter() {
         order.push(*layout_row(tier, to_idx(index), "tier member")?);
     }
@@ -2266,12 +2269,12 @@ fn order_members<R: ExportRunner>(
     }
     LinearGuard::dismiss(scan).free();
     let mut offsets = LinearGuard::new(CapVec::from_elem(0usize, n + 1), move |v| v.drop_with(alloc));
-    let total = parallel_prefix_sum_usize(&counts, &mut offsets, runner);
+    let total = parallel_prefix_sum_usize(&counts, &mut offsets, runner, alloc);
     counts.free();
     let total = total?;
     *layout_row_mut(&mut offsets, n, "callee limit")? = total;
     let mut callees = LinearGuard::new(
-        CapVec::try_from_elem(0u32, total).map_err(|cause| ExportError::Allocation { what: "callee ranges", cause })?,
+        CapVec::try_from_elem(0u32, total, alloc).map_err(|cause| ExportError::Allocation { what: "callee ranges", cause })?,
         move |v| v.drop_with(alloc),
     );
     if total != 0 {
@@ -2375,7 +2378,7 @@ fn order_members<R: ExportRunner>(
     }
     LinearGuard::dismiss(reach).free();
     for tier in [hot.as_slice(), warm.as_slice()] {
-        pack_tier_ext_tsp(tier, members, &offsets, &callees, &ranks, plan.page, incremental, &mut order)?;
+        pack_tier_ext_tsp(tier, members, &offsets, &callees, &ranks, plan.page, incremental, &mut order, alloc)?;
     }
     LinearGuard::dismiss(warm).free();
     LinearGuard::dismiss(hot).free();
@@ -2443,7 +2446,7 @@ pub fn lay_out<'a, 'r>(
     alloc: Alloc<'a>,
 ) -> Result<Laid<'a, 'r>, ExportError> {
     {
-        lay_out_with_tls(members, data, entry, profile, plan, tail, None, InitPlan::default())
+        lay_out_with_tls(members, data, entry, profile, plan, tail, None, InitPlan::default(), alloc)
     }
 }
 
@@ -2462,7 +2465,7 @@ pub(crate) fn lay_out_with_tls<'a, 'r>(
 ) -> Result<Laid<'a, 'r>, ExportError> {
     let mut times = ExportLinkTimes::default();
     let is_x86_64 = plan.page == crate::elf::PAGE_X86_64;
-    lay_out_with_tls_par(members, data, entry, profile, plan, tail, tls_plan, init_plan, is_x86_64, &SequentialExportRunner, &mut times)
+    lay_out_with_tls_par(members, data, entry, profile, plan, tail, tls_plan, init_plan, is_x86_64, &SequentialExportRunner, &mut times, alloc)
 }
 
 #[inline]
@@ -3052,7 +3055,8 @@ impl<'id> TextEmitPlan<'id> {
             fill_trap_chunk(bytes, start, self.is_x86_64);
             writer.write_slice_at(text_at + (self.overflow_at - self.text_at) + usize_to_u64(start), bytes)
                 .map_err(EmitError::Storage)
-        })
+        },
+        alloc)
     }
 
     /// Directly copies every unique function's machine code, applies every ARM64/x86-64
@@ -3066,7 +3070,7 @@ impl<'id> TextEmitPlan<'id> {
         runner: &R,
         alloc: Alloc<'_>,
     ) -> Result<(), ExportError> {
-        self.emit_into_par_with_got(members, imports, None, dst, runner)
+        self.emit_into_par_with_got(members, imports, None, dst, runner, alloc)
     }
 
     /// Like [`Self::emit_into_par`], optionally overriding each import index `k`'s GOT/IAT slot
@@ -3512,19 +3516,19 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             return Err(ExportError::TwoRecords { symbol });
         }
     }
-    let by_target = LinearGuard::new(check_data(data, tls_plan.map(|t| t.descriptor), page)?, move |v| v.drop_with(alloc));
+    let by_target = LinearGuard::new(check_data(data, tls_plan.map(|t| t.descriptor), page, alloc)?, move |v| v.drop_with(alloc));
     let Some(entry_member) = find_member(members, &by_symbol, entry) else {
         return Err(ExportError::NoEntry { symbol: entry });
     };
     let order = LinearGuard::new(
-        order_members(members, &by_symbol, entry_member, profile, plan, incremental, is_x86_64, runner)?,
+        order_members(members, &by_symbol, entry_member, profile, plan, incremental, is_x86_64, runner, alloc)?,
         move |v| v.drop_with(alloc),
     );
     times.order_ns = runner.now_ns().saturating_sub(t_order);
 
     let t_fold = runner.now_ns();
     let datum_sections = LinearGuard::new(
-        plan_datum_sections(data, by_target.as_slice(), init_plan)?,
+        plan_datum_sections(data, by_target.as_slice(), init_plan, alloc)?,
         move |v| { { v.free(); } },
     );
     let data_dedup_plan = if incremental.independent_slots() {
@@ -3537,6 +3541,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
                 datum_sections.is_init.as_slice(),
                 datum_sections.is_custom.as_slice(),
                 init_plan.pinned_exports,
+                alloc,
             )?,
             move |v| { { v.free(); } },
         ))
@@ -3552,6 +3557,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
         let icf_plan = icf::fold_records_fixed_point_par(
             members, order.as_slice(), by_symbol.as_slice(), data, by_target.as_slice(),
             data_dedup, init_plan.pinned_exports, is_x86_64, runner, crate::plant::NoPlant,
+            alloc,
         )?;
         icf_plan.param_groups.free();
         (icf_plan.rep, icf_plan.stats)
@@ -3593,7 +3599,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
         }
         cursor - first_at
     } else {
-        parallel_prefix_sum_u64(aligned_sizes.as_slice(), aligned_offsets.as_mut_slice(), runner)?
+        parallel_prefix_sum_u64(aligned_sizes.as_slice(), aligned_offsets.as_mut_slice(), runner, alloc)?
     };
     LinearGuard::dismiss(aligned_sizes).free();
     if total_aligned > IMAGE_LIMIT.saturating_sub(first_at) {
@@ -3834,6 +3840,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             plan.text_at,
             incremental,
             &mut veneers,
+            alloc,
         )?;
         if let Some(&(i, rel_off)) = unique_placed.last() {
             let len = incremental.slot_capacity(layout_row(members, to_idx(i), "member")?.record);
@@ -3872,6 +3879,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
         lay_out_const_and_data(
             members, &order, &rep, data, &by_target, &datum_sections, data_dedup, imports.len(),
             fn_got_count, tls_plan, init_plan, text_end, plan, tail,
+            alloc,
         )?,
         move |v| { { v.free(); } },
     );
@@ -3972,6 +3980,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
         LinearGuard::dismiss(imports),
         LinearGuard::dismiss(fixups),
         LinearGuard::dismiss(placed),
+        alloc,
     )?;
     laid.veneers = veneer_count;
     laid.overflow_at = overflow_at;
@@ -4026,12 +4035,13 @@ pub(crate) fn lay_out_with_tls_par<'a, 'r, R: ExportRunner>(
     BrandedAlloc::scope(alloc, |balloc| {
         let (laid, text_plan) = lay_out_plan_par(
             members, data, entry, profile, plan, tail, tls_plan, init_plan, is_x86_64, IncrementalLayoutConfig::COMPACT, balloc, runner, times,
+            alloc,
         )?;
         let laid = LinearGuard::new(laid, move |v| { { v.free(); } });
         let text_plan = LinearGuard::new(text_plan, move |v| { { v.free(); } });
         let t_emit = runner.now_ns();
         let mut text = LinearGuard::new(alloc_zeroed(text_plan.total_text_len())?, move |v| v.drop_with(alloc));
-        text_plan.emit_into_par(members, laid.imports.as_slice(), text.as_mut_slice(), runner)?;
+        text_plan.emit_into_par(members, laid.imports.as_slice(), text.as_mut_slice(), runner, alloc)?;
         let mut laid = LinearGuard::dismiss(laid);
         laid.text.free();
         laid.text = LinearGuard::dismiss(text);
@@ -4799,7 +4809,7 @@ impl<'a> SlotTable<'a> {
 
         // Sort unique physical slot addresses so each slot's aligned capacity is exact up to the
         // next placed function (or end of `__text`), and detect folded slots shared by 2+ symbols.
-        let unique_ats = { slot_address_counts(&laid.placed) };
+        let unique_ats = { slot_address_counts(&laid.placed, alloc) };
         let unique_ats = LinearGuard::new(unique_ats, move |values| values.drop_with(alloc));
 
         let mut rows = {
@@ -4910,7 +4920,7 @@ impl<'a> SlotTable<'a> {
             veneer_ats.sort_unstable();
         }
 
-        let unique_ats = slot_address_counts(&laid.placed);
+        let unique_ats = slot_address_counts(&laid.placed, alloc);
         let unique_ats = LinearGuard::new(unique_ats, move |values| values.drop_with(alloc));
         let paired = CapVec::<(SlotEntry, SlotMeta)>::try_with_capacity(laid.placed.len())
             .map_err(|cause| ExportError::Allocation { what: "slot metadata", cause })?;
@@ -5008,7 +5018,7 @@ impl<'a> SlotTable<'a> {
             rows.0.slots.push(entry);
             rows.0.slot_meta.push(*meta);
         }
-        rows.0.index_relocs();
+        rows.0.index_relocs(alloc);
         for imp in laid.imports.iter() {
             rows.0.got_imports.push(GotSlot { symbol: imp.symbol, weak: imp.weak });
         }
@@ -5500,7 +5510,7 @@ impl<'a> SlotTable<'a> {
             }
         }
 
-        { rows.0.index_relocs(); }
+        { rows.0.index_relocs(alloc); }
 
         let mut prev_got: Option<Symbol> = None;
         for _ in 0..got_len {
@@ -6901,10 +6911,10 @@ mod bolt_tests {
     fn synth_20_graph<'a>(alloc: Alloc<'a>) -> TestResult<SynthGraph<'a>> {
         // Interleave hot and cold definitions in the input slice.
         Ok([
-            make_fn("entry", 1, &["cold_panic_0", "hot_loop"], &[], &[], false, 128)?,
-            make_fn("cold_panic_0", 2, &["cold_fmt_0"], &[], &[], true, 4_096)?,
-            make_fn("cold_fmt_0", 3, &["cold_fmt_1"], &[], &[], false, 4_096)?,
-            make_fn("cold_vtable_0", 4, &[], &[], &[], false, 4_096)?,
+            make_fn("entry", 1, &["cold_panic_0", "hot_loop"], &[], &[], false, 128, alloc)?,
+            make_fn("cold_panic_0", 2, &["cold_fmt_0"], &[], &[], true, 4_096, alloc)?,
+            make_fn("cold_fmt_0", 3, &["cold_fmt_1"], &[], &[], false, 4_096, alloc)?,
+            make_fn("cold_vtable_0", 4, &[], &[], &[], false, 4_096, alloc)?,
             make_fn(
                 "hot_loop",
                 5,
@@ -6913,22 +6923,23 @@ mod bolt_tests {
                 &["cold_vtable_0", "cold_vtable_1", "cold_vtable_2", "cold_vtable_3"],
                 false,
                 1_536,
+                alloc,
             )?,
-            make_fn("cold_fmt_1", 6, &["cold_fmt_2"], &[], &[], false, 4_096)?,
-            make_fn("cold_vtable_1", 7, &[], &[], &[], false, 4_096)?,
-            make_fn("hot_a", 8, &["cold_panic_2", "hot_d", "hot_d", "hot_d"], &[], &[], false, 1_536)?,
-            make_fn("cold_fmt_2", 9, &[], &[], &[], false, 4_096)?,
-            make_fn("cold_panic_1", 10, &["cold_err_0"], &[], &[], true, 4_096)?,
-            make_fn("cold_vtable_2", 11, &[], &[], &[], false, 4_096)?,
-            make_fn("hot_b", 12, &["hot_e", "hot_e"], &[], &[], false, 1_536)?,
-            make_fn("cold_err_0", 13, &["cold_err_1"], &[], &[], false, 6_144)?,
-            make_fn("cold_vtable_3", 14, &[], &[], &[], false, 4_096)?,
-            make_fn("hot_c", 15, &[], &[], &[], false, 1_536)?,
-            make_fn("cold_err_1", 16, &[], &[], &[], false, 6_144)?,
-            make_fn("hot_d", 17, &[], &[], &[], false, 1_536)?,
-            make_fn("cold_panic_2", 18, &["cold_err_2"], &[], &[], true, 8_192)?,
-            make_fn("cold_err_2", 19, &[], &[], &[], false, 8_192)?,
-            make_fn("hot_e", 20, &[], &[], &[], false, 1_536)?,
+            make_fn("cold_fmt_1", 6, &["cold_fmt_2"], &[], &[], false, 4_096, alloc)?,
+            make_fn("cold_vtable_1", 7, &[], &[], &[], false, 4_096, alloc)?,
+            make_fn("hot_a", 8, &["cold_panic_2", "hot_d", "hot_d", "hot_d"], &[], &[], false, 1_536, alloc)?,
+            make_fn("cold_fmt_2", 9, &[], &[], &[], false, 4_096, alloc)?,
+            make_fn("cold_panic_1", 10, &["cold_err_0"], &[], &[], true, 4_096, alloc)?,
+            make_fn("cold_vtable_2", 11, &[], &[], &[], false, 4_096, alloc)?,
+            make_fn("hot_b", 12, &["hot_e", "hot_e"], &[], &[], false, 1_536, alloc)?,
+            make_fn("cold_err_0", 13, &["cold_err_1"], &[], &[], false, 6_144, alloc)?,
+            make_fn("cold_vtable_3", 14, &[], &[], &[], false, 4_096, alloc)?,
+            make_fn("hot_c", 15, &[], &[], &[], false, 1_536, alloc)?,
+            make_fn("cold_err_1", 16, &[], &[], &[], false, 6_144, alloc)?,
+            make_fn("hot_d", 17, &[], &[], &[], false, 1_536, alloc)?,
+            make_fn("cold_panic_2", 18, &["cold_err_2"], &[], &[], true, 8_192, alloc)?,
+            make_fn("cold_err_2", 19, &[], &[], &[], false, 8_192, alloc)?,
+            make_fn("hot_e", 20, &[], &[], &[], false, 1_536, alloc)?,
         ])
     }
 
@@ -7030,7 +7041,7 @@ mod bolt_tests {
     #[test]
     fn flat_pic_honors_a_complete_order_even_when_the_callee_is_first() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        let graph = { synth_20_graph() }?;
+        let graph = { synth_20_graph(alloc) }?;
         let members = members_of(&graph, &core::array::from_fn(|i| i))?;
         let hot: [Symbol; 20] = core::array::from_fn(|i| members[19 - i].symbol);
         let profile = Profile { digest: [0; 32], hot: &hot };
@@ -7046,6 +7057,7 @@ mod bolt_tests {
             super::lay_out_with_tls_par(
                 &members, &[], sym("entry"), Some(profile), plan, 0, None,
                 super::InitPlan::default(), false, &super::SequentialExportRunner, &mut times,
+                alloc,
             )?
         };
         assert_eq!(laid.placed.len(), hot.len());
@@ -7060,7 +7072,7 @@ mod bolt_tests {
     #[test]
     fn exttsp_preserves_entry_member_indices_and_relaxed_calls() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        let graph = { synth_20_graph() }?;
+        let graph = { synth_20_graph(alloc) }?;
         let members = members_of(&graph, &core::array::from_fn(|i| 19 - i))?;
         let hot = [sym("hot_loop"), sym("hot_a"), sym("hot_loop"), sym("missing")];
         let profile = Profile { digest: [0x37; 32], hot: &hot };
@@ -7113,7 +7125,7 @@ mod bolt_tests {
     #[test]
     fn bolt_order_is_deterministic_across_input_permutations() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        let graph = { synth_20_graph() }?;
+        let graph = { synth_20_graph(alloc) }?;
         let id_perm: [usize; 20] = core::array::from_fn(|i| i);
         let rev_perm: [usize; 20] = core::array::from_fn(|i| 19 - i);
         let rot_perm: [usize; 20] = core::array::from_fn(|i| (i * 7 + 3) % 20);
@@ -7140,7 +7152,7 @@ mod bolt_tests {
     #[test]
     fn bolt_packs_hot_call_graph_into_fewer_16kb_pages_and_sinks_cold_tail() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        let graph = { synth_20_graph() }?;
+        let graph = { synth_20_graph(alloc) }?;
         let perm: [usize; 20] = core::array::from_fn(|i| i);
         let members = members_of(&graph, &perm)?;
         let plan = macho::plan();
@@ -7162,14 +7174,14 @@ mod bolt_tests {
             sym("cold_vtable_3"),
         ];
 
-        let baseline_pages = { naive_dfs_pages(&members, sym("entry"), &hot_syms, plan.text_at) }?;
+        let baseline_pages = { naive_dfs_pages(&members, sym("entry"), &hot_syms, plan.text_at, alloc) }?;
         assert!(baseline_pages >= 3, "naive DFS scatters hot call graph across >= 3 16KB pages (got {baseline_pages})");
 
         let profile = Profile { digest: [0x99; 32], hot: &hot_syms };
         for prof in [None, Some(profile)] {
             let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { { v.free(); } });
             assert_eq!(laid.placed.len(), 20);
-            let packed_pages = { hot_pages_of(&laid.placed, &hot_syms) };
+            let packed_pages = { hot_pages_of(&laid.placed, &hot_syms, alloc) };
             assert_eq!(packed_pages, 1, "BOLT 16KB packing must fit all 6 hot functions onto 1 single 16KB page");
             assert!(
                 packed_pages < baseline_pages,
@@ -7202,7 +7214,7 @@ mod bolt_tests {
     #[test]
     fn bolt_layout_is_byte_identical_across_serial_and_parallel_runners() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        let graph = { synth_20_graph() }?;
+        let graph = { synth_20_graph(alloc) }?;
         let perm: [usize; 20] = core::array::from_fn(|i| i);
         let members = members_of(&graph, &perm)?;
 
@@ -7227,6 +7239,7 @@ mod bolt_tests {
                         false,
                         &runner,
                         &mut times,
+                        alloc,
                     )?
                 };
                 assert_eq!(laid_seq.placed.as_slice(), laid_par.placed.as_slice());

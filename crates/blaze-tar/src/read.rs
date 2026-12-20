@@ -480,7 +480,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
                 self.state = State::Meta { kind, left: size, pad };
                 Ok(None)
             }
-            None => self.entry_header(header),
+            None => self.entry_header(header, alloc),
         }
     }
 
@@ -529,7 +529,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
         }
         // The name first, so a refusal from here on names the entry.
         self.diagnostic = Name::of(&self.raw);
-        let path = normalize(&self.raw, self.limits.most_path, &mut self.path, self.plant, Why::Path, Why::Alloc)?;
+        let path = normalize(&self.raw, self.limits.most_path, &mut self.path, self.plant, Why::Path, Why::Alloc, alloc)?;
         self.diagnostic = Name::of(path.bytes());
         let file = tag == Tag::File;
         if file {
@@ -568,7 +568,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
             self.state = State::Header;
             return Ok(None);
         }
-        let indexed = self.paths.record(path, tag, &self.target, &mut self.resolved, self.limits.most_path, self.plant)?;
+        let indexed = self.paths.record(path, tag, &self.target, &mut self.resolved, self.limits.most_path, self.plant, alloc)?;
         self.state = match size {
             0 => State::Header,
             _ => State::Body { left: size, pad },

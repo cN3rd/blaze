@@ -449,7 +449,7 @@ impl ComputeGraph {
     /// Replaces the graph's output list with a single `id`.
     pub fn set_output(&mut self, id: ComputeNodeId, alloc: Alloc<'_>) {
         self.outputs.clear();
-        self.add_output(id);
+        self.add_output(id, alloc);
     }
 
     /// Adds a typed tensor input parameter node.
@@ -490,19 +490,19 @@ impl ComputeGraph {
         policy: NumericPolicy,
         alloc: Alloc<'_>,
     ) -> ComputeNodeId {
-        self.map_unary(input, ElemOp::scale(factor), policy)
+        self.map_unary(input, ElemOp::scale(factor), policy, alloc)
     }
 
     /// Adds a unary exponential node (`exp(input)`).
     pub fn exp(&mut self, input: ComputeNodeId, policy: NumericPolicy, alloc: Alloc<'_>) -> ComputeNodeId
     {
-        self.map_unary(input, ElemOp::Exp, policy)
+        self.map_unary(input, ElemOp::Exp, policy, alloc)
     }
 
     /// Adds a 2D causal upper-triangular `-inf` mask node.
     pub fn causal_mask(&mut self, input: ComputeNodeId, policy: NumericPolicy, alloc: Alloc<'_>) -> ComputeNodeId
     {
-        self.map_unary(input, ElemOp::NegInfMask, policy)
+        self.map_unary(input, ElemOp::NegInfMask, policy, alloc)
     }
 
     /// Adds a unary scalar cast node converting `input` to `target_ty`.
@@ -668,7 +668,7 @@ impl ComputeGraph {
             return;
         };
         *slot = node;
-        self.set_tile(id, None);
+        self.set_tile(id, None, alloc);
     }
 
     /// Sets the dead flag for a node while retaining its ID.
@@ -1661,7 +1661,7 @@ impl LoopletProgram {
         alloc: Alloc<'_>,
     ) -> Option<LoopletId> {
         let root = self.root?;
-        let simplified = self.simplify(root);
+        let simplified = self.simplify(root, alloc);
         self.root = Some(simplified);
         Some(simplified)
     }
@@ -1679,7 +1679,7 @@ impl LoopletProgram {
         alloc: Alloc<'_>,
     ) -> LoopletId {
         let mut remaining = MAX_LOOPLET_VISITS;
-        self.simplify_bounded(root_id, &mut remaining)
+        self.simplify_bounded(root_id, &mut remaining, alloc)
     }
 
     fn simplify_bounded(
@@ -1838,7 +1838,7 @@ impl LoopletProgram {
                         self.stats.run_folds = self.stats.run_folds.saturating_add(1);
                         self.run(node.lo, node.hi, c)
                     } else if s_body != orig_body {
-                        self.spike(node.lo, node.hi, s_body, tail)
+                        self.spike(node.lo, node.hi, s_body, tail, alloc)
                     } else {
                         id
                     };
@@ -1853,7 +1853,7 @@ impl LoopletProgram {
                         self.stats.run_folds = self.stats.run_folds.saturating_add(1);
                         self.run(node.lo, node.hi, cf)
                     } else if sf != orig_first || ss != orig_second {
-                        self.sequence(node.lo, node.hi, split, sf, ss)
+                        self.sequence(node.lo, node.hi, split, sf, ss, alloc)
                     } else {
                         id
                     };
@@ -1872,7 +1872,7 @@ impl LoopletProgram {
                         self.stats.run_folds = self.stats.run_folds.saturating_add(1);
                         self.run(node.lo, node.hi, ct)
                     } else if st != orig_then || se != orig_else {
-                        self.switch(node.lo, node.hi, cond_slot, threshold, st, se)
+                        self.switch(node.lo, node.hi, cond_slot, threshold, st, se, alloc)
                     } else {
                         id
                     };
@@ -1932,7 +1932,7 @@ impl LoopletProgram {
         alloc: Alloc<'_>,
     ) -> Option<f32> {
         let mut remaining = MAX_LOOPLET_VISITS;
-        let simplified = self.simplify_bounded(id, &mut remaining);
+        let simplified = self.simplify_bounded(id, &mut remaining, alloc);
         let mut total = 0.0_f32;
         let mut stack = CompactVec::<(LoopletId, usize)>::new();
         stack.push((simplified, 0));
@@ -2021,8 +2021,8 @@ impl LoopletProgram {
         while let Some(step) = work.pop() {
             match step {
                 Work::Visit { a, b, depth } => {
-                    let sa = self.simplify_bounded(a, &mut remaining);
-                    let sb = self.simplify_bounded(b, &mut remaining);
+                    let sa = self.simplify_bounded(a, &mut remaining, alloc);
+                    let sb = self.simplify_bounded(b, &mut remaining, alloc);
                     let (Some(na), Some(nb)) = (
                         self.nodes.as_slice().get(sa.index()).copied(),
                         self.nodes.as_slice().get(sb.index()).copied(),
@@ -2044,7 +2044,7 @@ impl LoopletProgram {
 
                     if remaining == 0 {
                         // Preserve the expression without expanding another subtree.
-                        results.push(self.thunk_binary(lo, hi, combine_op, sa, sb));
+                        results.push(self.thunk_binary(lo, hi, combine_op, sa, sb, alloc));
                         continue;
                     }
                     remaining -= 1;
@@ -2052,8 +2052,8 @@ impl LoopletProgram {
                         // Split Sequence boundaries to expose per-phase zero-runs and constant folds.
                         if let LoopletKind::Sequence { split, first, second } = na.kind {
                             if split > lo && split < hi {
-                                let b_left = self.clamp_interval(sb, lo, split, &mut remaining);
-                                let b_right = self.clamp_interval(sb, split, hi, &mut remaining);
+                                let b_left = self.clamp_interval(sb, lo, split, &mut remaining, alloc);
+                                let b_right = self.clamp_interval(sb, split, hi, &mut remaining, alloc);
                                 work.push(Work::FinishSequence { lo, hi, split });
                                 work.push(
                                     Work::Visit { a: second, b: b_right, depth: depth + 1 },
@@ -2064,8 +2064,8 @@ impl LoopletProgram {
                         }
                         if let LoopletKind::Sequence { split, first, second } = nb.kind {
                             if split > lo && split < hi {
-                                let a_left = self.clamp_interval(sa, lo, split, &mut remaining);
-                                let a_right = self.clamp_interval(sa, split, hi, &mut remaining);
+                                let a_left = self.clamp_interval(sa, lo, split, &mut remaining, alloc);
+                                let a_right = self.clamp_interval(sa, split, hi, &mut remaining, alloc);
                                 work.push(Work::FinishSequence { lo, hi, split });
                                 work.push(
                                     Work::Visit { a: a_right, b: second, depth: depth + 1 },
@@ -2079,8 +2079,8 @@ impl LoopletProgram {
                         if let LoopletKind::Spike { body, tail_bits } = na.kind {
                             if hi > lo.saturating_add(1) && hi == na.hi {
                                 let split = hi - 1;
-                                let b_body = self.clamp_interval(sb, lo, split, &mut remaining);
-                                let b_tail = self.clamp_interval(sb, split, hi, &mut remaining);
+                                let b_body = self.clamp_interval(sb, lo, split, &mut remaining, alloc);
+                                let b_tail = self.clamp_interval(sb, split, hi, &mut remaining, alloc);
                                 let a_tail = self.run(split, hi, f32::from_bits(tail_bits));
                                 work.push(Work::FinishSequence { lo, hi, split });
                                 work.push(
@@ -2115,31 +2115,31 @@ impl LoopletProgram {
                         self.stats.jumper_demotions = self.stats.jumper_demotions.saturating_add(1);
                         let (lhs_id, rhs_id) = if a_stride <= b_stride {
                             let demoted_a =
-                                self.stepper(lo, hi, a_idx, a_val, a_pos, a_nnz, a_stride);
+                                self.stepper(lo, hi, a_idx, a_val, a_pos, a_nnz, a_stride, alloc);
                             let kept_b =
-                                self.jumper(lo, hi, b_idx, b_val, b_pos, b_nnz, b_stride);
+                                self.jumper(lo, hi, b_idx, b_val, b_pos, b_nnz, b_stride, alloc);
                             (demoted_a, kept_b)
                         } else {
                             let kept_a =
-                                self.jumper(lo, hi, a_idx, a_val, a_pos, a_nnz, a_stride);
+                                self.jumper(lo, hi, a_idx, a_val, a_pos, a_nnz, a_stride, alloc);
                             let demoted_b =
-                                self.stepper(lo, hi, b_idx, b_val, b_pos, b_nnz, b_stride);
+                                self.stepper(lo, hi, b_idx, b_val, b_pos, b_nnz, b_stride, alloc);
                             (kept_a, demoted_b)
                         };
-                        let res = self.thunk_binary(lo, hi, combine_op, lhs_id, rhs_id);
+                        let res = self.thunk_binary(lo, hi, combine_op, lhs_id, rhs_id, alloc);
                         results.push(res);
                         continue;
                     }
 
-                    let thunk = self.thunk_binary(lo, hi, combine_op, sa, sb);
-                    let simp = self.simplify_bounded(thunk, &mut remaining);
+                    let thunk = self.thunk_binary(lo, hi, combine_op, sa, sb, alloc);
+                    let simp = self.simplify_bounded(thunk, &mut remaining, alloc);
                     results.push(simp);
                 }
                 Work::FinishSequence { lo, hi, split } => {
                     let right = results.pop().unwrap_or(root_b);
                     let left = results.pop().unwrap_or(root_a);
-                    let seq = self.sequence(lo, hi, split, left, right);
-                    let simp = self.simplify_bounded(seq, &mut remaining);
+                    let seq = self.sequence(lo, hi, split, left, right, alloc);
+                    let simp = self.simplify_bounded(seq, &mut remaining, alloc);
                     results.push(simp);
                 }
             }

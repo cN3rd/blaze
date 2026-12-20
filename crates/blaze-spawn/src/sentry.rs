@@ -881,7 +881,7 @@ impl<'a> ReadLog<'a> {
     /// Exports all recorded rows sorted strictly by `(path, kind)` and deduplicated, ready for
     /// [`crate::SpawnAnswer::new`].
     pub fn canonical_entries(&self, alloc: Alloc<'_>) -> Result<Vec<Seen>, AllocFailure> {
-        let sorted = self.sorted_rows()?;
+        let sorted = self.sorted_rows(alloc)?;
         let mut out = LinearGuard::new(Vec::try_with_capacity(sorted.len())?, move |v: Vec<Seen>| {
             v.drop_with_alloc_elems(alloc);
         });
@@ -893,7 +893,7 @@ impl<'a> ReadLog<'a> {
 
     /// Deterministic Rule-21 BLAKE3 digest over the canonical sorted, deduplicated read log.
     pub fn digest(&self, alloc: Alloc<'_>) -> Result<ContentId, AllocFailure> {
-        let sorted = self.sorted_rows()?;
+        let sorted = self.sorted_rows(alloc)?;
         let mut hasher = Hasher::new(READLOG_DOMAIN);
         let count = u64::try_from(sorted.len()).unwrap_or(u64::MAX);
         hasher.update(&count.to_le_bytes());
@@ -1600,7 +1600,7 @@ impl<'a> DeterministicSentry<'a> {
                 MountRoot::Tmp => &mut tmp_raw,
             };
             // Reserve the leaf after counting all synthesized directories.
-            push_parent_dirs(resolved.canonical.as_str(), resolved.mount.prefix(), target)?;
+            push_parent_dirs(resolved.canonical.as_str(), resolved.mount.prefix(), target, alloc)?;
             if target.len() >= MAX_VFS_ENTRIES {
                 return Err(SentryInitError::TooManyMountEntries);
             }
@@ -1613,9 +1613,9 @@ impl<'a> DeterministicSentry<'a> {
 
         // Canonical sort, dedup synthesized dirs, reject conflicting duplicates, and assign
         // deterministic synthetic inodes `5..=N` strictly from sorted order.
-        let (ro_nodes, next_after_ro) = finalize_mount_nodes(ro_raw, 5)?;
-        let (out_baseline, next_after_out) = finalize_mount_nodes(out_raw, next_after_ro)?;
-        let (tmp_nodes, next_after_tmp) = finalize_mount_nodes(tmp_raw, next_after_out)?;
+        let (ro_nodes, next_after_ro) = finalize_mount_nodes(ro_raw, 5, alloc)?;
+        let (out_baseline, next_after_out) = finalize_mount_nodes(out_raw, next_after_ro, alloc)?;
+        let (tmp_nodes, next_after_tmp) = finalize_mount_nodes(tmp_raw, next_after_out, alloc)?;
 
         let cwd = resolved_cwd.canonical.as_str();
         if cwd != resolved_cwd.mount.prefix() {
@@ -1775,7 +1775,7 @@ impl<'a> DeterministicSentry<'a> {
 
     /// Deterministic virtual syscall / `hvc` trap handler.
     pub fn handle_trap(&mut self, event: TrapEvent<'_>) -> TrapReply<'a> {
-        { let alloc = self.alloc; self.dispatch_trap(event) }
+        { let alloc = self.alloc; self.dispatch_trap(event, alloc) }
     }
 
     fn dispatch_trap(&mut self, event: TrapEvent<'_>, alloc: Alloc<'a>) -> TrapReply<'a> {
@@ -1794,18 +1794,18 @@ impl<'a> DeterministicSentry<'a> {
                 let cntvct = tick.saturating_mul(VIRTUAL_COUNTER_TICKS_PER_STEP);
                 TrapReply::Counter { cntvct, cntfrq: VIRTUAL_COUNTER_FREQ_HZ }
             }
-            TrapEvent::GetRandom { len } => match self.handle_get_random(len) {
+            TrapEvent::GetRandom { len } => match self.handle_get_random(len, alloc) {
                 Ok(bytes) => TrapReply::Random(bytes),
                 Err(errno) => TrapReply::Errno(errno),
             },
-            TrapEvent::OpenAt { path, mode } => self.handle_open_at(path, mode),
-            TrapEvent::WriteFile { path, data } => self.handle_write_file(path, data),
+            TrapEvent::OpenAt { path, mode } => self.handle_open_at(path, mode, alloc),
+            TrapEvent::WriteFile { path, data } => self.handle_write_file(path, data, alloc),
             TrapEvent::WriteFd { fd, data } => self.handle_write_fd(fd, data),
             TrapEvent::CloseFd { fd } => self.handle_close_fd(fd),
-            TrapEvent::Stat { path } => self.handle_stat(path),
-            TrapEvent::ReadDir { path } => self.handle_readdir(path),
+            TrapEvent::Stat { path } => self.handle_stat(path, alloc),
+            TrapEvent::ReadDir { path } => self.handle_readdir(path, alloc),
             TrapEvent::ReadDirRaw { path, host_entries } => {
-                self.handle_readdir_raw(path, host_entries)
+                self.handle_readdir_raw(path, host_entries, alloc)
             }
             TrapEvent::Uname => TrapReply::Uname(UnameInfo {
                 sysname: GUEST_UNAME_SYSNAME,
@@ -1830,14 +1830,14 @@ impl<'a> DeterministicSentry<'a> {
             TrapEvent::FixedEnv => TrapReply::FixedEnv(FixedEnvTable {
                 entries: sentry_fixed_env(),
             }),
-            TrapEvent::GetEnv { name } => self.handle_get_env(name),
+            TrapEvent::GetEnv { name } => self.handle_get_env(name, alloc),
         }
     }
 
     /// Executes one persistent pooled RPC message (`MacroExpandRpc`, `SpawnToolRpc`, or
     /// `ResetEphemeral`), resetting ephemeral state cleanly before each invocation.
     pub fn handle_rpc(&mut self, msg: &GuestRpcMsg<'_>) -> GuestRpcMsg<'a> {
-        { let alloc = self.alloc; self.dispatch_rpc(msg) }
+        { let alloc = self.alloc; self.dispatch_rpc(msg, alloc) }
     }
 
     fn dispatch_rpc(&mut self, msg: &GuestRpcMsg<'_>, alloc: Alloc<'a>) -> GuestRpcMsg<'a> {
@@ -1855,8 +1855,9 @@ impl<'a> DeterministicSentry<'a> {
                 // input tokens, cfg, virtual step clock, and PRNG draw.
                 let _ = self.dispatch_trap(TrapEvent::ClockGettime {
                     clock_id: VirtualClockId::Monotonic,
-                });
-                let rand_bytes = match self.handle_get_random(16) {
+                },
+                alloc);
+                let rand_bytes = match self.handle_get_random(16, alloc) {
                     Ok(bytes) => bytes,
                     Err(errno) => return GuestRpcMsg::Error { call_id: req.call_id, errno },
                 };
@@ -1872,7 +1873,8 @@ impl<'a> DeterministicSentry<'a> {
                 if let TrapReply::Errno(errno) = self.dispatch_trap(TrapEvent::WriteFile {
                     path: "/out/macro_tokens.bin",
                     data: output_tokens.as_slice(),
-                }) {
+                },
+                alloc) {
                     return GuestRpcMsg::Error { call_id: req.call_id, errno };
                 }
                 let Ok(read_log_digest) = self.read_log.digest() else {
@@ -1906,7 +1908,8 @@ impl<'a> DeterministicSentry<'a> {
                 }
                 let _ = self.dispatch_trap(TrapEvent::ClockGettime {
                     clock_id: VirtualClockId::Realtime,
-                });
+                },
+                alloc);
                 let mut h = Hasher::new(SPAWN_TOOL_DOMAIN);
                 h.id(&req.step_key);
                 h.part(req.program.as_str().as_bytes());
@@ -1922,7 +1925,8 @@ impl<'a> DeterministicSentry<'a> {
                 if let TrapReply::Errno(errno) = self.dispatch_trap(TrapEvent::WriteFile {
                     path: "/out/tool_stdout.bin",
                     data: stdout.as_slice(),
-                }) {
+                },
+                alloc) {
                     return GuestRpcMsg::Error { call_id: req.call_id, errno };
                 }
                 let Ok(read_log_digest) = self.read_log.digest() else {
@@ -2045,6 +2049,7 @@ impl<'a> DeterministicSentry<'a> {
                 resolved.canonical.as_str(),
                 &[],
                 matches!(mode, OpenMode::WriteTruncate),
+                alloc,
             ) {
                 Ok(metadata) => metadata,
                 Err(errno) => return TrapReply::Errno(errno),
@@ -2075,7 +2080,7 @@ impl<'a> DeterministicSentry<'a> {
         }
 
         let Some((inode, kind, bytes)) =
-            self.lookup_node_snapshot(resolved.mount, resolved.canonical.as_str())
+            self.lookup_node_snapshot(resolved.mount, resolved.canonical.as_str(), alloc)
         else {
             if let Err(e) = self.read_log.record_miss(resolved.canonical.as_str()) {
                 return TrapReply::Errno(e);
@@ -2114,7 +2119,7 @@ impl<'a> DeterministicSentry<'a> {
         if resolved.canonical.as_str() == resolved.mount.prefix() {
             return TrapReply::Errno(SentryErrno::EISDIR);
         }
-        match self.upsert_writable_file(resolved.mount, resolved.canonical.as_str(), data, true) {
+        match self.upsert_writable_file(resolved.mount, resolved.canonical.as_str(), data, true, alloc) {
             Ok((inode, _)) => TrapReply::WrittenBytes {
                 bytes_written: u64::try_from(data.len()).unwrap_or(u64::MAX),
                 inode,
@@ -2206,7 +2211,7 @@ impl<'a> DeterministicSentry<'a> {
         }
 
         let Some((inode, kind, bytes)) =
-            self.lookup_node_snapshot(resolved.mount, resolved.canonical.as_str())
+            self.lookup_node_snapshot(resolved.mount, resolved.canonical.as_str(), alloc)
         else {
             if let Err(e) = self.read_log.record_miss(resolved.canonical.as_str()) {
                 return TrapReply::Errno(e);

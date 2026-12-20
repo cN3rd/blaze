@@ -80,8 +80,8 @@ fn closing_of(errors: u32, fixes: &[&str], coverage: Option<Coverage<'_>>, as_js
     let mut out = Buffer::new(blaze_own::testing::heap().alloc());
     let closing = PlainClosing { counts: Counts { errors, ..Counts::default() }, fixes, coverage, command: "blaze check" };
     match as_json {
-        false => agent_closing(&mut out, &closing),
-        true => json_closing(&mut out, &closing),
+        false => agent_closing(&mut out, &closing, alloc),
+        true => json_closing(&mut out, &closing, alloc),
     }
     out.as_str().to_string()
 }
@@ -213,13 +213,13 @@ fn closing_commands_and_ids_stay_in_one_record() {
         coverage: None,
         command: "a\"b\\c",
     };
-    json_closing(&mut out, &closing);
+    json_closing(&mut out, &closing, alloc);
     assert_eq!(
         out.as_str(),
         "{\"errors\":0,\"warnings\":0,\"fixes\":1,\"command\":\"a\\\"b\\\\c --fix bad\\n\\\"id\",\"not_checked\":[]}\n"
     );
     out.clear();
-    agent_closing(&mut out, &closing);
+    agent_closing(&mut out, &closing, alloc);
     assert_eq!(out.as_str(), "0 errors, 1 fix: a\"b\\c --fix bad \"id\n");
 }
 
@@ -264,7 +264,7 @@ fn evidence_and_patches_follow_the_finding_in_both_views() {
     };
     { let alloc = blaze_own::testing::heap().alloc();
         let mut lines = blaze_own::cap::String::new();
-        assert_eq!(agent_report(&mut lines, &report), Ok(()));
+        assert_eq!(agent_report(&mut lines, &report, alloc), Ok(()));
         assert_eq!(
             lines.as_str(),
             agent_of(&plain) + concat!(
@@ -277,7 +277,7 @@ fn evidence_and_patches_follow_the_finding_in_both_views() {
         lines.free();
 
         let mut data = blaze_own::cap::String::new();
-        assert_eq!(json_report(&mut data, &report), Ok(()));
+        assert_eq!(json_report(&mut data, &report, alloc), Ok(()));
         let object = data.as_str();
         assert_eq!(object.lines().count(), 1);
         assert!(object.contains(r#""fix":{"start_line":1,"start_col":37"#));
@@ -306,8 +306,8 @@ fn a_bad_later_patch_leaves_both_outputs_untouched() {
         for (start, end) in [(1, 1), (2, 1), (0, 3)] {
             let report = PlainReport { plain, witness: &[], patches: &[valid, PatchRef { start, end, ..valid }] };
             let bad = PlainError::OutOfText { start, end, len: 2 };
-            assert_eq!(agent_report(&mut out, &report), Err(bad));
-            assert_eq!(json_report(&mut out, &report), Err(bad));
+            assert_eq!(agent_report(&mut out, &report, alloc), Err(bad));
+            assert_eq!(json_report(&mut out, &report, alloc), Err(bad));
             assert_eq!(out.as_str(), "prior\n");
         }
         out.free();
@@ -331,8 +331,8 @@ fn colliding_edits_leave_both_outputs_untouched() {
                 PlainReport { plain: syntax(), witness: &[], patches: &patches },
                 PlainReport { plain: Plain { fix, ..syntax() }, witness: &[], patches: &[second] },
             ] {
-                assert_eq!(agent_report(&mut out, &report), Err(bad));
-                assert_eq!(json_report(&mut out, &report), Err(bad));
+                assert_eq!(agent_report(&mut out, &report, alloc), Err(bad));
+                assert_eq!(json_report(&mut out, &report, alloc), Err(bad));
                 assert_eq!(out.as_str(), "prior\n");
             }
         }
@@ -363,7 +363,7 @@ fn out_of_order_patches_keep_their_order_and_character_columns() {
     };
     { let alloc = blaze_own::testing::heap().alloc();
         let mut lines = blaze_own::cap::String::new();
-        assert_eq!(agent_report(&mut lines, &report), Ok(()));
+        assert_eq!(agent_report(&mut lines, &report, alloc), Ok(()));
         assert_eq!(lines.as_str(), concat!(
             "4hx9m  error[syntax]  src/lib.rs:1:2  expected expression\n",
             "       fix: replace `bc` with `x` (2:1-2:3): middle\n",
@@ -374,7 +374,7 @@ fn out_of_order_patches_keep_their_order_and_character_columns() {
         lines.free();
 
         let mut data = blaze_own::cap::String::new();
-        assert_eq!(json_report(&mut data, &report), Ok(()));
+        assert_eq!(json_report(&mut data, &report, alloc), Ok(()));
         assert!(data.as_str().contains(r#""line":1,"col":2,"end_line":2,"end_col":2"#));
         assert!(data.as_str().ends_with(concat!(
             r#""patches":[{"start_line":3,"start_col":1,"end_line":3,"end_col":2,"replace":"d","with":"z","reason":"last"},"#,
@@ -402,7 +402,7 @@ fn agent_patches_distinguish_newlines_from_spaces_and_literal_escapes() {
     };
     { let alloc = blaze_own::testing::heap().alloc();
         let mut lines = blaze_own::cap::String::new();
-        assert_eq!(agent_report(&mut lines, &report), Ok(()));
+        assert_eq!(agent_report(&mut lines, &report, alloc), Ok(()));
         assert_eq!(
             lines.as_str(),
             agent_of(&plain) + concat!(

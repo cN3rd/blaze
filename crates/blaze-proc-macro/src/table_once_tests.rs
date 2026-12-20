@@ -38,7 +38,7 @@ fn produced(alloc: Alloc<'static>) -> Produced<'static> {
     reads.push(ReadKind::Env, "CARGO_PKG_NAME", ReadAnswer::Digest(ContentId::of("table once test", b"name"))).required("a read");
     reads.push(ReadKind::Env, "ABSENT", ReadAnswer::Absent).required("a read");
     let text: &[u8] = b"a note on S; the macro panicked";
-    let mut out = { crate::record::new_produced(tokens, reads) };
+    let mut out = { crate::record::new_produced(tokens, reads, alloc) };
     for at in 0..out.tokens.len() {
         out.origins.push(if at % 3 == 0 { TokenOrigin::Input(0) } else { TokenOrigin::Made(Transparency::Transparent) });
     }

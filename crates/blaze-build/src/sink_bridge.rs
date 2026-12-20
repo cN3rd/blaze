@@ -483,7 +483,7 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
         let journal = &self.journal.0;
         let alloc = self.journal.1;
         let plan = {
-            if !admitted || has_cycle(places, &journal.edges) {
+            if !admitted || has_cycle(places, &journal.edges, alloc) {
                 return journal.materialize(tables, places).map(ColdSelection::Materialized);
             }
             AirDirectPlan {
@@ -587,9 +587,9 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: Alloc<'_>) -> bool
     }
     // Kahn's algorithm over the sparse successor lists. Layout-backward edges
     // occur in some acyclic AIR, so a backward edge alone cannot reject it.
-    let Ok(heads) = Vec::try_from_elem(NONE, places.len()) else { return true; };
+    let Ok(heads) = Vec::try_from_elem(NONE, places.len(), alloc) else { return true; };
     let mut heads = LinearGuard::new(heads, |v: Vec<u32>| v.drop_with(alloc));
-    let Ok(preds) = Vec::try_from_elem(0u32, places.len()) else { return true; };
+    let Ok(preds) = Vec::try_from_elem(0u32, places.len(), alloc) else { return true; };
     let mut preds = LinearGuard::new(preds, |v: Vec<u32>| v.drop_with(alloc));
     let mut next = LinearGuard::new(Vec::new(), |v: Vec<u32>| v.drop_with(alloc));
     if next.try_reserve(edges.len()).is_err() {
@@ -929,11 +929,11 @@ mod tests {
         let places = [0, 1, 2];
         let edges = [(Block(0), Block(2)), (Block(2), Block(1)), (Block(1), Block(2))];
         { let alloc = erased.handle();
-            assert!(!has_cycle(&places, &edges[..1]));
+            assert!(!has_cycle(&places, &edges[..1], alloc));
             assert_eq!(counting.allocations(), 0);
-            assert!(!has_cycle(&places, &edges[..2]));
+            assert!(!has_cycle(&places, &edges[..2], alloc));
             fixture_ok(counting.check(), "acyclic scan released scratch");
-            assert!(has_cycle(&places, &edges));
+            assert!(has_cycle(&places, &edges, alloc));
             fixture_ok(counting.check(), "cyclic scan released scratch");
         }
     }
@@ -1095,7 +1095,7 @@ mod tests {
         let body = LinearGuard::new(rich_body(alloc).finish(), |body: AirBody| body.drop_with(alloc));
         let checked = fixture_ok(body.verify(), "verify rich XOR fixture");
         {
-            fixture_ok(lower_stage_a_to_b(&checked, &mut ScalarFacts::default(), LOWER), "lower rich XOR fixture")
+            fixture_ok(lower_stage_a_to_b(&checked, &mut ScalarFacts::default(), LOWER, alloc), "lower rich XOR fixture")
         }
     }
 
@@ -1126,7 +1126,7 @@ mod tests {
         assert!(blaze_lir::summary::FnSummary::compute(lir.verified().view(), &alloc).has_loops);
         let control = {
             fixture_ok(
-                lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER),
+                lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER, alloc),
                 "lower loop directly to LIR",
             )
         };
@@ -1145,7 +1145,7 @@ mod tests {
         ), "stream rich XOR fixture") else { panic!("expected eligible XOR"); };
         assert_eq!(facts.visits.get(), 1);
         let materialized = {
-            fixture_ok(lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER), "materialize control")
+            fixture_ok(lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER, alloc), "materialize control")
         };
         let replayed = fixture_ok(
             select_stage_b_cold_direct_isel(&materialized.verified(), &FixtureNames, opts, alloc),

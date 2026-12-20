@@ -35,12 +35,12 @@ impl Hash for Token<'_> {
 
 /// Split `text` into line slices where every line keeps its trailing `\n` (if present).
 pub(crate) fn split_lines<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<Vec<&'a str>, AllocFailure> {
-    collect_lines(text, |token| token.text)
+    collect_lines(text, |token| token.text, alloc)
 }
 
 /// Split `text` into line [`Token`]s with byte spans.
 pub(crate) fn split_line_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<Vec<Token<'a>>, AllocFailure> {
-    collect_lines(text, |token| token)
+    collect_lines(text, |token| token, alloc)
 }
 
 fn collect_lines<'a, T>(

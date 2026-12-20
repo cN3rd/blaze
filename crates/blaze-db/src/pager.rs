@@ -426,8 +426,8 @@ impl ClockCache {
         // The cache cannot contain more distinct pages than the volume bitmap.
         let max_pages = usize::try_from(MAX_BITMAP_BLOCKS)?;
         let cap = capacity.clamp(1, max_pages);
-        let mut slots = SmallVec::try_from_elem(CacheSlot::EMPTY, cap)?;
-        let blocks = match SmallVec::try_from_elem(Block4K::ZERO, cap) {
+        let mut slots = SmallVec::try_from_elem(CacheSlot::EMPTY, cap, alloc)?;
+        let blocks = match SmallVec::try_from_elem(Block4K::ZERO, cap, alloc) {
             Ok(blocks) => blocks,
             Err(err) => {
                 slots.clear_and_free();

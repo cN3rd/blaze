@@ -338,11 +338,11 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
         }
         let entries = 1usize << limits.cache_bits;
         let unique = LinearGuard::new(
-            { let alloc = arena.alloc(); CompactVec::try_from_elem(0u64, 1024)? },
+            { let alloc = arena.alloc(); CompactVec::try_from_elem(0u64, 1024, alloc)? },
             |v: CompactVec<u64>| v.drop_in_bump(),
         );
         let cache = { let alloc = arena.alloc();
-            CompactVec::try_from_elem(Entry { a: EMPTY, b: 0, c: 0, r: 0 }, entries)?
+            CompactVec::try_from_elem(Entry { a: EMPTY, b: 0, c: 0, r: 0 }, entries, alloc)?
         };
         let mut bdd = PlantedBdd {
             arena: PhantomData,
@@ -494,7 +494,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
     fn grow_unique(&mut self, arena: Arena<'a>) -> Result<(), CondError> {
         let len = self.unique.len() * 2;
         let mut table = LinearGuard::new(
-            { let alloc = arena.alloc(); CompactVec::try_from_elem(0u64, len)? },
+            { let alloc = arena.alloc(); CompactVec::try_from_elem(0u64, len, alloc)? },
             |v: CompactVec<u64>| v.drop_in_bump(),
         );
         let mask = len - 1;
@@ -854,7 +854,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
         self.post_order(arena, f)?;
         let words = idx((u32::from(self.vars) + 63) / 64);
         let mut seen = LinearGuard::new(
-            CompactVec::try_from_elem(0u64, words)?,
+            CompactVec::try_from_elem(0u64, words, alloc)?,
             move |v: CompactVec<u64>| v.drop_with(alloc),
         );
         for &n in self.order.iter() {

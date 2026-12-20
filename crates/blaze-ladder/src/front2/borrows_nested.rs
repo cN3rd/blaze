@@ -158,7 +158,7 @@ pub fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Cova
         }
     }
     {
-        order_nested(&mut out.0);
+        order_nested(&mut out.0, alloc);
         let mut flows = Covariant::new(Vec::with_capacity(out.0.len()), alloc);
         for &(_, _, _, e) in out.0.iter() {
             flows.push(if matches!(view.exprs.get(e.ix()), Some(tc::Expr::AsyncBlock { .. })) {
@@ -1218,13 +1218,13 @@ pub fn propagate_nested_requirement<'a>(
     let end = |o: Origin| externals.iter().find(|(x, _)| *x == o).map(|&(_, w)| w);
     let from_ext = end(from)?;
     let from_need = if let External::Late = from_ext {
-        { non_local_bound(externals, known, from, BoundDirection::Lower)? }
+        { non_local_bound(externals, known, from, BoundDirection::Lower, alloc)? }
     } else {
         owner_need_of(from_ext)?
     };
     let into_ext = end(into)?;
     let into_need = if let External::Late = into_ext {
-        { non_local_bound(externals, known, into, BoundDirection::Upper)? }
+        { non_local_bound(externals, known, into, BoundDirection::Upper, alloc)? }
     } else {
         owner_need_of(into_ext)?
     };
@@ -1251,7 +1251,7 @@ mod env_tests {
             (7, 8, 1, tc::ExprId(6)),
         ];
         { let alloc = Alloc::global();
-            order_nested(&mut rows);
+            order_nested(&mut rows, alloc);
         }
         assert_eq!(rows.map(|row| (row.3.0, row.0)), [(6, 6), (4, 3), (3, 3), (2, 1), (1, 1), (5, 0), (0, 0)]);
     }
@@ -1340,20 +1340,20 @@ mod env_tests {
         ];
         { let alloc = Alloc::global();
             let cycle = [(b, late), (a, late), (a, b), (b, a), (b, late)];
-            assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Upper), Some(Need::Capture(2)));
-            assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Lower), None);
+            assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Upper, alloc), Some(Need::Capture(2)));
+            assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Lower, alloc), None);
 
             // Same Need in another minimal SCC agrees only with the first representative.
             let agree = [(b, late), (a, b), (b, a), (same, late)];
             let disagree = [(a, late), (a, b), (b, a), (same, late)];
-            assert_eq!(non_local_bound(&ext, &agree, late, BoundDirection::Upper), Some(Need::Capture(2)));
-            assert_eq!(non_local_bound(&ext, &disagree, late, BoundDirection::Upper), None);
+            assert_eq!(non_local_bound(&ext, &agree, late, BoundDirection::Upper, alloc), Some(Need::Capture(2)));
+            assert_eq!(non_local_bound(&ext, &disagree, late, BoundDirection::Upper, alloc), None);
 
             // a is found first but strictly dominated through a local vertex. An unrelated
             // incoming edge in the transpose must not introduce an unreachable candidate.
             let chain = [(a, late), (b, late), (a, local), (local, b), (b, same)];
-            assert_eq!(non_local_bound(&ext, &chain, late, BoundDirection::Upper), Some(Need::Capture(2)));
-            assert_eq!(non_local_bound(&ext, &[(local, late)], late, BoundDirection::Upper), Some(Need::Static));
+            assert_eq!(non_local_bound(&ext, &chain, late, BoundDirection::Upper, alloc), Some(Need::Capture(2)));
+            assert_eq!(non_local_bound(&ext, &[(local, late)], late, BoundDirection::Upper, alloc), Some(Need::Static));
         }
     }
 
@@ -1368,13 +1368,13 @@ mod env_tests {
                 ext.0.push((Origin(i), External::Param(i)));
                 known.0.push((Origin(i), Origin(i - 1)));
             }
-            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper), Some(Need::Param(1)));
+            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
             known.0.push((Origin(0), Origin(500)));
-            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper), Some(Need::Param(1)));
-            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower), Some(Need::Param(500)));
+            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
+            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower, alloc), Some(Need::Param(500)));
             ext.0.push((Origin(501), External::Static));
             known.0.push((Origin(250), Origin(501)));
-            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower), Some(Need::Static));
+            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower, alloc), Some(Need::Static));
         }
     }
 

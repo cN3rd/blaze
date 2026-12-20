@@ -2124,7 +2124,7 @@ impl<'a> RunMode<'a> {
                 let mut stub_addrs = guard({ let alloc = self.alloc;
                     cap::Vec::with_capacity(batch_slots.get().0.len())
                 }, self.alloc);
-                { let alloc = self.alloc; memory.prearm_count_stubs(batch_slots.get().0.as_slice(), &mut stub_addrs.get_mut().0)?; }
+                { let alloc = self.alloc; memory.prearm_count_stubs(batch_slots.get().0.as_slice(), &mut stub_addrs.get_mut().0, alloc)?; }
                 let mut writes = guard(cap::Vec::new(), self.alloc);
                 for (&(slot, _), &stub_addr) in batch_slots.get().0.iter().zip(stub_addrs.as_slice().iter()) {
                     self.observe.observe(&[Slot(slot.0)], ObserveKind::Count, |_| stub_addr, &mut writes);
@@ -2150,7 +2150,7 @@ impl<'a> RunMode<'a> {
             return Ok(0);
         }
         let mut hot = guard(cap::Vec::new(), self.alloc);
-        { let alloc = self.alloc; memory.peek_hot_counters(&mut hot.get_mut().0); }
+        { let alloc = self.alloc; memory.peek_hot_counters(&mut hot.get_mut().0, alloc); }
         let mut queued = 0;
         for &slot in hot.as_slice().iter() {
             if self.tier_up.inflight >= self.tier_up.max_inflight {
@@ -2279,7 +2279,7 @@ impl<'a> RunMode<'a> {
         }
         let _ = self.poll_hot_counters(memory)?;
         let mut counts = guard(cap::Vec::new(), self.alloc);
-        { let alloc = self.alloc; memory.drain_call_counts(&mut counts.get_mut().0); }
+        { let alloc = self.alloc; memory.drain_call_counts(&mut counts.get_mut().0, alloc); }
         if counts.as_slice().is_empty() {
             return Ok(());
         }
@@ -2848,7 +2848,7 @@ impl<'a> RunMode<'a> {
                 { let alloc = self.alloc; pairs.get_mut().0.push((p.old_body, p.new_body)); }
             }
             let mut gate_entries = guard({ let alloc = self.alloc; cap::Vec::with_capacity(placed.len()) }, self.alloc);
-            let gate = { let alloc = self.alloc; memory.install_gate(pairs.get().0.as_slice(), &mut gate_entries.get_mut().0) };
+            let gate = { let alloc = self.alloc; memory.install_gate(pairs.get().0.as_slice(), &mut gate_entries.get_mut().0, alloc) };
             let gate_at = match gate {
                 Ok(at) => at,
                 Err(RunModeError::AreaFull { .. }) => {
@@ -6725,7 +6725,7 @@ mod weak_outside_tests {
         }
         let Ok(sealed) = seal(rec) else { panic!("record seals") };
         let bytes = encoded(&sealed, alloc);
-        let Ok(view) = read_record(bytes.as_slice()) else { panic!("view reads") };
+        let Ok(view) = read_record(bytes.as_slice(), alloc) else { panic!("view reads") };
         let mut mode = RunMode::new(alloc);
         let mut binder = Binder {
             record,
@@ -8250,7 +8250,7 @@ mod boot_image_native_tests {
     fn write_native_record(folder: &std::path::Path, record: RecordId, word_count: u32, inits_count: u32, alloc: Alloc<'static>) {
         let hex_bytes = blaze_hex::encode_array::<32, 64>(&record.0);
         let ident = core::str::from_utf8(&hex_bytes).expect("hex utf8");
-        let img = { guard(build_native_image(word_count, inits_count), alloc) };
+        let img = { guard(build_native_image(word_count, inits_count, alloc), alloc) };
         let mut bytes = guard(cap::Vec::new(), alloc);
         {
             write_native_lib(&img.get().0, ident, &mut bytes.get_mut().0).unwrap_or_else(|e| panic!("native lib write failed: {e:?}"));
@@ -8514,7 +8514,7 @@ mod boot_image_native_tests {
         let mut acts = guard(cap::Vec::new(), heap.alloc());
         mode.start(ENTRY_SYM, &mut acts).expect("start");
         let page = crate::sys::page().expect("page size");
-        let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &memory.layout) }, heap.alloc());
+        let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &memory.layout, alloc) }, heap.alloc());
         let image = image.as_slice();
         let digest: [u8; 64] = blaze_hex::encode_array(&crate::bzex::record_id(image));
         let path = std::env::temp_dir().join(format!("blaze-bzex-mode-{}", std::process::id()));
@@ -8536,9 +8536,9 @@ mod boot_image_native_tests {
         let heap = blaze_own::testing::heap();
         let page = crate::sys::page().expect("page size");
         let layout = Layout::of(page).expect("layout");
-        let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &layout) }, heap.alloc());
+        let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &layout, alloc) }, heap.alloc());
         let image = image.as_slice();
-        let other = guard({ let alloc = heap.alloc(); build_bzex([0x77; 32], page, &layout) }, heap.alloc());
+        let other = guard({ let alloc = heap.alloc(); build_bzex([0x77; 32], page, &layout, alloc) }, heap.alloc());
         let other = other.as_slice();
         let expected = crate::bzex::record_id(other);
         let expected_hex: [u8; 64] = blaze_hex::encode_array(&expected);
@@ -8577,7 +8577,7 @@ mod boot_image_native_tests {
         let heap = blaze_own::testing::heap();
         let page = crate::sys::page().expect("page size");
         let layout = Layout::of(page).expect("layout");
-        let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &layout) }, heap.alloc());
+        let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &layout, alloc) }, heap.alloc());
         let image = image.as_slice();
         let digest = crate::bzex::record_id(image);
         let digest_hex: [u8; 64] = blaze_hex::encode_array(&digest);
@@ -8642,7 +8642,7 @@ mod boot_image_native_tests {
 
         let folder = std::env::temp_dir().join(format!("blaze-bzex-native-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("mkdir {}: {e}", folder.display()));
-        let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &layout) }, heap.alloc());
+        let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &layout, alloc) }, heap.alloc());
         let image = image.as_slice();
         let digest = crate::bzex::record_id(image);
         let digest_hex: [u8; 64] = blaze_hex::encode_array(&digest);

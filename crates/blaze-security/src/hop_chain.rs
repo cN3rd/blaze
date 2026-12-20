@@ -256,13 +256,13 @@ impl BootstrapChain {
     /// Encodes this bootstrap chain into canonical `BZHC01` wire bytes.
     pub fn encode(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, HopChainCodecError>
     {
-        encode_hop_chain(self.hops.as_slice())
+        encode_hop_chain(self.hops.as_slice(), alloc)
     }
 
     /// Decodes a canonical `BZHC01` wire buffer into a [`BootstrapChain`].
     pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<Self, HopChainCodecError>
     {
-        decode_hop_chain(bytes)
+        decode_hop_chain(bytes, alloc)
     }
 }
 

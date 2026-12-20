@@ -100,7 +100,7 @@ pub fn offer<'a>(
     bound: OfferBound,
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, Callee>, OfferError> {
-    { offer_inner(root, graph, bound, false) }
+    { offer_inner(root, graph, bound, false, alloc) }
 }
 
 /// A candidate in the heap: the instance an edge reached, the edge's heat, its body, and the
@@ -136,7 +136,7 @@ pub(crate) fn offer_planted<'a>(
     alloc: Alloc<'a>,
     plant: Plant,
 ) -> Result<GuardedVec<'a, Callee>, OfferError> {
-    { offer_inner(root, graph, bound, plant == Plant::IgnoreTotal) }
+    { offer_inner(root, graph, bound, plant == Plant::IgnoreTotal, alloc) }
 }
 
 fn offer_inner<'a>(
@@ -185,7 +185,7 @@ fn expand(
     alloc: Alloc<'_>,
 ) -> Result<(), OfferError> {
     edges.clear();
-    graph.callees(instance, edges);
+    graph.callees(instance, edges, alloc);
     edges.sort_unstable_by(|a, b| a.callee.cmp(&b.callee).then(b.heat.cmp(&a.heat)));
     for edge in edges.iter() {
         let Some(body) = graph.body(edge.callee) else {

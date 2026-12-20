@@ -133,7 +133,7 @@ pub fn prove_fn<'a>(func: &CicFn<'a>, opts: ProveOpts, alloc: Alloc<'a>) -> Prov
     }
 
     // 2. Falsify-first gate.
-    let counterexample = { falsify_fn(func, opts.falsify_samples, opts.seed) };
+    let counterexample = { falsify_fn(func, opts.falsify_samples, opts.seed, alloc) };
     if let Some(ce) = counterexample {
         return ProveVerdict::Refuted(ce);
     }
@@ -159,7 +159,7 @@ pub fn prove_fn<'a>(func: &CicFn<'a>, opts: ProveOpts, alloc: Alloc<'a>) -> Prov
     };
 
     let thm_name = {
-        let ident = sanitize_ident(func.name.as_str());
+        let ident = sanitize_ident(func.name.as_str(), alloc);
         let name = format_scratch(alloc, format_args!("Blaze.Cert.{}", ident.as_str()));
         env.intern_name(name.as_str())
     };
@@ -234,7 +234,7 @@ pub fn prove_refinement<'a>(
     }
 
     // 2. Falsify-first gate.
-    let counterexample = { falsify_refinement(before, after, opts.falsify_samples, opts.seed) };
+    let counterexample = { falsify_refinement(before, after, opts.falsify_samples, opts.seed, alloc) };
     if let Some(ce) = counterexample {
         return ProveVerdict::Refuted(ce);
     }
@@ -380,7 +380,7 @@ pub fn prove_refinement<'a>(
     }
 
     let thm_name = {
-        let ident = sanitize_ident(name);
+        let ident = sanitize_ident(name, alloc);
         let name = format_scratch(alloc, format_args!("Blaze.Refines.{}", ident.as_str()));
         env.intern_name(name.as_str())
     };
@@ -475,8 +475,8 @@ pub fn prove_param_refinement<'a>(
 
     // 2. Falsify-first via synthetic theorem expressing `kind` on `Param(param_idx)`.
     let counterexample = {
-        let synth = build_param_fact_check_fn(func, param_idx, kind);
-        falsify_fn(&synth, opts.falsify_samples, opts.seed)
+        let synth = build_param_fact_check_fn(func, param_idx, kind, alloc);
+        falsify_fn(&synth, opts.falsify_samples, opts.seed, alloc)
     };
     if let Some(ce) = counterexample {
         return ProveVerdict::Refuted(ce);
@@ -559,7 +559,7 @@ pub fn prove_param_refinement<'a>(
     }
 
     let thm_name = {
-        let ident = sanitize_ident(func.name.as_str());
+        let ident = sanitize_ident(func.name.as_str(), alloc);
         let base = ident.as_str();
         let name = match kind {
             ParamFactKind::NonZero => {
@@ -1400,7 +1400,7 @@ fn prove_goal_with_budget<'a>(
     // 1. Direct proof-producing solver (normalizer, And-split, Bool.rec, Word.rec + Nat.rec peeling).
     let direct = {
         let mut hyps = guard(Vec::new(), alloc);
-        prove_open_goal(env, prelude, hyps.get_mut(), goal_ty, &mut budget, 0, 0)
+        prove_open_goal(env, prelude, hyps.get_mut(), goal_ty, &mut budget, 0, 0, alloc)
     };
     if let Some(pf) = direct {
         if verify_term_matches(env, pf, goal_ty) {
@@ -1456,7 +1456,7 @@ fn prove_open_goal<'a>(
         let body_inst = env.instantiate(body, fv).ok()?;
         let mark = hyps.len();
         hyps.push(LocalHyp { fvar_id: Some(fv_id), expr: fv, ty: binder_ty });
-        let res = prove_open_goal(env, prelude, hyps, body_inst, budget, depth + 1, bool_splits);
+        let res = prove_open_goal(env, prelude, hyps, body_inst, budget, depth + 1, bool_splits, alloc);
         hyps.truncate(mark);
         if let Some(sub_pf) = res {
             let abs = env.abstract_fvar(sub_pf, fv_id).ok()?;
@@ -1468,8 +1468,8 @@ fn prove_open_goal<'a>(
 
     // 2. Unpack `And A B` goals.
     if let Some((a, b)) = decompose_and_expr(env, prelude, goal_w) {
-        let pa = prove_open_goal(env, prelude, hyps, a, budget, depth + 1, bool_splits)?;
-        let pb = prove_open_goal(env, prelude, hyps, b, budget, depth + 1, bool_splits)?;
+        let pa = prove_open_goal(env, prelude, hyps, a, budget, depth + 1, bool_splits, alloc)?;
+        let pb = prove_open_goal(env, prelude, hyps, b, budget, depth + 1, bool_splits, alloc)?;
         let intro = env.mk_const(prelude.and_intro, &[]);
         budget.steps = budget.steps.saturating_add(1);
         return Some(env.mk_apps(intro, &[a, b, pa, pb]));
@@ -1491,8 +1491,8 @@ fn prove_open_goal<'a>(
                 let ga = cic_eq(env, prelude, bool_ty, a, b_true).ok()?;
                 let gb = cic_eq(env, prelude, bool_ty, b, b_true).ok()?;
                 if let (Some(pa), Some(pb)) = (
-                    prove_open_goal(env, prelude, hyps, ga, budget, depth + 1, bool_splits),
-                    prove_open_goal(env, prelude, hyps, gb, budget, depth + 1, bool_splits),
+                    prove_open_goal(env, prelude, hyps, ga, budget, depth + 1, bool_splits, alloc),
+                    prove_open_goal(env, prelude, hyps, gb, budget, depth + 1, bool_splits, alloc),
                 ) {
                     // Build `Eq Bool (bool_and a b) true` from `pa : a = true` and `pb : b = true`:
                     // `congr_arg (fun x => bool_and x b) pa : bool_and a b = bool_and true b (≡ b)`
@@ -1515,19 +1515,19 @@ fn prove_open_goal<'a>(
     }
 
     // 4. `Word.rec` unpacking for any `Word`-typed local variable `w` when `Word` is a 1-ctor inductive.
-    if let Some(pf) = try_unpack_word_var(env, prelude, hyps, goal, budget, depth, bool_splits) {
+    if let Some(pf) = try_unpack_word_var(env, prelude, hyps, goal, budget, depth, bool_splits, alloc) {
         return Some(pf);
     }
 
     // 5. Bounded `Nat.rec` peeling & 1-step `Nat.rec` structural induction on `Nat`-typed local variables!
-    if let Some(pf) = try_nat_peel_or_induction(env, prelude, hyps, goal, budget, depth, bool_splits)
+    if let Some(pf) = try_nat_peel_or_induction(env, prelude, hyps, goal, budget, depth, bool_splits, alloc)
     {
         return Some(pf);
     }
 
     // 6. Finite `Bool.rec` case-splitting on `Bool`-typed local variables.
     if bool_splits < MAX_BOOL_SPLIT_DEPTH {
-        try_bool_case_split(env, prelude, hyps, goal, budget, depth, bool_splits)
+        try_bool_case_split(env, prelude, hyps, goal, budget, depth, bool_splits, alloc)
     } else {
         None
     }
@@ -1760,7 +1760,7 @@ fn try_bool_case_split<'a>(
 
     // Abstract ALL dependent hypotheses occurring after `hyp_idx` into the motive so substituting
     // `b = false` / `b = true` updates hypotheses too!
-    let tail_hyps = collect_tail_hyps(env, hyps.as_slice(), hyp_idx + 1, fv_id)?;
+    let tail_hyps = collect_tail_hyps(env, hyps.as_slice(), hyp_idx + 1, fv_id, alloc)?;
     let tail_hyps = tail_hyps.as_slice();
     let full_goal = abstract_tail_hyps(env, tail_hyps, goal)?;
 
@@ -1769,12 +1769,12 @@ fn try_bool_case_split<'a>(
     let g_false = env.instantiate(abs_goal, b_false).ok()?;
     let g_true = env.instantiate(abs_goal, b_true).ok()?;
 
-    let mut base_hyps = collect_split_base_hyps(hyps.as_slice(), tail_hyps, hyp_idx);
+    let mut base_hyps = collect_split_base_hyps(hyps.as_slice(), tail_hyps, hyp_idx, alloc);
 
     let pf_false =
-        prove_open_goal(env, prelude, base_hyps.get_mut(), g_false, budget, depth + 1, bool_splits + 1)?;
+        prove_open_goal(env, prelude, base_hyps.get_mut(), g_false, budget, depth + 1, bool_splits + 1, alloc)?;
     let pf_true =
-        prove_open_goal(env, prelude, base_hyps.get_mut(), g_true, budget, depth + 1, bool_splits + 1)?;
+        prove_open_goal(env, prelude, base_hyps.get_mut(), g_true, budget, depth + 1, bool_splits + 1, alloc)?;
 
     let prop_lvl = env.level_zero();
     let rec_c = match env.decl_level_params(prelude.bool_rec).len() {
@@ -1837,7 +1837,7 @@ fn try_unpack_word_var<'a>(
     }
     let (hyp_idx, fv_id, fv_expr) = candidate?;
 
-    let tail_hyps = collect_tail_hyps(env, hyps.as_slice(), hyp_idx + 1, fv_id)?;
+    let tail_hyps = collect_tail_hyps(env, hyps.as_slice(), hyp_idx + 1, fv_id, alloc)?;
     let tail_hyps = tail_hyps.as_slice();
     let full_goal = abstract_tail_hyps(env, tail_hyps, goal)?;
 
@@ -1850,11 +1850,11 @@ fn try_unpack_word_var<'a>(
     let w_n = env.mk_app(mk_c, n_fv);
     let sub_goal = env.instantiate(abs_goal, w_n).ok()?;
 
-    let mut base_hyps = collect_split_base_hyps(hyps.as_slice(), tail_hyps, hyp_idx);
+    let mut base_hyps = collect_split_base_hyps(hyps.as_slice(), tail_hyps, hyp_idx, alloc);
     base_hyps.get_mut().push(LocalHyp { fvar_id: Some(n_id), expr: n_fv, ty: nat_ty });
 
     let sub_pf =
-        prove_open_goal(env, prelude, base_hyps.get_mut(), sub_goal, budget, depth + 1, bool_splits)?;
+        prove_open_goal(env, prelude, base_hyps.get_mut(), sub_goal, budget, depth + 1, bool_splits, alloc)?;
     let minor_abs = env.abstract_fvar(sub_pf, n_id).ok()?;
     let minor = env.mk_lam(nat_ty, minor_abs);
 
@@ -1894,12 +1894,12 @@ fn try_nat_peel_or_induction<'a>(
     }
     let (hyp_idx, fv_id, fv_expr) = candidate?;
 
-    let tail_hyps = collect_tail_hyps(env, hyps.as_slice(), hyp_idx + 1, fv_id)?;
+    let tail_hyps = collect_tail_hyps(env, hyps.as_slice(), hyp_idx + 1, fv_id, alloc)?;
     let tail_hyps = tail_hyps.as_slice();
     let full_goal = abstract_tail_hyps(env, tail_hyps, goal)?;
     let abs_goal = env.abstract_fvar(full_goal, fv_id).ok()?;
 
-    let mut base_hyps = collect_split_base_hyps(hyps.as_slice(), tail_hyps, hyp_idx);
+    let mut base_hyps = collect_split_base_hyps(hyps.as_slice(), tail_hyps, hyp_idx, alloc);
 
     // Strategy A: Detect a small concrete bound `K <= MAX_PEEL_BOUND` in hypotheses on `fv_id`
     // and build a `K`-step peeled `Nat.rec` proof!
@@ -1911,7 +1911,7 @@ fn try_nat_peel_or_induction<'a>(
 
     if let Some(peel_k) = bound.filter(|&k| k <= MAX_PEEL_BOUND) {
         if let Some(peel_fn_pf) =
-            peel_nat_proof(env, prelude, base_hyps.get_mut(), abs_goal, peel_k, budget, depth + 1, bool_splits)
+            peel_nat_proof(env, prelude, base_hyps.get_mut(), abs_goal, peel_k, budget, depth + 1, bool_splits, alloc)
         {
             let mut pf = env.mk_app(peel_fn_pf, fv_expr);
             for &(_, h_expr) in tail_hyps {
@@ -1923,7 +1923,7 @@ fn try_nat_peel_or_induction<'a>(
 
     // Strategy B: Direct 1-step structural `Nat.rec` induction (`P 0` and `∀ k, P k → P (succ k)`).
     if let Some(ind_pf) =
-        try_nat_structural_induction(env, prelude, base_hyps.get_mut(), abs_goal, budget, depth + 1, bool_splits)
+        try_nat_structural_induction(env, prelude, base_hyps.get_mut(), abs_goal, budget, depth + 1, bool_splits, alloc)
     {
         let mut pf = env.mk_app(ind_pf, fv_expr);
         for &(_, h_expr) in tail_hyps {
@@ -1962,7 +1962,7 @@ fn peel_nat_proof<'a>(
         let inst = env.instantiate(body_abs, m_fv).ok()?;
         let mark = base_hyps.len();
         base_hyps.push(LocalHyp { fvar_id: None, expr: m_fv, ty: nat_ty });
-        let pf_m = prove_open_goal(env, prelude, base_hyps, inst, budget, depth + 1, bool_splits);
+        let pf_m = prove_open_goal(env, prelude, base_hyps, inst, budget, depth + 1, bool_splits, alloc);
         base_hyps.truncate(mark);
         if let Some(pm) = pf_m {
             let abs = env.abstract_fvar(pm, m_id).ok()?;
@@ -1970,7 +1970,7 @@ fn peel_nat_proof<'a>(
         }
         // Try 1-step structural induction on the tail `m` (e.g., `∀ m, m + 1 > m`).
         if let Some(ind) =
-            try_nat_structural_induction(env, prelude, base_hyps, body_abs, budget, depth + 1, bool_splits)
+            try_nat_structural_induction(env, prelude, base_hyps, body_abs, budget, depth + 1, bool_splits, alloc)
         {
             return Some(ind);
         }
@@ -1979,7 +1979,7 @@ fn peel_nat_proof<'a>(
 
     // Zero case: `body_abs[0 := Nat.zero]`
     let g_zero = env.instantiate(body_abs, zero_c).ok()?;
-    let pf_zero = prove_open_goal(env, prelude, base_hyps, g_zero, budget, depth + 1, bool_splits)?;
+    let pf_zero = prove_open_goal(env, prelude, base_hyps, g_zero, budget, depth + 1, bool_splits, alloc)?;
 
     // Shifted successor body: `body_succ(m) := body_abs[0 := Nat.succ m]`
     let Ok((m_id, m_fv)) = env.try_mk_fresh_fvar(nat_ty) else { return None };
@@ -1998,6 +1998,7 @@ fn peel_nat_proof<'a>(
         budget,
         depth,
         bool_splits,
+        alloc,
     )?;
 
     // Build `succ_minor : ∀ (m : Nat) (_ih : motive m), motive (Nat.succ m) := fun m _ => tail_fn m`
@@ -2035,7 +2036,7 @@ fn try_nat_structural_induction<'a>(
     let succ_c = env.mk_const(prelude.nat_succ, &[]);
 
     let g_zero = env.instantiate(body_abs, zero_c).ok()?;
-    let pf_zero = prove_open_goal(env, prelude, base_hyps, g_zero, budget, depth + 1, bool_splits)?;
+    let pf_zero = prove_open_goal(env, prelude, base_hyps, g_zero, budget, depth + 1, bool_splits, alloc)?;
 
     let Ok((k_id, k_fv)) = env.try_mk_fresh_fvar(nat_ty) else { return None };
     let ih_ty = env.instantiate(body_abs, k_fv).ok()?;
@@ -2046,7 +2047,7 @@ fn try_nat_structural_induction<'a>(
     let mark = base_hyps.len();
     base_hyps.push(LocalHyp { fvar_id: None, expr: k_fv, ty: nat_ty });
     base_hyps.push(LocalHyp { fvar_id: None, expr: ih_fv, ty: ih_ty });
-    let pf_succ = prove_open_goal(env, prelude, base_hyps, g_succ, budget, depth + 1, bool_splits);
+    let pf_succ = prove_open_goal(env, prelude, base_hyps, g_succ, budget, depth + 1, bool_splits, alloc);
     base_hyps.truncate(mark);
     let pf_succ = pf_succ?;
 

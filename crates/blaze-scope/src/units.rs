@@ -364,7 +364,7 @@ pub fn unit_crates<'a>(
     triple: &'a str,
     alloc: Alloc<'a>,
 ) -> Result<UnitCrates<'a>, UnitsError<'a>> {
-    { unit_crates_in(graph, lock, members, toolchain, triple) }
+    { unit_crates_in(graph, lock, members, toolchain, triple, alloc) }
 }
 
 fn unit_crates_in<'a>(
@@ -491,7 +491,7 @@ fn unit_crates_in<'a>(
     });
 
     let mut crates: GuardedVec<'a, UnitCrate<'a>> = GuardedVec::new_in(alloc);
-    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.0.as_mut_slice(), rust_std, blaze, rust_test, &mut crates)?;
+    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.0.as_mut_slice(), rust_std, blaze, rust_test, &mut crates, alloc)?;
     let first = crates.len();
 
     let mut next = first;
@@ -510,7 +510,7 @@ fn unit_crates_in<'a>(
         }
         let name = u.crate_name.as_str();
         let base = numbered("/package/", u.package.0, alloc);
-        let root = joined_root(&base, u.root.as_str()).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
+        let root = joined_root(&base, u.root.as_str(), alloc).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
         let mut deps = GuardedVec::new_in(alloc);
         // A proc macro's code's dependencies are the host's, not in this list (a member's are
         // pointed at the macro side's copies by `macro_side`).
@@ -548,7 +548,7 @@ fn unit_crates_in<'a>(
             origin: Origin::Unit(UnitId(u32::try_from(at).map_err(|_| UnitsError::DependencyNotKept {
                 krate: name, kind: kind_name(&u.kind), dep: u.name.as_str(), dep_kind: "unit outside the u32 index space", dep_for_host: u.for_host,
             })?)),
-            key: unit_key(u, lock.package(u.package).source_text.as_str()),
+            key: unit_key(u, lock.package(u.package).source_text.as_str(), alloc),
             edition: edition_of(u.edition.syntax),
             // A proc macro's library test harness is given what the proc macro is (`proc_macro`
             // in its extern prelude): units/macro_crate.rs, the one rule.
@@ -568,7 +568,7 @@ fn unit_crates_in<'a>(
     let mut refused = GuardedVec::new_in(alloc);
     let macro_from = crates.len();
     let mut built_for_macro = GuardedVec::new_in(alloc);
-    macro_side::add_macro_side(graph, &macro_crates, lock, members, toolchain, at_of, &mut crates, &mut build_scripts, &mut refused, &mut built_for_macro)?;
+    macro_side::add_macro_side(graph, &macro_crates, lock, members, toolchain, at_of, &mut crates, &mut build_scripts, &mut refused, &mut built_for_macro, alloc)?;
     built_for_macro.sort_unstable();
     built_for_macro.dedup();
     let bins = crate::crate_env::PackageBins::of(graph, alloc);

@@ -382,9 +382,9 @@ pub fn diff_images(
             }
             names.free();
         }
-        diff_sections(left, left_bytes, right, right_bytes, &mut items);
-        diff_symbols(&left.symbols, &right.symbols, &mut items);
-        diff_relocs(&left.relocs, &right.relocs, &mut items);
+        diff_sections(left, left_bytes, right, right_bytes, &mut items, alloc);
+        diff_symbols(&left.symbols, &right.symbols, &mut items, alloc);
+        diff_relocs(&left.relocs, &right.relocs, &mut items, alloc);
         let a = &left.integrity;
         let b = &right.integrity;
         if a.uuid_or_build_id.as_slice() != b.uuid_or_build_id.as_slice() || a.build_id_present != b.build_id_present {
@@ -556,8 +556,8 @@ fn diff_sections(
             let offset = first_diff(a_bytes, b_bytes);
             let first_diff_offset = usize_to_u64(offset);
             if let Some((left, right)) = pending.take() {
-                symbol_spans(left, &mut left_spans);
-                symbol_spans(right, &mut right_spans);
+                symbol_spans(left, &mut left_spans, alloc);
+                symbol_spans(right, &mut right_spans, alloc);
             }
             let left_symbol = || a.vaddr.checked_add(first_diff_offset).and_then(|addr| lookup(&left_spans, addr));
             let right_symbol = || b.vaddr.checked_add(first_diff_offset).and_then(|addr| lookup(&right_spans, addr));
@@ -574,7 +574,8 @@ fn diff_sections(
                 symbol: symbol.map(|name| String::from_str(name)),
             });
         }
-    });
+    },
+    alloc);
     left_spans.free();
     right_spans.free();
 }
@@ -592,7 +593,8 @@ fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffI
             items.push(DiffItem::SymbolAdded(String::from_str(b.name.as_str())));
         }
         Pair::Both(_, _) => {}
-    });
+    },
+    alloc);
 }
 
 fn diff_relocs(left: &[RelocInfo], right: &[RelocInfo], items: &mut Vec<DiffItem>, alloc: Alloc<'_>) {
@@ -613,7 +615,8 @@ fn diff_relocs(left: &[RelocInfo], right: &[RelocInfo], items: &mut Vec<DiffItem
         Pair::Left(a) => items.push(DiffItem::RelocRemoved { offset: a.offset }),
         Pair::Right(b) => items.push(DiffItem::RelocAdded { offset: b.offset }),
         Pair::Both(_, _) => {}
-    });
+    },
+    alloc);
 }
 
 // One long string-table suffix can be referenced by every symbol or relocation.
@@ -746,7 +749,7 @@ mod tests {
         let release_bytes: fn(Vec<u8>) = release;
         let mut bytes = LinearGuard::new(Vec::new(), release_bytes);
         { let alloc = blaze_own::testing::heap().alloc();
-            crate::export::export_with_plant(&input, platform, &mut bytes, plant)?;
+            crate::export::export_with_plant(&input, platform, &mut bytes, plant, alloc)?;
         }
         Ok(bytes)
     }
@@ -829,7 +832,7 @@ mod tests {
     fn elf_diff_images_pinpoints_text_in_load_segment() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
         let clean = fixture(Platform::LinuxArm64)?;
-        let copy = { clean.clone_in() };
+        let copy = { clean.clone_in(alloc) };
         let mut changed = LinearGuard::new(copy, move |v| v.drop_with(alloc));
         let left = LinearGuard::new(parse_binary(&clean, alloc)?, move |image| image.drop_with(alloc));
         let right = LinearGuard::new(parse_binary(&changed, alloc)?, move |image| image.drop_with(alloc));

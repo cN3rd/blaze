@@ -91,7 +91,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         let files: [(&[u8], &[u8]); 2] = [(b"a.rs", b"fn a() {}"), (b"src/b.rs", b"")];
-        let got = { tree_digest(files, &mut scratch) }.unwrap();
+        let got = { tree_digest(files, &mut scratch, alloc) }.unwrap();
         let mut want = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         {
             for (path, bytes) in files {
@@ -109,7 +109,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         let files: [(&[u8], &[u8]); 2] = [(b"b", b""), (b"a", b"")];
-        let result = { tree_digest(files, &mut scratch) };
+        let result = { tree_digest(files, &mut scratch, alloc) };
         assert_eq!(result, Err(TreeError::Unsorted { at: 1 }));
     }
 

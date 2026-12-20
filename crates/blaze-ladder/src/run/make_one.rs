@@ -2106,7 +2106,7 @@ impl MakerCore {
             let view = ground.view();
             let tabled = static_fn_tabled(program, instance, view);
             let mut name = Covariant::new(CapVec::new(), out_alloc);
-            ({ let alloc = out_alloc; encode_instance_into(instance.item, instance.args, view, &mut name) })?;
+            ({ let alloc = out_alloc; encode_instance_into(instance.item, instance.args, view, &mut name, alloc) })?;
             Ok(Some(StaticFnTarget::Instance { tabled, name }))
         };
         let vtable_target = |key| Ok(vtable_syms.iter().find(|&&(k, _)| k == key).map(|&(_, sym)| sym));
@@ -2158,7 +2158,7 @@ impl MakerCore {
         }
         let mut todo = guard(CapVec::new(), scratch);
         let scanned = { let alloc = scratch;
-            self.owners_named(&*program, key, i, &mut todo.0)
+            self.owners_named(&*program, key, i, &mut todo.0, alloc)
         };
         let complete = match scanned {
             Ok(value) => value,
@@ -2196,7 +2196,7 @@ impl MakerCore {
             if let Some(row) = row {
                 if !self.body_scans.as_slice().get(row).is_some_and(|scan| scan.owners_complete) {
                     let scanned = { let alloc = scratch;
-                        self.owners_named(&*program, owner, row, &mut todo.0)
+                        self.owners_named(&*program, owner, row, &mut todo.0, alloc)
                     };
                     if let Err(error) = scanned {
                         return Err(on_limit(self, owner, error));
@@ -2218,7 +2218,7 @@ impl MakerCore {
         let exec = published_exec(program, i, done)?;
         let mut roots = guard(CapVec::new(), alloc);
         let mut lists = guard(CapVec::new(), alloc);
-        collect_checked_ty_roots(&exec, &mut roots.0, &mut lists.0);
+        collect_checked_ty_roots(&exec, &mut roots.0, &mut lists.0, alloc);
         let mut has_opaque = false;
         let complete = walk_ty_roots(done.types.view(), roots.0.as_slice(), lists.0.as_slice(), alloc, |n| {
             let owner = match n {
@@ -2685,7 +2685,7 @@ fn run_instance_loop<'a, 'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Allocato
                     { let alloc = entry.get().1; entry.extend_from_slice(cached.prefix.as_slice()) };
                     copy_poly_lir(lir_capture.as_mut(), cached.lir.as_ref().map(|bytes| bytes.as_slice()));
                     let result = { let alloc = fn_alloc;
-                        write_merged_read_trailer(poly_read_rows(cached.reads.as_slice()), &extra_reads, entry)
+                        write_merged_read_trailer(poly_read_rows(cached.reads.as_slice()), &extra_reads, entry, alloc)
                     };
                     (result, cached.artifact.clone())
                 }
@@ -2693,7 +2693,7 @@ fn run_instance_loop<'a, 'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Allocato
                     { let alloc = entry.get().1; entry.extend_from_slice(cached.prefix.as_slice()) };
                     copy_poly_lir(lir_capture.as_mut(), cached.lir.as_ref().map(|bytes| bytes.as_slice()));
                     let result = { let alloc = fn_alloc;
-                        write_merged_read_trailer(cached.reads.iter().map(|(q, a)| (q.as_slice(), *a)), &extra_reads, entry)
+                        write_merged_read_trailer(cached.reads.iter().map(|(q, a)| (q.as_slice(), *a)), &extra_reads, entry, alloc)
                     };
                     (result, cached.artifact.clone())
                 }
@@ -2827,7 +2827,7 @@ fn run_instance_loop<'a, 'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Allocato
         // Validate the union before making this result visible to another worker.
         let mut trailer = EntryBuffer::new(CapVec::new(), fn_alloc);
         ({ let alloc = fn_alloc;
-            write_merged_read_trailer(poly_read_rows(canon_reads.as_slice()), &extra_reads, &mut trailer)
+            write_merged_read_trailer(poly_read_rows(canon_reads.as_slice()), &extra_reads, &mut trailer, alloc)
         }).map_err(|error| with_name(program, i, |function| RunError::CodeRecord { function, error }))?;
         let lir = lir_capture.as_ref().and_then(|cap| cap.out.as_ref());
         if lir_capture.is_some() && lir.is_none() {
@@ -4033,7 +4033,7 @@ fn shared_resolve_lookup(
     key_bytes: &mut CapVec<u8>,
 ) -> (bool, Option<(ItemKey, List)>) {
     key_bytes.clear();
-    let encoded = { let alloc = scratch; encode_instance_into(item, args, ground.view(), key_bytes) };
+    let encoded = { let alloc = scratch; encode_instance_into(item, args, ground.view(), key_bytes, alloc) };
     if encoded.is_err() {
         return (false, None);
     }
@@ -4061,7 +4061,7 @@ fn shared_resolve_publish(
         return;
     }
     let mut val_bytes = Covariant::new(CapVec::new(), scratch);
-    let encoded = { let alloc = scratch; encode_instance_into(hit.0, hit.1, ground, &mut val_bytes) };
+    let encoded = { let alloc = scratch; encode_instance_into(hit.0, hit.1, ground, &mut val_bytes, alloc) };
     if encoded.is_ok() {
         let _ = shared.put_resolve(key_bytes, val_bytes.as_slice());
     }
@@ -5850,7 +5850,7 @@ fn resolve_and_emit_phase<'a, 'f, P: FrontEnd, A: core::alloc::Allocator + Copy>
                 let start = entry.len();
                 { let alloc = entry.get().1; entry.extend_from_slice(prefix.as_slice()) };
                 ({ let alloc = fn_alloc;
-                    write_merged_read_trailer(core::iter::empty(), &read_list, entry)
+                    write_merged_read_trailer(core::iter::empty(), &read_list, entry, alloc)
                 }).map_err(|error| RunError::CodeRecord { function: name(), error })?;
                 work.last_entry_prefix_len = Some(prefix.len());
                 work.poly_stats.post_lir_hits += 1;
@@ -6065,7 +6065,7 @@ impl<'a> Reach<'a> {
             return Ok(self.declare_encoded(tabled, symbol, Some(bytes)));
         }
         self.scratch.clear();
-        ({ let alloc = self.scratch.get().1; encode_instance_into(callee.item, callee.args, ground.view(), &mut self.scratch) })?;
+        ({ let alloc = self.scratch.get().1; encode_instance_into(callee.item, callee.args, ground.view(), &mut self.scratch, alloc) })?;
         let symbol = fn_symbol_of_name(&self.scratch);
         let start = refs.bytes.len();
         { let alloc = refs.bytes.get().1;
@@ -6229,7 +6229,7 @@ fn name_ref<'p, 'f, P: FrontEnd>(
                             || selected.get(first).is_some_and(|context| context.caller_body_digest == caller_body_digest)
                         {
                             reach.scratch.clear();
-                            ({ let alloc = reach.scratch.get().1; encode_instance_into(callee.item, callee.args, ground.view(), &mut reach.scratch) })
+                            ({ let alloc = reach.scratch.get().1; encode_instance_into(callee.item, callee.args, ground.view(), &mut reach.scratch, alloc) })
                                 .map_err(|e| named(e, callee, &*ground))?;
                             let context = CallContextKey {
                                 caller_body_digest,
@@ -6252,7 +6252,7 @@ fn name_ref<'p, 'f, P: FrontEnd>(
                                 | WitnessFreePlan::SliceThinElem => true,
                             };
                             if (specialized || shared.profiles_witness_calls()) && (witness_eligible || layout_eligible) {
-                                { let alloc = reach.scratch.get().1; append_witness_context(&mut reach.scratch, context, specialized) };
+                                { let alloc = reach.scratch.get().1; append_witness_context(&mut reach.scratch, context, specialized, alloc) };
                                 let symbol = fn_symbol_of_name(&reach.scratch);
                                 return Ok(Named1::Instance(reach.declare_encoded(target.key, symbol, None)));
                             }
@@ -6812,7 +6812,7 @@ fn cached_witness_free_poly_plan<'f, P: FrontEnd>(
             roots
         };
         walk_ty_roots(sig.types, sig_roots.as_slice(), &[], alloc, |node| {
-            { lang.collect_witness_adt(node, &mut sig_adts, &mut seen.0); }
+            { lang.collect_witness_adt(node, &mut sig_adts, &mut seen.0, alloc); }
         });
         if !sig_adts.is_empty() {
             let drop_trait = poly_drop_trait(program)?;
@@ -7130,7 +7130,7 @@ fn compute_poly_summary<P: FrontEnd, T: Typing<P>>(
             let done = exec.checked();
             let view = done.types.view();
             { let alloc = fn_alloc;
-                collect_checked_ty_roots(&exec, &mut body_roots.0, &mut body_lists.0);
+                collect_checked_ty_roots(&exec, &mut body_roots.0, &mut body_lists.0, alloc);
             }
             let mut enqueue = |callee_key: ItemKey, arg_list: List| {
                 if arg_list != List::EMPTY && !visited.0.contains(&callee_key) {
@@ -7268,7 +7268,7 @@ fn finish_poly_summary<P: FrontEnd>(
         if let Some(done) = core.checked.as_slice().get(row).and_then(Option::as_ref) {
             let exec = published_exec(&*program, row, done)?;
             { let alloc = fn_alloc;
-                collect_checked_ty_roots(&exec, &mut body_roots.0, &mut body_lists.0);
+                collect_checked_ty_roots(&exec, &mut body_roots.0, &mut body_lists.0, alloc);
             }
             walk_ty_roots(done.types.view(), body_roots.0.as_slice(), body_lists.0.as_slice(), fn_alloc, collect);
         }
@@ -7657,7 +7657,7 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
         let sig = program.sig(i).ok_or_else(|| missing_row(i))?;
         let mut seen = guard(CapSet::new(), fn_alloc);
         let mut collect = |node| {
-            { let alloc = fn_alloc; lang.collect_witness_adt(node, &mut adt_keys, &mut seen.0); }
+            { let alloc = fn_alloc; lang.collect_witness_adt(node, &mut adt_keys, &mut seen.0, alloc); }
         };
         walk_ty_roots(sig.types, sig.inputs, &[], fn_alloc, &mut collect);
         walk_ty_roots(sig.types, &[sig.output], &[], fn_alloc, &mut collect);
@@ -7665,7 +7665,7 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
             let exec = published_exec(&*program, i, done)?;
             let mut roots = guard(CapVec::new(), fn_alloc);
             let mut lists = guard(CapVec::new(), fn_alloc);
-            { let alloc = fn_alloc; collect_checked_ty_roots(&exec, &mut roots.0, &mut lists.0); }
+            { let alloc = fn_alloc; collect_checked_ty_roots(&exec, &mut roots.0, &mut lists.0, alloc); }
             walk_ty_roots(done.types.view(), roots.0.as_slice(), lists.0.as_slice(), fn_alloc, collect);
         }
     }
@@ -7858,7 +7858,7 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
                 let exec = published_exec(&*program, i, done)?;
                 let mut roots = guard(CapVec::new(), fn_alloc);
                 let mut lists = guard(CapVec::new(), fn_alloc);
-                { let alloc = fn_alloc; collect_checked_ty_roots(&exec, &mut roots.0, &mut lists.0); }
+                { let alloc = fn_alloc; collect_checked_ty_roots(&exec, &mut roots.0, &mut lists.0, alloc); }
                 witness_enum_sibling_ok = check_witness_enums(done.types.view(), roots.0.as_slice(), lists.0.as_slice());
             }
         }
@@ -10564,7 +10564,7 @@ pub fn walk_records<M: Make<Error = RunError, Grant = Fixture>>(
     let mut name = guard(CapVec::new(), alloc);
     let ground = PortableTys::new_in(alloc);
     {
-        crate::symbols::encode_instance_into(entry, List::EMPTY, ground.view(), &mut name.0).map_err(RecordWalkError::Entry)?;
+        crate::symbols::encode_instance_into(entry, List::EMPTY, ground.view(), &mut name.0, alloc).map_err(RecordWalkError::Entry)?;
     }
     let mut walk = Walk::new_in(alloc);
     walk.run((entry, &name.0), ids, store, builder, producer, maker, &EntryForm, MOST_WALKED).map_err(RecordWalkError::Walk)?;
@@ -10682,7 +10682,7 @@ mod ask_progress_tests {
     fn instance_name<'a>(item: ItemKey, args: List, ground: PTys<'_>, alloc: Alloc<'a>) -> Covariant<'a, CapVec<u8>> {
         let mut name = Covariant::new(CapVec::new(), alloc);
         {
-            crate::must_ok(encode_instance_into(item, args, ground, &mut name), "encode instance");
+            crate::must_ok(encode_instance_into(item, args, ground, &mut name, alloc), "encode instance");
         }
         name
     }
@@ -10728,7 +10728,7 @@ fn main() -> i32 {
             assert_eq!(program.int_lit(main, view.source_expr(tail)), Some(17));
             let mut roots = guard(CapVec::<PTy>::new(), alloc);
             let mut lists = guard(CapVec::<List>::new(), alloc);
-            { super::collect_checked_ty_roots(&exec, &mut roots.0, &mut lists.0); }
+            { super::collect_checked_ty_roots(&exec, &mut roots.0, &mut lists.0, alloc); }
             let types = done.types.view();
             assert!(roots.0.iter().any(|&t| matches!(types.node(t), Ok(PNode::Int(blaze_typeck::IntTy::I32)))));
             assert!(roots.0.iter().all(|&t| !matches!(types.node(t), Ok(PNode::Uint(blaze_typeck::UintTy::U64)))));
@@ -11347,7 +11347,7 @@ fn main() -> i32 {
             Covariant::new(CapVec::from_slice(&stub_bytes[..prefix_len]), alloc)
         };
         crate::must_ok({
-            write_merged_read_trailer(super::poly_read_rows(decoded.as_slice()), &extra_list, &mut merged_stub)
+            write_merged_read_trailer(super::poly_read_rows(decoded.as_slice()), &extra_list, &mut merged_stub, alloc)
         }, "write merged reads");
 
         let stub_view = crate::must_ok(LirStubView::read(merged_stub.as_slice()), "merged stub valid");
@@ -11358,7 +11358,7 @@ fn main() -> i32 {
         conflicting.ask_foreign_fn(ItemKey(0x30), Some("different"));
         let other = crate::must_ok(conflicting.seal(&mut ground, alloc), "seal");
         let result = {
-            write_merged_read_trailer(super::poly_read_rows(decoded.as_slice()), &other, &mut merged_stub)
+            write_merged_read_trailer(super::poly_read_rows(decoded.as_slice()), &other, &mut merged_stub, alloc)
         };
         assert!(matches!(result, Err(super::CodeRecordError::Reads(
             super::ReadsError::TwoAnswers { item: ItemKey(0x30), .. }

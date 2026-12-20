@@ -210,7 +210,7 @@ impl<'w> ComptimeTypes<'w> {
         alloc: Alloc<'_>,
     ) -> Result<Registered, Error> {
         let edition = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
-        resolver.register_comptime_type(key, def, edition.rust(), edition.default_extensions())
+        resolver.register_comptime_type(key, def, edition.rust(), edition.default_extensions(), alloc)
             .map_err(Error::Resolver)?;
         self.intern(key, def, resolve)
     }
@@ -240,6 +240,7 @@ impl<'w> ComptimeTypes<'w> {
         function_key.0 = function.0;
         let result = resolver.eval_comptime_fn_call(
             hook, function_key, args, limits, edition.rust(), edition.default_extensions(), alias_name,
+            alloc,
         ).map_err(Error::Resolver)?;
         let result = crate::guarded::guard(result, alloc);
         let resolver: &'d ComptimeTypeResolver = resolver;
@@ -252,6 +253,7 @@ impl<'w> ComptimeTypes<'w> {
         let descriptor = def(resolver, &result.0)?;
         self.intern_evaluated(
             resolver, key, result.0.synth_id, &result.0.resolved, descriptor, resolve,
+            alloc,
         )
     }
 
@@ -290,7 +292,7 @@ impl<'w> ComptimeTypes<'w> {
             }
             ResolvedComptimeType::FieldType(_) => return Err(Error::NotNominal),
         };
-        self.materialize(key, def, Some(checked), resolve)
+        self.materialize(key, def, Some(checked), resolve, alloc)
     }
 
     /// Bind an already checked arena item to its AIR identity. Typeck retains
@@ -332,9 +334,9 @@ impl<'w> ComptimeTypes<'w> {
         // Typeck records the call before returning a resolved item. Lowering
         // an unknown key would publish this item under unrelated arguments.
         let id = resolver.nominal_types().lookup(key).ok_or(Error::WrongArena)?;
-        resolver.lower_comptime_type(ty, comptime_args_digest, blaze.rust(), blaze.default_extensions())
+        resolver.lower_comptime_type(ty, comptime_args_digest, blaze.rust(), blaze.default_extensions(), alloc)
             .map_err(Error::Resolver)?;
-        self.intern_evaluated(resolver, key, id, result, def, resolve)
+        self.intern_evaluated(resolver, key, id, result, def, resolve, alloc)
     }
 
     /// Register an evaluator descriptor. The resolver must return
@@ -346,7 +348,7 @@ impl<'w> ComptimeTypes<'w> {
         resolve: impl FnMut(ContentId) -> Option<PTy>,
         alloc: Alloc<'_>,
     ) -> Result<Registered, Error> {
-        self.materialize(key, def, None, resolve)
+        self.materialize(key, def, None, resolve, alloc)
     }
 
     fn materialize(
@@ -387,14 +389,14 @@ impl<'w> ComptimeTypes<'w> {
         let mut field_type = |id| resolve(id).filter(|&t| self.types.get(t).is_some());
         match def {
             ComptimeTypeDef::Struct(s) => {
-                entry.variant(item, Name::of("Self"), SynthVariantFields::Struct(s.fields), &mut field_type)?;
+                entry.variant(item, Name::of("Self"), SynthVariantFields::Struct(s.fields), &mut field_type, alloc)?;
             }
             ComptimeTypeDef::Enum(e) => {
                 for v in e.variants {
                     let mut h = Hasher::new("blaze-build comptime variant v1");
                     h.id(&digest).part(v.name.as_bytes());
                     let key = ItemKey(h.finish().fingerprint().0);
-                    entry.variant(key, Name::of(v.name), v.fields, &mut field_type)?;
+                    entry.variant(key, Name::of(v.name), v.fields, &mut field_type, alloc)?;
                     entry.discriminants.try_push(v.discriminant).map_err(|r| r.why)?;
                 }
             }

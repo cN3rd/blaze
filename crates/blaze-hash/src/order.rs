@@ -74,7 +74,7 @@ impl<K: Clone, V: Clone, S: Clone, A: Allocator + Clone> Clone for OrderMap<K, V
         let hasher = self.hasher.clone();
         let table = self.table.clone();
         let erased = Erased::new(table.allocator());
-        let entries = { let alloc = erased.handle(); self.entries.clone_in() };
+        let entries = { let alloc = erased.handle(); self.entries.clone_in(alloc) };
         Self { entries, table, hasher }
     }
 }

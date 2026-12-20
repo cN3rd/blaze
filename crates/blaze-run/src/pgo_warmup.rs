@@ -60,7 +60,7 @@ pub fn plan_pgo_warmup<'a>(
 ) -> GuardedVec<'a, WarmupCandidate> {
     {
         #[cfg(test)]
-        let planned = plan_pgo_warmup_impl(weights, already_placed, budget, WarmupPlant::None);
+        let planned = plan_pgo_warmup_impl(weights, already_placed, budget, WarmupPlant::None, alloc);
         #[cfg(not(test))]
         let planned = plan_pgo_warmup_impl(weights, already_placed, budget);
         planned
@@ -75,7 +75,7 @@ pub fn plan_pgo_warmup_planted<'a>(
     alloc: Alloc<'a>,
     plant: WarmupPlant,
 ) -> GuardedVec<'a, WarmupCandidate> {
-    { plan_pgo_warmup_impl(weights, already_placed, budget, plant) }
+    { plan_pgo_warmup_impl(weights, already_placed, budget, plant, alloc) }
 }
 
 fn plan_pgo_warmup_impl<'a>(

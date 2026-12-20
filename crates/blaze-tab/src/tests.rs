@@ -436,12 +436,12 @@ fn typed_api_round_trip_and_strict_errors() {
         });
 
         let compact = ok(write_typed(list.as_slice(), a));
-        let pretty = ok(write_typed_pretty(list.as_slice()));
+        let pretty = ok(write_typed_pretty(list.as_slice(), alloc));
         assert!(compact.as_str().starts_with("[["));
         assert!(pretty.as_str().contains('\n'));
         pretty.free();
         let shallow = WriteOptions { most_depth: 1, ..WriteOptions::COMPACT };
-        match crate::write_typed_with(list.as_slice(), shallow) {
+        match crate::write_typed_with(list.as_slice(), shallow, alloc) {
             Err(err) => assert_eq!(err.what, WriteWhat::TooDeep { most: 1 }),
             Ok(text) => {
                 text.drop_with(a);

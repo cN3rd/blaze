@@ -570,7 +570,7 @@ impl DeltaRecord {
             put_name(&mut out, name);
         }
         for row in fields.updated_rows.as_slice() {
-            put_delta_row(&mut out, row)?;
+            put_delta_row(&mut out, row, alloc)?;
         }
         for cell in fields.cell_updates.as_slice() {
             put_cell_id(&mut out, &cell.cell);
@@ -1728,7 +1728,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
         // Replaced rows are reinserted from the new read sets below.
         base_readers.retain_mut(|reader| self.index.row(*reader).is_none());
         let edits = self.index.reader_edits_for(&cell);
-        crate::readers::merge_readers(&mut base_readers, edits.iter().map(|e| (e.reader, e.added)))?;
+        crate::readers::merge_readers(&mut base_readers, edits.iter().map(|e| (e.reader, e.added)), alloc)?;
         Ok(LinearGuard::dismiss(base_readers))
     }
 

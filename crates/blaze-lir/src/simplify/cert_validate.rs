@@ -1183,7 +1183,7 @@ pub(crate) fn certify_lir_equivalence_with_proofs<'a>(
             alloc,
         ) {
             BvTranslationVerdict::Certified(bv_cert) => {
-                let pcc_wire = { blaze_cert::pcc::serialize_envelope(&bv_cert.envelope) };
+                let pcc_wire = { blaze_cert::pcc::serialize_envelope(&bv_cert.envelope, alloc) };
                 let digest = bv_cert.verified.envelope_blake3();
                 let [a, b, c, d, e, f, g, h, ..] = digest;
                 let raw_fp = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
@@ -3020,14 +3020,14 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut base_bv = BvBuilder::new_in(alloc);
     let mut base_params = crate::guard_vec(Vec::new(), alloc);
     let params = {
-        init_shared_entry_params(pass_name, before, after, proofs, &mut base_bv, &mut base_params)
+        init_shared_entry_params(pass_name, before, after, proofs, &mut base_bv, &mut base_params, alloc)
     };
     if let Err(reason) = params {
         return BvTranslationVerdict::Refused { reason };
     }
     let mut b_base_init = crate::guard_vec(Vec::new(), alloc);
     let pre = {
-        lower_canonical_preheader(before, bl, base_params.as_slice(), &mut base_bv, &mut b_base_init)
+        lower_canonical_preheader(before, bl, base_params.as_slice(), &mut base_bv, &mut b_base_init, alloc)
     };
     let b_pre = match pre {
         Ok(p) => p,
@@ -3038,7 +3038,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
     };
     let mut a_base_init = crate::guard_vec(Vec::new(), alloc);
     let pre = {
-        lower_canonical_preheader(after, al, base_params.as_slice(), &mut base_bv, &mut a_base_init)
+        lower_canonical_preheader(after, al, base_params.as_slice(), &mut base_bv, &mut a_base_init, alloc)
     };
     let a_pre = match pre {
         Ok(p) => p,
@@ -3091,7 +3091,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut step_bv = BvBuilder::new_in(alloc);
     let mut step_params = crate::guard_vec(Vec::new(), alloc);
     let params = {
-        init_shared_entry_params(pass_name, before, after, proofs, &mut step_bv, &mut step_params)
+        init_shared_entry_params(pass_name, before, after, proofs, &mut step_bv, &mut step_params, alloc)
     };
     if let Err(reason) = params {
         return BvTranslationVerdict::Refused { reason };
@@ -3158,6 +3158,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             &mut step_bv,
             &mut b_init,
             &mut b_next,
+            alloc,
         )
     };
     let b_step = match step {
@@ -3180,6 +3181,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             &mut step_bv,
             &mut a_init,
             &mut a_next,
+            alloc,
         )
     };
     let a_step = match step {
@@ -3424,7 +3426,7 @@ pub(crate) fn validate_pass_bv_lrat_with_proofs<'a>(
     let mut bv = BvBuilder::new_in(alloc);
     let mut shared_params = crate::guard_vec(Vec::new(), alloc);
     let params = {
-        init_shared_entry_params(pass_name, before, after, proofs, &mut bv, &mut shared_params)
+        init_shared_entry_params(pass_name, before, after, proofs, &mut bv, &mut shared_params, alloc)
     };
     if let Err(reason) = params {
         return BvTranslationVerdict::Refused { reason };
@@ -3918,7 +3920,7 @@ mod tests {
                     cert.verified.impl_blake3(),
                     "{label}: after_blake3 must bind verified.impl_blake3()"
                 );
-                let wire = { blaze_cert::pcc::serialize_envelope(&cert.envelope) };
+                let wire = { blaze_cert::pcc::serialize_envelope(&cert.envelope, alloc) };
                 let effects = EffectManifest::pure_total();
                 let round_tripped = must_ok_msg(
                     blaze_cert::pcc::verify_pcc_wire(wire.as_str(), &effects, alloc),
@@ -4266,7 +4268,7 @@ mod tests {
                 assert!(init_cert.fresh_verified);
                 assert!(cert.lrat_cert.fresh_verified);
                 assert!(cert.verified.checked_steps() >= 2);
-                let wire = { blaze_cert::pcc::serialize_envelope(&cert.envelope) };
+                let wire = { blaze_cert::pcc::serialize_envelope(&cert.envelope, alloc) };
                 let rt = must_ok_msg(
                     blaze_cert::pcc::verify_pcc_wire(
                         wire.as_str(),

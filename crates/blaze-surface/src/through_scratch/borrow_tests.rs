@@ -36,7 +36,7 @@ enum Held {
 /// checked).
 fn held_agrees(tape: &Tape, held: Held) -> Result<(), Broke> {
     { let alloc = heap();
-        check_held(tape, held)
+        check_held(tape, held, alloc)
     }
 }
 
@@ -85,7 +85,7 @@ fn a_held_scratch_answers_as_a_fresh_one() {
 /// chain `chain` modules long (the node, then modules no visibility names).
 fn ring(chain: u32, repeat: u32) -> ScratchVec<'static, Spec> {
     { let alloc = heap();
-        ring_graph(chain, repeat)
+        ring_graph(chain, repeat, alloc)
     }
 }
 

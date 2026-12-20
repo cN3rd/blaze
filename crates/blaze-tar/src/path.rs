@@ -307,7 +307,7 @@ impl Paths {
             Tag::File => Role::File,
             Tag::Symlink => Role::Symlink,
             Tag::HardLink => {
-                let source = normalize(target, most, resolved, plant, Why::Target, Why::Alloc)?;
+                let source = normalize(target, most, resolved, plant, Why::Target, Why::Alloc, alloc)?;
                 if source.bytes().is_empty() {
                     return Err(Why::Target(PathWhy::Empty));
                 }
@@ -325,7 +325,7 @@ impl Paths {
         node.role = role;
         if tag == Tag::Symlink {
             let parent = node.parent;
-            self.resolve(parent, path, target, most, resolved, plant)?;
+            self.resolve(parent, path, target, most, resolved, plant, alloc)?;
         }
         Ok(IndexedEntry(tag))
     }

@@ -722,6 +722,7 @@ impl ScriptRuntime {
                 if canon_manifest != tree_root { &extra_reads } else { &[] },
                 env_pairs.0.as_slice(),
                 DIRECT_RUN_DEADLINE,
+                alloc,
             )
         }
         .map_err(|why| named(ScriptWhy::Trapped { why, stderr: String::new() }))?;
@@ -952,7 +953,7 @@ fn run_native_build_script(
     deadline_dur: Duration,
 ) -> Result<NativeScriptOutput<'static>, String> {
     { let alloc = Alloc::global();
-        run_native_build_script_in(fs_root, binary, expected, manifest_dir, out_dir, extra_read_dirs, env_vars, deadline_dur)
+        run_native_build_script_in(fs_root, binary, expected, manifest_dir, out_dir, extra_read_dirs, env_vars, deadline_dur, alloc)
     }
 }
 
@@ -1429,7 +1430,7 @@ pub(crate) fn answer_rustc_print<'e>(
             if !print_targets(alloc)?.contains_key(eff_target) {
                 return Err(format!("no pinned target features for {eff_target}"));
             }
-            let features = { probe::target_features(eff_target) };
+            let features = { probe::target_features(eff_target, alloc) };
             features.map(|text| text.as_str().to_owned())
                 .ok_or_else(|| format!("unsupported target for --print=target-features: {eff_target}"))
         }

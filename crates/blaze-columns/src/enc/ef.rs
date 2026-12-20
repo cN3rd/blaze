@@ -778,7 +778,7 @@ mod tests {
         ids: &[u64], universe: u64, alloc: Alloc<'a>,
     ) -> Result<LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>)>, Broke> {
         let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-        ({ encode_sorted_ids(ids, universe, &mut out) })
+        ({ encode_sorted_ids(ids, universe, &mut out, alloc) })
             .map_err(|e| oracle(format!("encode of {} ids refused: {e}", ids.len())))?;
         Ok(out)
     }
@@ -929,15 +929,15 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
         assert_eq!(
-            { encode_sorted_ids(&[3, 3], 10, &mut out) },
+            { encode_sorted_ids(&[3, 3], 10, &mut out, alloc) },
             Err(BuildError::NotIncreasing { index: 1, previous: 3, id: 3 })
         );
         assert_eq!(
-            { encode_sorted_ids(&[5, 4], 10, &mut out) },
+            { encode_sorted_ids(&[5, 4], 10, &mut out, alloc) },
             Err(BuildError::NotIncreasing { index: 1, previous: 5, id: 4 })
         );
-        assert_eq!({ encode_sorted_ids(&[0, 10], 10, &mut out) }, Err(BuildError::NotBelow { index: 1, id: 10, universe: 10 }));
-        assert_eq!({ encode_sorted_ids(&[0], 0, &mut out) }, Err(BuildError::NotBelow { index: 0, id: 0, universe: 0 }));
+        assert_eq!({ encode_sorted_ids(&[0, 10], 10, &mut out, alloc) }, Err(BuildError::NotBelow { index: 1, id: 10, universe: 10 }));
+        assert_eq!({ encode_sorted_ids(&[0], 0, &mut out, alloc) }, Err(BuildError::NotBelow { index: 0, id: 0, universe: 0 }));
         assert!(out.is_empty(), "a refused list wrote {} bytes", out.len());
     }
 

@@ -260,7 +260,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         if self.state != State::Prepared {
             return self.end(Fault::Machine { state: self.state, event: "start" });
         }
-        let result = { let alloc = self.alloc; self.build_env(now) };
+        let result = { let alloc = self.alloc; self.build_env(now, alloc) };
         if let Err(fault) = result {
             return self.end(fault);
         }
@@ -275,13 +275,13 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         for &(key, value) in self.spec.env() {
             if key == "SOURCE_DATE_EPOCH" && self.plant.has(HermeticPlant::ClockLeaks) {
                 let text = decimal(now.as_secs(), &mut digits);
-                self.push_env(key, text)?;
+                self.push_env(key, text, alloc)?;
                 continue;
             }
-            self.push_env(key, value)?;
+            self.push_env(key, value, alloc)?;
         }
         if self.plant.has(HermeticPlant::EnvInherited) {
-            self.push_env("PATH", "/usr/bin:/bin")?;
+            self.push_env("PATH", "/usr/bin:/bin", alloc)?;
         }
         Ok(())
     }

@@ -299,7 +299,7 @@ pub(crate) fn write<'b>(parts: &Parts<'_>, alloc: Alloc<'b>) -> Result<RecordByt
     {
         assemble(parts, |i| {
             let m = &parts.modules[i];
-            scope_export_bloom(m.key, m.scope, &mut scratch.0)
+            scope_export_bloom(m.key, m.scope, &mut scratch.0, alloc)
         }, Some(&[]))
     }
 }
@@ -1473,7 +1473,7 @@ mod bzcs_v12_export_bloom_tests {
         let check = |scope: Builder<'_>, expected: u128| {
             let record = encoded(root, scope, scope.write(alloc).expect("encode scope"));
             let mut scratch = guard(Vec::new(), alloc);
-            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch.0) };
+            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch.0, alloc) };
             assert_eq!(record.bloom, actual);
             assert_eq!(record.bloom, expected);
         };

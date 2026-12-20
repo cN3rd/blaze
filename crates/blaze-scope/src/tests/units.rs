@@ -307,7 +307,7 @@ fn binary_and_integration_tests_with_the_same_name_have_distinct_keys() {
     let integration = unit(0, "app", UnitKind::IntegrationTest(extra), false, &[]);
     // Keep even the root identical so only the kind distinguishes the two tests.
     { let alloc = a();
-        assert_ne!(unit_key(&binary, ""), unit_key(&integration, ""));
+        assert_ne!(unit_key(&binary, "", alloc), unit_key(&integration, "", alloc));
     }
 }
 
@@ -316,7 +316,7 @@ fn workspace_unit_keys_cover_syntax_and_blaze_editions() {
     let key = |edition: &str| {
         let mut u = unit(0, "app", UnitKind::Lib, false, &[]);
         u.edition = PackageEdition::of_manifest(edition).expect("an edition");
-        { let alloc = a(); unit_key(&u, "") }
+        { let alloc = a(); unit_key(&u, "", alloc) }
     };
     let rust_2021 = key("2021");
     let rust_2024 = key("2024");
@@ -330,12 +330,12 @@ fn workspace_unit_keys_cover_syntax_and_blaze_editions() {
 fn workspace_unit_keys_cover_the_package_relative_root_crate_name_and_harness() {
     let mut u = unit(0, "app", UnitKind::Lib, false, &[]);
     { let alloc = a();
-        let original = unit_key(&u, "");
+        let original = unit_key(&u, "", alloc);
         u.root = t("src/other.rs");
-        assert_ne!(original, unit_key(&u, ""));
+        assert_ne!(original, unit_key(&u, "", alloc));
         u.root = t("src/lib.rs");
         u.crate_name = t("app_renamed");
-        assert_ne!(original, unit_key(&u, ""));
+        assert_ne!(original, unit_key(&u, "", alloc));
 
         let with_harness = unit(
             0,
@@ -351,7 +351,7 @@ fn workspace_unit_keys_cover_the_package_relative_root_crate_name_and_harness() 
             false,
             &[],
         );
-        assert_ne!(unit_key(&with_harness, ""), unit_key(&without_harness, ""));
+        assert_ne!(unit_key(&with_harness, "", alloc), unit_key(&without_harness, "", alloc));
     }
 }
 

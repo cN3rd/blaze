@@ -215,10 +215,11 @@ fn checked_arena_key_and_air_key_name_the_same_definition() {
     let fields = G::new();
     let mut types = guard(ComptimeTypes::new(fields.t.view(), &|_| false), alloc);
     {
-        let Ok(resolver) = ComptimeTypeResolver::with_builtins() else { panic!("resolver") };
+        let Ok(resolver) = ComptimeTypeResolver::with_builtins(alloc) else { panic!("resolver") };
         let mut resolver = guard(resolver, alloc);
         let Ok(source) = resolver.0.arena.register_source_struct(
             "Empty", Default::default(), Default::default(), &[],
+            alloc,
         ) else { panic!("reflected source") };
         let Some(source_key) = resolver.0.arena.key_of(source) else { panic!("source key") };
         let args = comptime_args_digest(source_key, &[]);
@@ -229,7 +230,7 @@ fn checked_arena_key_and_air_key_name_the_same_definition() {
         stale.variant_count = 1;
         let stale = guard(ResolvedComptimeType::KeyOfEnum(stale), alloc);
         assert_eq!(
-            types.0.intern_resolved(&mut resolver.0, Some(edition), &stale.0, args, def, |_| None),
+            types.0.intern_resolved(&mut resolver.0, Some(edition), &stale.0, args, def, |_| None, alloc),
             Err(Error::WrongArena),
         );
         let wrong_args = args.map(|byte| !byte);
@@ -239,16 +240,16 @@ fn checked_arena_key_and_air_key_name_the_same_definition() {
             def_id: ContentId(function.0), comptime_args_digest: wrong_args,
         };
         assert_eq!(
-            types.0.intern_resolved(&mut resolver.0, Some(edition), &checked.0, wrong_args, def, |_| None),
+            types.0.intern_resolved(&mut resolver.0, Some(edition), &checked.0, wrong_args, def, |_| None, alloc),
             Err(Error::WrongArena),
         );
         assert!(resolver.0.nominal_types().lookup(wrong_key).is_none());
         // A recorded call with the same shape still has a different source.
-        if let Err(err) = resolver.0.register_comptime_type(wrong_key, def, edition.rust(), edition.default_extensions()) {
+        if let Err(err) = resolver.0.register_comptime_type(wrong_key, def, edition.rust(), edition.default_extensions(), alloc) {
             panic!("independent call: {err:?}");
         }
         assert_eq!(
-            types.0.intern_resolved(&mut resolver.0, Some(edition), &checked.0, wrong_args, def, |_| None),
+            types.0.intern_resolved(&mut resolver.0, Some(edition), &checked.0, wrong_args, def, |_| None, alloc),
             Err(Error::WrongArena),
         );
         assert!(types.0.get(result.item_key).is_none());
@@ -256,11 +257,12 @@ fn checked_arena_key_and_air_key_name_the_same_definition() {
         assert!(matches!(
             types.0.intern_resolved(
                 &mut resolver.0, Some(edition), &checked.0, args, structure(SynthRepr::C), |_| None,
+                alloc,
             ),
             Err(Error::Synth(SynthTypeError::ConflictingDefinition { .. }))
         ));
         assert_eq!(types.0.nominal.lookup(key), None);
-        let Ok(reg) = types.0.intern_resolved(&mut resolver.0, Some(edition), &checked.0, args, def, |_| None)
+        let Ok(reg) = types.0.intern_resolved(&mut resolver.0, Some(edition), &checked.0, args, def, |_| None, alloc)
         else { panic!("lower checked enum") };
         assert_ne!(reg.item, result.item_key);
         let Some(canonical) = types.0.get(reg.item) else { panic!("AIR identity") };
@@ -281,10 +283,10 @@ fn checked_arena_key_and_air_key_name_the_same_definition() {
         let mut collision = result.enum_key.0;
         collision[31] ^= 1;
         assert_eq!(
-            types.0.materialize(key, def, Some(ContentId(collision)), |_| None),
+            types.0.materialize(key, def, Some(ContentId(collision)), |_| None, alloc),
             Err(Error::WrongArena),
         );
-        let Ok(replay) = types.0.intern_resolved(&mut resolver.0, Some(edition), &checked.0, args, def, |_| None)
+        let Ok(replay) = types.0.intern_resolved(&mut resolver.0, Some(edition), &checked.0, args, def, |_| None, alloc)
         else { panic!("original checked identity") };
         assert!(replay.cache_hit);
     }

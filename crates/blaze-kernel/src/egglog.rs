@@ -320,6 +320,7 @@ impl EGraph {
                 rep,
                 node_id,
                 ProofReason::Congruence { lhs: rep, rhs: node_id },
+                alloc,
             )?;
         } else {
             self.hashcons
@@ -342,7 +343,7 @@ impl EGraph {
         let l_hash = self.term_hash(lhs).ok_or(EgglogError::InvalidNode(lhs))?;
         let r_hash = self.term_hash(rhs).ok_or(EgglogError::InvalidNode(rhs))?;
         let axiom = DeclaredEqAxiom { rule_id, lhs_hash: l_hash, rhs_hash: r_hash };
-        self.union_internal(lhs, rhs, ProofReason::Axiom { rule_id, lhs, rhs })?;
+        self.union_internal(lhs, rhs, ProofReason::Axiom { rule_id, lhs, rhs }, alloc)?;
         Ok(axiom)
     }
 
@@ -462,6 +463,7 @@ impl EGraph {
                         existing,
                         node_id,
                         ProofReason::Congruence { lhs: existing, rhs: node_id },
+                        alloc,
                     )?;
                     let (last, prefix) = self.rebuild_worklist.as_mut_slice().split_last_mut()
                         .ok_or(EgglogError::NotProvable)?;
@@ -508,7 +510,7 @@ impl EGraph {
 
         let mut steps = LinearGuard::new(CompactVec::<EqStep>::new(), |v| v.drop_with(alloc));
         let mut memo = LinearGuard::new(Map::<(u32, u32), u32>::new(), |m| m.drop_with(alloc));
-        let _root_step = self.emit_eq_path(lhs, rhs, 0, &mut steps, &mut memo)?;
+        let _root_step = self.emit_eq_path(lhs, rhs, 0, &mut steps, &mut memo, alloc)?;
 
         let digest = compute_eq_proof_digest(lhs, rhs, terms.as_slice(), steps.as_slice());
         Ok(Some(EqualityProof {
@@ -593,13 +595,13 @@ impl EGraph {
         // Emit forward steps `from -> lca` then reverse steps `lca -> to`.
         let mut acc_step: Option<u32> = None;
         for &(node, edge) in path_a.as_slice() {
-            let s = self.emit_single_edge(node, edge.parent, edge.reason, depth, steps, memo)?;
-            acc_step = Some(Self::chain_trans(acc_step, s, steps)?);
+            let s = self.emit_single_edge(node, edge.parent, edge.reason, depth, steps, memo, alloc)?;
+            acc_step = Some(Self::chain_trans(acc_step, s, steps, alloc)?);
         }
 
         for &(node, edge) in path_b.as_slice().iter().rev() {
-            let s = self.emit_single_edge(edge.parent, node, edge.reason, depth, steps, memo)?;
-            acc_step = Some(Self::chain_trans(acc_step, s, steps)?);
+            let s = self.emit_single_edge(edge.parent, node, edge.reason, depth, steps, memo, alloc)?;
+            acc_step = Some(Self::chain_trans(acc_step, s, steps, alloc)?);
         }
 
         match acc_step {
@@ -660,7 +662,7 @@ impl EGraph {
                     *slot = match memo.get(&pair).copied() {
                         Some(step) => step,
                         None => {
-                            let step = self.emit_eq_path(pair.0, pair.1, next_depth, steps, memo)?;
+                            let step = self.emit_eq_path(pair.0, pair.1, next_depth, steps, memo, alloc)?;
                             memo.try_insert(pair, step).map_err(EgglogError::refused)?;
                             step
                         }
@@ -934,7 +936,7 @@ impl EgglogEngine {
         alloc: Alloc<'_>,
     ) -> Result<DeclaredEqAxiom, EgglogError> {
         self.axioms.try_reserve(1)?;
-        let ax = self.egraph.union_axiom(lhs, rhs, rule_id)?;
+        let ax = self.egraph.union_axiom(lhs, rhs, rule_id, alloc)?;
         self.axioms
             .try_push(ax)
             .map_err(EgglogError::refused)?;
@@ -947,7 +949,7 @@ impl EgglogEngine {
         fact: Fact,
         alloc: Alloc<'_>,
     ) -> Result<bool, EgglogError> {
-        self.insert_fact(fact, FactDeriv::Base)
+        self.insert_fact(fact, FactDeriv::Base, alloc)
     }
 
     fn insert_fact(
@@ -1052,7 +1054,8 @@ impl EgglogEngine {
                     }
                     self.insert_fact(fact, FactDeriv::Derived {
                         rule: rule.id, premise_len: 0, premises: [0; MAX_BODY_ATOMS],
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
         }
@@ -1127,6 +1130,7 @@ impl EgglogEngine {
                             &mut premises,
                             &mut join_steps,
                             &mut pending_facts,
+                            alloc,
                         )?;
                     }
                 }
@@ -1155,6 +1159,7 @@ impl EgglogEngine {
                             &env,
                             &mut join_steps,
                             &mut pending_eqs,
+                            alloc,
                         )?;
                     }
                 }
@@ -1173,7 +1178,7 @@ impl EgglogEngine {
                         join_steps,
                     });
                 }
-                let _ = self.insert_fact(fact, deriv)?;
+                let _ = self.insert_fact(fact, deriv, alloc)?;
             }
 
             // Commit derived equalities into EGraph and run congruence closure rebuild.
@@ -1187,7 +1192,7 @@ impl EgglogEngine {
                             join_steps,
                         });
                     }
-                    self.add_eq_axiom(lhs, rhs, rule_id)?;
+                    self.add_eq_axiom(lhs, rhs, rule_id, alloc)?;
                 }
             }
             let _ = self.egraph.rebuild(budget.max_merges)?;
@@ -1270,6 +1275,7 @@ impl EgglogEngine {
                 premises,
                 join_steps,
                 out,
+                alloc,
             );
         }
 
@@ -1298,6 +1304,7 @@ impl EgglogEngine {
                     premises,
                     join_steps,
                     out,
+                    alloc,
                 )?;
             }
         }
@@ -1340,6 +1347,7 @@ impl EgglogEngine {
                 env,
                 join_steps,
                 out,
+                alloc,
             );
         }
 
@@ -1363,6 +1371,7 @@ impl EgglogEngine {
                     &next_env,
                     join_steps,
                     out,
+                    alloc,
                 )?;
             }
         }
@@ -1516,11 +1525,11 @@ impl ProofProducer for EgglogEngine {
         alloc: Alloc<'_>,
     ) -> Result<KernelProof, Self::Error> {
         match *query {
-            EgglogQuery::Fact(fact) => match self.extract_proof(fact)? {
+            EgglogQuery::Fact(fact) => match self.extract_proof(fact, alloc)? {
                 Some(tree) => Ok(KernelProof::Derivation(tree)),
                 None => Err(EgglogError::NotProvable),
             },
-            EgglogQuery::Equality { lhs, rhs } => match self.egraph.explain_eq(lhs, rhs)? {
+            EgglogQuery::Equality { lhs, rhs } => match self.egraph.explain_eq(lhs, rhs, alloc)? {
                 Some(eq_proof) => Ok(KernelProof::Equality(eq_proof)),
                 None => Err(EgglogError::NotProvable),
             },

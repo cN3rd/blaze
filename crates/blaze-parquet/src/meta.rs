@@ -293,7 +293,7 @@ impl<A: Allocator + Copy> ColumnMeta<A> {
         })?;
         let statistics = self.statistics.as_ref().map(|s| s.try_clone_in(alloc)).transpose()?;
         let storage = Erased::new(&alloc);
-        let encodings = { let alloc = storage.handle(); self.encodings.try_clone_in() };
+        let encodings = { let alloc = storage.handle(); self.encodings.try_clone_in(alloc) };
         let Ok(encodings) = encodings else {
             return Err(ParquetError::TooLarge {
                 column: crate::column_name(""), what: "column encoding copy allocation refused",

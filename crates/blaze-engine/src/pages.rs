@@ -865,11 +865,11 @@ fn put_flat_name(out: &mut CapVec<u8>, name: Name, alloc: Alloc<'_>) {
 
 fn put_row(out: &mut CapVec<u8>, name: Name, row: &Row<'_>, header: &Header, alloc: Alloc<'_>) {
     let indexed = row_is_indexed(row);
-    put_flat_name(out, name);
+    put_flat_name(out, name, alloc);
     out.extend_from_slice(&row.key.0.0);
     out.push(row.phase.stage.wire_byte());
     out.extend_from_slice(&row.phase.wave.to_le_bytes());
-    put_flat_name(out, row.file);
+    put_flat_name(out, row.file, alloc);
     out.extend_from_slice(&row.source.0);
     out.extend_from_slice(&row.out.0);
     out.extend_from_slice(&row.serial.0.to_le_bytes());
@@ -883,7 +883,7 @@ fn put_row(out: &mut CapVec<u8>, name: Name, row: &Row<'_>, header: &Header, all
         out.extend_from_slice(&digest.0);
     }
     for (id, digest) in row.reads.iter() {
-        put_flat_name(out, id.of);
+        put_flat_name(out, id.of, alloc);
         out.extend_from_slice(&id.cell.0);
         out.extend_from_slice(&digest.0);
     }
@@ -997,7 +997,7 @@ impl<'p, 'm, 'a> PageBuf<'p, 'm, 'a> {
         };
         let slices: [&[bep7::EntrySource<'_, '_>]; SECTIONS] =
             [rows, cells, owed_cells, owed_tasks, files, causes, records, readers_slice];
-        let (page, records) = bep7::encode_page_from_sources(bits, index, 0, None, slices, out_alloc)?;
+        let (page, records) = bep7::encode_page_from_sources(bits, index, 0, None, slices, out_alloc, alloc)?;
         Ok(Some((page, records)))
     }
 }
@@ -1137,7 +1137,7 @@ impl WholePageJob<'_, '_, '_> {
                 kind: WholeBuiltKind::Page({
                     let local = Erased::new(scratch);
                     let out_alloc = alloc;
-                    { let alloc = local.handle(); page.run_in_with_crc(out_alloc, crc_fn) }
+                    { let alloc = local.handle(); page.run_in_with_crc(out_alloc, crc_fn, alloc) }
                 }),
             },
         }
@@ -1169,13 +1169,13 @@ fn append_file_plan(
     let additional = names.len().checked_mul(FILE_MEMBER).and_then(|n| n.checked_add(NAME + 4)).ok_or(size)?;
     bytes.try_reserve(additional).map_err(|why| PagesError::allocation(page, "file plan", why))?;
     let start = bytes.len();
-    put_flat_name(bytes, file);
+    put_flat_name(bytes, file, alloc);
     bytes.extend_from_slice(&count.to_le_bytes());
     let mut standing = true;
     for &name in names {
         let claim = answer.rows.get(&name).and_then(|row| changes::claim(row, file, answer.owed_tasks.contains_key(&name)));
         standing &= claim.is_some();
-        changes::put_member(bytes, name, claim);
+        changes::put_member(bytes, name, claim, alloc);
     }
     let flat = bytes.get(start..).ok_or(size)?;
     Ok(standing.then(|| changes::file_digest(flat)))
@@ -1251,7 +1251,7 @@ impl PageEncodeJob<'_, '_, '_> {
         let mut file_ranges = guarded_column(self.files.len(), alloc);
         for &(&file, names) in self.files {
             let start = files_arena.len();
-            let digest = append_file_plan(self.answer, file, names, self.index, &mut files_arena)?;
+            let digest = append_file_plan(self.answer, file, names, self.index, &mut files_arena, alloc)?;
             let end = files_arena.len();
             { let alloc = out_alloc.local(); file_digests.push((file, digest)) };
             file_ranges.push((file, start, end));
@@ -1433,7 +1433,7 @@ impl PageEncodeJob<'_, '_, '_> {
         let slices: [&[bep7::EntrySource<'_, '_>]; SECTIONS] =
             [rows, cells, owed_cells, owed_tasks, files, causes, records, readers];
         let (page, built_records) =
-            bep7::encode_page_from_sources(self.bits, self.index, self.page_flags, self.tasks, slices, out_alloc)?;
+            bep7::encode_page_from_sources(self.bits, self.index, self.page_flags, self.tasks, slices, out_alloc, alloc)?;
 
         let key = content_key(&page);
         let byte_len = PagesError::wire_value::<u64>(self.index, "page bytes", page.len())?;
@@ -3522,7 +3522,7 @@ fn restore_pages<'a, 'g>(
     for ((&file, names), (&expected, &digest)) in answer.by_file.iter().zip(root.files.iter()) {
         flat.clear();
         let page = content_page_of(file, root.bits);
-        let actual = { let alloc = alloc.local(); append_file_plan(answer, file, names, page, &mut flat)? };
+        let actual = { let alloc = alloc.local(); append_file_plan(answer, file, names, page, &mut flat, alloc)? };
         if file != expected || actual != digest {
             return Err(directory);
         }
@@ -5197,6 +5197,7 @@ mod codex_regression_tests {
                 crate::CellDelta::masked(hub_cid, 1u128 << 1),
                 bloom_reader_names.as_slice(),
                 &mut woken,
+                alloc,
             ).require("wake matching readers");
         }
         assert_eq!(

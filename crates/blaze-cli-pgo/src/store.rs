@@ -689,7 +689,7 @@ pub fn pgo_body_entries_in<'a>(
     let weights = table.body_entries().iter()
         .filter(|entry| entry.weight >= PGO_WARMUP_MIN_WEIGHT)
         .map(|entry| (entry.body.0, entry.weight));
-    { Ok(ranked_body_entries(weights)) }
+    { Ok(ranked_body_entries(weights, alloc)) }
 }
 
 /// Decodes `bpg1_bytes` into an O(1) `symbol -> weight` map in `alloc` for startup PGO-weighted
@@ -743,7 +743,7 @@ pub fn record_jit_pgo_observations<D: Driver>(
     let flat = merge_jit_call_counts(existing.as_ref().map(|p| p.flat), call_counts, hot_symbols, alloc)
         .map_err(PgoStoreError::Decode)?;
     let encoded = {
-        encode_pgo_record(flat.as_slice(), existing.as_ref(), call_contexts)
+        encode_pgo_record(flat.as_slice(), existing.as_ref(), call_contexts, alloc)
     }.map_err(PgoStoreError::Decode)?;
     persist_pgo_record(lent, ptr_key, encoded.as_slice()).map(Some)
 }
@@ -759,7 +759,7 @@ pub fn encode_bpg3_from_sketches<'a>(
     let merged_contexts = ContextSketch::merge_all(context_sketches);
     let mut rows = [(CallContextKey::EMPTY, 0); CONTEXT_SKETCH_CAP];
     let n = merged_contexts.write_bpg3_context_rows(&mut rows);
-    { encode_pgo_record(flat.as_slice(), prior, &rows[..n]) }
+    { encode_pgo_record(flat.as_slice(), prior, &rows[..n], alloc) }
 }
 
 pub fn record_jit_pgo_sketches<D: Driver>(
@@ -943,7 +943,7 @@ pub fn merge_portable_pgo_bytes<'a, 'id>(
     }
 
     let owner = *alloc.alloc();
-    let bytes = { let alloc = owner; encode_blzpgo(&acc) }?;
+    let bytes = { let alloc = owner; encode_blzpgo(&acc, alloc) }?;
     Ok(blaze_ladder::Covariant::new(bytes, owner))
 }
 
@@ -972,7 +972,7 @@ pub fn project_blzpgo_body_weights<'a>(
             { by_sym.0.insert(sym, prev.saturating_add(row.weight)); }
         }
         let weights = by_sym.0.iter().map(|(&sym, &weight)| (sym, weight));
-        { Ok(ranked_body_entries(weights)) }
+        { Ok(ranked_body_entries(weights, alloc)) }
     })
 }
 
@@ -1007,7 +1007,7 @@ pub fn project_blzpgo_body_weights_stale<'a>(
             }
         }
         let weights = by_sym.0.iter().map(|(&sym, &weight)| (sym, weight));
-        { Ok((ranked_body_entries(weights), stats)) }
+        { Ok((ranked_body_entries(weights, alloc), stats)) }
     })
 }
 

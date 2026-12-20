@@ -3795,7 +3795,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
             let tabled = program.function(row).ok_or_else(|| missing_row(row))?.key;
             let mut bytes = Covariant::new(CapVec::new(), alloc);
             ({
-                encode_instance_into(callee.item, callee.args, self.ground.view(), &mut bytes)
+                encode_instance_into(callee.item, callee.args, self.ground.view(), &mut bytes, alloc)
             }).map_err(sym)?;
             let symbol = fn_symbol_of_name(&bytes);
             { reaches.push((tabled, bytes)) };
@@ -4098,7 +4098,7 @@ fn build_from<P: FrontEnd>(
         let closures = ClosureTable::of(program_ref, &checked, alloc)?;
         let target = native_target(records.as_ref().map_or_else(isa, |run| run.builder.isa));
         let consts = {
-            eval_consts(program_ref, target, &checked, &mut ground, &mut static_instances.0, &mut eval_vtables.0)
+            eval_consts(program_ref, target, &checked, &mut ground, &mut static_instances.0, &mut eval_vtables.0, alloc)
         }?;
         let langs = BackLangs::of(program_ref)?;
         // `Clone::clone` at a tuple, closure, fn item or fn pointer: built (clone_shim.rs).
@@ -4763,7 +4763,7 @@ pub extern \"C\" fn main() -> i32 {
         let mut name = guard(CapVec::new(), alloc);
         let ground = PortableTys::new_in(alloc);
         crate::must_ok({
-            crate::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut name.0)
+            crate::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut name.0, alloc)
         }, "encode main");
 
         let mut state = crate::must_ok(
@@ -4791,7 +4791,7 @@ pub extern \"C\" fn main() -> i32 {
         let main_key = crate::must_some(unfillable.function(main_i), "main row").key;
         name.0.clear();
         crate::must_ok({
-            crate::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut name.0)
+            crate::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut name.0, alloc)
         }, "encode main");
         let mut state = crate::must_ok(
             make_one::MakerState::new(&unfillable, main_key, isa(), OverflowChecks::Off, blaze_build::UbChecks::Off, blaze_build::Panic::Abort, alloc),
@@ -4818,7 +4818,7 @@ pub extern \"C\" fn main() -> i32 {
         let main_key = crate::must_some(left.function(main_i), "main row").key;
         name.0.clear();
         crate::must_ok({
-            crate::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut name.0)
+            crate::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut name.0, alloc)
         }, "encode main");
         let mut state = crate::must_ok(
             make_one::MakerState::new(&left, main_key, isa(), OverflowChecks::Off, blaze_build::UbChecks::Off, blaze_build::Panic::Abort, alloc),

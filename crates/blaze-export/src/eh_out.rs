@@ -567,7 +567,7 @@ fn measure_tables(
             }
             #[cfg(feature = "native")]
             if let Some(o) = outside {
-                o.append_rows(native_at, &mut rows)?;
+                o.append_rows(native_at, &mut rows, alloc)?;
             }
             u64_of(native_unwind::unwind_info_len(&rows).map_err(unwind_index_error)?, "unwind index length")?
         }
@@ -806,7 +806,7 @@ fn tables_par<R: ExportRunner>(
         table_end(c.at, u64::from(c.unwind.code_len()), 1)?;
     }
     let mut meta = LinearGuard::new(
-        Vec::try_from_elem(FnEhMeta::default(), n)
+        Vec::try_from_elem(FnEhMeta::default(), n, alloc)
             .map_err(|cause| ExportError::Allocation { what: "EH metadata", cause })?,
         |v: Vec<FnEhMeta>| v.free(),
     );
@@ -876,7 +876,7 @@ fn tables_par<R: ExportRunner>(
     resize_zero(&mut except, except_len)?;
     if !lsda_indices.is_empty() {
         let mut lsda_done = LinearGuard::new(
-            Vec::try_from_elem(None, lsda_indices.len())
+            Vec::try_from_elem(None, lsda_indices.len(), alloc)
                 .map_err(|cause| ExportError::Allocation { what: "LSDA results", cause })?,
             |v: Vec<Option<bool>>| v.free(),
         );
@@ -1002,7 +1002,7 @@ fn tables_par<R: ExportRunner>(
 
     if !fde_entries.is_empty() {
         let mut fde_results = LinearGuard::new(
-            Vec::try_from_elem(None, fde_entries.len())
+            Vec::try_from_elem(None, fde_entries.len(), alloc)
                 .map_err(|cause| ExportError::Allocation { what: "FDE results", cause })?,
             |v: Vec<Option<Result<(), ExportError>>>| v.free(),
         );
@@ -1077,8 +1077,8 @@ fn tables_par<R: ExportRunner>(
     let mut unwind_info = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free());
     let mut eh_frame_hdr = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free());
     match platform {
-        Platform::MacosArm64 => write_unwind_info_par(covered, &given, outside, native_at, &mut unwind_info, runner)?,
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => write_eh_frame_hdr(covered, &given, outside, native_at, eh_frame_at, index_at, functions, &mut eh_frame_hdr)?,
+        Platform::MacosArm64 => write_unwind_info_par(covered, &given, outside, native_at, &mut unwind_info, runner, alloc)?,
+        Platform::LinuxArm64 | Platform::LinuxX86_64 => write_eh_frame_hdr(covered, &given, outside, native_at, eh_frame_at, index_at, functions, &mut eh_frame_hdr, alloc)?,
         Platform::WindowsX86_64 | Platform::WindowsArm64 => {}
     }
     table_end(index_at, u64_of(unwind_info.len().max(eh_frame_hdr.len()), "unwind index length")?, 1)?;
@@ -1122,7 +1122,7 @@ fn write_unwind_info_par<R: ExportRunner>(
     #[cfg(not(feature = "native"))]
     let native_rows = 0;
     let mut rust_rows = LinearGuard::new(
-        Vec::try_from_elem(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), covered.len())
+        Vec::try_from_elem(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), covered.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "compact unwind results", cause })?,
         |v: Vec<Result<Row, ExportError>>| v.free(),
     );
@@ -1158,9 +1158,9 @@ fn write_unwind_info_par<R: ExportRunner>(
     }
     #[cfg(feature = "native")]
     if let Some(o) = outside {
-        o.append_rows(native_at, &mut rows)?;
+        o.append_rows(native_at, &mut rows, alloc)?;
     }
-    append_unwind_info(&rows, out)
+    append_unwind_info(&rows, out, alloc)
 }
 
 /// The tables for `covered` (sorted by address), the personality routine at `personality_at`,
@@ -1287,8 +1287,8 @@ fn tables(
     let mut unwind_info = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free());
     let mut eh_frame_hdr = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free());
     match platform {
-        Platform::MacosArm64 => write_unwind_info(covered, &given, outside, native_at, &mut unwind_info)?,
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => write_eh_frame_hdr(covered, &given, outside, native_at, eh_frame_at, index_at, functions, &mut eh_frame_hdr)?,
+        Platform::MacosArm64 => write_unwind_info(covered, &given, outside, native_at, &mut unwind_info, alloc)?,
+        Platform::LinuxArm64 | Platform::LinuxX86_64 => write_eh_frame_hdr(covered, &given, outside, native_at, eh_frame_at, index_at, functions, &mut eh_frame_hdr, alloc)?,
         Platform::WindowsX86_64 | Platform::WindowsArm64 => {}
     }
     Ok(EhSections {
@@ -1352,9 +1352,9 @@ fn write_unwind_info(
     }
     #[cfg(feature = "native")]
     if let Some(o) = outside {
-        o.append_rows(native_at, &mut rows)?;
+        o.append_rows(native_at, &mut rows, alloc)?;
     }
-    append_unwind_info(&rows, out)
+    append_unwind_info(&rows, out, alloc)
 }
 
 // The header is already serialized. Heap-sort its eight-byte rows in place
@@ -1533,7 +1533,7 @@ fn member_unwind<'r>(m: &Member<'_>, rows: &'r [UnwindRow], platform: Platform) 
 /// tables written as if laid end to end, plus what alignment can add. `lay_out` keeps this many
 /// bytes after the code.
 pub fn eh_room(functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform, alloc: Alloc<'_>) -> Result<u64, ExportError> {
-    eh_room_with(functions, personality, platform, None)
+    eh_room_with(functions, personality, platform, None, alloc)
 }
 
 /// Per-member unwind metadata measured in parallel by [`eh_room_with_par`] without allocating
@@ -1551,7 +1551,7 @@ struct RoomMemberMeta {
 /// join the measure, the image at a stand-in place after the code (the size depends on the
 /// rows' count, not their addresses).
 pub fn eh_room_with(functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform, natives: Option<&Image<'_>>, alloc: Alloc<'_>) -> Result<u64, ExportError> {
-    eh_room_with_par(functions, personality, platform, natives, &SequentialExportRunner)
+    eh_room_with_par(functions, personality, platform, natives, &SequentialExportRunner, alloc)
 }
 
 /// Parallel [`eh_room_with`]: runs per-member `unwind::of_rows`, zero-allocation LSDA/FDE length
@@ -1572,13 +1572,13 @@ pub fn eh_room_with_par<R: ExportRunner>(
     }
     let n = functions.len();
     u32_of(u64_of(n, "function count")?, "function count")?;
-    let (rows_buf, row_offsets) = collect_unwind_rows(functions)?;
+    let (rows_buf, row_offsets) = collect_unwind_rows(functions, alloc)?;
     let rows_buf = LinearGuard::new(rows_buf, |v| v.free());
     let row_offsets = LinearGuard::new(row_offsets, |v| v.free());
     let rows_slice = rows_buf.as_slice();
     let offsets_slice = row_offsets.as_slice();
     let mut raw_meta = LinearGuard::new(
-        Vec::try_from_elem(None, n)
+        Vec::try_from_elem(None, n, alloc)
             .map_err(|cause| ExportError::Allocation { what: "EH room results", cause })?,
         |v: Vec<Option<Result<RoomMemberMeta, ExportError>>>| v.free(),
     );
@@ -1735,7 +1735,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
             #[cfg(not(feature = "native"))]
             let native_rows = 0;
             let mut rust_rows = LinearGuard::new(
-                Vec::try_from_elem(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), n)
+                Vec::try_from_elem(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), n, alloc)
                     .map_err(|cause| ExportError::Allocation { what: "compact unwind results", cause })?,
                 |v: Vec<Result<Row, ExportError>>| v.free(),
             );
@@ -1786,7 +1786,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
             }
             #[cfg(feature = "native")]
             if let Some(o) = outside {
-                o.append_rows(native_at, &mut rows)?;
+                o.append_rows(native_at, &mut rows, alloc)?;
             }
             usize_to_u64(native_unwind::unwind_info_len(&rows).map_err(unwind_index_error)?)
         }
@@ -1816,7 +1816,7 @@ fn within_room(laid: &Laid<'_, '_>, tables: EhSections, alloc: Alloc<'_>) -> Res
 /// at the next 8-aligned offset, in the room [`eh_room`] measured. `functions` are the members
 /// `laid` was made of; `personality` is the program's `eh_personality` routine, one of them.
 pub fn eh_sections(laid: &Laid<'_, '_>, functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform, alloc: Alloc<'_>) -> Result<EhSections, ExportError> {
-    eh_sections_with(laid, functions, personality, platform, None)
+    eh_sections_with(laid, functions, personality, platform, None, alloc)
 }
 
 /// [`eh_sections`] with the program's native image placed by native_merge.rs (`outside`): one
@@ -1829,7 +1829,7 @@ pub fn eh_sections_with(
     outside: Option<&Outside<'_, '_>>,
     alloc: Alloc<'_>,
 ) -> Result<EhSections, ExportError> {
-    eh_sections_with_par(laid, functions, personality, platform, outside, &SequentialExportRunner)
+    eh_sections_with_par(laid, functions, personality, platform, outside, &SequentialExportRunner, alloc)
 }
 
 /// Parallel [`eh_sections_with`]: runs per-function `unwind::of_rows`, LSDA encoding, FDE
@@ -1860,7 +1860,7 @@ pub fn eh_sections_with_par<R: ExportRunner>(
             }
         }
     };
-    let (rows_buf, row_offsets) = collect_unwind_rows(functions)?;
+    let (rows_buf, row_offsets) = collect_unwind_rows(functions, alloc)?;
     let rows_buf = LinearGuard::new(rows_buf, |v| v.free());
     let row_offsets = LinearGuard::new(row_offsets, |v| v.free());
     let rows_slice = rows_buf.as_slice();
@@ -1876,7 +1876,7 @@ pub fn eh_sections_with_par<R: ExportRunner>(
         }
     }
     let mut covered_slots = LinearGuard::new(
-        Vec::try_from_elem(None, active_placed.len())
+        Vec::try_from_elem(None, active_placed.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "covered function results", cause })?,
         |v: Vec<Option<Result<Covered<'_>, ExportError>>>| v.free(),
     );
@@ -1929,7 +1929,7 @@ pub fn eh_sections_with_par<R: ExportRunner>(
         covered.sort_unstable_by_key(key);
     }
     let at = table_end(laid.text_at, laid.text_len_bytes(), TABLES_ALIGN)?;
-    within_room(laid, tables_par(&covered, personality_at, at, platform, outside, runner)?)
+    within_room(laid, tables_par(&covered, personality_at, at, platform, outside, runner, alloc)?, alloc)
 }
 
 #[cfg(test)]
@@ -2096,12 +2096,12 @@ mod par_tests {
                     Platform::LinuxX86_64 => elf::plan_x86_64(),
                     Platform::WindowsX86_64 | Platform::WindowsArm64 => crate::pe::plan_for(),
                 };
-                let room = eh_room(&members, Some(personality_sym), platform)?;
+                let room = eh_room(&members, Some(personality_sym), platform, alloc)?;
                 let laid = LinearGuard::new(lay_out(&members, &[], main_sym, None, plan, room, alloc)?, |v| v.free());
 
                 // Reference output directly from serial `tables(...)`.
                 let personality_at = laid.placed.iter().find(|p| p.symbol == personality_sym).map(|p| p.at);
-                let (rows_buf, row_offsets) = collect_unwind_rows(&members)?;
+                let (rows_buf, row_offsets) = collect_unwind_rows(&members, alloc)?;
                 let rows_buf = LinearGuard::new(rows_buf, |v| v.free());
                 let row_offsets = LinearGuard::new(row_offsets, |v| v.free());
                 let mut covered = LinearGuard::new(Vec::new(), |v: Vec<Covered<'_>>| v.free());
@@ -2125,6 +2125,7 @@ mod par_tests {
                         platform,
                         None,
                         &runner,
+                        alloc,
                     )?, |v| v.free());
                     assert_eq!(par_eh.eh_frame_at, ref_eh.eh_frame_at);
                     assert_eq!(par_eh.except_tab_at, ref_eh.except_tab_at);
@@ -2194,14 +2195,14 @@ mod par_tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let platform = Platform::LinuxArm64;
-            let span = measure_tables(&[], None, 0, platform, None)?;
+            let span = measure_tables(&[], None, 0, platform, None, alloc)?;
             // The CIE and terminator fit. Only the final header crosses 2^64.
             let base = u64::MAX - (span - 1);
-            assert_eq!(measure_tables(&[], None, base - 8, platform, None)?, u64::MAX - 7);
-            assert!(matches!(measure_tables(&[], None, base, platform, None), Err(ExportError::TooLarge { .. })));
+            assert_eq!(measure_tables(&[], None, base - 8, platform, None, alloc)?, u64::MAX - 7);
+            assert!(matches!(measure_tables(&[], None, base, platform, None, alloc), Err(ExportError::TooLarge { .. })));
             let mut out = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free());
             let hdr = u64::MAX - (native_unwind::header_size(0) - 1);
-            assert!(write_eh_frame_hdr(&[], &[], None, 0, base, hdr, 0, &mut out).is_err());
+            assert!(write_eh_frame_hdr(&[], &[], None, 0, base, hdr, 0, &mut out, alloc).is_err());
             assert!(out.is_empty());
         }
         Ok(())
@@ -2269,7 +2270,7 @@ mod par_tests {
 
             for platform in [Platform::MacosArm64, Platform::LinuxArm64, Platform::LinuxX86_64] {
                 // Exact serial `measure_tables` oracle.
-                let (rows_buf, row_offsets) = collect_unwind_rows(&members)?;
+                let (rows_buf, row_offsets) = collect_unwind_rows(&members, alloc)?;
                 let rows_buf = LinearGuard::new(rows_buf, |v| v.free());
                 let row_offsets = LinearGuard::new(row_offsets, |v| v.free());
                 let mut covered = LinearGuard::new(Vec::with_capacity(members.len()), |v: Vec<Covered<'_>>| v.free());
@@ -2281,22 +2282,22 @@ mod par_tests {
                     at += u64::from(unwind.code_len());
                 }
                 let base = up(at, TABLES_ALIGN)?;
-                let oracle_room = measure_tables(&covered, Some(0), base, platform, None)? - base + ROOM_SLACK;
-                let seq_room = eh_room_with(&members, Some(personality_sym), platform, None)?;
+                let oracle_room = measure_tables(&covered, Some(0), base, platform, None, alloc)? - base + ROOM_SLACK;
+                let seq_room = eh_room_with(&members, Some(personality_sym), platform, None, alloc)?;
                 assert_eq!(seq_room, oracle_room, "{platform:?} sequential eh_room_with must match measure_tables oracle");
 
                 for workers in [1usize, 2, 4, 8] {
                     let runner = ThreadExportRunner::new_forced(workers);
-                    let par_room = eh_room_with_par(&members, Some(personality_sym), platform, None, &runner)?;
+                    let par_room = eh_room_with_par(&members, Some(personality_sym), platform, None, &runner, alloc)?;
                     assert_eq!(par_room, oracle_room, "{platform:?} eh_room_with_par mismatch at {workers} workers");
                 }
                 let shuffled = ReverseChunkRunner { chunks: 11 };
-                let shuf_room = eh_room_with_par(&members, Some(personality_sym), platform, None, &shuffled)?;
+                let shuf_room = eh_room_with_par(&members, Some(personality_sym), platform, None, &shuffled, alloc)?;
                 assert_eq!(shuf_room, oracle_room, "{platform:?} eh_room_with_par mismatch under reverse chunk order");
 
                 // Error parity: missing personality reports the FIRST landing member deterministically.
-                let err_seq = eh_room_with(&members, None, platform, None);
-                let err_par = eh_room_with_par(&members, None, platform, None, &shuffled);
+                let err_seq = eh_room_with(&members, None, platform, None, alloc);
+                let err_par = eh_room_with_par(&members, None, platform, None, &shuffled, alloc);
                 assert_eq!(err_seq, err_par, "{platform:?} missing-personality error must match serial order");
                 assert_eq!(err_par, Err(ExportError::NoPersonality { symbol: main_sym }));
             }

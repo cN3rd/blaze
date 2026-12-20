@@ -50,7 +50,7 @@ fn vector_layout<T: Copy + Debug + Eq, I: LenIdx>(a: T, b: T) {
             keep
         });
         assert_eq!(v.len(), 10);
-        let copy = v.clone_in();
+        let copy = v.clone_in(alloc);
         aligned(copy.as_ptr());
         assert_eq!(copy.as_slice(), v.as_slice());
         copy.free();
@@ -128,7 +128,7 @@ fn owner_layout<T: Copy + Debug + Eq>(a: T, b: T) {
         aligned(rows.column::<2>().as_ptr());
         rows.free();
 
-        let buckets = cap::Buckets::<T, 3>::from_tagged_slice(&[(2, a), (0, a), (2, b)]);
+        let buckets = cap::Buckets::<T, 3>::from_tagged_slice(&[(2, a), (0, a), (2, b)], alloc);
         aligned(buckets.bucket(1).as_ptr());
         aligned(buckets.bucket(2).as_ptr());
         assert_eq!(buckets.bucket(2), &[a, b]);

@@ -592,10 +592,10 @@ pub(super) fn append(out: &mut RecordBytes<'_>, filings: &[Filing], alloc: Alloc
         }
         let (metas, trait_keys, head_keys, impl_rows) = buf.0.columns();
         let mut scratch = guard(Vec::with_capacity(id_col_bound(filed.len())), alloc);
-        let l0 = encode_opt_u64(metas, 0, "the bucket table's meta", &mut scratch.0, out)?;
-        let l1 = encode_opt_id(trait_keys, "the bucket table's trait keys", &mut scratch.0, out)?;
-        let l2 = encode_opt_id(head_keys, "the bucket table's head keys", &mut scratch.0, out)?;
-        let l3 = encode_opt_u64(impl_rows, 0, "the bucket table's impl rows", &mut scratch.0, out)?;
+        let l0 = encode_opt_u64(metas, 0, "the bucket table's meta", &mut scratch.0, out, alloc)?;
+        let l1 = encode_opt_id(trait_keys, "the bucket table's trait keys", &mut scratch.0, out, alloc)?;
+        let l2 = encode_opt_id(head_keys, "the bucket table's head keys", &mut scratch.0, out, alloc)?;
+        let l3 = encode_opt_u64(impl_rows, 0, "the bucket table's impl rows", &mut scratch.0, out, alloc)?;
         patch_dir(out, dir_at, [l0, l1, l2, l3])?;
     }
     patch_dir(out, 8 + 4 * F_BUCKETS_COUNT, [u32_of(filed.len(), "the bucket table's rows")?, at])?;

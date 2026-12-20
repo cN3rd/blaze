@@ -134,7 +134,7 @@ fn program_row<'t>(row: &'t str, target: &'t str, program: &'t str) -> Result<Sh
 /// order; a name out of order or given twice is refused (field `names`).
 pub fn shelf_programs<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) -> Result<GuardedVec<'a, ShelfProgram<'t>>, ShelfPinError<'t>> {
     {
-        read_programs(text, target)
+        read_programs(text, target, alloc)
     }
 }
 

@@ -325,6 +325,7 @@ impl<A: Allocator + Copy> ZstdDecoder<A> {
                 &mut self.dict_work,
                 false,
                 dict_slice,
+                alloc,
             )?;
         }
         let decoded = self.dict_work.as_slice().get(dict_len..).ok_or(ZstdError::CorruptSequences)?;
@@ -341,7 +342,7 @@ impl<A: Allocator + Copy> ZstdDecoder<A> {
     ) -> Result<(), ZstdError> {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            decompress_into_core(&mut self.state, &mut self.lit_buf, input, limits, out, skip_checksum, &[])
+            decompress_into_core(&mut self.state, &mut self.lit_buf, input, limits, out, skip_checksum, &[], alloc)
         }
     }
 }
@@ -453,6 +454,7 @@ fn decompress_into_core<O: Allocator>(
                             lit_buf,
                             &mut writer,
                             &budget,
+                            alloc,
                         )?;
                     }
                     _ => return Err(ZstdError::BadBlockType),
@@ -530,7 +532,7 @@ fn decode_literals<'a>(
                 Ok(LiteralsRef::Borrowed(raw))
             } else {
                 let val = cur.read_u8_or(ZstdError::CorruptLiterals)?;
-                grow_lit_buf(lit_buf, regen_size)?;
+                grow_lit_buf(lit_buf, regen_size, alloc)?;
                 let dst = lit_buf.as_mut_slice().get_mut(..regen_size).ok_or(ZstdError::CorruptLiterals)?;
                 dst.fill(val);
                 Ok(LiteralsRef::Buffered(regen_size))
@@ -582,7 +584,7 @@ fn decode_literals<'a>(
                 comp_data
             };
 
-            grow_lit_buf(lit_buf, regen_size)?;
+            grow_lit_buf(lit_buf, regen_size, alloc)?;
             let dst = lit_buf.as_mut_slice().get_mut(..regen_size).ok_or(ZstdError::CorruptHuffman)?;
             if num_streams == 1 {
                 state.huff.decode_1_stream_into_slice(stream_data, dst)?;
@@ -1296,7 +1298,7 @@ fn decode_compressed_block<O: Allocator>(
     alloc: Alloc<'_>,
 ) -> Result<(), ZstdError> {
     let mut cur = Cursor::new(block_bytes);
-    let lit_ref = decode_literals(&mut cur, state, lit_buf, budget)?;
+    let lit_ref = decode_literals(&mut cur, state, lit_buf, budget, alloc)?;
     let literals: &[u8] = match lit_ref {
         LiteralsRef::Borrowed(slice) => slice,
         LiteralsRef::Buffered(n) => {

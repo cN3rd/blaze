@@ -76,7 +76,7 @@ pub fn write_typed_pretty<'a, T: ToValue<Alloc<'a>> + ?Sized>(
     value: &T,
     alloc: Alloc<'a>,
 ) -> Result<cap::String, WriteError<Alloc<'a>>> {
-    write_typed_with(value, WriteOptions::PRETTY)
+    write_typed_with(value, WriteOptions::PRETTY, alloc)
 }
 
 /// Converts `value` via [`ToValue`] and formats it as `blaze-tab` text with explicit `options`.

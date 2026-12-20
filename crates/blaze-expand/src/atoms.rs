@@ -461,7 +461,7 @@ impl<'b> AtomsBuilder<'b> {
     /// [`TokenStream::bytes_at`]).
     fn intern_bytes(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> {
         { let alloc = self.made.1;
-            self.intern_bytes_in(kind, text)
+            self.intern_bytes_in(kind, text, alloc)
         }
     }
 

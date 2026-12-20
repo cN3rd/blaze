@@ -291,9 +291,9 @@ fn register_ids<const N: usize>(
     check_ids(access)?;
     for &(cid, write) in access {
         if write {
-            push_unique_id(writes, Id::Component(cid))?;
+            push_unique_id(writes, Id::Component(cid), alloc)?;
         } else {
-            push_unique_id(reads, Id::Component(cid))?;
+            push_unique_id(reads, Id::Component(cid), alloc)?;
         }
     }
     Ok(())
@@ -360,13 +360,13 @@ where
         alloc: Alloc<'a>,
     ) -> Result<(), EcsError> {
         let access = [(world.component::<A::Component>()?, A::WRITE)];
-        register_ids(&access, reads, writes)
+        register_ids(&access, reads, writes, alloc)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
         let access = [(world.component::<A::Component>()?, A::WRITE)];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -434,7 +434,7 @@ where
             (world.component::<A::Component>()?, A::WRITE),
             (world.component::<B::Component>()?, B::WRITE),
         ];
-        register_ids(&access, reads, writes)
+        register_ids(&access, reads, writes, alloc)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
@@ -443,7 +443,7 @@ where
             (world.component::<B::Component>()?, B::WRITE),
         ];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -531,7 +531,7 @@ where
             (world.component::<B::Component>()?, B::WRITE),
             (world.component::<C::Component>()?, C::WRITE),
         ];
-        register_ids(&access, reads, writes)
+        register_ids(&access, reads, writes, alloc)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
@@ -541,7 +541,7 @@ where
             (world.component::<C::Component>()?, C::WRITE),
         ];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -627,7 +627,7 @@ where
             (world.component::<C::Component>()?, C::WRITE),
             (world.component::<D::Component>()?, D::WRITE),
         ];
-        register_ids(&access, reads, writes)
+        register_ids(&access, reads, writes, alloc)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
@@ -638,7 +638,7 @@ where
             (world.component::<D::Component>()?, D::WRITE),
         ];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -1141,7 +1141,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
-        let mut full = guard(Q::build_spec(world)?, alloc);
+        let mut full = guard(Q::build_spec(world, alloc)?, alloc);
         for &term in spec.0.terms() {
             let cur = super::guarded::dismiss(full);
             let next = match term {

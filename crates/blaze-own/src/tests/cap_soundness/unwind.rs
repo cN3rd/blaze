@@ -63,7 +63,7 @@ fn clone_unwind_commits_only_successful_clones() {
     tokens::panic_on_clone(3);
     require_success(panics(|| {
         { let alloc = cx;
-            values.clone_in().free();
+            values.clone_in(alloc).free();
         }
     }));
     assert_eq!(counting.live(), 1);
@@ -120,7 +120,7 @@ fn soa_unwind_drops_partial_rows_and_restores_the_compacted_tail() {
     tokens::panic_on_clone(12);
     require_success(panics(|| {
         { let alloc = cx;
-            rows.clone_in().free();
+            rows.clone_in(alloc).free();
         }
     }));
     require_success(tokens::check(10));
@@ -160,7 +160,7 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
     let cx = erased.handle();
     let mut lists = { let alloc = cx;
         let mut lists = cap::Lists::new();
-        lists.push_row([Token::new(0)]);
+        lists.push_row([Token::new(0)], alloc);
         lists
     };
     require_success(panics(|| {
@@ -168,7 +168,8 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
             lists.push_row((1..6).map(|i| {
                 assert_ne!(i, 4, "iterator panic");
                 Token::new(i)
-            }));
+            }),
+            alloc);
         }
     }));
     assert_eq!(lists.ends(), &[1]);
@@ -205,7 +206,7 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
     tokens::panic_on_clone(2);
     require_success(panics(|| {
         { let alloc = cx;
-            cap::Buckets::<Token, 3>::from_tagged_slice(&pairs).free();
+            cap::Buckets::<Token, 3>::from_tagged_slice(&pairs, alloc).free();
         }
     }));
     require_success(tokens::check(3));

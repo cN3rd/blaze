@@ -30,9 +30,10 @@ fn evaluated_alias_is_read_by_typeck_and_lowered_to_lir() {
     let edition = blaze_typeck::BlazeEdition::LATEST;
     let mut types = guard(ComptimeTypes::new(PTys::EMPTY, &|item| item == MAIN), alloc);
     let registered = {
-        let mut resolver = guard(fixture_ok(ComptimeTypeResolver::with_builtins(), "resolver"), alloc);
+        let mut resolver = guard(fixture_ok(ComptimeTypeResolver::with_builtins(alloc), "resolver"), alloc);
         let source = fixture_ok(resolver.0.arena.register_source_struct(
             "Empty", Default::default(), Default::default(), &[],
+            alloc,
         ), "reflected source");
         let Some(mut function) = resolver.0.arena.key_of(source) else { panic!("source key") };
         function.0 = [1; 32];
@@ -40,22 +41,26 @@ fn evaluated_alias_is_read_by_typeck_and_lowered_to_lir() {
         ctor_key.0 = [2; 32];
         fixture_ok(resolver.0.register_fn("Wrap", ComptimeStructTransform::WrapGeneric {
             fn_key: function, repr: Default::default(), ctor_key, ctor_name: blaze_own::TextHead::of("Cell"),
-        }), "register Wrap");
+        },
+        alloc), "register Wrap");
         let key = fixture_ok(comptime_call_key(&resolver.0.arena, function, &[ComptimeTypeArg::Type(source)]), "invocation key");
         // WrapGeneric dispatches through typeck's MappedFields evaluator hook.
         let result = guard(fixture_ok(resolver.0.eval_type_expr(
             "Wrapped", "Wrap<Empty>", edition.rust(), edition.default_extensions(),
+            alloc,
         ), "evaluate Wrap"), alloc);
         let wrong = ComptimeTypeDef::Struct(SynthStructDef { repr: SynthRepr::C, fields: &[] });
         assert!(matches!(
             types.0.intern_resolved(
                 &mut resolver.0, Some(edition), &result.0, key.comptime_args_digest, wrong, |_| None,
+                alloc,
             ),
             Err(Error::Synth(SynthTypeError::ConflictingDefinition { .. }))
         ));
         let def = ComptimeTypeDef::Struct(SynthStructDef { repr: SynthRepr::Rust, fields: &[] });
         let published = fixture_ok(types.0.intern_resolved(
             &mut resolver.0, Some(edition), &result.0, key.comptime_args_digest, def, |_| None,
+            alloc,
         ), "publish evaluated result");
         let table = resolver.0.nominal_types();
         let Some(call) = table.lookup(key) else { panic!("evaluated call") };
@@ -117,14 +122,14 @@ fn checked_synthesized_struct_and_enum_reach_verified_lir() {
     world.func(MAIN.0, "main", &[], I32);
     let edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
     {
-        let mut resolver = guard(fixture_ok(ComptimeTypeResolver::with_builtins(), "resolver"), alloc);
+        let mut resolver = guard(fixture_ok(ComptimeTypeResolver::with_builtins(alloc), "resolver"), alloc);
         let fields = [field("a"), field("b")];
         let record = ComptimeTypeDef::Struct(SynthStructDef { repr: SynthRepr::C, fields: &fields });
         assert!(matches!(
-            types.0.intern_from_resolver(&mut resolver.0, None, key(1), record, resolve),
+            types.0.intern_from_resolver(&mut resolver.0, None, key(1), record, resolve, alloc),
             Err(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))
         ));
-        let p = fixture_ok(types.0.intern_from_resolver(&mut resolver.0, edition, key(1), record, resolve), "synthesize P").item;
+        let p = fixture_ok(types.0.intern_from_resolver(&mut resolver.0, edition, key(1), record, resolve, alloc), "synthesize P").item;
         let payload = [int];
         let variants = [
             SynthVariant { name: "Empty", discriminant: 7, fields: SynthVariantFields::Unit },
@@ -132,7 +137,7 @@ fn checked_synthesized_struct_and_enum_reach_verified_lir() {
         ];
         let choice = ComptimeTypeDef::Enum(SynthEnumDef { repr: SynthRepr::U8, variants: &variants });
         let e = fixture_ok(
-            types.0.intern_from_resolver(&mut resolver.0, edition, key(2), choice, resolve),
+            types.0.intern_from_resolver(&mut resolver.0, edition, key(2), choice, resolve, alloc),
             "synthesize choice",
         ).item;
 

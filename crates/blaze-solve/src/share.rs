@@ -506,7 +506,7 @@ impl DbspGoalTable {
         // all committed payloads under the same storage capability.
         let mut entry = OwnedGoal::copy(key, goal);
         self.entries.reserve(1);
-        index.record_goal(key.digest, goal.reads);
+        index.record_goal(key.digest, goal.reads, alloc);
         let owned = replace_linear(&mut entry.0, OwnedGoal::empty());
         if let Some(previous) = self.entries.insert(key.digest, owned) {
             previous.drop_with(alloc);
@@ -579,7 +579,7 @@ impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, '_, F> {
         let cache = &mut self.cache.0;
         if let Some(goal) = cache.goals.entries.swap_remove(&digest) {
             goal.drop_with(storage);
-            { let alloc = storage; cache.index.retract_goal(digest) };
+            { let alloc = storage; cache.index.retract_goal(digest, alloc) };
         }
     }
 }

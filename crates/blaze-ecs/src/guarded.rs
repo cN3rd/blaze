@@ -91,7 +91,7 @@ pub(crate) fn push_linear<T: for<'b> DropWith<Alloc<'b>>>(
     alloc: Alloc<'_>,
 ) -> Result<(), EcsError>
 {
-    push_linear_in(vec, value)
+    push_linear_in(vec, value, alloc)
 }
 
 /// Push a `#[blaze::linear]` element onto a [`cap::Vec`] where `T: DropWith<Alloc<'a>>` (for `'a`-bound

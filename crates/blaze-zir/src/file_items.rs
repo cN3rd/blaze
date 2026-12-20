@@ -135,7 +135,7 @@ impl OutlineScratch<'_> {
         bodies: Bodies,
         alloc: Alloc<'a>,
     ) -> Outline<'a> {
-        { self.outline_with_extensions(text, edition, bodies, Extensions::NONE) }
+        { self.outline_with_extensions(text, edition, bodies, Extensions::NONE, alloc) }
     }
 
     /// [`OutlineScratch::outline_with`] with blaze syntax extensions on the parser
@@ -148,7 +148,7 @@ impl OutlineScratch<'_> {
         extensions: Extensions,
         alloc: Alloc<'a>,
     ) -> Outline<'a> {
-        self.outline_with_syntax(text, edition, bodies, extensions, detect_verification_enabled(text))
+        self.outline_with_syntax(text, edition, bodies, extensions, detect_verification_enabled(text), alloc)
     }
 
     /// Parse a slice using its parent file's syntax even when the slice omits the attributes.
@@ -182,7 +182,7 @@ impl OutlineScratch<'_> {
         alloc: Alloc<'a>,
     ) -> Outline<'a> {
         let (extensions, verification) = crate::syntax_settings(text);
-        self.outline_with_syntax(text, edition, bodies, extensions, verification)
+        self.outline_with_syntax(text, edition, bodies, extensions, verification, alloc)
     }
 
     /// [`OutlineScratch::outline_with`], its digests hashed by `C` ([`outline_hashed_by`]).
@@ -389,10 +389,10 @@ impl Outline<'_> {
     /// uses this to move a file worker's result into the owning crate's frame.
     pub fn copy_in<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
         {
-            let mut out = self.copy_rows();
+            let mut out = self.copy_rows(alloc);
             out.topology = Some(match &self.topology {
-                Some(topology) => topology.copy_in(),
-                None => BpTree::from_items(&out.items),
+                Some(topology) => topology.copy_in(alloc),
+                None => BpTree::from_items(&out.items, alloc),
             });
             out
         }
@@ -682,7 +682,7 @@ mod extensions_tests {
         for (index, item) in placed.items().enumerate() {
             assert_eq!(placed.item(ItemIndex(u32::try_from(index)?)), item);
         }
-        let assembled = { placed.to_outline() };
+        let assembled = { placed.to_outline(alloc) };
         let copied = assembled.copy_in(alloc);
         for outline in [&left, &right, &assembled, &copied] {
             let topology = outline.topology();
@@ -730,7 +730,7 @@ mod extensions_tests {
 
         let mut scratch = OutlineScratch::new_in(alloc);
         let out = {
-            scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped)
+            scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped, alloc)
         };
         assert_eq!(out.extensions(), Extensions::UNIQ.with(Extensions::RECORDS));
         assert!(
@@ -745,10 +745,10 @@ mod extensions_tests {
         // Surface digest is sensitive to active syntax extensions even without inner attributes.
         let plain = "fn f(x: &u32) {}\n";
         let s_none = {
-            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE).surface()
+            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE, alloc).surface()
         };
         let s_uniq = {
-            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::UNIQ).surface()
+            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::UNIQ, alloc).surface()
         };
         assert_ne!(s_none, s_uniq, "extensions must participate in Outline::surface()");
     }
@@ -810,7 +810,7 @@ mod extensions_tests {
         let mut scratch = OutlineScratch::new_in(alloc);
         let src = "#![blaze::edition = \"2027\"]\nfn kernel(x: &u32) {}\n";
         let out = {
-            scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped)
+            scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped, alloc)
         };
         assert_eq!(out.extensions(), Extensions::BLAZE_2027);
         assert!(
@@ -840,7 +840,7 @@ mod extensions_tests {
             Extensions::BLAZE_2027,
         ];
         let surfaces = sets.map(|ext| {
-            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, ext).surface()
+            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, ext, alloc).surface()
         });
         for i in 0..sets.len() {
             for j in (i + 1)..sets.len() {

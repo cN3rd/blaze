@@ -354,11 +354,11 @@ impl<'a> Connection<'a> {
             if role == Role::Client {
                 conn.out.vec_mut().try_extend_from_slice(PREFACE)?;
             }
-            frame::write_settings(conn.out.vec_mut(), &limits.entries())?;
+            frame::write_settings(conn.out.vec_mut(), &limits.entries(), alloc)?;
             conn.settings_left = conn.out.as_slice().len();
             let raise = limits.conn_window.saturating_sub(DEFAULT_WINDOW);
             if raise > 0 {
-                frame::write_window_update(conn.out.vec_mut(), StreamId::ZERO, raise)?;
+                frame::write_window_update(conn.out.vec_mut(), StreamId::ZERO, raise, alloc)?;
             }
         }
         Ok(conn)
@@ -641,10 +641,10 @@ impl<'a> Connection<'a> {
             }
             let mut pieces = prefix.chunks(max_frame).peekable();
             while let Some(piece) = pieces.next() {
-                frame::write_data(self.out.vec_mut(), id, piece, ends && pieces.peek().is_none())?;
+                frame::write_data(self.out.vec_mut(), id, piece, ends && pieces.peek().is_none(), alloc)?;
             }
             if ends && take == 0 {
-                frame::write_data(self.out.vec_mut(), id, &[], true)?;
+                frame::write_data(self.out.vec_mut(), id, &[], true, alloc)?;
             }
         }
         let taken = i64::from(count);
@@ -730,7 +730,7 @@ impl<'a> Connection<'a> {
         self.check_output(HEADER_LEN + 8)?;
         { let alloc = self.alloc;
             self.pings_out.vec_mut().try_reserve(1)?;
-            frame::write_ping(self.out.vec_mut(), data, false)?;
+            frame::write_ping(self.out.vec_mut(), data, false, alloc)?;
             self.pings_out.vec_mut().try_push((data, self.out.as_slice().len()))
                 .map_err(|refused| H2Error::Alloc(refused.why))?;
         }
@@ -743,7 +743,7 @@ impl<'a> Connection<'a> {
         self.open_for_calls()?;
         self.check_output(HEADER_LEN + 8)?;
         let last = self.goaway_sent.unwrap_or(StreamId(self.highest_peer));
-        ({ let alloc = self.alloc; frame::write_goaway(self.out.vec_mut(), last, code) })?;
+        ({ let alloc = self.alloc; frame::write_goaway(self.out.vec_mut(), last, code, alloc) })?;
         self.goaway_sent = Some(last);
         Ok(())
     }
@@ -785,7 +785,7 @@ impl<'a> Connection<'a> {
                 self.closed = true;
                 self.fault = Some(fault);
                 let last = self.goaway_sent.unwrap_or(StreamId(self.highest_peer));
-                ({ let alloc = self.alloc; frame::write_goaway(self.out.vec_mut(), last, fault.code) })?;
+                ({ let alloc = self.alloc; frame::write_goaway(self.out.vec_mut(), last, fault.code, alloc) })?;
                 Err(H2Error::Connection(fault))
             }
             Err(other @ (H2Error::Closed | H2Error::Refused(_) | H2Error::Alloc(_))) => {
@@ -951,7 +951,7 @@ impl<'a> Connection<'a> {
             .and_then(|additional| self.check_output(additional))
             .and_then(|()| {
                 { let alloc = self.alloc;
-                    frame::write_headers(self.out.vec_mut(), id, self.scratch.as_slice(), end, self.peer.max_frame_size)
+                    frame::write_headers(self.out.vec_mut(), id, self.scratch.as_slice(), end, self.peer.max_frame_size, alloc)
                 }
             });
         if let Err(failure) = written {
@@ -982,7 +982,7 @@ impl<'a> Connection<'a> {
         self.check_reply(FrameKind::RstStream, id, 4)?;
         { let alloc = self.alloc;
             self.resets_pending.try_reserve(1)?;
-            frame::write_rst(self.out.vec_mut(), id, code)?;
+            frame::write_rst(self.out.vec_mut(), id, code, alloc)?;
             self.resets_pending.try_push_back(self.out.as_slice().len()).map_err(|refused| H2Error::Alloc(refused.why))
         }
     }
@@ -1039,7 +1039,7 @@ impl<'a> Connection<'a> {
     fn grant_credit(&mut self, id: StreamId, increment: u32) -> Result<(), H2Error> {
         // Padding and discarded data can trigger credit without an application read.
         self.check_reply(FrameKind::WindowUpdate, id, 4)?;
-        ({ let alloc = self.alloc; frame::write_window_update(self.out.vec_mut(), id, increment) })?;
+        ({ let alloc = self.alloc; frame::write_window_update(self.out.vec_mut(), id, increment, alloc) })?;
         Ok(())
     }
 
@@ -1614,7 +1614,7 @@ impl<'a> Connection<'a> {
         self.got_settings = true;
         { let alloc = self.alloc;
             self.acks_pending.try_reserve(1)?;
-            frame::write_settings_ack(self.out.vec_mut())?;
+            frame::write_settings_ack(self.out.vec_mut(), alloc)?;
             self.acks_pending.try_push_back(self.out.as_slice().len()).map_err(|refused| H2Error::Alloc(refused.why))?;
         }
         // The queued event returns the latest settings at poll time.
@@ -1651,7 +1651,7 @@ impl<'a> Connection<'a> {
         self.check_reply(h.kind, h.stream, 8)?;
         { let alloc = self.alloc;
             self.acks_pending.try_reserve(1)?;
-            frame::write_ping(self.out.vec_mut(), data, true)?;
+            frame::write_ping(self.out.vec_mut(), data, true, alloc)?;
             self.acks_pending.try_push_back(self.out.as_slice().len()).map_err(|refused| H2Error::Alloc(refused.why))
         }
     }

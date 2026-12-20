@@ -46,7 +46,7 @@ pub fn expand_batch_prepared<'a, C: ExpandCx + Sync, P: BatchPar, A: Fn(usize) -
     item_alloc: A,
     alloc: Alloc<'a>,
 ) -> BatchResults<'a> {
-    expand_batch_prepared_with_plant(calls, cx, par, item_alloc, BatchPlant::None)
+    expand_batch_prepared_with_plant(calls, cx, par, item_alloc, BatchPlant::None, alloc)
 }
 
 pub fn expand_batch_prepared_with_plant<'a, C: ExpandCx + Sync, P: BatchPar, A: Fn(usize) -> Alloc<'a> + Sync>(
@@ -153,10 +153,10 @@ mod tests {
         });
         let batch: [BatchCall<'_>; 11] = core::array::from_fn(|i| BatchCall { prepared: &prepared[i], call: &calls[i] });
         let serial = {
-            expand_batch_prepared(&batch, &Cx, &SerialPar, |_| blaze_own::testing::heap().alloc())
+            expand_batch_prepared(&batch, &Cx, &SerialPar, |_| blaze_own::testing::heap().alloc(), alloc)
         };
         let actual = {
-            expand_batch_prepared_with_plant(&batch, &Cx, par, |_| blaze_own::testing::heap().alloc(), plant)
+            expand_batch_prepared_with_plant(&batch, &Cx, par, |_| blaze_own::testing::heap().alloc(), plant, alloc)
         };
         assert!(serial.iter().all(|result| matches!(result, Ok(Expanded::Expansion(exp))
             if !exp.tokens.is_empty() && !exp.diagnostics.iter().any(|diag| diag.is_error()))));

@@ -452,7 +452,7 @@ impl KeyedBlake3Verifier {
         key: Digest,
         alloc: Alloc<'_>,
     ) -> Result<Option<Digest>, AllocFailure> {
-        sorted_map_try_insert(&mut self.keys, worker_key_id, key)
+        sorted_map_try_insert(&mut self.keys, worker_key_id, key, alloc)
             .map_err(|refused| refused.why)
     }
 }
@@ -543,7 +543,7 @@ pub fn verify_slice_response<V: ResponseVerifier>(
     verifier: &V,
     alloc: Alloc<'_>,
 ) -> Result<VerifiedSliceResponse, VerifyError> {
-    verify_slice_response_planted(response, verifier, NoPlant)
+    verify_slice_response_planted(response, verifier, NoPlant, alloc)
 }
 
 /// Internal seam for deterministic simulation planted-bug controls (D165).
@@ -566,7 +566,7 @@ pub(crate) fn verify_slice_response_planted<
 
     // A signature authenticates the sequence, but each task must bind to exactly
     // one record. The scheduler checks membership against the outstanding slice.
-    validate_task_ids(response.records.as_slice(), |record| record.task_id, RESULT_RECORD_MIN_WIRE_LEN)
+    validate_task_ids(response.records.as_slice(), |record| record.task_id, RESULT_RECORD_MIN_WIRE_LEN, alloc)
         .map_err(VerifyError::MalformedResponse)?;
 
     if !plant.has(ClusterPlant::SkipOutputDigestVerify) {
@@ -613,7 +613,7 @@ fn validate_task_ids<T>(
     if count == 0 {
         return Err(ProtocolError::Truncated { needed: minimum, remaining: 0 });
     }
-    let limit = distinct_count(entries, id)?;
+    let limit = distinct_count(entries, id, alloc)?;
     if limit != count {
         return Err(ProtocolError::TooManyTasks { count, limit });
     }
@@ -663,14 +663,14 @@ impl WireFrame {
             WireFrame::HaveBlobsOffer(HaveBlobsOffer { digests, .. })
             | WireFrame::WantBlobsReply(WantBlobsReply { missing_digests: digests, .. }) => {
                 let count = digests.len();
-                let limit = distinct_count(digests.as_slice(), |digest| *digest)?;
+                let limit = distinct_count(digests.as_slice(), |digest| *digest, alloc)?;
                 if limit != count {
                     return Err(ProtocolError::TooManyBlobs { count, limit });
                 }
                 Ok(())
             }
             WireFrame::TaskSliceRequest(req) => {
-                validate_task_ids(req.tasks.as_slice(), |task| task.task_id, TASK_SPEC_WIRE_LEN)
+                validate_task_ids(req.tasks.as_slice(), |task| task.task_id, TASK_SPEC_WIRE_LEN, alloc)
             }
             // The verifier rejects missing or duplicate signed results so the
             // scheduler can quarantine the peer without aborting the transport.
@@ -700,13 +700,13 @@ impl WireFrame {
             return Err(ProtocolError::FrameTooLarge { len: total_len, limit: MAX_FRAME_BYTES });
         }
         let payload_len_u32 = u32::try_from(payload_len)?;
-        self.validate_lists()?;
+        self.validate_lists(alloc)?;
 
         let start = out.len();
         start.checked_add(total_len).ok_or(ProtocolError::LengthOverflow)?;
         out.try_reserve_exact(total_len)?;
 
-        let res = self.write_envelope_and_body(out, payload_len_u32);
+        let res = self.write_envelope_and_body(out, payload_len_u32, alloc);
         if res.is_err() {
             out.truncate(start);
         }
@@ -746,11 +746,11 @@ impl WireFrame {
 
         let frame = match tag {
             FRAME_TAG_HAVE_BLOBS_OFFER => {
-                let (slice_id, digests) = read_digest_list(&mut reader)?;
+                let (slice_id, digests) = read_digest_list(&mut reader, alloc)?;
                 WireFrame::HaveBlobsOffer(HaveBlobsOffer { slice_id, digests })
             }
             FRAME_TAG_WANT_BLOBS_REPLY => {
-                let (slice_id, missing_digests) = read_digest_list(&mut reader)?;
+                let (slice_id, missing_digests) = read_digest_list(&mut reader, alloc)?;
                 WireFrame::WantBlobsReply(WantBlobsReply { slice_id, missing_digests })
             }
             FRAME_TAG_BLOB_CHUNK => {
@@ -813,8 +813,8 @@ impl WireFrame {
                 let records = Vec::<TaskResultRecord>::try_with_capacity(count)?;
                 let mut records = LinearGuard::new(records, |v| v.drop_with_alloc_elems(alloc));
                 for _ in 0..count {
-                    let record = read_result_record(&mut reader)?;
-                    try_push_linear(&mut records, record)?;
+                    let record = read_result_record(&mut reader, alloc)?;
+                    try_push_linear(&mut records, record, alloc)?;
                 }
                 WireFrame::SignedSliceResponse(SignedSliceResponse {
                     slice_id,
@@ -828,7 +828,7 @@ impl WireFrame {
 
         let frame = LinearGuard::new(frame, |v| v.drop_with(alloc));
         reader.require_remaining(0)?;
-        frame.validate_lists()?;
+        frame.validate_lists(alloc)?;
         Ok(LinearGuard::dismiss(frame))
     }
 
@@ -891,10 +891,10 @@ impl WireFrame {
 
         match self {
             WireFrame::HaveBlobsOffer(msg) => {
-                write_digest_list(out, msg.slice_id, msg.digests.as_slice())
+                write_digest_list(out, msg.slice_id, msg.digests.as_slice(), alloc)
             }
             WireFrame::WantBlobsReply(msg) => {
-                write_digest_list(out, msg.slice_id, msg.missing_digests.as_slice())
+                write_digest_list(out, msg.slice_id, msg.missing_digests.as_slice(), alloc)
             }
             WireFrame::BlobChunk(chunk) => {
                 let len_u32 = u32::try_from(chunk.bytes.len())?;

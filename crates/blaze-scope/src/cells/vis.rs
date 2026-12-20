@@ -172,7 +172,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         // (call, place) is one declaration's own: no two rows share it.
         found.as_mut_slice().sort_unstable_by(|x, y| (x.0, x.1).cmp(&(y.0, y.1)));
         for &(_, _, kind, segments) in found.as_slice() {
-            out.errors.push(ScopeError::RestrictedNotAncestor { path: Path::from_segments(kind, segments.iter().copied()) });
+            out.errors.push(ScopeError::RestrictedNotAncestor { path: Path::from_segments(kind, segments.iter().copied(), alloc) });
         }
     }
 }

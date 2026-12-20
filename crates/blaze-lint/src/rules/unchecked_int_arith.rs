@@ -179,7 +179,7 @@ fn bind<'a>(
             if let Some(key) = v.path_ident(index) {
                 {
                     if outcome.is_ok() {
-                        outcome = shadow(key, Number::Unknown, scope, locals, undo);
+                        outcome = shadow(key, Number::Unknown, scope, locals, undo, alloc);
                     }
                 }
             }
@@ -187,7 +187,7 @@ fn bind<'a>(
         return outcome;
     };
     let Some(key) = v.path_ident(name) else { return Ok(()) };
-    shadow(key, kind, scope, locals, undo)
+    shadow(key, kind, scope, locals, undo, alloc)
 }
 
 fn shadow<'a>(
@@ -260,7 +260,7 @@ fn operand(
             }
         }
     }
-    let index = v.opening(end).filter(|&open| open > start && v.punct(open, b'['));
+    let index = v.opening(end).filter(|&open| open > start && v.punct(open, b'['), alloc);
     let (start, end) = index.map_or((start, end), |open| ungroup(v, start, open - 1));
     if let Some(kind) = cast {
         return (sensitive(v, end), kind);
@@ -286,13 +286,13 @@ fn operand(
 }
 
 pub(super) fn check(v: &View<'_, '_>, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
-    let local = super::local_macro_masks(v)?;
+    let local = super::local_macro_masks(v, alloc)?;
     let mut scopes = Vec::new();
     let mut locals = Locals::new();
     let mut closures = ClosureBounds::new();
     let mut undo = Vec::new();
     let mut patterns = Vec::new();
-    let result = scan(v, cands, &local, &mut scopes, &mut locals, &mut closures, &mut undo, &mut patterns);
+    let result = scan(v, cands, &local, &mut scopes, &mut locals, &mut closures, &mut undo, &mut patterns, alloc);
     local.free();
     closures.free();
     patterns.free();
@@ -357,7 +357,7 @@ fn scan<'a>(
             if let Some((open, close, body, end)) = find_fn_parts(v, i) {
                 scopes.try_push(scope)?;
                 scope = Scope { end, function: i, ..root };
-                bind_parameters(v, open + 1, close, scope, locals, undo)?;
+                bind_parameters(v, open + 1, close, scope, locals, undo, alloc)?;
                 skip = body + 1;
             } else if let Some(end) = item_terminator(v, i + 2, true) {
                 skip = end + 1;
@@ -374,10 +374,10 @@ fn scan<'a>(
             }
             continue;
         }
-        if let Some((body, last)) = closures.at(v, i, scope.end)? {
+        if let Some((body, last)) = closures.at(v, i, scope.end, alloc)? {
             // Preserve the enclosing function's captures and pending initializer.
             let params = Scope { end: last + 1, ..scope };
-            bind_parameters(v, i + 1, body - 1, params, locals, undo)?;
+            bind_parameters(v, i + 1, body - 1, params, locals, undo, alloc)?;
             skip = body;
             continue;
         }

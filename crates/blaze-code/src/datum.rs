@@ -252,7 +252,7 @@ impl<'a> Datum<'a> {
     /// words sorted by offset, one name per C name target in target order; every rule checked
     /// once here.
     pub fn seal(self) -> Result<SealedDatum<'a>, DatumError> {
-        { let alloc = self.names.alloc; self.seal_in() }
+        { let alloc = self.names.alloc; self.seal_in(alloc) }
     }
 
     fn seal_in(mut self, alloc: Alloc<'a>) -> Result<SealedDatum<'a>, DatumError> {

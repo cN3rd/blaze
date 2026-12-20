@@ -442,7 +442,7 @@ fn try_parse_doc_attr<'a>(
     skip_ws_lines(bytes, &mut i, &mut line);
 
     let decoded = if i < len && bytes[i] == b'"' {
-        let (text, next_i, next_line) = { parse_quoted_string_literal(source, i, line)? };
+        let (text, next_i, next_line) = { parse_quoted_string_literal(source, i, line, alloc)? };
         i = next_i;
         line = next_line;
         text
@@ -697,7 +697,7 @@ fn extract_fenced_blocks<'a>(
             if !attrs.is_rust {
                 continue;
             }
-            let code = { preprocess_hidden_lines(raw_code.0.as_str()) };
+            let code = { preprocess_hidden_lines(raw_code.0.as_str(), alloc) };
             let has_main = contains_fn_main(code.0.as_str());
             {
                 out.push(Doctest {
@@ -721,7 +721,7 @@ fn extract_fenced_blocks<'a>(
 /// Wraps `doctest` into a complete standalone Rust `src/main.rs` suitable for `blaze check`
 /// (`compile_fail` and `no_run` doctests), adding `fn main()` unless present or disabled.
 pub(crate) fn wrap_for_check<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let (attrs, body) = split_crate_attrs(doctest.code.0.as_str());
+    let (attrs, body) = split_crate_attrs(doctest.code.0.as_str(), alloc);
     let mut out = guard(String::new(), alloc);
     out.0.push_str(attrs.0.as_str());
     if doctest.has_main || contains_no_main_attr(attrs.0.as_str()) {
@@ -743,7 +743,7 @@ pub(crate) fn wrap_for_check<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Gua
 /// Wraps `doctest` into a `src/lib.rs` with a single `#[test]` entry suitable for execution under
 /// Blaze's own `blaze test --lib` runner (`run` and `should_panic` doctests).
 pub(crate) fn wrap_for_test<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let (attrs, body) = split_crate_attrs(doctest.code.0.as_str());
+    let (attrs, body) = split_crate_attrs(doctest.code.0.as_str(), alloc);
     let should_panic = matches!(doctest.kind, DoctestKind::ShouldPanic);
     let mut out = guard(String::new(), alloc);
     out.0.push_str(attrs.0.as_str());
@@ -914,7 +914,7 @@ fn scan_external_mods<'s, 'f, 'a>(
                     let parsed = if literal.starts_with('r') {
                         parse_raw_string_literal(literal, 0, 1, alloc)
                     } else {
-                        parse_quoted_string_literal(literal, 0, 1)
+                        parse_quoted_string_literal(literal, 0, 1, alloc)
                     };
                     let (path, _, _) = parsed.filter(|(_, end, _)| *end == literal.len())
                         .ok_or_else(|| CliError::Text { what: "invalid doctest module path literal" })?;
@@ -1116,7 +1116,7 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
             join_rel(parent_dir, file_stem, "", frame)?
         };
 
-        let mods = { scan_external_mods(source, parent_dir, child_dir, frame)? };
+        let mods = { scan_external_mods(source, parent_dir, child_dir, frame, alloc)? };
         for module in mods.iter() {
             let child_conditional = conditional || module.conditional;
             if let Some(joined) = module.explicit {
@@ -1604,7 +1604,7 @@ fn execute_single_doctest(
     // without exceeding Cargo's package name length limit.
     let package = format_covariant(alloc, format_args!("blaze_doctest_{:032x}", id.fingerprint().0));
 
-    let rel_pkg = { rel_path_to_pkg(2, lib.pkg_dir.as_str()) };
+    let rel_pkg = { rel_path_to_pkg(2, lib.pkg_dir.as_str(), alloc) };
     let mut manifest = Covariant::new(String::new(), alloc);
     // Ephemeral doctest crates always declare the enclosing library as a dependency even when
     // a standalone snippet (e.g. `compile_fail` or self-contained example) does not reference it.
@@ -1702,7 +1702,7 @@ fn execute_single_doctest(
     }
     let _manifest_guard = crate::units::ActiveManifestGuard::enter(Some(manifest_rel.as_str()), heap.shared());
     if is_check_only {
-        let src = { wrap_for_check(dt) };
+        let src = { wrap_for_check(dt, alloc) };
         let main_rel = format_covariant(alloc, format_args!("{case_rel}/src/main.rs"));
         if let Err(why) = publish_file(main_rel.as_str(), src.0.as_bytes()) {
             return CaseVerdict::NotRun(why);
@@ -1734,7 +1734,7 @@ fn execute_single_doctest(
             }
         }
     } else {
-        let src = { wrap_for_test(dt) };
+        let src = { wrap_for_test(dt, alloc) };
         let lib_rel = format_covariant(alloc, format_args!("{case_rel}/src/lib.rs"));
         if let Err(why) = publish_file(lib_rel.as_str(), src.0.as_bytes()) {
             return CaseVerdict::NotRun(why);
@@ -2086,7 +2086,7 @@ pub fn wrap_cases() {}
         assert!(!dts[0].has_main);
         assert!(dts[0].code.0.as_str().contains("use core::fmt::Debug;"));
         assert!(dts[0].code.0.as_str().contains("#[allow(unused_variables)]"));
-        let wrapped_check = { wrap_for_check(&dts[0]) };
+        let wrapped_check = { wrap_for_check(&dts[0], alloc) };
         let wrapped_check = wrapped_check.0.as_str();
         assert!(wrapped_check.starts_with("#![allow(dead_code)]\n"), "{wrapped_check}");
         assert!(wrapped_check.contains("fn main() {"), "{wrapped_check}");
@@ -2094,17 +2094,17 @@ pub fn wrap_cases() {}
 
         // Case 2: explicit `fn main()` is NOT double-wrapped.
         assert!(dts[1].has_main);
-        let wrapped_main = { wrap_for_check(&dts[1]) };
+        let wrapped_main = { wrap_for_check(&dts[1], alloc) };
         let wrapped_main = wrapped_main.0.as_str();
         assert_eq!(wrapped_main.matches("fn main(").count(), 1, "{wrapped_main}");
-        let wrapped_main_test = { wrap_for_test(&dts[1]) };
+        let wrapped_main_test = { wrap_for_test(&dts[1], alloc) };
         let wrapped_main_test = wrapped_main_test.0.as_str();
         assert!(wrapped_main_test.contains("#[test]"), "{wrapped_main_test}");
         assert!(wrapped_main_test.contains("__BlazeTerm::__check(main())"), "{wrapped_main_test}");
 
         // Case 3: snippet ending with `Ok(())` gets Result-returning wrapper for `?`.
         assert!(!dts[2].has_main);
-        let wrapped_res = { wrap_for_check(&dts[2]) };
+        let wrapped_res = { wrap_for_check(&dts[2], alloc) };
         let wrapped_res = wrapped_res.0.as_str();
         assert!(wrapped_res.contains("fn main() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>>"), "{wrapped_res}");
     }
@@ -2137,12 +2137,12 @@ pub fn wrap_cases() {}
         assert_eq!(dts.len(), 4);
         assert!(!dts[2].has_main);
         assert!(dts[3].has_main);
-        let conditional = { wrap_for_check(&dts[0]) };
+        let conditional = { wrap_for_check(&dts[0], alloc) };
         assert!(conditional.0.as_str().contains("fn main() {"));
-        let unconditional = { wrap_for_check(&dts[1]) };
+        let unconditional = { wrap_for_check(&dts[1], alloc) };
         assert_eq!(unconditional.0.as_str(), "#![no_main]\nfn helper() {}\n");
         for dt in dts.iter() {
-            let run = { wrap_for_test(dt) };
+            let run = { wrap_for_test(dt, alloc) };
             assert!(run.0.as_str().contains("#[test]"));
             assert!(!run.0.as_str().contains("__BlazeTerm::__check(main())"));
         }
@@ -2169,8 +2169,8 @@ pub fn wrap_cases() {}
         assert!(!dts[0].has_main);
         assert!(dts[1].has_main);
         for dt in dts.iter() {
-            let check = { wrap_for_check(dt) };
-            let run = { wrap_for_test(dt) };
+            let check = { wrap_for_check(dt, alloc) };
+            let run = { wrap_for_test(dt, alloc) };
             assert!(check.0.as_str().contains(dt.code.0.as_str()));
             assert!(run.0.as_str().contains(dt.code.0.as_str()));
         }
@@ -2248,7 +2248,7 @@ pub fn wrap_cases() {}
     #[test]
     fn scans_external_mod_declarations_and_skips_cfg_test_mods() {
         { let alloc = heap();
-            assert_external_mod_scan();
+            assert_external_mod_scan(alloc);
         }
     }
 
@@ -2272,7 +2272,7 @@ pub(crate) mod gamma {
 mod unit_tests; #[path = "a;b.rs"] pub(crate) mod last;
 "#;
         let frame = Frame::new(bstd::mem::Tag::Other).expect("frame");
-        let mods = scan_external_mods(src, "pkg/src", "pkg/src/file", &frame).expect("scan");
+        let mods = scan_external_mods(src, "pkg/src", "pkg/src/file", &frame, alloc).expect("scan");
         assert_eq!(mods.len(), 7, "{mods:?}");
         assert_eq!(mods[0].name, "alpha");
         assert_eq!(mods[1].name, "delta");

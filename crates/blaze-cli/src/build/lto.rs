@@ -1503,7 +1503,7 @@ pub(super) const fn select_export_tier_policy(
 
 /// Distinguish an invalid record from valid code with unresolved position slots.
 fn positionless_opt_record(bytes: &[u8]) -> Result<bool, blaze_tier::record::FormError> {
-    Ok(read_record(bytes)?.position_slots() == 0)
+    Ok(read_record(bytes, alloc)?.position_slots() == 0)
 }
 
 #[cfg(test)]
@@ -1704,7 +1704,7 @@ fn direct_call_source<'r>(
         RowOutcome::SkippedColdLazy => return Err(unexpected("SkippedColdLazy")),
         RowOutcome::Failed => return Err(unexpected("Failed")),
     };
-    read_record(record).map_err(|why| decode("code record", &why))?;
+    read_record(record, alloc).map_err(|why| decode("code record", &why))?;
     Ok(Some(DirectCallSource::Record(record)))
 }
 
@@ -1890,7 +1890,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             |row| matches!(row_sources_slice.get(row), Some(Some(DirectCallSource::LirStub(_)))),
             |row, node_by_sym, out, scratch| match row_sources_slice.get(row).and_then(Option::as_ref) {
                 Some(DirectCallSource::Record(rec_bytes)) => {
-                    { let alloc = scratch; extract_direct_calls(rec_bytes, arch, node_by_sym, out); }
+                    { let alloc = scratch; extract_direct_calls(rec_bytes, arch, node_by_sym, out, alloc); }
                 }
                 Some(DirectCallSource::LirStub(view)) => {
                     out.clear();

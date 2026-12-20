@@ -154,7 +154,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
     }
 
     pub fn reset_all(&mut self, cx: &Cx, fs: &Fs, alloc: Alloc<'a>) {
-        self.reset_state(cx, fs);
+        self.reset_state(cx, fs, alloc);
     }
 
     /// Only an exclusively created session directory belongs to this driver.
@@ -249,7 +249,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         }
         if !self.dir_initialized {
             if let Some(parent) = session_path.parent_str() {
-                ensure_dirs(cx, &root, parent)?;
+                ensure_dirs(cx, &root, parent, alloc)?;
             }
             let src = Path::new("src")
                 .map_err(|e| crate::guarded::format_scratch(alloc, format_args!("invalid source path: {e}")))?;
@@ -303,6 +303,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                 rng,
                 phases,
                 heap,
+                alloc,
             )
         }
     }
@@ -329,34 +330,34 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         'a: 'static,
     {
         if code.len() > blaze_repl::MAX_SESSION_FRAME_BYTES {
-            return error_eval_response(self.turn(), "REPL input exceeds the session frame limit", "", "", 0);
+            return error_eval_response(self.turn(), "REPL input exceeds the session frame limit", "", "", 0, alloc);
         }
         if let Err(message) = blaze_repl::validate_session_code(code) {
-            return error_eval_response(self.turn(), message, "", "", 0);
+            return error_eval_response(self.turn(), message, "", "", 0, alloc);
         }
         if reset {
-            self.reset_state(cx, fs);
+            self.reset_state(cx, fs, alloc);
         }
         if let Some(ed) = edition {
             self.session.set_edition(ed);
         }
 
-        if is_pipeline_snippet(code, &self.pipeline_env) {
+        if is_pipeline_snippet(code, &self.pipeline_env, alloc) {
             let Some(next_turn) = self.turn().checked_add(1) else {
-                return error_eval_response(self.turn(), "REPL turn counter exhausted", "", "", 0);
+                return error_eval_response(self.turn(), "REPL turn counter exhausted", "", "", 0, alloc);
             };
             if self.workspace_catalog.is_none() {
-                let cat = match crate::repl_command::load_workspace_catalog(cx, &fs.root()) {
+                let cat = match crate::repl_command::load_workspace_catalog(cx, &fs.root(), alloc) {
                     Ok(cat) => cat,
                     Err(err) => {
                         let msg = crate::guarded::format_scratch(alloc, format_args!("loading REPL workspace: {err}"));
-                        return error_eval_response(self.turn(), msg.as_str(), "", "", 0);
+                        return error_eval_response(self.turn(), msg.as_str(), "", "", 0, alloc);
                     }
                 };
-                self.set_workspace_catalog(cat);
+                self.set_workspace_catalog(cat, alloc);
             }
             let Some(catalog) = self.workspace_catalog.as_ref() else {
-                return error_eval_response(self.turn(), "REPL workspace catalog unavailable", "", "", 0);
+                return error_eval_response(self.turn(), "REPL workspace catalog unavailable", "", "", 0, alloc);
             };
             let mut resp = crate::repl_command::eval_pipeline_in_process(
                 cx,
@@ -373,6 +374,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                 rng,
                 phases,
                 heap,
+                alloc,
             );
             if resp.ok {
                 self.pipeline_turns = next_turn - self.session.turn();
@@ -413,13 +415,13 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         alloc: Alloc<'a>,
     ) -> EvalResponse {
         let started = phases.now();
-        let units = LinearGuard::new(split_snippet_units(code), |units: CompactVec<CompactString>| {
+        let units = LinearGuard::new(split_snippet_units(code, alloc), |units: CompactVec<CompactString>| {
             units.drop_with_alloc_elems(alloc);
         });
         // Bound file creation even for batches of read-only expressions, which
         // can otherwise bypass the stateful turn limit in ReplSession::stage.
         if units.len() > 4096 {
-            return error_eval_response(self.turn(), "REPL batch exceeds 4096 units", "", "", 0);
+            return error_eval_response(self.turn(), "REPL batch exceeds 4096 units", "", "", 0, alloc);
         }
         if units.is_empty() {
             return EvalResponse::ok(
@@ -434,14 +436,14 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         if let [unit] = units.as_slice() {
             let text = unit.as_str();
             if text.starts_with(':') && !text.starts_with("::") {
-                return self.eval_meta_command(cx, text, fs, phases, started);
+                return self.eval_meta_command(cx, text, fs, phases, started, alloc);
             }
         }
         if u64::try_from(units.len()).map_or(true, |n| self.turn().checked_add(n).is_none()) {
-            return error_eval_response(self.turn(), "REPL turn counter exhausted", "", "", 0);
+            return error_eval_response(self.turn(), "REPL turn counter exhausted", "", "", 0, alloc);
         }
 
-        let session_dir = match self.ensure_workspace(cx, fs) {
+        let session_dir = match self.ensure_workspace(cx, fs, alloc) {
             Ok(d) => d,
             Err(msg) => {
                 return error_eval_response(
@@ -450,6 +452,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                     "",
                     "",
                     elapsed_ms(phases, started),
+                    alloc,
                 );
             }
         };
@@ -458,17 +461,17 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             Ok(path) => path,
             Err(err) => {
                 let msg = crate::guarded::format_scratch(alloc, format_args!("invalid stage lock path: {err}"));
-                return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started));
+                return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started), alloc);
             }
         };
         let stage = match session_dir.lock_exclusive(cx, &stage_path) {
             Ok(lock) => lock,
             Err(err) => {
                 let msg = crate::guarded::format_scratch(alloc, format_args!("locking REPL workspace: {err}"));
-                return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started));
+                return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started), alloc);
             }
         };
-        let mut candidate = LinearGuard::new(self.session.clone_in(), |session: ReplSession| {
+        let mut candidate = LinearGuard::new(self.session.clone_in(alloc), |session: ReplSession| {
             session.drop_with(alloc);
         });
         let mut pending = LinearGuard::new(Vec::<CommittedCell>::new(), |cells: Vec<CommittedCell>| {
@@ -487,6 +490,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                 return error_eval_response(
                     self.turn(), "submit REPL commands separately from Rust cells", "", "",
                     elapsed_ms(phases, started),
+                    alloc,
                 );
             }
             let staged = match candidate.stage(unit.as_str(), RenderOpts::default()) {
@@ -501,6 +505,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                         "",
                         "",
                         elapsed_ms(phases, started),
+                        alloc,
                     );
                 }
             };
@@ -540,6 +545,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                         "",
                         "",
                         elapsed_ms(phases, started),
+                        alloc,
                     );
                 }
                 written_cells.push(WrittenCell { path: cell_rel, turn });
@@ -635,6 +641,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                 ));
                 return error_eval_response(
                     self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started),
+                    alloc,
                 );
             }
         }
@@ -650,6 +657,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                     cleanup_written_cells(cx, &session_dir, &written_cells);
                     return error_eval_response(
                         self.turn(), msg.0.as_str(), "", "", elapsed_ms(phases, started),
+                        alloc,
                     );
                 }
             }
@@ -663,6 +671,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             active_turns.as_slice(),
             turn_marker.as_str(),
             value_marker.as_str(),
+            alloc,
         );
         // An early process::exit(0) must not commit cells that never finished.
         // A Drop implementation can print. Drain state before the value
@@ -674,6 +683,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             cleanup_written_cells(cx, &session_dir, &written_cells);
             return error_eval_response(
                 self.turn(), "unexpected REPL entry point layout", "", "", elapsed_ms(phases, started),
+                alloc,
             );
         };
         let body_len = body.len();
@@ -688,19 +698,19 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         main_rs.free();
         if let Err(msg) = main_write {
             cleanup_written_cells(cx, &session_dir, &written_cells);
-            return error_eval_response(self.turn(), msg.0.as_str(), "", "", elapsed_ms(phases, started));
+            return error_eval_response(self.turn(), msg.0.as_str(), "", "", elapsed_ms(phases, started), alloc);
         }
 
         if let Err(err) = stage.unlock(cx) {
             cleanup_written_cells(cx, &session_dir, &written_cells);
             let msg = crate::guarded::format_scratch(alloc, format_args!("unlocking REPL workspace: {err}"));
-            return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started));
+            return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started), alloc);
         }
         let run_res = run(self.session_rel.0.as_str(), phases);
         let wall_ms = elapsed_ms(phases, started);
         if let Err(err) = self.check_workspace(cx, fs) {
             let msg = crate::guarded::format_scratch(alloc, format_args!("checking REPL workspace after execution: {err}"));
-            return error_eval_response(self.turn(), msg.as_str(), "", "", wall_ms);
+            return error_eval_response(self.turn(), msg.as_str(), "", "", wall_ms, alloc);
         }
 
         let (exit_code, run_stdout, run_stderr) = match run_res {
@@ -713,6 +723,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                     "",
                     "",
                     wall_ms,
+                    alloc,
                 );
             }
         };
@@ -720,9 +731,9 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         if exit_code != 0 {
             cleanup_written_cells(cx, &session_dir, &written_cells);
             let (clean_stdout, _) = split_repl_output(run_stdout.as_ref(), turn_marker.as_str(), value_marker.as_str());
-            let mut diags = parse_blaze_diagnostics(run_stderr.as_ref());
+            let mut diags = parse_blaze_diagnostics(run_stderr.as_ref(), alloc);
             if diags.is_empty() && !clean_stdout.is_empty() {
-                let extra = parse_blaze_diagnostics(clean_stdout);
+                let extra = parse_blaze_diagnostics(clean_stdout, alloc);
                 diags.drop_with_alloc_elems(alloc);
                 diags = extra;
             }
@@ -769,6 +780,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             return error_eval_response(
                 self.turn(), "incomplete REPL turn output; session state rolled back",
                 run_stdout.as_ref(), run_stderr.as_ref(), wall_ms,
+                alloc,
             );
         };
 
@@ -786,7 +798,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
 
         let old_session = replace_linear(&mut self.session, LinearGuard::dismiss(candidate));
         old_session.free();
-        append_retained(&mut self.committed_cells, &mut pending, &retained);
+        append_retained(&mut self.committed_cells, &mut pending, &retained, alloc);
 
         let (turn_stdout, value_opt) =
             split_repl_output(framed, turn_marker.as_str(), value_marker.as_str());
@@ -820,6 +832,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                     "",
                     "",
                     elapsed_ms(phases, started),
+                    alloc,
                 );
             }
         };
@@ -1090,7 +1103,7 @@ mod tests {
                 ),
                 |driver| driver.free(branded),
             );
-            let workspace = { let alloc = raw_alloc; repl.ensure_workspace(&cx, &fs) };
+            let workspace = { let alloc = raw_alloc; repl.ensure_workspace(&cx, &fs, alloc) };
             let session_dir = match workspace {
                 Ok(dir) => dir,
                 Err(msg) => panic!("workspace creation failed: {}", msg.0.as_str()),
@@ -1103,7 +1116,7 @@ mod tests {
                 ),
                 |driver| driver.free(branded),
             );
-            let rejected = { let alloc = raw_alloc; collision.ensure_workspace(&cx, &fs) };
+            let rejected = { let alloc = raw_alloc; collision.ensure_workspace(&cx, &fs, alloc) };
             assert!(rejected.is_err());
             assert!(!collision.owns_workspace());
             collision.cleanup_scratch(&cx, &fs, raw_alloc);

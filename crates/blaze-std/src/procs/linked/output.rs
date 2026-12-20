@@ -614,7 +614,7 @@ impl Spawner {
         let mut env = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
         { let alloc = scratch;
             texts(&mut args, spec.args).map_err(refuse)?;
-            env_texts(&mut env, spec.env).map_err(refuse)?;
+            env_texts(&mut env, spec.env, alloc).map_err(refuse)?;
         }
         let dir = text(spec.dir.as_host_path().as_os_str(), Part::Dir).map_err(refuse)?;
         let run = RunSpec {

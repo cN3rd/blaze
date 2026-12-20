@@ -234,13 +234,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         };
         let path = |i: ItemId| {
             let it = &self.items[idx(i)];
-            { Path::from_segments(it.kind, it.segments.iter().copied()) }
+            { Path::from_segments(it.kind, it.segments.iter().copied(), alloc) }
         };
         if let Some(rows) = ix.diagnostics.get(&m) {
             for &name in rows.bad_extern.iter() {
                 out.errors.push(ScopeError::ExternCrate { name });
             }
-            self.vis_errors(&rows.bad_vis, &ix.call, out);
+            self.vis_errors(&rows.bad_vis, &ix.call, out, alloc);
         }
         // The walk: (fragment, next slot, next import, the module's own fragment or a
         // `#[macro_use]` child's carried out). Slots and imports merge by text position.

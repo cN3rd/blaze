@@ -267,7 +267,7 @@ impl<A: Allocator + Copy> Catalog<A> {
         }
         // Reject ambiguous lookups before create_schema loses its rollback point.
         { let alloc = heap.handle();
-            let _columns = unique_names(entry.columns.as_slice(), |c| c.name.as_str())?;
+            let _columns = unique_names(entry.columns.as_slice(), |c| c.name.as_str(), alloc)?;
         }
         let idx = self.tables.len();
         let owner = Erased::new(self.alloc);
@@ -408,7 +408,8 @@ impl<A: Allocator + Copy> Catalog<A> {
                     stream.try_extend_from_slice(chunk)?;
                 }
                 Ok(())
-            })?;
+            },
+            alloc)?;
             if root_pba == PageRef::EMPTY {
                 if pager.schema_hash() != [0; 32] {
                     return Err(DbError::CorruptCatalog { reason: "schema hash without catalog" });
@@ -436,7 +437,7 @@ impl<A: Allocator + Copy> Catalog<A> {
         mut verify_root: impl FnMut(PageRef) -> Result<(), DbError>,
         alloc: Alloc<'_>,
     ) -> Result<(), DbError> {
-        let tables = unique_names(self.tables.as_slice(), |t| t.name.as_str())?;
+        let tables = unique_names(self.tables.as_slice(), |t| t.name.as_str(), alloc)?;
         for table in self.tables.as_slice() {
             if table.next_rowid < 1 {
                 return Err(DbError::CorruptCatalog { reason: "nonpositive next rowid" });
@@ -450,10 +451,10 @@ impl<A: Allocator + Copy> Catalog<A> {
                     return Err(DbError::CorruptCatalog { reason: "inconsistent primary key column" });
                 }
             }
-            let _columns = unique_names(table.columns.as_slice(), |c| c.name.as_str())?;
+            let _columns = unique_names(table.columns.as_slice(), |c| c.name.as_str(), alloc)?;
         }
         {
-            let _indexes = unique_names(self.indexes.as_slice(), |ix| ix.name.as_str())?;
+            let _indexes = unique_names(self.indexes.as_slice(), |ix| ix.name.as_str(), alloc)?;
         }
         for ix in self.indexes.as_slice() {
             let Ok(pos) = tables.as_slice()
@@ -512,14 +513,14 @@ impl<A: Allocator + Copy> Catalog<A> {
     ) -> Result<(PageRef, [u8; 32]), DbError> {
         let heap = Erased::new(pager.allocator());
         { let alloc = heap.handle();
-            self.validate_metadata(|root| crate::btree::read_verified_page(pager, root))?;
-            let stream = encode_catalog_stream(self)?;
+            self.validate_metadata(|root| crate::btree::read_verified_page(pager, root), alloc)?;
+            let stream = encode_catalog_stream(self, alloc)?;
             let chunks = stream.as_slice().chunks(CAT_CHUNK_CAP);
             if chunks.len() > MAX_CATALOG_PAGES {
                 return Err(DbError::CorruptCatalog { reason: "catalog exceeds 1024-page limit" });
             }
 
-            let old_pbas = walk_catalog(pager, old_root_pba, |_| Ok(()))?;
+            let old_pbas = walk_catalog(pager, old_root_pba, |_| Ok(()), alloc)?;
 
             // The tag for each page covers its successor's complete reference.
             let txg = pager.active_txg();
@@ -753,7 +754,7 @@ fn decode_catalog_stream<A: Allocator + Copy>(
     if cursor != bytes.len() {
         return Err(DbError::CorruptCatalog { reason: "trailing bytes in catalog stream" });
     }
-    { let alloc = heap.handle(); catalog.validate_metadata(verify_root)?; }
+    { let alloc = heap.handle(); catalog.validate_metadata(verify_root, alloc)?; }
     Ok(catalog)
 }
 
@@ -981,7 +982,7 @@ mod tests {
         }
         let heap = Erased::new(TestHeap);
         { let alloc = heap.handle();
-            let mut stream = must_ok(encode_catalog_stream(&cat), "encode catalog stream");
+            let mut stream = must_ok(encode_catalog_stream(&cat, alloc), "encode catalog stream");
             let first_column_count = 14 + 4 + 1 + PageRef::LEN + 8 + 5;
             stream[first_column_count] = 1;
             assert!(matches!(decode_catalog_stream(stream.as_slice(), 1, TestHeap, |_| Ok(())),
@@ -1006,7 +1007,7 @@ mod tests {
             };
             let heap = Erased::new(TestHeap);
             let (root, block) = { let alloc = heap.handle();
-                let stream = must_ok(encode_catalog_stream(&cat), "encode catalog stream");
+                let stream = must_ok(encode_catalog_stream(&cat, alloc), "encode catalog stream");
                 encode_catalog_page(pba, PageRef::EMPTY, txg, stream.as_slice())
             };
             must_ok(pager.write_page(root, block), "write page");
@@ -1022,7 +1023,7 @@ mod tests {
         must_ok(cat.create_table(&Table { name: "t", columns: &[] }, TestHeap), "create table");
         let heap = Erased::new(TestHeap);
         { let alloc = heap.handle();
-            let mut stream = must_ok(encode_catalog_stream(&cat), "encode catalog stream");
+            let mut stream = must_ok(encode_catalog_stream(&cat, alloc), "encode catalog stream");
             stream[10] = 1;
             assert!(matches!(decode_catalog_stream(stream.as_slice(), 1, TestHeap, |_| Ok(())),
                 Err(DbError::CorruptCatalog { reason: "index count exceeds remaining catalog bytes" })));
@@ -1044,7 +1045,7 @@ mod tests {
         must_ok(cat.create_table(&Table { name: "t", columns: &[] }, TestHeap), "create table");
         let heap = Erased::new(TestHeap);
         { let alloc = heap.handle();
-            let mut stream = must_ok(encode_catalog_stream(&cat), "encode catalog stream");
+            let mut stream = must_ok(encode_catalog_stream(&cat, alloc), "encode catalog stream");
             let unused_index = 14 + 4 + 1 + PageRef::LEN + 8 + 1;
             stream[unused_index] = 1;
             assert!(matches!(decode_catalog_stream(stream.as_slice(), 1, TestHeap, |_| Ok(())),
@@ -1064,7 +1065,7 @@ mod tests {
         let decode = |cat: &Catalog<TestHeap>| {
             let heap = Erased::new(TestHeap);
             { let alloc = heap.handle();
-                let bytes = must_ok(encode_catalog_stream(cat), "encode catalog stream");
+                let bytes = must_ok(encode_catalog_stream(cat, alloc), "encode catalog stream");
                 decode_catalog_stream(bytes.as_slice(), 1, TestHeap, |_| Ok(()))
             }
         };

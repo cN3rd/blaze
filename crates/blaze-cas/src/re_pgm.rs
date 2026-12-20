@@ -183,8 +183,8 @@ impl Cone {
                 self.min = (tangent(&self.upper, &mut self.upper_cursor, lower, Ordering::Greater)?, lower);
             }
         }
-        hull_push(&mut self.upper, &mut self.upper_cursor, upper, Ordering::Less)?;
-        hull_push(&mut self.lower, &mut self.lower_cursor, lower, Ordering::Greater)?;
+        hull_push(&mut self.upper, &mut self.upper_cursor, upper, Ordering::Less, alloc)?;
+        hull_push(&mut self.lower, &mut self.lower_cursor, lower, Ordering::Greater, alloc)?;
         Ok(true)
     }
 

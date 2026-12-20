@@ -186,7 +186,7 @@ impl LoopbackPair {
 
     fn new() -> Self {
         { let alloc = alloc().local();
-            let (cert, key, pin) = make_test_identity(7);
+            let (cert, key, pin) = make_test_identity(7, alloc);
             Self::new_with_ticket(None, [0xaa; 32], &cert, &key, pin)
         }
     }
@@ -684,7 +684,7 @@ fn loopback_handshake_streams_datagrams_and_close() {
 #[test]
 fn zero_rtt_ticket_acceptance_and_fresh_server_refusal() {
     { let alloc = alloc().local();
-        let (cert, key, pin) = make_test_identity(11);
+        let (cert, key, pin) = make_test_identity(11, alloc);
         let ticket_key = [0xbb; 32];
 
         // First connection obtains a session ticket.
@@ -846,7 +846,7 @@ fn retry_rfc9001_appendix_a4() {
     let odcid = 0x8394_c8f0_3e51_5708u64.to_be_bytes();
     let source = 0xf067_a550_2a42_62b5u64.to_be_bytes();
     { let alloc = alloc().local();
-        let packet = retry_packet(&odcid, &[], &source, b"token");
+        let packet = retry_packet(&odcid, &[], &source, b"token", alloc);
         assert_eq!(packet.as_slice(), &[
             0xff, 0, 0, 0, 1, 0, 8, 0xf0, 0x67, 0xa5, 0x50, 0x2a, 0x42, 0x62, 0xb5,
             0x74, 0x6f, 0x6b, 0x65, 0x6e, 0x04, 0xa2, 0x65, 0xba, 0x2e, 0xff, 0x4d,
@@ -863,7 +863,7 @@ fn retry_rfc9001_appendix_a4() {
         let tag = must_some(packet.as_slice().get(tag_offset..), "valid byte range");
         assert_eq!(must_some(aad_packet.get(pn_offset..), "Retry token"), b"token");
         assert!(blaze_tls::verify_quic_retry_integrity_tag(&odcid, aad_packet, tag));
-        let empty = retry_packet(&odcid, &[], &source, b"");
+        let empty = retry_packet(&odcid, &[], &source, b"", alloc);
         assert!(inspect_packet(&empty, 0).is_err());
     }
 }
@@ -919,7 +919,7 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
                 assert_eq!(flight.as_slice(), hello.as_slice());
                 // An exact replay after the second flight must not rewind CRYPTO either.
                 let (original, local) = must_some(ids, "Initial CIDs");
-                let replay = retry_packet(original.as_bytes(), local.as_bytes(), retry_scid, token);
+                let replay = retry_packet(original.as_bytes(), local.as_bytes(), retry_scid, token, alloc);
                 pair.deliver_to_client(&replay);
                 assert!(pair.client_conn.poll_transmit(pair.now, 1, &mut packet).is_none());
                 break;
@@ -928,9 +928,9 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
             let (original, local) = must_some(ids, "Initial CIDs");
             let odcid = original.as_bytes();
             let dcid = local.as_bytes();
-            let mut forged = retry_packet(odcid, dcid, retry_scid, b"forged");
+            let mut forged = retry_packet(odcid, dcid, retry_scid, b"forged", alloc);
             *must_some(forged.last_mut(), "last byte") ^= 1;
-            let mut modified = retry_packet(odcid, dcid, retry_scid, b"modified");
+            let mut modified = retry_packet(odcid, dcid, retry_scid, b"modified", alloc);
             *must_some(modified.first_mut(), "first byte") ^= 1; // Even the unused Retry bits are covered by the tag.
             pair.deliver_to_client(&forged);
             pair.deliver_to_client(&modified);
@@ -940,7 +940,7 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
                 (odcid, retry_scid.as_slice(), b"token".as_slice()),
                 (odcid, b"othercid".as_slice(), b"second".as_slice()),
             ] {
-                let bytes = retry_packet(original_id, dcid, source_id, payload);
+                let bytes = retry_packet(original_id, dcid, source_id, payload, alloc);
                 pair.deliver_to_client(&bytes);
             }
         }
@@ -970,7 +970,7 @@ fn authenticated_server_initial_precludes_retry_even_with_matching_scid() {
     ), Ok(()));
     pair.deliver_to_client(packet.as_slice());
     { let alloc = alloc().local();
-        let retry = retry_packet(original.as_bytes(), local.as_bytes(), server.as_bytes(), b"late");
+        let retry = retry_packet(original.as_bytes(), local.as_bytes(), server.as_bytes(), b"late", alloc);
         pair.deliver_to_client(&retry);
     }
 

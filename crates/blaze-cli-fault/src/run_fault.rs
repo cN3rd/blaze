@@ -122,7 +122,7 @@ pub fn report<E, S>(fault: Fault, places: &mut dyn Places<S>, record: Option<Res
     let mut trap = None;
     let mut unread = None;
     match (record, fault.at) {
-        (Some(Ok(bytes)), Some(spot)) => match read_record(bytes) {
+        (Some(Ok(bytes)), Some(spot)) => match read_record(bytes, alloc) {
             Ok(view) => {
                 let instruction = if view.is_x86_64() { Instruction::Ud2 } else { Instruction::Brk };
                 trap = trap_at(&view, spot.offset).map(|at| (instruction, at));

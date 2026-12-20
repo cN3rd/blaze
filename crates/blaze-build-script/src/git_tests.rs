@@ -643,7 +643,7 @@ fn corrupt_pack_index_cannot_answer_a_lookup_or_abbreviation() {
     assert!(matches!(refused_why(read(&mut mem, &ids[0].0)), (StoreFile::Idx(_), StoreWhy::Id { .. })));
     { let alloc = blaze_own::testing::heap().alloc();
         let mut store = Store::open(".git", &mut mem).required("open object store");
-        assert!(matches!(store.abbrev(&ids[0].0, &mut mem), Err(Refused::Store { file: StoreFile::Idx(_), .. })));
+        assert!(matches!(store.abbrev(&ids[0].0, &mut mem, alloc), Err(Refused::Store { file: StoreFile::Idx(_), .. })));
     }
 }
 
@@ -808,7 +808,7 @@ fn write_index(mem: &mut Mem, version: u32, entries: &[(&str, &[u8], i64)], at_t
 
 fn porcelain(mem: &mut Mem, untracked: bool) -> Result<std::string::String, Refused> {
     let alloc = Alloc::global();
-    let text = { status(".git", ".git", "", untracked, false, TREE, mem) }?;
+    let text = { status(".git", ".git", "", untracked, false, TREE, mem, alloc) }?;
     Ok(text.0.as_str().to_string())
 }
 
@@ -871,7 +871,7 @@ fn index_untracked_uses_negation_nested_and_info_exclude_rules() {
     mem.put("excluded.txt", b"x");
     assert_eq!(porcelain(&mut mem, true).required("Git status"), "?? important.tmp\n?? nested/\n");
     let alloc = Alloc::global();
-    let text = { status(".git", ".git", "", true, true, TREE, &mut mem) };
+    let text = { status(".git", ".git", "", true, true, TREE, &mut mem, alloc) };
     let text = text.required("Git status");
     assert_eq!(text.0.as_str(), "?? important.tmp\n?? nested/kept.txt\n?? nested/other.txt\n");
 }
@@ -1089,7 +1089,7 @@ mod after {
         }
         fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
             self.asked.push((Fact::Read, rel.to_owned()));
-            self.mem.read_range(rel, at, len, into)
+            self.mem.read_range(rel, at, len, into, alloc)
         }
         fn stat(&mut self, rel: &str) -> Option<FileStat> {
             self.asked.push((Fact::Stat, rel.to_owned()));
@@ -1119,7 +1119,7 @@ mod after {
             mem.put(&format!("d/e/g{at:02}.txt"), b"x");
         }
         let mut counting = Counting::new(&mut mem);
-        let status_text = { status(".git", ".git", "", true, true, TREE, &mut counting) };
+        let status_text = { status(".git", ".git", "", true, true, TREE, &mut counting, alloc) };
         let status_text = status_text.required("the status");
         let text = status_text.0.as_str();
         assert!(text.contains("?? d/f00.txt\n") && text.contains("?? d/e/g31.txt\n"), "{text}");

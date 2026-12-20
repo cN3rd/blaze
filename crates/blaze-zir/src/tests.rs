@@ -18,7 +18,7 @@ fn check_replayed_signature(
         src, body::Edition::E2024, ext, &mut TestCfg, alloc,
     ).map_err(test_error)?;
     let file = guard({
-        lower_file(src.as_bytes(), Edition::CURRENT, ext)
+        lower_file(src.as_bytes(), Edition::CURRENT, ext, alloc)
     }.map_err(test_error)?, alloc);
     assert_eq!(file.view().outline().errors().count(), 0, "{src}");
     let replay = file.lower_item_signature(0, &mut TestCfg, alloc).map_err(test_error)?;
@@ -192,7 +192,7 @@ fn package_visibility_replays_on_items_and_fields() -> Result<(), std::string::S
     ] {
         let src = std::format!("{scope} struct S({scope} u32);");
         let file = guard({
-            lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027)
+            lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027, alloc)
         }.map_err(test_error)?, alloc);
         let item = file.view().outline().item(ItemIdx(0)).ok_or("missing struct")?;
         assert_eq!(item.vis_is_pkg(), pkg, "{src}");
@@ -448,7 +448,7 @@ fn alias_predicates_and_bounds_affect_signature_fingerprints() -> Result<(), Par
         ] {
             let signature = |predicate: &str| {
                 let src = std::format!("type {alias} where {predicate};");
-                let file = guard(lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027)?, alloc);
+                let file = guard(lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027, alloc)?, alloc);
                 assert_eq!(file.view().outline().errors().count(), 0, "{src}");
                 Ok::<_, ParseError>(file.view().item_sig_hash_typed(0))
             };
@@ -476,7 +476,8 @@ fn unwinding_fill_releases_partial_file() {
                     file.line_starts.push(0);
                 }
                 resume_unwind(std::boxed::Box::new("fill interrupted"))
-            });
+            },
+            alloc);
             drop(guard(result, alloc));
         }
     }));
@@ -586,7 +587,7 @@ fn item_hashes_include_inherited_verification_with_identical_item_bytes() -> Res
         );
         let item = &outline.items()[0];
         let file = {
-            guard(lower::parse(text, Edition::Edition2024, Extensions::NONE, gate, true)
+            guard(lower::parse(text, Edition::Edition2024, Extensions::NONE, gate, true, alloc)
                 .map_err(test_error)?, alloc)
         };
         let fingerprint = file.view().item_fingerprint(0);
@@ -663,6 +664,7 @@ fn blaze_edition_records_lower_from_deferred_bodies() -> Result<(), std::string:
                 }"#,
             Edition::Edition2024,
             extensions,
+            alloc,
         )
     }.map_err(test_error)?, alloc);
     let lowered = file.lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc)
@@ -726,6 +728,7 @@ fn blaze_edition_inferred_enum_variants_lower_to_zir() -> Result<(), std::string
             }"#,
             Edition::Edition2024,
             extensions,
+            alloc,
         )
     }
     .map_err(test_error)?, alloc);
@@ -939,7 +942,7 @@ fn pattern_reads_distinguish_module_and_block_constants() -> Result<(), std::str
         } else {
             assert_eq!(view.value_reads.len(), 2 - start);
         }
-        assert!({ block_uses::reads_hold(&view, &mut Answers(start)) }.map_err(test_error)?);
+        assert!({ block_uses::reads_hold(&view, &mut Answers(start), alloc) }.map_err(test_error)?);
         let mut reads = view.value_reads().map(|read| {
             let (name, answer) = read.map_err(test_error)?;
             view.name_text(name).map(|text| (text, answer)).map_err(test_error)
@@ -1092,7 +1095,7 @@ fn comptime_pair_keeps_header_paths_and_body_across_outlining() -> Result<(), st
         assert_eq!(pair.signature.of(text).trim_end(), header);
         let lazy = bodies == Bodies::Skipped;
         let file = {
-            let parsed = lower::parse(text, Edition::CURRENT, ext, VerificationEnabled::Disabled, lazy);
+            let parsed = lower::parse(text, Edition::CURRENT, ext, VerificationEnabled::Disabled, lazy, alloc);
             guard(parsed.map_err(test_error)?, alloc)
         };
         let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
@@ -1179,7 +1182,7 @@ fn comptime_body_edits_invalidate_callers_but_aliases_stay_items() -> Result<(),
     let ext = parser::BlazeEdition::Blaze2026_11.default_extensions();
     for lazy in [false, true] {
         let file = {
-            let parsed = lower::parse(src, Edition::CURRENT, ext, VerificationEnabled::Disabled, lazy);
+            let parsed = lower::parse(src, Edition::CURRENT, ext, VerificationEnabled::Disabled, lazy, alloc);
             guard(parsed.map_err(test_error)?, alloc)
         };
         assert_eq!(file.item_count(), 6);
@@ -1196,7 +1199,7 @@ fn comptime_body_edits_invalidate_callers_but_aliases_stay_items() -> Result<(),
         let file = guard({ ZirFile::parse(invalid) }, alloc);
         assert!(matches!(&*file, Err(ParseError::Syntax { .. })));
         let partial = {
-            guard(lower::parse(invalid, Edition::CURRENT, Extensions::UNIQ, VerificationEnabled::Disabled, false), alloc)
+            guard(lower::parse(invalid, Edition::CURRENT, Extensions::UNIQ, VerificationEnabled::Disabled, false, alloc), alloc)
         };
         assert!(matches!(&*partial, Err(ParseError::Syntax { .. })));
     }
@@ -1209,16 +1212,16 @@ fn pointer_qualifiers_do_not_enable_metatype_values_in_the_enclosing_body() -> R
     for ext in [Extensions::NONE, Extensions::UNIQ] {
         {
             let valid = "fn good(f: comptime fn(type) -> type, g: fn(comptime x: u8)) {}";
-            let parsed = guard(lower::parse(valid, Edition::CURRENT, ext, VerificationEnabled::Disabled, false), alloc);
+            let parsed = guard(lower::parse(valid, Edition::CURRENT, ext, VerificationEnabled::Disabled, false, alloc), alloc);
             assert!(parsed.is_ok(), "{valid}");
             for src in [
                 "fn bad(f: comptime fn()) { type::make(); }",
                 "fn bad(f: fn(comptime x: u8)) { type::make(); }",
             ] {
-                let eager = guard(lower::parse(src, Edition::CURRENT, ext, VerificationEnabled::Disabled, false), alloc);
+                let eager = guard(lower::parse(src, Edition::CURRENT, ext, VerificationEnabled::Disabled, false, alloc), alloc);
                 assert!(matches!(&*eager, Err(ParseError::Syntax { .. })), "{src}");
-                let file = guard(lower_file(src.as_bytes(), Edition::CURRENT, ext).map_err(test_error)?, alloc);
-                let slab = guard(file.lower_body(ItemIdx(0)), alloc);
+                let file = guard(lower_file(src.as_bytes(), Edition::CURRENT, ext, alloc).map_err(test_error)?, alloc);
+                let slab = guard(file.lower_body(ItemIdx(0), alloc), alloc);
                 assert!(matches!(&*slab, Err(ParseError::Syntax { .. })), "{src}");
                 let replay = file.lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc)
                     .map_err(test_error)?;
@@ -1238,7 +1241,7 @@ fn deferred_metatype_value_inherits_the_function_qualifier() -> Result<(), std::
     let alloc = blaze_own::testing::heap().alloc();
     let src = "comptime fn Meta() -> type { type }";
     let file = guard({
-        lower_file(src.as_bytes(), Edition::CURRENT, Extensions::NONE).map_err(test_error)?
+        lower_file(src.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?
     }, alloc);
     let body = file.view().lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc).map_err(test_error)?;
     let view = body.view();
@@ -1255,15 +1258,15 @@ fn deferred_metatype_value_inherits_the_function_qualifier() -> Result<(), std::
         }
     }
     assert!(found);
-    let slab = guard({ file.lower_body(ItemIdx(0)).map_err(test_error)? }, alloc);
+    let slab = guard({ file.lower_body(ItemIdx(0), alloc).map_err(test_error)? }, alloc);
     assert!(!slab.view().tags.is_empty());
 
     let partial = guard({
-        lower_file(src.as_bytes(), Edition::CURRENT, Extensions::UNIQ).map_err(test_error)?
+        lower_file(src.as_bytes(), Edition::CURRENT, Extensions::UNIQ, alloc).map_err(test_error)?
     }, alloc);
     let replay = partial.lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc).map_err(test_error)?;
     assert!(replay.view().diags.is_empty());
-    let slab = guard({ partial.lower_body(ItemIdx(0)).map_err(test_error)? }, alloc);
+    let slab = guard({ partial.lower_body(ItemIdx(0), alloc).map_err(test_error)? }, alloc);
     assert!(!slab.view().tags.is_empty());
     Ok(())
 }
@@ -1342,7 +1345,7 @@ fn item_body_feed_matches_eager_outlined_and_text_inputs() -> Result<(), std::st
     let item = source.lines().nth(1).ok_or("missing target item")?.trim_start();
     let eager = guard({ ZirFile::parse(source) }.map_err(test_error)?, alloc);
     let outlined = guard({
-        lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE)
+        lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
     }.map_err(test_error)?, alloc);
     assert_eq!(eager.item_flags[1] & item_flags::LAZY_BODY, 0);
     assert_ne!(outlined.item_flags[1] & item_flags::LAZY_BODY, 0);
@@ -1389,7 +1392,7 @@ fn deferred_trait_item_replays_using_generics_closures_and_nested_items() -> Res
     let item = "fn f<T>(x: T) -> T using cap: u8 { fn local() {} let pass = |v| v; local(); pass(x) }";
     let source = std::format!("fn before() {{}}\ntrait Tr {{\n    {item}\n}}\n");
     let eager = guard({ ZirFile::parse(&source) }.map_err(test_error)?, alloc);
-    let lazy = guard({ lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE) }
+    let lazy = guard({ lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc) }
         .map_err(test_error)?, alloc);
     let index = 2;
     assert_eq!(eager.item_name_text(index), "f");
@@ -1421,7 +1424,7 @@ fn records_refuse_invalid_item_replay_roots() -> Result<(), std::string::String>
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut file = guard(
-            lower_file(b"fn valid() {}", Edition::CURRENT, Extensions::NONE).map_err(test_error)?,
+            lower_file(b"fn valid() {}", Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?,
             alloc,
         );
         let root = file.item_sig_range[0];
@@ -1446,7 +1449,7 @@ fn records_refuse_invalid_item_replay_roots() -> Result<(), std::string::String>
 fn item_body_feed_preserves_recovered_parser_errors() -> Result<(), std::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let source = b"fn before() {}\nfn broken(x: ) { let value = ; }";
-    let file = guard({ lower_file(source, Edition::CURRENT, Extensions::NONE) }
+    let file = guard({ lower_file(source, Edition::CURRENT, Extensions::NONE, alloc) }
         .map_err(test_error)?, alloc);
     assert!(file.data.iter().any(|&data| data & record::opaque::PARSE_ERROR != 0));
     let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
@@ -1525,11 +1528,12 @@ fn empty_files_and_deferred_bodies_have_independent_forests() -> Result<(), std:
         assert!(empty.item_bp_tree().is_empty());
 
         let outlined = guard(lower_file(b"fn outer() { fn local() {} local(); } fn next() {} const VALUE: i64 = 3;",
-            Edition::CURRENT, Extensions::NONE).map_err(test_error)?, alloc);
+            Edition::CURRENT, Extensions::NONE,
+            alloc).map_err(test_error)?, alloc);
         assert_eq!(outlined.item_parent.as_slice(), &[NONE, NONE, NONE]);
         assert_eq!(outlined.item_next_sibling(0), Some(1));
         assert_eq!(outlined.item_subtree_size(0), 1);
-        let body = guard(outlined.lower_body(ItemIdx(0)).map_err(test_error)?, alloc);
+        let body = guard(outlined.lower_body(ItemIdx(0), alloc).map_err(test_error)?, alloc);
         assert_eq!(body.file.item_name_text(0), "local");
         assert_eq!(body.file.item_bp_tree().len(), 1);
         assert_eq!(body.file.item_parent(0), None);
@@ -1537,7 +1541,7 @@ fn empty_files_and_deferred_bodies_have_independent_forests() -> Result<(), std:
         let view = ZirView::read(&bytes).map_err(test_error)?;
         assert!(view == body.file.view());
         assert_eq!(view.item_subtree_size(0), 1);
-        let result = guard(outlined.lower_body(ItemIdx(2)), alloc);
+        let result = guard(outlined.lower_body(ItemIdx(2), alloc), alloc);
         assert!(matches!(&*result, Err(ParseError::NotBody(ItemIdx(2)))));
     }
     Ok(())
@@ -1550,6 +1554,7 @@ fn lazy_flags_are_local_to_each_deferred_body() -> Result<(), std::string::Strin
         let file = guard(lower_file(
             b"fn outer() { fn nested() {} call!(); } fn next() { 1; }",
             Edition::CURRENT, Extensions::NONE,
+            alloc,
         ).map_err(test_error)?, alloc);
         let mask = item_flags::LAZY_BODY | item_flags::HAS_INNER_ITEMS | item_flags::HAS_MACRO_CALL;
         assert_eq!(file.item_flags[0] & mask, mask);
@@ -1757,7 +1762,7 @@ fn native_entry_headers_preserve_bindings_and_outer_test_markers() -> Result<(),
     let alloc = blaze_own::testing::heap().alloc();
     {
         let eager = guard(ZirFile::parse(text).map_err(test_error)?, alloc);
-        let lazy = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE)
+        let lazy = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
             .map_err(test_error)?, alloc);
         for file in [&*eager, &*lazy] {
             assert_eq!(file.view().outline().errors().count(), 0);
@@ -1794,7 +1799,7 @@ fn absolute_native_tests_are_inert_in_eager_and_lazy_lowering() -> Result<(), st
     let alloc = blaze_own::testing::heap().alloc();
     {
         let eager = guard(ZirFile::parse(text).map_err(test_error)?, alloc);
-        let lazy = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE)
+        let lazy = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
             .map_err(test_error)?, alloc);
         for file in [&*eager, &*lazy] {
             let outline = file.view().outline();
@@ -1837,7 +1842,7 @@ fn native_using_replays_the_same_signature_and_body_from_text_and_zir() -> Resul
 fn check_native_signature(text: &str, bindings: &[(&str, &str)]) -> Result<(), std::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let file = guard({
-        lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE)
+        lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
     }.map_err(test_error)?, alloc);
     let sig = body::lower_signature(text, body::Edition::E2024, &mut TestCfg, alloc).map_err(test_error)?;
     let replay = file.lower_item_signature(0, &mut TestCfg, alloc).map_err(test_error)?;
@@ -1883,7 +1888,7 @@ fn capability_clauses_lower_in_source_order() -> Result<(), std::string::String>
     let alloc = blaze_own::testing::heap().alloc();
     {
         let eager = guard(ZirFile::parse(text).map_err(test_error)?, alloc);
-        let outline = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE)
+        let outline = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
             .map_err(test_error)?, alloc);
         assert_eq!(eager.item_count(), 5);
         assert_eq!(eager.item_sig_tokens.as_slice(), outline.item_sig_tokens.as_slice());
@@ -1900,12 +1905,12 @@ fn mapped_outline_keeps_exact_rows_and_deferred_diagnostics() -> Result<(), std:
     let text = "fn first() {} fn deferred() { let x = ; } fn last() {}";
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE).map_err(test_error)?, alloc);
+        let file = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?, alloc);
         let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
         let view = ZirView::read(&bytes).map_err(test_error)?;
         let outline = view.outline();
         assert!(outline.errors_exact().is_none());
-        let diagnostics = outline.errors_with_bodies_exact().ok_or("deferred syntax error")?;
+        let diagnostics = outline.errors_with_bodies_exact(alloc).ok_or("deferred syntax error")?;
         let let_start = u32::try_from(text.find("let").ok_or("let statement")?).map_err(test_error)?;
         assert!(diagnostics.errors().iter().all(|error| {
             error.range.start >= let_start && !diagnostics.message(error).is_empty()
@@ -1922,14 +1927,14 @@ fn mapped_outline_keeps_exact_rows_and_deferred_diagnostics() -> Result<(), std:
 fn outlines_lower_bodies_without_changing_parent_columns() -> Result<(), std::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(lower_file(b"fn value(x: i64) -> i64 { x + 1 }", Edition::CURRENT, Extensions::NONE)
+        let file = guard(lower_file(b"fn value(x: i64) -> i64 { x + 1 }", Edition::CURRENT, Extensions::NONE, alloc)
             .map_err(test_error)?, alloc);
         assert_eq!(file.item_count(), 1);
         assert_eq!(file.item_name_text(0), "value");
         assert_ne!(file.item_flags[0] & item_flags::LAZY_BODY, 0);
         let tags = file.tags.as_ptr();
         let hash = file.item_body_hash[0];
-        let body = guard(file.lower_body(ItemIdx(0)).map_err(test_error)?, alloc);
+        let body = guard(file.lower_body(ItemIdx(0), alloc).map_err(test_error)?, alloc);
         assert!(body.file.tags.contains(&ZirTag::Binary.byte()));
         assert_eq!(file.tags.as_ptr(), tags);
         assert_eq!(file.item_body_hash[0], hash);
@@ -1951,16 +1956,17 @@ fn deferred_expansion_body_preserves_token_provenance_and_holes() -> Result<(), 
         let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021, alloc).map_err(test_error)?;
         assert_eq!(tokens.len(), places.len());
         let origins = places.iter().map(|&(_, _, index)| TokenOrigin::Def(index));
-        let expansion = crate::expand::test_expansion(tokens, origins, Some(8));
+        let expansion = crate::expand::test_expansion(tokens, origins, Some(8), alloc);
         let mut scratch = OutlineScratch::new_in(alloc);
         let slab = guard(ZirSlab::from_expansion(
             &expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Enabled,
             RenderedItems { text, columns: None, places: &places, scratch: &mut scratch },
+            alloc,
         ).map_err(test_error)?, alloc);
         let replay = slab.view().lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc)
             .map_err(test_error)?;
         assert_eq!(replay.view().verification(), VerificationEnabled::Enabled);
-        let body = guard(slab.file.lower_body(ItemIdx(0)).map_err(test_error)?, alloc);
+        let body = guard(slab.file.lower_body(ItemIdx(0), alloc).map_err(test_error)?, alloc);
         let bytes = blaze_format::to_bytes(&body.file, blaze_format::Own(alloc));
         let view = ZirView::read(&bytes).map_err(test_error)?;
         assert_eq!(view.verification, VerificationEnabled::Enabled);
@@ -1977,7 +1983,7 @@ fn deferred_expansion_body_preserves_token_provenance_and_holes() -> Result<(), 
 fn records_refuse_empty_lazy_body_token_ranges() -> Result<(), std::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut file = guard(lower_file(b"fn f() {}", Edition::CURRENT, Extensions::NONE).map_err(test_error)?, alloc);
+        let mut file = guard(lower_file(b"fn f() {}", Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?, alloc);
         let lazy = usize::try_from(file.item_body_range[0].start).map_err(test_error)?;
         file.inst_tokens[lazy].end = file.inst_tokens[lazy].start;
         let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
@@ -2206,7 +2212,7 @@ fn metadata_and_digests_are_invariant_under_trivia_siblings_and_outlining() -> R
     {
         let source = "#[repr(C, align(16))] #[blaze::linear] struct S(u64); #[blaze::pure] fn value() -> i64 { 7 }";
         let eager = guard(ZirFile::parse(source).map_err(test_error)?, alloc);
-        let outline = guard(lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE).map_err(test_error)?, alloc);
+        let outline = guard(lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?, alloc);
         assert_eq!(&*eager.item_metadata, &*outline.item_metadata);
         assert_eq!(&*eager.item_sig_hash, &*outline.item_sig_hash);
         assert_eq!(&*eager.item_body_hash, &*outline.item_body_hash);
@@ -2344,6 +2350,7 @@ fn record_type_omission_and_multi_spread_lower_to_zir() -> Result<(), std::strin
                 }"#,
             Edition::Edition2024,
             extensions,
+            alloc,
         )
     }
     .map_err(test_error)?, alloc);
@@ -2514,7 +2521,7 @@ mod effects {
                 &src, Edition::E2024, ext, &mut TestCfg, alloc,
             ).map_err(test_error)?;
             let file = guard({
-                lower_file(src.as_bytes(), crate::Edition::CURRENT, ext)
+                lower_file(src.as_bytes(), crate::Edition::CURRENT, ext, alloc)
             }.map_err(test_error)?, alloc);
             assert_eq!(file.view().outline().errors().count(), 0, "{src}");
             let replay = file.lower_item_signature(0, &mut TestCfg, alloc).map_err(test_error)?;
@@ -2631,7 +2638,7 @@ mod effects {
         let pe = crate::parser_edition(Edition::E2024);
         let lexed = parser::LexedStr::new(pe, src);
         let mut input = lexed.to_input(pe);
-        let (_, ranges) = { body::input_columns(&lexed, pe) };
+        let (_, ranges) = { body::input_columns(&lexed, pe, alloc) };
         let (start, _) = ranges.iter().enumerate().filter(|(_, range)| range.get(src) == Some("/"))
             .nth(1).ok_or("missing marked slash")?;
         input.mark_extensions(start, Extensions::ALL_BLAZE);
@@ -3239,7 +3246,7 @@ fn check_replayed_body(
         src, body::Edition::E2024, ext, &mut TestCfg, &mut body::NoModule, alloc,
     ).map_err(test_error)?;
     let file = guard({
-        lower_file(src.as_bytes(), Edition::CURRENT, ext)
+        lower_file(src.as_bytes(), Edition::CURRENT, ext, alloc)
     }.map_err(test_error)?, alloc);
     assert_eq!(file.view().outline().errors().count(), 0, "{src}");
     let replay = file.lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc)

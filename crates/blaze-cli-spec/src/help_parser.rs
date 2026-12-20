@@ -59,11 +59,11 @@ pub fn strip_ansi_and_overstrike_in(raw: &str, alloc: Alloc<'_>) -> String {
 
 /// Parse `--help` / `-h` output for `command` into flags and subcommands allocated in `alloc`.
 pub fn parse_help_output_in<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    { parse_help(command, raw) }
+    { parse_help(command, raw, alloc) }
 }
 
 fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    let clean = strip_ansi_and_overstrike_in(raw);
+    let clean = strip_ansi_and_overstrike_in(raw, alloc);
     let mut spec = CliSpec::empty_in(command, SpecSource::Help, alloc);
     let mut section = Section::Unknown;
     let mut lines: Vec<&str> = Vec::new();
@@ -97,7 +97,7 @@ fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
         }
 
         if indent <= 8 && trimmed.starts_with('-') && !trimmed.starts_with("---") {
-            if parse_flag_line(line, lines.as_slice(), &mut i, &mut spec.flags) {
+            if parse_flag_line(line, lines.as_slice(), &mut i, &mut spec.flags, alloc) {
                 continue;
             }
         }
@@ -106,7 +106,7 @@ fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
             && (2..=8).contains(&indent)
             && !trimmed.starts_with('-')
         {
-            if let Some(sub) = parse_subcommand_line(trimmed) {
+            if let Some(sub) = parse_subcommand_line(trimmed, alloc) {
                 spec.subcommands.push(sub);
             }
         }
@@ -116,7 +116,7 @@ fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
 
     lines.free();
     clean.free();
-    deduplicate(&mut spec);
+    deduplicate(&mut spec, alloc);
     spec
 }
 
@@ -219,7 +219,7 @@ fn parse_flag_line(
         }
     }
 
-    if !parse_flag_spec_chunk(spec_part, desc, out) {
+    if !parse_flag_spec_chunk(spec_part, desc, out, alloc) {
         return false;
     }
     *idx += if consumed_next { 2 } else { 1 };
@@ -335,7 +335,7 @@ fn parse_flag_spec_chunk(
                 long: None,
                 short: Some(String::from_str(s)),
                 value_hint: value_hint.map(|h| String::from_str(h)),
-                description: collapse_spaces(desc),
+                description: collapse_spaces(desc, alloc),
             });
         }
     } else {
@@ -349,7 +349,7 @@ fn parse_flag_spec_chunk(
                 long: Some(String::from_str(l)),
                 short,
                 value_hint: value_hint.map(|h| String::from_str(h)),
-                description: collapse_spaces(desc),
+                description: collapse_spaces(desc, alloc),
             });
         }
     }
@@ -405,7 +405,7 @@ fn parse_subcommand_line(trimmed: &str, alloc: Alloc<'_>) -> Option<SubcommandSp
     }
     Some(SubcommandSpec {
         name: String::from_str(name),
-        description: collapse_spaces(desc),
+        description: collapse_spaces(desc, alloc),
     })
 }
 
@@ -434,7 +434,7 @@ mod tests {
     fn controls_do_not_escape_help_or_erase_a_line_boundary() {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let clean = strip_ansi_and_overstrike_in("雪\x08é\x1b]0;title\x07\u{9b}31m!\0\n\x08next");
+            let clean = strip_ansi_and_overstrike_in("雪\x08é\x1b]0;title\x07\u{9b}31m!\0\n\x08next", alloc);
             assert_eq!(clean.as_str(), "é! \nnext");
             clean.free();
         }

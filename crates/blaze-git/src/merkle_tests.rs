@@ -74,14 +74,14 @@ fn nfs_write_requires_an_exact_record_before_mutation() {
         let mut bad = call;
         bad[at] = byte;
         {
-            handle_rpc_call(&bad[..len], &mut vfs, &store, 2, &mut reply);
+            handle_rpc_call(&bad[..len], &mut vfs, &store, 2, &mut reply, alloc);
         }
         assert_eq!(reply.len(), 24);
         assert_eq!(&reply[20..], &4u32.to_be_bytes()); // GARBAGE_ARGS
         assert_eq!(vfs.getattr(ino, &store).unwrap().size, 0);
     }
     {
-        handle_rpc_call(&call[..76], &mut vfs, &store, 2, &mut reply);
+        handle_rpc_call(&call[..76], &mut vfs, &store, 2, &mut reply, alloc);
     }
     assert_eq!(&reply[24..28], &0u32.to_be_bytes());
     // The committed field immediately precedes the eight-byte write verifier.
@@ -96,7 +96,7 @@ fn nfs_write_requires_an_exact_record_before_mutation() {
     truncate[87] = 1; // guard follows
     truncate[91] = 1; // old ctime
     {
-        handle_rpc_call(&truncate, &mut vfs, &store, 3, &mut reply);
+        handle_rpc_call(&truncate, &mut vfs, &store, 3, &mut reply, alloc);
     }
     assert_eq!(&reply[24..28], &10002u32.to_be_bytes()); // NOT_SYNC
     assert_eq!(vfs.getattr(ino, &store).unwrap().size, 1);
@@ -109,7 +109,7 @@ fn nfs_write_requires_an_exact_record_before_mutation() {
     create[55] = 1;
     create[56] = b'f';
     {
-        handle_rpc_call(&create, &mut vfs, &store, 4, &mut reply);
+        handle_rpc_call(&create, &mut vfs, &store, 4, &mut reply, alloc);
     }
     assert_eq!(&reply[24..28], &0u32.to_be_bytes());
     assert_eq!(vfs.getattr(ino, &store).unwrap().size, 1);
@@ -158,6 +158,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
                     TreeBuildEntry { mode: 0o100755, name: b"run.sh", oid: blob_oids[2] },
                 ],
                 &mut sub_tree_buf,
+                alloc,
             )
             .expect("encode sub tree");
         }
@@ -175,6 +176,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
                     TreeBuildEntry { mode: 0o160000, name: b"submod", oid: submod_oid },
                 ],
                 &mut root_tree_buf,
+                alloc,
             )
             .expect("encode root tree");
         }
@@ -184,7 +186,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
         // Commit 1 (initial) + Commit 2 (extra headers: encoding + gpgsig) + Commit 3 (merge).
         let mut c1_buf = Scratch::new_in(alloc);
         {
-            encode_commit_into(root_tree_oid, &[], test_sig(1_700_000_001), test_sig(1_700_000_001), "init\n", &mut c1_buf);
+            encode_commit_into(root_tree_oid, &[], test_sig(1_700_000_001), test_sig(1_700_000_001), "init\n", &mut c1_buf, alloc);
         }
         let c1_oid = git_src.write_object(ObjectKind::Commit, &c1_buf).expect("c1");
         { all_src_oids.push(c1_oid); }
@@ -215,6 +217,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
                 test_sig(1_700_000_003),
                 "merge\n",
                 &mut c3_buf,
+                alloc,
             );
         }
         let c3_oid = git_src.write_object(ObjectKind::Commit, &c3_buf).expect("c3");
@@ -261,7 +264,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
         // Verify c2 verbatim extra headers survived!
         let c2_b3 = dual_store.sha1_to_b3(&c2_oid).expect("c2 present");
         let mut c2_roundtrip = Scratch::new_in(alloc);
-        let k = { dual_store.read_git_body_by_b3(&c2_b3, &mut c2_roundtrip) }
+        let k = { dual_store.read_git_body_by_b3(&c2_b3, &mut c2_roundtrip, alloc) }
             .expect("read c2");
         assert_eq!(k, Some(ObjectKind::Commit));
         assert_eq!(c2_roundtrip.as_slice(), c2_buf.as_slice(), "commit extra headers must survive verbatim");
@@ -283,10 +286,10 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
         let mut edited_git_tree = Scratch::new_in(alloc);
         {
             let mut tree_buf = Scratch::new_in(alloc);
-            let view = { dual_store.read_tree_b3_into(&edited_root.b3, &mut tree_buf) }
+            let view = { dual_store.read_tree_b3_into(&edited_root.b3, &mut tree_buf, alloc) }
                 .expect("read edited tree")
                 .expect("present");
-            ({ encode_git_tree_from_b3(&view, &mut edited_git_tree) })
+            ({ encode_git_tree_from_b3(&view, &mut edited_git_tree, alloc) })
                 .expect("encode git tree");
             // Check canonical Git tree sort order invariant!
             let mut iter = TreeIter::new(edited_root.sha1, &edited_git_tree);
@@ -338,7 +341,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
         // Verify the Ed25519 SSH signature using `blaze_ed25519::verify`!
         let mut signed_commit_bytes = Scratch::new_in(alloc);
         assert_eq!(
-            { dual_store.read_git_body_by_b3(&committed.commit.b3, &mut signed_commit_bytes) }
+            { dual_store.read_git_body_by_b3(&committed.commit.b3, &mut signed_commit_bytes, alloc) }
                 .expect("read signed commit"),
             Some(ObjectKind::Commit)
         );
@@ -348,7 +351,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
 
         // Export ALL objects from DualObjectStore via zero-rehash PACK v2 and unpack into fresh MemStore!
         let mut dual_ids = Scratch::new_in(alloc);
-        ({ dual_store.list_dual_ids(&mut dual_ids) }).expect("list dual");
+        ({ dual_store.list_dual_ids(&mut dual_ids, alloc) }).expect("list dual");
         let export_oids = {
             let mut oids = Scratch::with_capacity(dual_ids.len());
             oids.extend_from_iter(dual_ids.iter().map(|d| d.sha1));
@@ -366,9 +369,9 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
         let mut body_check = Scratch::new_in(alloc);
         let mut orig_check = Scratch::new_in(alloc);
         for &oid in all_src_oids.iter() {
-            let k1 = { git_src.read_object_into(&oid, &mut orig_check) }
+            let k1 = { git_src.read_object_into(&oid, &mut orig_check, alloc) }
                 .expect("src").expect("present");
-            let k2 = { git_dst.read_object_into(&oid, &mut body_check) }
+            let k2 = { git_dst.read_object_into(&oid, &mut body_check, alloc) }
                 .expect("dst").expect("present");
             assert_eq!(k1, k2);
             assert_eq!(orig_check.as_slice(), body_check.as_slice());
@@ -386,8 +389,8 @@ fn object_lists_preserve_the_callers_prefix() {
     let mut ids = Scratch::from_slice_in(&[tree, DualId::ZERO], alloc);
     let mut oids = Scratch::from_slice_in(&[tree.sha1, DualId::ZERO.sha1], alloc);
     {
-        store.list_dual_ids(&mut ids).expect("list dual IDs");
-        DualAsGitStore::new(&store).list_oids_into(&mut oids).expect("list Git IDs");
+        store.list_dual_ids(&mut ids, alloc).expect("list dual IDs");
+        DualAsGitStore::new(&store).list_oids_into(&mut oids, alloc).expect("list Git IDs");
     }
     assert_eq!(ids.as_slice(), &[tree, DualId::ZERO, tree]);
     assert_eq!(oids.as_slice(), &[tree.sha1, DualId::ZERO.sha1, tree.sha1]);
@@ -421,13 +424,13 @@ fn openssh_private_key_roundtrip_and_refuses_encrypted_or_hardware_keys() {
     let alloc = test_alloc();
     {
         let key = Ed25519SigningKey::from_seed([0x5au8; 32]);
-        let pem = key.encode_openssh_private_key("blaze@test", 0x1122_3344).expect("encode private key");
+        let pem = key.encode_openssh_private_key("blaze@test", 0x1122_3344, alloc).expect("encode private key");
         let parsed = Ed25519SigningKey::parse_openssh_private_key(pem.as_str().as_bytes(), alloc)
             .expect("round-trip unencrypted openssh key");
         assert_eq!(parsed.public_key(), key.public_key());
         assert_eq!(parsed.seed(), key.seed());
 
-        let pub_line = key.encode_openssh_public_key("blaze@test").expect("encode public key");
+        let pub_line = key.encode_openssh_public_key("blaze@test", alloc).expect("encode public key");
         assert!(pub_line.as_str().starts_with("ssh-ed25519 AAAA"));
 
         // Encrypted private key header (`aes256-ctr` + `bcrypt`) must be refused without blocking!
@@ -447,7 +450,7 @@ fn openssh_private_key_roundtrip_and_refuses_encrypted_or_hardware_keys() {
         enc_raw.extend_from_slice(&pub_blob);
         enc_raw.extend_from_slice(&0u32.to_be_bytes());
 
-        let b64 = crate::ssh_sign::encode_base64(&enc_raw).expect("bounded SSH key");
+        let b64 = crate::ssh_sign::encode_base64(&enc_raw, alloc).expect("bounded SSH key");
         let enc_pem = crate::guarded::format_scratch(
             alloc,
             format_args!(
@@ -480,7 +483,7 @@ fn naive_flatten_b3_tree<'a>(
         return;
     }
     let mut buf = Scratch::new();
-    let Some(view) = store.read_tree_b3_into(&root, &mut buf).expect("read tree") else {
+    let Some(view) = store.read_tree_b3_into(&root, &mut buf, alloc).expect("read tree") else {
         return;
     };
     for i in 0..view.len() {
@@ -493,7 +496,7 @@ fn naive_flatten_b3_tree<'a>(
         }
         full.0.push_str(name);
         if e.is_dir() {
-            naive_flatten_b3_tree(store, e.child_b3, full.0.as_str(), out);
+            naive_flatten_b3_tree(store, e.child_b3, full.0.as_str(), out, alloc);
         } else {
             out.push(FlatRow(full, e.mode, e.child_b3));
         }
@@ -586,7 +589,7 @@ fn run_merkle_diff_oracle<P: Planted<GitEnginePlant>>(plant: P) {
         // Run fast MerkleVfs::diff_trees_planted.
         let fast_diff = {
             let mut fast_diff = Scratch::new();
-            MerkleVfs::diff_trees_planted(&store, root_a.b3, root_b.b3, &mut fast_diff, plant)
+            MerkleVfs::diff_trees_planted(&store, root_a.b3, root_b.b3, &mut fast_diff, plant, alloc)
                 .expect("diff_trees");
             fast_diff
         };
@@ -595,8 +598,8 @@ fn run_merkle_diff_oracle<P: Planted<GitEnginePlant>>(plant: P) {
         {
         let mut flat_a = Scratch::new();
         let mut flat_b = Scratch::new();
-        naive_flatten_b3_tree(&store, root_a.b3, "", &mut flat_a);
-        naive_flatten_b3_tree(&store, root_b.b3, "", &mut flat_b);
+        naive_flatten_b3_tree(&store, root_a.b3, "", &mut flat_a, alloc);
+        naive_flatten_b3_tree(&store, root_b.b3, "", &mut flat_b, alloc);
         flat_a.sort_unstable_by(|x, y| x.0.0.as_str().cmp(y.0.0.as_str()));
         flat_b.sort_unstable_by(|x, y| x.0.0.as_str().cmp(y.0.0.as_str()));
 
@@ -696,10 +699,10 @@ fn merkle_tree_requires_unique_names_exact_layout_and_representable_totals() {
             mode: 0o040000, name: b"a", child_b3: empty_tree_b3(), child_sha1: empty_tree_dual().sha1,
             subtree_files: 0, subtree_bytes: 0,
         };
-        assert!(encode_b3_tree(&[file, sibling, dir], &mut buf).is_err());
+        assert!(encode_b3_tree(&[file, sibling, dir], &mut buf, alloc).is_err());
         let large = B3TreeBuildEntry { subtree_bytes: u64::MAX, ..sibling };
-        assert_eq!(encode_b3_tree(&[file, large], &mut buf).unwrap_err().kind, ErrorKind::BudgetExceeded);
-        let valid = encode_b3_tree(&[file], &mut buf).unwrap();
+        assert_eq!(encode_b3_tree(&[file, large], &mut buf, alloc).unwrap_err().kind, ErrorKind::BudgetExceeded);
+        let valid = encode_b3_tree(&[file], &mut buf, alloc).unwrap();
         assert_eq!(B3TreeView::parse(&buf).unwrap().compute_b3().unwrap(), valid.b3);
         buf[B3_TREE_HEADER_LEN + 10] = 1;
         assert!(B3TreeView::parse(&buf).is_err());
@@ -716,7 +719,7 @@ fn merkle_dual_write_validates_both_ids_and_commit_headers_before_deduplication(
     let mut store = SimDualStore::new(alloc);
     {
         let mut buf = Scratch::new();
-        let id = build_b3_commit(empty_tree_dual(), &[], test_sig(1), test_sig(1), "m", &mut buf).unwrap();
+        let id = build_b3_commit(empty_tree_dual(), &[], test_sig(1), test_sig(1), "m", &mut buf, alloc).unwrap();
         store.write_raw_dual(id, ObjectKind::Commit, &buf).unwrap();
         let wrong = DualId { sha1: empty_tree_dual().sha1, ..id };
         assert!(store.write_raw_dual(wrong, ObjectKind::Commit, &buf).is_err());
@@ -830,7 +833,7 @@ fn merkle_merge_and_ustar_tar_export_work() {
     // Export pure sans-IO POSIX ustar tar and verify header magic, checksum, and EOF blocks!
     let mut tar_bytes = Scratch::new_in(alloc);
     let entries = {
-        MerkleVfs::export_tar(&store, merged.tree.b3, &mut tar_bytes).expect("export_tar")
+        MerkleVfs::export_tar(&store, merged.tree.b3, &mut tar_bytes, alloc).expect("export_tar")
     };
     assert!(entries >= 4); // 2 dirs + 2 files
     assert_eq!(tar_bytes.len() % 512, 0);
@@ -927,7 +930,7 @@ impl<'d, 'a, P: Planted<GitEnginePlant>> RecoveredCrashStore<'d, 'a, P> {
         let wal = WalReader::parse(&disk.live_wal, ws.wal_valid_len)?;
         let (wal_by_b3, wal_by_sha1) = {
             let mut entries = Scratch::new();
-            wal.scan_records_planted(&mut entries, plant)?;
+            wal.scan_records_planted(&mut entries, plant, alloc)?;
             let mut by_b3 = guard(Map::with_capacity_and_hasher(entries.len(), BuildKeyHasher::default()), alloc);
             let mut by_sha1 = guard(Map::with_capacity_and_hasher(entries.len(), BuildKeyHasher::default()), alloc);
             for &e in entries.iter() {
@@ -1030,7 +1033,7 @@ fn verify_reachable_tree<'a, P: Planted<GitEnginePlant>>(
         return;
     }
     let mut tree_buf = Scratch::new_in(alloc);
-    let view = { store.read_tree_b3_into(&root, &mut tree_buf) }
+    let view = { store.read_tree_b3_into(&root, &mut tree_buf, alloc) }
         .expect("read reachable tree")
         .expect("reachable tree must exist after crash");
     assert_eq!(view.compute_b3().expect("compute b3"), root);
@@ -1040,7 +1043,7 @@ fn verify_reachable_tree<'a, P: Planted<GitEnginePlant>>(
         if e.is_dir() {
             verify_reachable_tree(store, e.child_b3, alloc);
         } else {
-            let (kind, payload) = { store.read_b3_cap(&e.child_b3, &mut blob_buf) }
+            let (kind, payload) = { store.read_b3_cap(&e.child_b3, &mut blob_buf, alloc) }
                 .expect("read reachable blob")
                 .expect("reachable blob must exist after crash");
             assert_eq!(kind, ObjectKind::Blob);
@@ -1090,6 +1093,7 @@ fn wal_replay_verifies_identity_and_rolls_back_partial_results() {
         for _ in 0..2 {
             encode_record_v2(
                 id, ObjectKind::Blob, b"blob", SlabCompression::RawOnly, crate::GitFile::Wal, &mut wal,
+                alloc,
             ).expect("append blob");
         }
         let end = wal.len();
@@ -1118,6 +1122,7 @@ fn dual_index_rejects_rebound_proofs_and_invalid_row_numbers() {
         encode_record_v2(
             crate::merkle::blob_dual_id(b"a"), ObjectKind::Blob, b"a",
             SlabCompression::RawOnly, crate::GitFile::Wal, &mut wal,
+            alloc,
         ).expect("append blob");
         let reader = WalReader::parse(&wal, crate::offset(wal.len())).expect("WAL");
         let mut bytes = compact_wal_to_slab_v2(None, reader, 1, alloc).expect("compact").index_bytes;
@@ -1141,6 +1146,7 @@ fn wal_compaction_rejects_reuse_of_last_indexed_slab() {
         encode_record_v2(
             crate::merkle::blob_dual_id(b"first"), ObjectKind::Blob, b"first",
             SlabCompression::RawOnly, crate::GitFile::Wal, &mut wal,
+            alloc,
         ).expect("append first blob");
         let reader = WalReader::parse(&wal, crate::offset(wal.len())).expect("first WAL");
         let first = compact_wal_to_slab_v2(None, reader, u16::MAX, alloc).expect("last free slab");
@@ -1149,6 +1155,7 @@ fn wal_compaction_rejects_reuse_of_last_indexed_slab() {
         encode_record_v2(
             crate::merkle::blob_dual_id(b"second"), ObjectKind::Blob, b"second",
             SlabCompression::RawOnly, crate::GitFile::Wal, &mut next,
+            alloc,
         ).expect("append second blob");
         let reader = WalReader::parse(&next, crate::offset(next.len())).expect("second WAL");
         let result = compact_wal_to_slab_v2(Some(index), reader, u16::MAX, alloc);
@@ -1184,7 +1191,7 @@ fn run_wal_crash_recovery_dst<P: Planted<GitEnginePlant>>(plant: P) {
 
             // Capture newly written objects from `put_file` by diffing `mem` before/after!
             let mut before_ids = Scratch::new_in(alloc);
-            ({ mem.list_dual_ids(&mut before_ids) }).expect("before");
+            ({ mem.list_dual_ids(&mut before_ids, alloc) }).expect("before");
             let before_set = {
                 let mut set = guard(Set::with_capacity_and_hasher(before_ids.len(), BuildKeyHasher::default()), alloc);
                 for d in &before_ids {
@@ -1198,7 +1205,7 @@ fn run_wal_crash_recovery_dst<P: Planted<GitEnginePlant>>(plant: P) {
 
             // Append every newly created object to `live_wal` (unsynced yet!).
             let mut after_ids = Scratch::new_in(alloc);
-            ({ mem.list_dual_ids(&mut after_ids) }).expect("after");
+            ({ mem.list_dual_ids(&mut after_ids, alloc) }).expect("after");
             let mut obj_buf = { Scratch::new() };
             let comp = if tape.coin("zstd") {
                 SlabCompression::AutoZstd
@@ -1210,8 +1217,8 @@ fn run_wal_crash_recovery_dst<P: Planted<GitEnginePlant>>(plant: P) {
                     continue;
                 }
                 {
-                    let kind = mem.read_canonical_into(&d.b3, &mut obj_buf).expect("read").expect("present");
-                    encode_record_v2(*d, kind, &obj_buf, comp, crate::GitFile::Wal, &mut disk.live_wal)
+                    let kind = mem.read_canonical_into(&d.b3, &mut obj_buf, alloc).expect("read").expect("present");
+                    encode_record_v2(*d, kind, &obj_buf, comp, crate::GitFile::Wal, &mut disk.live_wal, alloc)
                         .expect("wal append");
                 }
             }

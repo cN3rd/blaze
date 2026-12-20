@@ -178,7 +178,7 @@ impl<'n> Store<'n> {
                         }
                         tm.record_signature_if_fn(names);
                         let synth_buf = {
-                            synthesize_delegated_method(tm.text, tm.name, delegate_expr, edition)
+                            synthesize_delegated_method(tm.text, tm.name, delegate_expr, edition, alloc)
                         }?;
                         let synth_text = match lowered.as_ref() {
                             Some(frame) if frame.scope == impl_ && frame.text == synth_buf.0.as_str() => frame.text,
@@ -580,7 +580,7 @@ mod tests {
     fn assert_synth(trait_fn: &str, name: &str, delegate: &str, expected: &str) {
         let alloc = blaze_own::testing::heap().alloc();
         let out = {
-            synthesize_delegated_method(trait_fn, name, delegate, Edition::E2024)
+            synthesize_delegated_method(trait_fn, name, delegate, Edition::E2024, alloc)
         }
         .unwrap_or_else(|e| panic!("synthesis failed for `{trait_fn}`: {e:?}"));
         assert_eq!(out.0.as_str(), expected);

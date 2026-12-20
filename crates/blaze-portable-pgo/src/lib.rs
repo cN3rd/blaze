@@ -554,7 +554,7 @@ impl<'a> VerifiedPortablePgo<'a> {
             move |v: Vec<BodyObservation>| { let alloc = scratch_alloc; v.free() },
         );
         for obs in self.bodies() {
-            ({ let alloc = scratch_alloc; push_row(&mut bodies, obs) })?;
+            ({ let alloc = scratch_alloc; push_row(&mut bodies, obs, alloc) })?;
         }
 
         let mut calls = LinearGuard::new(
@@ -562,7 +562,7 @@ impl<'a> VerifiedPortablePgo<'a> {
             move |v: Vec<CallSiteObservation>| { let alloc = scratch_alloc; v.free() },
         );
         for obs in self.calls() {
-            ({ let alloc = scratch_alloc; push_row(&mut calls, obs) })?;
+            ({ let alloc = scratch_alloc; push_row(&mut calls, obs, alloc) })?;
         }
 
         let mut indirects = LinearGuard::new(
@@ -570,7 +570,7 @@ impl<'a> VerifiedPortablePgo<'a> {
             move |v: Vec<IndirectObservation>| { let alloc = scratch_alloc; v.free() },
         );
         for obs in self.indirects() {
-            ({ let alloc = scratch_alloc; push_row(&mut indirects, obs) })?;
+            ({ let alloc = scratch_alloc; push_row(&mut indirects, obs, alloc) })?;
         }
 
         let mut branches = LinearGuard::new(
@@ -578,7 +578,7 @@ impl<'a> VerifiedPortablePgo<'a> {
             move |v: Vec<BranchObservation>| { let alloc = scratch_alloc; v.free() },
         );
         for obs in self.branches() {
-            ({ let alloc = scratch_alloc; push_row(&mut branches, obs) })?;
+            ({ let alloc = scratch_alloc; push_row(&mut branches, obs, alloc) })?;
         }
 
         Ok(PortablePgo {
@@ -762,34 +762,34 @@ pub fn encode_blzpgo(
     push_bytes(&mut out, &branch_count_u32.to_le_bytes())?;
 
     for obs in pgo.bodies.as_slice() {
-        push_body_key(&mut out, obs.key)?;
-        push_source_bucket(&mut out, obs.source)?;
+        push_body_key(&mut out, obs.key, alloc)?;
+        push_source_bucket(&mut out, obs.source, alloc)?;
         push_bytes(&mut out, &obs.count.to_le_bytes())?;
     }
 
     for obs in pgo.calls.as_slice() {
-        push_body_key(&mut out, obs.key.caller)?;
+        push_body_key(&mut out, obs.key.caller, alloc)?;
         push_bytes(&mut out, &obs.key.site_ordinal.to_le_bytes())?;
         push_bytes(&mut out, &[0u8; 4])?;
-        push_body_key(&mut out, obs.key.callee)?;
-        push_source_bucket(&mut out, obs.source)?;
+        push_body_key(&mut out, obs.key.callee, alloc)?;
+        push_source_bucket(&mut out, obs.source, alloc)?;
         push_bytes(&mut out, &obs.count.to_le_bytes())?;
     }
 
     for obs in pgo.indirects.as_slice() {
-        push_body_key(&mut out, obs.key.caller)?;
+        push_body_key(&mut out, obs.key.caller, alloc)?;
         push_bytes(&mut out, &obs.key.site_ordinal.to_le_bytes())?;
         push_bytes(&mut out, &[0u8; 4])?;
-        push_body_key(&mut out, obs.key.target)?;
-        push_source_bucket(&mut out, obs.source)?;
+        push_body_key(&mut out, obs.key.target, alloc)?;
+        push_source_bucket(&mut out, obs.source, alloc)?;
         push_bytes(&mut out, &obs.count.to_le_bytes())?;
     }
 
     for obs in pgo.branches.as_slice() {
-        push_body_key(&mut out, obs.key.body)?;
+        push_body_key(&mut out, obs.key.body, alloc)?;
         push_bytes(&mut out, &obs.key.block_ordinal.to_le_bytes())?;
         push_bytes(&mut out, &[0u8; 4])?;
-        push_source_bucket(&mut out, obs.source)?;
+        push_source_bucket(&mut out, obs.source, alloc)?;
         push_bytes(&mut out, &obs.taken.to_le_bytes())?;
         push_bytes(&mut out, &obs.not_taken.to_le_bytes())?;
     }
@@ -1431,7 +1431,7 @@ fn project_iters<'id, A: Allocator>(
             last.weight = last.weight.saturating_add(w);
         } else {
             ({ let alloc = scratch_alloc;
-                push_row(&mut bodies, ProjectedBodyWeight { key: obs.key, weight: w })
+                push_row(&mut bodies, ProjectedBodyWeight { key: obs.key, weight: w }, alloc)
             })?;
         }
     }
@@ -1451,7 +1451,7 @@ fn project_iters<'id, A: Allocator>(
             last.weight = last.weight.saturating_add(w);
         } else {
             ({ let alloc = scratch_alloc;
-                push_row(&mut calls, ProjectedCallWeight { key: obs.key, weight: w })
+                push_row(&mut calls, ProjectedCallWeight { key: obs.key, weight: w }, alloc)
             })?;
         }
     }
@@ -1469,7 +1469,7 @@ fn project_iters<'id, A: Allocator>(
             last.weight = last.weight.saturating_add(w);
         } else {
             ({ let alloc = scratch_alloc;
-                push_row(&mut indirects, ProjectedIndirectWeight { key: obs.key, weight: w })
+                push_row(&mut indirects, ProjectedIndirectWeight { key: obs.key, weight: w }, alloc)
             })?;
         }
     }
@@ -1490,7 +1490,7 @@ fn project_iters<'id, A: Allocator>(
             last.not_taken = last.not_taken.saturating_add(not_taken);
         } else {
             ({ let alloc = scratch_alloc;
-                push_row(&mut branches, ProjectedBranchWeight { key: obs.key, taken, not_taken })
+                push_row(&mut branches, ProjectedBranchWeight { key: obs.key, taken, not_taken }, alloc)
             })?;
         }
     }
@@ -1554,7 +1554,7 @@ fn canonicalize_bodies<'id, A: Allocator>(
     );
     for &obs in raw {
         if obs.count > 0 {
-            ({ let alloc = scratch_alloc; push_row(&mut out, obs) })?;
+            ({ let alloc = scratch_alloc; push_row(&mut out, obs, alloc) })?;
         }
     }
     if !skip_sort {
@@ -1583,7 +1583,7 @@ fn canonicalize_calls<'id, A: Allocator>(
     );
     for &obs in raw {
         if obs.count > 0 {
-            ({ let alloc = scratch_alloc; push_row(&mut out, obs) })?;
+            ({ let alloc = scratch_alloc; push_row(&mut out, obs, alloc) })?;
         }
     }
     if !skip_sort {
@@ -1612,7 +1612,7 @@ fn canonicalize_indirects<'id, A: Allocator>(
     );
     for &obs in raw {
         if obs.count > 0 {
-            ({ let alloc = scratch_alloc; push_row(&mut out, obs) })?;
+            ({ let alloc = scratch_alloc; push_row(&mut out, obs, alloc) })?;
         }
     }
     if !skip_sort {
@@ -1641,7 +1641,7 @@ fn canonicalize_branches<'id, A: Allocator>(
     );
     for &obs in raw {
         if obs.taken > 0 || obs.not_taken > 0 {
-            ({ let alloc = scratch_alloc; push_row(&mut out, obs) })?;
+            ({ let alloc = scratch_alloc; push_row(&mut out, obs, alloc) })?;
         }
     }
     if !skip_sort {
@@ -1715,15 +1715,15 @@ fn join_sorted<'id, T: Copy, A: Allocator>(
         }
         match cmp_key(&a, &b) {
             Ordering::Less => {
-                ({ let alloc = scratch_alloc; push_row(&mut out, a) })?;
+                ({ let alloc = scratch_alloc; push_row(&mut out, a, alloc) })?;
                 i += 1;
             }
             Ordering::Greater => {
-                ({ let alloc = scratch_alloc; push_row(&mut out, b) })?;
+                ({ let alloc = scratch_alloc; push_row(&mut out, b, alloc) })?;
                 j += 1;
             }
             Ordering::Equal => {
-                ({ let alloc = scratch_alloc; push_row(&mut out, merge(a, b)) })?;
+                ({ let alloc = scratch_alloc; push_row(&mut out, merge(a, b), alloc) })?;
                 i += 1;
                 j += 1;
             }
@@ -1733,14 +1733,14 @@ fn join_sorted<'id, T: Copy, A: Allocator>(
         if out.len() >= cap_limit {
             return Err(PortablePgoError::LimitExceeded);
         }
-        ({ let alloc = scratch_alloc; push_row(&mut out, a) })?;
+        ({ let alloc = scratch_alloc; push_row(&mut out, a, alloc) })?;
         i += 1;
     }
     while let Some(&b) = rhs.get(j) {
         if out.len() >= cap_limit {
             return Err(PortablePgoError::LimitExceeded);
         }
-        ({ let alloc = scratch_alloc; push_row(&mut out, b) })?;
+        ({ let alloc = scratch_alloc; push_row(&mut out, b, alloc) })?;
         j += 1;
     }
     Ok(LinearGuard::dismiss(out))
@@ -2044,7 +2044,7 @@ mod tests {
         label: &str,
         alloc: Alloc<'a>,
     ) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a> {
-        let bytes = { must_ok(encode_blzpgo(pgo), label) };
+        let bytes = { must_ok(encode_blzpgo(pgo, alloc), label) };
         LinearGuard::new(bytes, move |v| v.drop_with(alloc))
     }
 

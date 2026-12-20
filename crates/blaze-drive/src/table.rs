@@ -299,15 +299,15 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
         }
         // The same bucket owner handles refused growth and unwinding from a key's hash.
         let mut next = Buckets {
-            ctrl: { CapVec::try_from_elem(EMPTY, size) }.map_err(TableError::Alloc)?,
+            ctrl: { CapVec::try_from_elem(EMPTY, size, alloc) }.map_err(TableError::Alloc)?,
             indices: TableIndices::U32(CapVec::new()),
             shifts: CapVec::new(),
             alloc: &self.buckets.alloc,
         };
         let indices = {
             match &self.buckets.indices {
-                TableIndices::U32(_) => TableIndices::U32(CapVec::try_from_elem(0, size).map_err(TableError::Alloc)?),
-                TableIndices::Usize(_) => TableIndices::Usize(CapVec::try_from_elem(0, size).map_err(TableError::Alloc)?),
+                TableIndices::U32(_) => TableIndices::U32(CapVec::try_from_elem(0, size, alloc).map_err(TableError::Alloc)?),
+                TableIndices::Usize(_) => TableIndices::Usize(CapVec::try_from_elem(0, size, alloc).map_err(TableError::Alloc)?),
             }
         };
         replace_linear(&mut next.indices, indices).drop_with(alloc);

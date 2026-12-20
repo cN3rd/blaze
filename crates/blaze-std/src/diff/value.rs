@@ -537,6 +537,6 @@ pub fn apply_value_patch<A: Allocator + Copy>(
     }
 
     let storage = alloc;
-    ({ let alloc = grant; finish_patch(&mut root, edits.as_mut_slice(), storage) })?;
+    ({ let alloc = grant; finish_patch(&mut root, edits.as_mut_slice(), storage, alloc) })?;
     Ok(root)
 }

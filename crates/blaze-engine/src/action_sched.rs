@@ -722,7 +722,7 @@ impl ActionGraphBuilder {
         drop(raw_edges);
 
         // 4. Prevent-by-construction acyclicity proof via O(V + E) Kahn's walk.
-        verify_acyclic(node_count, offsets.as_slice(), edges.as_slice(), degrees.as_slice())?;
+        verify_acyclic(node_count, offsets.as_slice(), edges.as_slice(), degrees.as_slice(), alloc)?;
         Ok(LinearGuard::dismiss(graph))
     }
 }
@@ -1171,7 +1171,7 @@ impl BridgePlan {
     ) -> Result<ActionId, SchedError>
 {
         self.builder
-            .add_action(ActionKind::OutlineChunk, chunk_bytes, chunk_tag)
+            .add_action(ActionKind::OutlineChunk, chunk_bytes, chunk_tag, alloc)
     }
 
     /// A refused edge must never leave a dependency-free action in the plan.
@@ -1185,8 +1185,8 @@ impl BridgePlan {
     ) -> Result<ActionId, SchedError>
 {
         let before = self.builder.len();
-        let id = self.builder.add_action(kind, weight_bytes, item_tag)?;
-        if let Err(error) = self.builder.add_dep(producer, id) {
+        let id = self.builder.add_action(kind, weight_bytes, item_tag, alloc)?;
+        if let Err(error) = self.builder.add_dep(producer, id, alloc) {
             self.builder.nodes.truncate(before);
             return Err(error);
         }
@@ -1202,7 +1202,7 @@ impl BridgePlan {
         alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
 {
-        self.add_dependent(ActionKind::ResolveItem, item_tag, outline_dep, weight_bytes)
+        self.add_dependent(ActionKind::ResolveItem, item_tag, outline_dep, weight_bytes, alloc)
     }
 
     /// Registers one item signature/head-check action dependent on `resolve_dep`.
@@ -1214,7 +1214,7 @@ impl BridgePlan {
         alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
 {
-        self.add_dependent(ActionKind::CheckHead, item_tag, resolve_dep, weight_bytes)
+        self.add_dependent(ActionKind::CheckHead, item_tag, resolve_dep, weight_bytes, alloc)
     }
 
     /// Registers one item body-check action dependent on `head_dep`.
@@ -1226,7 +1226,7 @@ impl BridgePlan {
         alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
 {
-        self.add_dependent(ActionKind::CheckBody, item_tag, head_dep, weight_bytes)
+        self.add_dependent(ActionKind::CheckBody, item_tag, head_dep, weight_bytes, alloc)
     }
 
     /// Registers one AIR lowering action dependent on `body_dep`.
@@ -1238,7 +1238,7 @@ impl BridgePlan {
         alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
 {
-        self.add_dependent(ActionKind::LowerAir, item_tag, body_dep, weight_bytes)
+        self.add_dependent(ActionKind::LowerAir, item_tag, body_dep, weight_bytes, alloc)
     }
 
     /// Registers one code emission action dependent on `lower_dep`.
@@ -1250,13 +1250,13 @@ impl BridgePlan {
         alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
 {
-        self.add_dependent(ActionKind::EmitCode, item_tag, lower_dep, weight_bytes)
+        self.add_dependent(ActionKind::EmitCode, item_tag, lower_dep, weight_bytes, alloc)
     }
 
     /// Adds any additional cross-item dependency edge (`producer -> consumer`).
     pub fn add_edge(&mut self, producer: ActionId, consumer: ActionId, alloc: Alloc<'_>) -> Result<(), SchedError>
 {
-        self.builder.add_dep(producer, consumer)
+        self.builder.add_dep(producer, consumer, alloc)
     }
 
     /// Consumes the bridge plan and validates/builds the immutable CSR [`ActionGraph`].
@@ -1416,12 +1416,12 @@ impl ActionScheduler {
 
         if graph.is_empty() {
             return {
-                empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns))
+                empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns), alloc)
             };
         }
 
         let (state, slots) = {
-            init_run_state(graph, cfg)
+            init_run_state(graph, cfg, alloc)
         }?;
         // Keep allocator cleanup on the calling thread, across scope and clock unwinds.
         let run = LinearGuard::new(state, |s: SharedState| s.drop_with(alloc));
@@ -1564,7 +1564,7 @@ impl ActionScheduler {
 
         let wall_ns = clock.now_ns().saturating_sub(start_ns);
         {
-            finish_run(LinearGuard::dismiss(run), LinearGuard::dismiss(slots), wall_ns, p)
+            finish_run(LinearGuard::dismiss(run), LinearGuard::dismiss(slots), wall_ns, p, alloc)
         }
     }
 
@@ -1594,12 +1594,12 @@ impl ActionScheduler {
 
         if graph.is_empty() {
             return {
-                empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns))
+                empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns), alloc)
             };
         }
 
         let (state, slots) = {
-            init_run_state(graph, cfg)
+            init_run_state(graph, cfg, alloc)
         }?;
         let run = LinearGuard::new(state, |s: SharedState| s.drop_with(alloc));
         let mut slots = LinearGuard::new(slots, |v: Vec<WorkerSlot>| v.drop_with_alloc_elems(alloc));
@@ -1607,7 +1607,7 @@ impl ActionScheduler {
 
         let p = cfg.workers;
         let nodes = graph.nodes();
-        let rngs = { init_rngs(p, cfg.seed) }?;
+        let rngs = { init_rngs(p, cfg.seed, alloc) }?;
         let mut rngs = crate::last::guard_column(rngs, alloc);
 
         let exec_ctx = ExecCtx { graph, executor, clock, state, plant };
@@ -1662,7 +1662,7 @@ impl ActionScheduler {
         drop(rngs);
         let wall_ns = clock.now_ns().saturating_sub(start_ns);
         {
-            finish_run(LinearGuard::dismiss(run), LinearGuard::dismiss(slots), wall_ns, p)
+            finish_run(LinearGuard::dismiss(run), LinearGuard::dismiss(slots), wall_ns, p, alloc)
         }
     }
 }
@@ -1868,7 +1868,7 @@ fn init_run_state(
             in_degree.drop_with(alloc);
             return Err(SchedError::TooManyNodes);
         };
-        let slab = match WorkerDeltaSlab::try_with_entries_capacity(w_u32, entries_hint) {
+        let slab = match WorkerDeltaSlab::try_with_entries_capacity(w_u32, entries_hint, alloc) {
             Ok(slab) => slab,
             Err(err) => {
                 slots.drop_with_alloc_elems(alloc);
@@ -2360,15 +2360,15 @@ mod tests {
                 let partition = i % partition_count;
                 let tag = (u64::from(partition) << 32) | u64::from(i);
                 let weight = 512u32.saturating_add((i.wrapping_mul(97)) % 8192);
-                let o = b.add_action(ActionKind::OutlineChunk, weight, tag).require("o");
-                let r = b.add_action(ActionKind::ResolveItem, weight / 2 + 1, tag).require("r");
-                let h = b.add_action(ActionKind::CheckHead, weight / 2 + 1, tag).require("h");
-                let bd = b.add_action(ActionKind::CheckBody, weight, tag).require("bd");
-                let em = b.add_action(ActionKind::EmitCode, weight * 2, tag).require("em");
-                b.add_dep(o, r).require("o->r");
-                b.add_dep(r, h).require("r->h");
-                b.add_dep(h, bd).require("h->bd");
-                b.add_dep(bd, em).require("bd->em");
+                let o = b.add_action(ActionKind::OutlineChunk, weight, tag, alloc).require("o");
+                let r = b.add_action(ActionKind::ResolveItem, weight / 2 + 1, tag, alloc).require("r");
+                let h = b.add_action(ActionKind::CheckHead, weight / 2 + 1, tag, alloc).require("h");
+                let bd = b.add_action(ActionKind::CheckBody, weight, tag, alloc).require("bd");
+                let em = b.add_action(ActionKind::EmitCode, weight * 2, tag, alloc).require("em");
+                b.add_dep(o, r, alloc).require("o->r");
+                b.add_dep(r, h, alloc).require("r->h");
+                b.add_dep(h, bd, alloc).require("h->bd");
+                b.add_dep(bd, em, alloc).require("bd->em");
                 outlines.push(o);
                 heads.push(h);
                 bodies.push(bd);
@@ -2377,14 +2377,14 @@ mod tests {
             // Cross-item dependencies (item i's body depends on item (i - 1)'s head and
             // item (i / 2)'s head) plus a fan-out root edge from outline 0 to force stealing!
             for i in 1..usize::try_from(items).require("fits") {
-                b.add_dep(heads[i - 1], bodies[i]).require("cross head->body");
+                b.add_dep(heads[i - 1], bodies[i], alloc).require("cross head->body");
                 if i >= 2 {
-                    b.add_dep(heads[i / 2], bodies[i]).require("tree head->body");
+                    b.add_dep(heads[i / 2], bodies[i], alloc).require("tree head->body");
                 }
                 // Concentrate wake fan-out on outline 0 so worker 0 pushes a burst and idle
                 // peers deterministically steal from its deque.
                 if i < 64 {
-                    b.add_dep(outlines[0], outlines[i]).require("burst root");
+                    b.add_dep(outlines[0], outlines[i], alloc).require("burst root");
                 }
             }
             b.build().require("valid 1000-action DAG")
@@ -2500,10 +2500,10 @@ mod tests {
 
         // Exact byte-for-byte Partition Invariance across ActionId-ordered delta outputs!
         let mega_idx = {
-            mega_out.deltas.build_action_index(1000)
+            mega_out.deltas.build_action_index(1000, alloc)
         };
         let split_idx = {
-            split_out.deltas.build_action_index(1000)
+            split_out.deltas.build_action_index(1000, alloc)
         };
         let Ok(mega_idx) = mega_idx else {
             mega_out.drop_with(alloc);
@@ -2599,12 +2599,12 @@ mod tests {
             let mut plan = BridgePlan::new();
             for chain in 0u64..8 {
                 let w = if chain == 0 { 100_000 } else { 1_000 };
-                let o = plan.add_outline_chunk(chain, w).require("o");
-                let r = plan.add_resolve_item(chain, o, w).require("r");
-                let h = plan.add_check_head(chain, r, w).require("h");
-                let b = plan.add_check_body(chain, h, w).require("b");
-                let l = plan.add_lower_air(chain, b, w).require("l");
-                let _e = plan.add_emit_code(chain, l, w).require("e");
+                let o = plan.add_outline_chunk(chain, w, alloc).require("o");
+                let r = plan.add_resolve_item(chain, o, w, alloc).require("r");
+                let h = plan.add_check_head(chain, r, w, alloc).require("h");
+                let b = plan.add_check_body(chain, h, w, alloc).require("b");
+                let l = plan.add_lower_air(chain, b, w, alloc).require("l");
+                let _e = plan.add_emit_code(chain, l, w, alloc).require("e");
             }
             plan.into_graph().require("valid 8-chain graph")
         };
@@ -2874,11 +2874,11 @@ mod tests {
             for i in 0..n {
                 let kind = ALL_KINDS[tape.index(ALL_KINDS.len(), "action kind")];
                 let weight = u32::try_from(1 + tape.below(4096, "weight")).require("small");
-                b.add_action(kind, weight, u64::try_from(i).require("fits"))
+                b.add_action(kind, weight, u64::try_from(i).require("fits"), alloc)
                     .require("add_action");
             }
             // Guarantee at least one forward edge 0 -> 1 so planted controls always fire.
-            b.add_dep(ActionId(0), ActionId(1)).require("guaranteed edge");
+            b.add_dep(ActionId(0), ActionId(1), alloc).require("guaranteed edge");
             // Add random forward edges `u < v` (guaranteed acyclic).
             for v in 1..n {
                 let fan_in = tape.index(3.min(v) + 1, "fan-in");
@@ -2886,7 +2886,7 @@ mod tests {
                     let u = tape.index(v, "producer");
                     let pu = ActionId(u32::try_from(u).require("fits"));
                     let cv = ActionId(u32::try_from(v).require("fits"));
-                    b.add_dep(pu, cv).require("add_dep");
+                    b.add_dep(pu, cv, alloc).require("add_dep");
                 }
             }
             b.build().require("acyclic graph")
@@ -2972,7 +2972,7 @@ mod tests {
             }));
         }
 
-        let index = { out.deltas.build_action_index(n) };
+        let index = { out.deltas.build_action_index(n, alloc) };
         let Ok(index) = index else {
             out.drop_with(alloc);
             graph.drop_with(alloc);
@@ -3021,11 +3021,11 @@ mod tests {
         {
             let mut builder = ActionGraphBuilder::new();
             for weight in [3, 9, 9, 1, 2, 4] {
-                builder.add_action(ActionKind::OutlineChunk, weight, 0).require("root");
+                builder.add_action(ActionKind::OutlineChunk, weight, 0, alloc).require("root");
             }
             let graph = builder.build().require("roots");
             let cfg = SchedConfig { deque_capacity: 2, ..SchedConfig::new(2) };
-            let (state, slots) = init_run_state(&graph, cfg).require("queues");
+            let (state, slots) = init_run_state(&graph, cfg, alloc).require("queues");
             for (deque, (first, second)) in state.deques.as_slice().iter().zip([(1, 5), (2, 0)]) {
                 assert_eq!(deque.pop(), Some(ActionId(first)));
                 assert_eq!(deque.pop(), Some(ActionId(second)));
@@ -3044,8 +3044,8 @@ mod tests {
         let alloc = shared_alloc().local();
         {
             let mut plan = BridgePlan::new();
-            assert_eq!(plan.add_resolve_item(1, ActionId(0), 1), Err(SchedError::SelfLoop { action: ActionId(0) }));
-            let outline = plan.add_outline_chunk(2, 1).require("outline");
+            assert_eq!(plan.add_resolve_item(1, ActionId(0), 1, alloc), Err(SchedError::SelfLoop { action: ActionId(0) }));
+            let outline = plan.add_outline_chunk(2, 1, alloc).require("outline");
             assert_eq!(outline, ActionId(0));
             let graph = plan.into_graph().require("recovered plan");
             assert_eq!(graph.len(), 1);
@@ -3078,7 +3078,7 @@ mod tests {
                 (1, SchedError::InvalidDelta { action: ActionId(1), action_count: 1 }),
                 (2, SchedError::DuplicateDelta { action: ActionId(1) }),
             ] {
-                match deltas.build_action_index(count) {
+                match deltas.build_action_index(count, alloc) {
                     Err(error) => assert_eq!(error, expected),
                     Ok(index) => {
                         index.drop_with(alloc);
@@ -3097,8 +3097,8 @@ mod tests {
 
         let self_loop_res = {
             let mut b = ActionGraphBuilder::new();
-            let a = b.add_action(ActionKind::OutlineChunk, 64, 0).require("a");
-            let res = b.add_dep(a, a);
+            let a = b.add_action(ActionKind::OutlineChunk, 64, 0, alloc).require("a");
+            let res = b.add_dep(a, a, alloc);
             b.drop_with(alloc);
             res
         };
@@ -3106,12 +3106,12 @@ mod tests {
 
         let cycle_res = {
             let mut b = ActionGraphBuilder::new();
-            let a = b.add_action(ActionKind::OutlineChunk, 64, 0).require("a");
-            let c = b.add_action(ActionKind::ResolveItem, 64, 1).require("c");
-            let d = b.add_action(ActionKind::CheckHead, 64, 2).require("d");
-            b.add_dep(a, c).require("a->c");
-            b.add_dep(c, d).require("c->d");
-            b.add_dep(d, a).require("d->a");
+            let a = b.add_action(ActionKind::OutlineChunk, 64, 0, alloc).require("a");
+            let c = b.add_action(ActionKind::ResolveItem, 64, 1, alloc).require("c");
+            let d = b.add_action(ActionKind::CheckHead, 64, 2, alloc).require("d");
+            b.add_dep(a, c, alloc).require("a->c");
+            b.add_dep(c, d, alloc).require("c->d");
+            b.add_dep(d, a, alloc).require("d->a");
             b.build()
         };
         match cycle_res {

@@ -257,7 +257,7 @@ pub fn identify<D: AsRef<str>, A: core::alloc::Allocator + Copy>(
         },
     };
     let scratch = Erased::new(alloc);
-    let deps_found = { let alloc = scratch.handle(); unit_dep_packages(graph, unit) };
+    let deps_found = { let alloc = scratch.handle(); unit_dep_packages(graph, unit, alloc) };
     let Some(unit_deps) = deps_found else { return Ok(Err(unpinned())) };
     let has_path = match unit_deps.check_pins(lock, &missing) {
         Ok(has_path) => has_path || matches!(locked_package.source, LockSource::Path),
@@ -494,7 +494,7 @@ pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let cap = scratch.handle();
     let slots = { let alloc = cap;
-        cap::Vec::try_from_elem(None::<PathPin>, lock.packages.len())
+        cap::Vec::try_from_elem(None::<PathPin>, lock.packages.len(), alloc)
     };
     let slots = slots.map_err(|error| ProcsError::Store {
         at: modules.to_path_buf(),
@@ -512,7 +512,7 @@ pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
             let identity = identity.with_unit_features(lock, graph, unit.package, |id| {
                 pins.slots.as_slice().get(id.index())?.as_ref().map(PathPin::as_ref)
             }, alloc)?;
-            let needs_probes = { let alloc = cap; needs_dep_probes(graph, unit) };
+            let needs_probes = { let alloc = cap; needs_dep_probes(graph, unit, alloc) };
             match needs_probes {
                 Some(false) => Ok(identity),
                 Some(true) => match probes_hex {
@@ -682,8 +682,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             ]);
             let scratch = blaze_own::Erased::new(alloc);
             { let alloc = scratch.handle();
-                assert_eq!(super::needs_dep_probes(single, &single.units[0]), Some(false));
-                assert_eq!(super::needs_dep_probes(scripted, &scripted.units[0]), Some(true));
+                assert_eq!(super::needs_dep_probes(single, &single.units[0], alloc), Some(false));
+                assert_eq!(super::needs_dep_probes(scripted, &scripted.units[0], alloc), Some(true));
             }
         }
     }

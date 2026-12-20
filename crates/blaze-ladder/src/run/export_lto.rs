@@ -1452,7 +1452,7 @@ impl<'a> DedupHasher<'a> {
 
     fn finish(mut self, adj_callee_syms: &[Symbol], scratch: Alloc<'_>) -> PreEmitLirHash {
         let adj_used_alias = { let alloc = scratch;
-            hash_adj_callees_into(&mut self.h, self.self_sym, adj_callee_syms, self.alias_map)
+            hash_adj_callees_into(&mut self.h, self.self_sym, adj_callee_syms, self.alias_map, alloc)
         };
         PreEmitLirHash {
             digest: self.h.finish().0,
@@ -2389,11 +2389,11 @@ mod tests {
         let fn_shallow = build_single_loop_leaf(alloc);
         let fn_nested = build_nested_loop_leaf(alloc);
 
-        let heat = { compute_loop_heat(fn_init.view()) };
+        let heat = { compute_loop_heat(fn_init.view(), alloc) };
         assert_eq!(heat, LoopHeat { max_depth: 0, loop_blocks: 0 });
-        let heat = { compute_loop_heat(fn_shallow.view()) };
+        let heat = { compute_loop_heat(fn_shallow.view(), alloc) };
         assert_eq!(heat, LoopHeat { max_depth: 1, loop_blocks: 2 });
-        let heat = { compute_loop_heat(fn_nested.view()) };
+        let heat = { compute_loop_heat(fn_nested.view(), alloc) };
         assert_eq!(heat, LoopHeat { max_depth: 2, loop_blocks: 4 });
     }
     #[test]

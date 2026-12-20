@@ -65,7 +65,7 @@ pub(super) fn encode_opt_u64(
         return Ok(0);
     }
     scratch.clear();
-    let choice = encode_ints(values, IntPolicy::CONSTANT, scratch).map_err(|why| ItemsRecordError::Column { what, at: out.len(), why })?;
+    let choice = encode_ints(values, IntPolicy::CONSTANT, scratch, alloc).map_err(|why| ItemsRecordError::Column { what, at: out.len(), why })?;
     out.extend_from_slice(scratch.as_slice());
     u32_of(choice.bytes, what)
 }

@@ -1556,12 +1556,12 @@ impl Publication for CommandFront<'_, '_, '_> {
         &mut self, symbol: [u8; 32], record: VerifiedRecordBytes<'_>, no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>,
     ) -> Result<bool, ParentError> {
         let alloc = values.get().1;
-        { verified_publication(symbol, record, no_personality, values, || self.names()) }
+        { verified_publication(symbol, record, no_personality, values, || self.names(), alloc) }
     }
 
     fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
         let alloc = values.get().1;
-        { record_publication(symbol, record, no_personality, values, || self.names()) }
+        { record_publication(symbol, record, no_personality, values, || self.names(), alloc) }
     }
 }
 
@@ -1571,7 +1571,7 @@ pub(crate) fn record_publication<'h>(
     alloc: Alloc<'_>,
 ) -> Result<bool, ParentError> {
     let view = blaze_tier::record::read(record).map_err(|why| ParentError::Decode { symbol, why })?;
-    publish_view(symbol, view, no_personality, values, names)
+    publish_view(symbol, view, no_personality, values, names, alloc)
 }
 
 pub(crate) fn verified_publication<'h>(
@@ -1580,7 +1580,7 @@ pub(crate) fn verified_publication<'h>(
     alloc: Alloc<'_>,
 ) -> Result<bool, ParentError> {
     let view = read_preverified(record).map_err(|why| ParentError::Decode { symbol, why })?;
-    publish_view(symbol, view, no_personality, values, names)
+    publish_view(symbol, view, no_personality, values, names, alloc)
 }
 
 fn publish_view<'h>(
@@ -6954,7 +6954,7 @@ fn positioned_groups_are_listed_with_their_values_and_replayed_under_todays_cert
         record.position_slots.push(PositionRow { at: 4, field: PositionField::Col, ..line });
     }
     let bytes = encoded(&seal(record).expect("two four-byte slots"), alloc);
-    let view = read_record(bytes.as_slice()).expect("sealed record");
+    let view = read_record(bytes.as_slice(), alloc).expect("sealed record");
 
     struct FromSource<'r> {
         view: RecordView<'r>,
@@ -7031,7 +7031,7 @@ fn positioned_groups_are_listed_with_their_values_and_replayed_under_todays_cert
     const MOVED: start_list::Certificate = start_list::Certificate::for_tests([0xb2; 32]);
     let head = StartHead { line: blaze_ladder::run::special::EntryLine { form: blaze_ladder::run::special::EntryForm::Unit, symbol: CodeSymbol([9; 32]) }, personality: None };
     let mut list = { CapScratch::new() };
-    ({ start_list::encode_lines(&TODAY, head, written.as_slice(), &mut list) }).expect("a small list");
+    ({ start_list::encode_lines(&TODAY, head, written.as_slice(), &mut list, alloc) }).expect("a small list");
     let view_of = start_list::read(&list, alloc).expect("the list reads back");
 
     // Under today's certificate: placed as written, `Positioned` with the list's values (line

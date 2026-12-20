@@ -204,7 +204,7 @@ pub fn failed_segment(why: &str) -> Option<usize> {
 
 /// The segments of a written path, each without its generic arguments (`a::B<T>` is `a`, `B`).
 pub fn plain_segments<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
-    { segment_scratch(written) }
+    { segment_scratch(written, alloc) }
 }
 
 fn each_plain_segment<'t>(written: &'t str, mut each: impl FnMut(&'t str)) {
@@ -305,7 +305,7 @@ pub fn why_of<'n, 'a>(names: &'n Names<'n>, row: &LeftOut, alloc: Alloc<'a>) -> 
         if let Some(Gap::RefusedImpl { impl_, why, .. }) = gaps.first() {
             if why.contains("Resolve(Path(PathError") {
                 {
-                    header_path(names, *impl_, why, &mut block);
+                    header_path(names, *impl_, why, &mut block, alloc);
                 }
                 return block;
             }
@@ -319,7 +319,7 @@ pub fn why_of<'n, 'a>(names: &'n Names<'n>, row: &LeftOut, alloc: Alloc<'a>) -> 
             }
             TyWhy::Program(said, _) if said.contains("its head was refused") => {
                 {
-                    member_head(names, *item, said, &mut block);
+                    member_head(names, *item, said, &mut block, alloc);
                 }
                 return block;
             }
@@ -327,7 +327,7 @@ pub fn why_of<'n, 'a>(names: &'n Names<'n>, row: &LeftOut, alloc: Alloc<'a>) -> 
                 let text = names.item_text(*item).map(|t| t.text);
                 block.line(format_args!("the item {}: its head was refused: {said}", ItemShown::of_lib(names, *item)));
                 {
-                    refused_range(names, *item, None, text, u32_idx(r.start), u32_idx(r.end), &mut block);
+                    refused_range(names, *item, None, text, u32_idx(r.start), u32_idx(r.end), &mut block, alloc);
                 }
                 return block;
             }
@@ -339,12 +339,12 @@ pub fn why_of<'n, 'a>(names: &'n Names<'n>, row: &LeftOut, alloc: Alloc<'a>) -> 
     }
     if row.whole.contains("ConstPath(") || row.whole.contains("Nested {") || LINKS.first().is_some_and(|m| row.whole.contains(*m)) {
         {
-            const_chain(names, &row.whole, &mut block);
+            const_chain(names, &row.whole, &mut block, alloc);
         }
         return block;
     }
     {
-        other(names, row, &mut block);
+        other(names, row, &mut block, alloc);
     }
     block
 }
@@ -355,7 +355,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
         block.line(format_args!("not recorded: the header's path as written (the refusal's text has no \"{}\")", crate::front2::header_written::WRITTEN));
         return;
     };
-    let segments = segment_scratch(written);
+    let segments = segment_scratch(written, alloc);
     let at = failed_segment(why);
     let segments = segments.as_slice();
     let name = at.and_then(|i| segments.get(i).copied()).or(segments.last().copied()).unwrap_or(written);
@@ -414,7 +414,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
         shown_chain.push_str(c.path_of(*m).unwrap_or("?"));
     }
     block.line(format_args!("modules read: {}", shown_chain.as_str()));
-    let notes = expand_notes(c);
+    let notes = expand_notes(c, alloc);
 
     // (i) the calls filed in those modules that were refused or made no text, by place.
     let mut calls = Covariant::new(Vec::with_capacity(16), alloc);
@@ -446,7 +446,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
         };
         let mut line = Covariant::new(String::new(), alloc);
         let _ = write!(TextWriter(&mut line, alloc), "call `{}` ({}) at ", call.name, shape(call.kind));
-        loc_line(c, call.loc, &mut line);
+        loc_line(c, call.loc, &mut line, alloc);
         let _ = write!(TextWriter(&mut line, alloc), ": {state}");
         if let Some(r) = c.expansions.get(&key).and_then(|e| e.refused()) {
             let _ = write!(TextWriter(&mut line, alloc), ": {}", r.why.text());
@@ -478,7 +478,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
         let Some(call) = c.tables.calls.get(&key) else { continue };
         let mut line = Covariant::new(String::new(), alloc);
         let _ = write!(TextWriter(&mut line, alloc), "`{}` ({}) in `{}` at ", call.name, shape(call.kind), c.path_of(call.module).unwrap_or("?"));
-        loc_line(c, call.loc, &mut line);
+        loc_line(c, call.loc, &mut line, alloc);
         match c.expansions.get(&key) {
             None => line.push_str(": never made"),
             Some(e) => match (e.refused(), e.made) {
@@ -488,7 +488,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
                 (None, None) => line.push_str(": ran, made no text"),
                 (None, Some(m)) => {
                     line.push_str(": ran; declares ");
-                    decls_of(m.text, &m.outline, &mut line);
+                    decls_of(m.text, &m.outline, &mut line, alloc);
                 }
             },
         }
@@ -505,10 +505,10 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
         for e in done.scope.as_ref().errors.iter() {
             match e {
                 ScopeError::Import { path: p, segment, why, .. } => {
-                    block.line(format_args!("module `{path}`: unresolved use `{}` at segment {segment}: {why:?}", path_text(p.kind, &p.segments).as_str()));
+                    block.line(format_args!("module `{path}`: unresolved use `{}` at segment {segment}: {why:?}", path_text(p.kind, &p.segments, alloc).as_str()));
                 }
                 ScopeError::Macro { path: p, segment, why, .. } => {
-                    block.line(format_args!("module `{path}`: unresolved macro path `{}` at segment {segment}: {why:?}", path_text(p.kind, &p.segments).as_str()));
+                    block.line(format_args!("module `{path}`: unresolved macro path `{}` at segment {segment}: {why:?}", path_text(p.kind, &p.segments, alloc).as_str()));
                 }
                 ScopeError::Refused { name: n, why, .. } => {
                     block.line(format_args!("module `{path}`: refused call `{n}`: {}", why.text()));
@@ -570,7 +570,7 @@ fn member_head<'n>(names: &'n Names<'n>, container: LibKey, said: &str, block: &
         block.line(format_args!("not recorded: the member {token} among {}'s members (Names::members)", ItemShown::of_lib(names, container)));
         return;
     };
-    refused_range(names, container, Some(m.written_by), Some(m.text), range.0, range.1, block);
+    refused_range(names, container, Some(m.written_by), Some(m.text), range.0, range.1, block, alloc);
 }
 
 /// The refused range of a member's (or an item's) text marked, and the mark of its token.
@@ -602,7 +602,7 @@ fn refused_range<'n>(names: &'n Names<'n>, owner: LibKey, written_by: Option<Opt
         match c.tables.calls.get(&call) {
             Some(cs) => {
                 let _ = write!(TextWriter(&mut line, alloc), "written by `{}` ({}) at ", cs.name, shape(cs.kind));
-                loc_line(c, cs.loc, &mut line);
+                loc_line(c, cs.loc, &mut line, alloc);
             }
             None => {
                 let _ = write!(TextWriter(&mut line, alloc), "written by call {call:x} (not in the crate's call table)");
@@ -647,10 +647,10 @@ fn const_chain<'n>(names: &'n Names<'n>, whole: &str, block: &mut WhyBlock<'_>, 
             }
         }
     }
-    for (token, key) in keys_by_shown(names, tokens.as_slice()).iter() {
+    for (token, key) in keys_by_shown(names, tokens.as_slice(), alloc).iter() {
         let mut line = Covariant::new(String::new(), alloc);
         let _ = write!(TextWriter(&mut line, alloc), "{token} is {} at ", ItemShown::of_lib(names, *key));
-        place_line(names, *key, &mut line);
+        place_line(names, *key, &mut line, alloc);
         block.line(format_args!("{}", line.as_str()));
     }
 }
@@ -662,7 +662,7 @@ fn other<'n>(names: &'n Names<'n>, row: &LeftOut, block: &mut WhyBlock<'_>, allo
         Some(LeftAt::Lib(k)) => Some(k),
         Some(LeftAt::Item(k) | LeftAt::In { item: k, .. }) => {
             let token = crate::guarded::format_scratch(alloc, format_args!("{k:?}"));
-            keys_by_shown(names, &[token.0.as_str()]).first().map(|(_, k)| *k)
+            keys_by_shown(names, &[token.0.as_str()], alloc).first().map(|(_, k)| *k)
         }
         None => None,
     };
@@ -670,7 +670,7 @@ fn other<'n>(names: &'n Names<'n>, row: &LeftOut, block: &mut WhyBlock<'_>, allo
         Some(k) => {
             let mut line = Covariant::new(String::new(), alloc);
             let _ = write!(TextWriter(&mut line, alloc), "the item {} at ", ItemShown::of_lib(names, k));
-            place_line(names, k, &mut line);
+            place_line(names, k, &mut line, alloc);
             if let Some(LeftAt::In { range, .. }) = row.at {
                 let _ = write!(TextWriter(&mut line, alloc), " (bytes {}..{} of its text)", range.start, range.end);
             }
@@ -765,7 +765,7 @@ fn place_line(names: &Names<'_>, key: LibKey, out: &mut String, alloc: Alloc<'_>
         At::Expansion(call) => match c.tables.calls.get(&call) {
             Some(cs) => {
                 let _ = write!(TextWriter(&mut *out, alloc), "the expansion of `{}` at ", cs.name);
-                loc_line(c, cs.loc, out);
+                loc_line(c, cs.loc, out, alloc);
             }
             None => {
                 let _ = write!(TextWriter(out, alloc), "the expansion of call {call:x}");
@@ -783,7 +783,7 @@ fn resolved_macro<'n>(names: &'n Names<'n>, module: LibKey, written: &str, out: 
             None => (PathKind::Plain, written),
         },
     };
-    let segments = segment_scratch(rest);
+    let segments = segment_scratch(rest, alloc);
     let got = blaze_scope::names::path(names, module, Namespace::Macros, blaze_scope::names::Written { kind, segments: segments.as_slice() }, alloc);
     match got {
         Ok(r) if r.consumed == segments.len() => {

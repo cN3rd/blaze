@@ -652,7 +652,7 @@ fn decode_stage_names_expansions_to_v2(
                 orig_map.0.insert(entry.call, joined.into_bump_slice());
             }
         }
-        encode_expansions_v2(&exp_map.0, &orig_map.0)?
+        encode_expansions_v2(&exp_map.0, &orig_map.0, alloc)?
     };
     Some(Mapping::copy(encoded.as_slice()))
 }
@@ -2272,7 +2272,7 @@ fn resolve_one_sysroot_crate<'tc>(
                 o_map.0.insert(*call, orig);
             }
         }
-        encode_expansions_v2(&e_map.0, &o_map.0).ok_or_else(|| std::format!("host sysroot expansion offsets exceed u32 for {}", tc.name))?
+        encode_expansions_v2(&e_map.0, &o_map.0, alloc).ok_or_else(|| std::format!("host sysroot expansion offsets exceed u32 for {}", tc.name))?
     };
     let expansions = SharedExpansions::ReadyV2(Mapping::copy(exp_v2.as_slice()));
     let unresolved = count_non_member_unresolved(done.names)?;
@@ -2847,7 +2847,7 @@ mod tests {
             origs.0.insert(k1, &[][..]);
             origs.0.insert(k2, &[][..]);
 
-            encode_expansions_v2(&exps.0, &origs.0).expect("fixture expansions fit the wire format")
+            encode_expansions_v2(&exps.0, &origs.0, alloc).expect("fixture expansions fit the wire format")
         };
         let workers = core::num::NonZeroU32::new(2).expect("2");
         let (dir_bytes, extras, _out) = encode_expansions_v2_to_stage_names(
@@ -3016,7 +3016,7 @@ mod tests {
             let mut origs = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
             exps.0.insert(k1, "pub const CORE_VAL: u32 = 7;");
             origs.0.insert(k1, &[][..]);
-            encode_expansions_v2(&exps.0, &origs.0).expect("fixture expansions fit the wire format")
+            encode_expansions_v2(&exps.0, &origs.0, alloc).expect("fixture expansions fit the wire format")
         };
 
         let domain = "test stage names exp domain";

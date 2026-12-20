@@ -264,7 +264,7 @@ fn collect_probe_env<'s>(
     env_pairs: &mut CapVec<(&'s str, std::string::String)>,
     alloc: Alloc<'_>,
 ) -> Result<(), std::string::String> {
-    let Some(names) = ({ probe_check::needed_env_names(snippet) }) else {
+    let Some(names) = ({ probe_check::needed_env_names(snippet, alloc) }) else {
         return Err(format!("probe exceeds {} quoted names", probe_check::MOST_NAMES));
     };
     let bootstrap: &'s str = "RUSTC_BOOTSTRAP";
@@ -570,7 +570,7 @@ pub fn shim_main(heap: &Heap) -> i32 {
                     Ok(bytes) => bytes,
                     Err(e) => return say_err(&probes_path.to_string_lossy(), &e.to_string()),
                 };
-                let probes = { fact_shim::decode_probes(probes_bytes.as_slice()) };
+                let probes = { fact_shim::decode_probes(probes_bytes.as_slice(), alloc) };
                 let (probe_host, probe_rows) = match probes {
                     Ok(decoded) => decoded,
                     Err(e) => return say_err("", &e.to_string()),

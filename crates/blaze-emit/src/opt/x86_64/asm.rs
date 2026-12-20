@@ -475,7 +475,7 @@ pub(super) fn emit_naked<'a>(
     alloc: Alloc<'a>,
 ) -> Result<AsmEffects, TierError> {
     let block = place(view, inst, true).map_err(|why| refused(inst, why))?;
-    render_and_assemble(view, names, call_mode, out, code, inst, &block)
+    render_and_assemble(view, names, call_mode, out, code, inst, &block, alloc)
 }
 
 /// Emits `asm` instruction `inst`, or a `project` of one: `true` when `inst` was one of them.
@@ -513,8 +513,8 @@ pub(super) fn emit<'a>(
             X64Loc::GprSpill(s) | X64Loc::XmmSpill(s) => {
                 x64::load_disp(&mut (&mut *code, alloc), 8, p.reg, RSP, spill_off(ctx.spill_base, s));
             }
-            X64Loc::Xmm(x) => x64::mov_xmm_to_gpr(code, is_fp_ty(ty_at(view.tys, to_idx(v))) == Some(true), p.reg, x),
-            X64Loc::None => ctx.remat_gpr(code, v, p.reg)?,
+            X64Loc::Xmm(x) => x64::mov_xmm_to_gpr(code, is_fp_ty(ty_at(view.tys, to_idx(v))) == Some(true), p.reg, x, alloc),
+            X64Loc::None => ctx.remat_gpr(code, v, p.reg, alloc)?,
             X64Loc::VecSpill(_) | X64Loc::Vec256Spill(_) | X64Loc::Vec512Spill(_)
             | X64Loc::GprPair(..) | X64Loc::XmmPair(..) | X64Loc::PairSpill(..)
             | X64Loc::AsmSpill(_) | X64Loc::WideOvfSpill(_) => {
@@ -524,7 +524,7 @@ pub(super) fn emit<'a>(
     }
 
     // 3. The template.
-    let effects = render_and_assemble(view, ctx.names, ctx.call_mode, out, code, inst, &block)?;
+    let effects = render_and_assemble(view, ctx.names, ctx.call_mode, out, code, inst, &block, alloc)?;
     ctx.asm_effects.merge(effects);
 
     // 4. Outputs.
@@ -535,7 +535,7 @@ pub(super) fn emit<'a>(
         let ty = member_ty(view, inst, k, block.outputs).ok_or(refused(inst, "an `asm!` output past its result's members"))?;
         let fp = is_fp_ty(ty);
         if fp.is_none() && ty.bits(64) < 64 {
-            X64EmitCtx::narrow_x64(code, p.reg, ty.bits(64));
+            X64EmitCtx::narrow_x64(code, p.reg, ty.bits(64), alloc);
         }
         match (loc, fp) {
             (X64Loc::None, _) => {}
@@ -545,7 +545,7 @@ pub(super) fn emit<'a>(
             (X64Loc::GprSpill(s) | X64Loc::XmmSpill(s), _) => {
                 x64::store_disp(&mut (&mut *code, alloc), 8, p.reg, RSP, spill_off(ctx.spill_base, s));
             }
-            (X64Loc::Xmm(x), Some(double)) => x64::mov_gpr_to_xmm(code, double, x, p.reg),
+            (X64Loc::Xmm(x), Some(double)) => x64::mov_gpr_to_xmm(code, double, x, p.reg, alloc),
             (X64Loc::Gpr(_), Some(_)) | (X64Loc::Xmm(_), None)
             | (X64Loc::VecSpill(_) | X64Loc::Vec256Spill(_) | X64Loc::Vec512Spill(_)
                 | X64Loc::GprPair(..) | X64Loc::XmmPair(..) | X64Loc::PairSpill(..) | X64Loc::WideOvfSpill(_), _) => {
@@ -570,9 +570,9 @@ fn project(ctx: &X64EmitCtx<'_, '_>, code: &mut cap::Vec<u8>, inst: usize, src: 
     match is_fp_ty(ty_at(ctx.view.tys, inst)) {
         Some(double) => {
             let (x, spill) = ctx.dst_xmm(inst)?;
-            x64::load_fp_disp(code, double, x, RSP, from);
+            x64::load_fp_disp(code, double, x, RSP, from, alloc);
             if let Some(sl) = spill {
-                x64::store_fp_disp(code, double, x, RSP, spill_off(ctx.spill_base, sl));
+                x64::store_fp_disp(code, double, x, RSP, spill_off(ctx.spill_base, sl), alloc);
             }
         }
         None => {

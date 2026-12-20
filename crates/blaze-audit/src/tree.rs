@@ -112,7 +112,7 @@ pub fn escapes(path: &str, target: &str) -> bool {
         key.push_str(part);
     }
     let heap = Erased::new(Global);
-    { let alloc = heap.handle(); resolves_outside(&key, target, &[(&key, target)]) }
+    { let alloc = heap.handle(); resolves_outside(&key, target, &[(&key, target)], alloc) }
 }
 
 fn link_order(a: &str, b: &str) -> Ordering {
@@ -274,7 +274,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
     let listed = listing(&mut entries).map_err(|it| TreeRefused::Listing(it.to_string()))?;
     {
         for &(path, target) in links.iter() {
-            if resolves_outside(path, target, &links) {
+            if resolves_outside(path, target, &links, alloc) {
                 return Err(TreeRefused::Escapes { path: path.to_owned(), target: target.to_owned() });
             }
         }

@@ -357,7 +357,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
         let mut eager = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         self.read_inputs(&mut eager)?;
         for &root in wanted.roots {
-            let state = name_state(&mut self.names, self.name_order, root)?;
+            let state = name_state(&mut self.names, self.name_order, root, alloc)?;
             state.root_ref = true;
             if !state.queued {
                 state.queued = true;
@@ -365,10 +365,10 @@ impl<'i, 'a> Resolver<'i, 'a> {
             }
         }
         for &slot in eager.iter() {
-            self.pull(slot)?;
+            self.pull(slot, alloc)?;
         }
-        self.drain_queue()?;
-        self.pull_nonshared_backings()?;
+        self.drain_queue(alloc)?;
+        self.pull_nonshared_backings(alloc)?;
         self.finish()
     }
 
@@ -387,7 +387,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                         member: input.from.file.as_bytes(),
                         why,
                     })?;
-                    let slot = self.add_slot(Slot { input: input_index, member: u32::MAX, name: input.from.file.as_bytes(), object: Some(object) }, input.from)?;
+                    let slot = self.add_slot(Slot { input: input_index, member: u32::MAX, name: input.from.file.as_bytes(), object: Some(object) }, input.from, alloc)?;
                     eager.try_push(slot).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
                 InputKind::Archive { whole } => {
@@ -415,7 +415,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                                 }
                             }
                         }
-                        self.add_slot(Slot { input: input_index, member: member_index, name: member.name, object: Some(LinearGuard::dismiss(object)) }, input.from)?;
+                        self.add_slot(Slot { input: input_index, member: member_index, name: member.name, object: Some(LinearGuard::dismiss(object)) }, input.from, alloc)?;
                     }
                 }
             }
@@ -443,7 +443,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 continue;
             }
             if let Some(&slot) = self.lazy.get(&name) {
-                self.pull(slot)?;
+                self.pull(slot, alloc)?;
             }
         }
         Ok(())
@@ -508,7 +508,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
             let strength = match symbol.def {
                 Def::Undefined => {
                     let weak = weak_bind(symbol.bind);
-                    let state = name_state(names, name_order, name)?;
+                    let state = name_state(names, name_order, name, alloc)?;
                     state.member_ref = true;
                     state.strong_ref |= !weak;
                     // lld ELF: a weak undefined reference does not pull; ld64: it does.
@@ -537,7 +537,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 why: ReadError::Integer { what: "symbol index", at: 0, cause },
             })?;
             let new = Definition { object: index, symbol: symbol_index, strength, from };
-            let state = name_state(names, name_order, name)?;
+            let state = name_state(names, name_order, name, alloc)?;
             state.def = Some(match state.def {
                 None => new,
                 Some(old) => merge(*platform, name, old, new)?,
@@ -580,7 +580,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
             backings.sort_unstable();
             backings.dedup();
             for &backing in backings.iter() {
-                let state = name_state(&mut self.names, self.name_order, backing)?;
+                let state = name_state(&mut self.names, self.name_order, backing, alloc)?;
                 state.member_ref = true;
                 state.strong_ref = true;
                 if !state.queued {
@@ -588,7 +588,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     self.queue.try_push(backing).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
             }
-            self.drain_queue()?;
+            self.drain_queue(alloc)?;
         }
     }
 

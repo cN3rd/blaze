@@ -292,7 +292,7 @@ pub fn write_data(out: &mut Vec<u8>, stream: StreamId, bytes: &[u8], end: bool, 
     let len = payload_len(bytes.len())?;
     out.try_reserve(framed_len(bytes.len(), usize::MAX)?)?;
     let flags = if end { flags::END_STREAM } else { 0 };
-    write_header(out, len, FrameKind::Data, flags, stream)?;
+    write_header(out, len, FrameKind::Data, flags, stream, alloc)?;
     out.try_extend_from_slice(bytes)
 }
 
@@ -320,7 +320,7 @@ pub fn write_headers(
         if next.is_none() {
             f |= flags::END_HEADERS;
         }
-        write_header(out, payload_len(piece.len())?, kind, f, stream)?;
+        write_header(out, payload_len(piece.len())?, kind, f, stream, alloc)?;
         out.try_extend_from_slice(piece)?;
         let Some(after) = next else { return Ok(()) };
         piece = after;
@@ -336,7 +336,7 @@ pub fn write_settings(out: &mut Vec<u8>, entries: &[SettingEntry], alloc: Alloc<
     })?;
     let len = payload_len(bytes)?;
     out.try_reserve(framed_len(bytes, usize::MAX)?)?;
-    write_header(out, len, FrameKind::Settings, 0, StreamId::ZERO)?;
+    write_header(out, len, FrameKind::Settings, 0, StreamId::ZERO, alloc)?;
     for entry in entries {
         out.try_extend_from_slice(&entry.id.to_be_bytes())?;
         out.try_extend_from_slice(&entry.value.to_be_bytes())?;
@@ -346,13 +346,13 @@ pub fn write_settings(out: &mut Vec<u8>, entries: &[SettingEntry], alloc: Alloc<
 
 /// Appends a SETTINGS ACK (section 6.5: "the ACK flag ... the frame's payload MUST be empty").
 pub fn write_settings_ack(out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-    write_header(out, 0, FrameKind::Settings, flags::ACK, StreamId::ZERO)
+    write_header(out, 0, FrameKind::Settings, flags::ACK, StreamId::ZERO, alloc)
 }
 
 /// Appends a PING (section 6.7: 8 octets of opaque data).
 pub fn write_ping(out: &mut Vec<u8>, data: [u8; 8], ack: bool, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     out.try_reserve(HEADER_LEN + 8)?;
-    write_header(out, 8, FrameKind::Ping, if ack { flags::ACK } else { 0 }, StreamId::ZERO)?;
+    write_header(out, 8, FrameKind::Ping, if ack { flags::ACK } else { 0 }, StreamId::ZERO, alloc)?;
     out.try_extend_from_slice(&data)
 }
 
@@ -360,7 +360,7 @@ pub fn write_ping(out: &mut Vec<u8>, data: [u8; 8], ack: bool, alloc: Alloc<'_>)
 pub fn write_goaway(out: &mut Vec<u8>, last: StreamId, code: ErrorCode, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     out.try_reserve(HEADER_LEN + 8)?;
-    write_header(out, 8, FrameKind::GoAway, 0, StreamId::ZERO)?;
+    write_header(out, 8, FrameKind::GoAway, 0, StreamId::ZERO, alloc)?;
     out.try_extend_from_slice(&(last.0 & MAX_31).to_be_bytes())?;
     out.try_extend_from_slice(&code.0.to_be_bytes())
 }
@@ -370,7 +370,7 @@ pub fn write_rst(out: &mut Vec<u8>, stream: StreamId, code: ErrorCode, alloc: Al
 {
     require_stream(stream)?;
     out.try_reserve(HEADER_LEN + 4)?;
-    write_header(out, 4, FrameKind::RstStream, 0, stream)?;
+    write_header(out, 4, FrameKind::RstStream, 0, stream, alloc)?;
     out.try_extend_from_slice(&code.0.to_be_bytes())
 }
 
@@ -386,7 +386,7 @@ pub fn write_window_update(out: &mut Vec<u8>, stream: StreamId, increment: u32, 
         });
     }
     out.try_reserve(HEADER_LEN + 4)?;
-    write_header(out, 4, FrameKind::WindowUpdate, 0, stream)?;
+    write_header(out, 4, FrameKind::WindowUpdate, 0, stream, alloc)?;
     out.try_extend_from_slice(&increment.to_be_bytes())
 }
 
@@ -395,7 +395,7 @@ pub fn write_priority(out: &mut Vec<u8>, stream: StreamId, priority: Priority, a
 {
     require_stream(stream)?;
     out.try_reserve(HEADER_LEN + 5)?;
-    write_header(out, 5, FrameKind::Priority, 0, stream)?;
+    write_header(out, 5, FrameKind::Priority, 0, stream, alloc)?;
     let word = (priority.depends_on.0 & MAX_31) | if priority.exclusive { 1 << 31 } else { 0 };
     out.try_extend_from_slice(&word.to_be_bytes())?;
     out.try_extend_from_slice(&[priority.weight])

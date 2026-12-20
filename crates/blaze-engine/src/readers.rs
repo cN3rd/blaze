@@ -803,8 +803,8 @@ fn merge_compact_edits<'a>(
     let names_len = count_merged_names(n1, n2);
     name_index(names_len.saturating_sub(1))?;
     let mut names = try_guarded_column(names_len, alloc.local())?;
-    let mut n1_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, n1.len()) }?, scratch);
-    let mut n2_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, n2.len()) }?, scratch);
+    let mut n1_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, n1.len(), alloc) }?, scratch);
+    let mut n2_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, n2.len(), alloc) }?, scratch);
     let (mut i, mut j) = (0usize, 0usize);
     while let (Some(&a), Some(&b)) = (n1.get(i), n2.get(j)) {
         let idx = name_index(names.len())?;
@@ -858,8 +858,8 @@ fn merge_compact_edits<'a>(
     let cells_len = count_merged_cells(c1, c2, &n1_map, &n2_map)?;
     cell_index(cells_len.saturating_sub(1))?;
     let mut cells = try_guarded_column(cells_len, alloc.local())?;
-    let mut c1_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, c1.len()) }?, scratch);
-    let mut c2_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, c2.len()) }?, scratch);
+    let mut c1_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, c1.len(), alloc) }?, scratch);
+    let mut c2_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, c2.len(), alloc) }?, scratch);
     let (mut i, mut j) = (0usize, 0usize);
     while let (Some(&ca), Some(&cb)) = (c1.get(i), c2.get(j)) {
         let oa = rank_of(&n1_map, ca.of)?;
@@ -1303,7 +1303,7 @@ impl<'a> Paired<'a> {
         // outputs (`sorted_names`, `sorted_cells`) before transient rank/order tables so LIFO
         // uncarving reclaims transient buffers cleanly even when `tmp == alloc`.
         let mut sorted_names = try_guarded_column(names.len(), alloc.local())?;
-        let mut name_rank = guard_column({ let alloc = tmp; CapVec::try_from_elem(0u32, names.len()) }?, tmp);
+        let mut name_rank = guard_column({ let alloc = tmp; CapVec::try_from_elem(0u32, names.len(), alloc) }?, tmp);
         let mut name_order = try_guarded_column::<u32>(names.len(), tmp)?;
         for i in 0..names.len() {
             { let alloc = tmp; name_order.push(name_index(i)?) };
@@ -1329,7 +1329,7 @@ impl<'a> Paired<'a> {
             cc.of = rank_of(&name_rank, cc.of)?;
         }
         let mut sorted_cells = try_guarded_column(cells.len(), alloc.local())?;
-        let mut cell_rank = guard_column({ let alloc = tmp; CapVec::try_from_elem(0u32, cells.len()) }?, tmp);
+        let mut cell_rank = guard_column({ let alloc = tmp; CapVec::try_from_elem(0u32, cells.len(), alloc) }?, tmp);
         let mut cell_order = try_guarded_column::<u32>(cells.len(), tmp)?;
         for i in 0..cells.len() {
             { let alloc = tmp; cell_order.push(cell_index(i)?) };
@@ -1753,7 +1753,7 @@ mod compact_reader_edits_tests {
                 ({ pairs.try_push((id, mk_name(Kind::BodyCheck, i))) }).map_err(|r| r.why)?;
             }
         }
-        let mut expected = guard_column({ pairs.try_clone_in() }?, alloc);
+        let mut expected = guard_column({ pairs.try_clone_in(alloc) }?, alloc);
         expected.sort_unstable();
         canonicalize(&mut pairs, alloc, |&(id, reader)| (name_order(id.of), id.cell.0, name_order(reader)))?;
         assert_eq!(pairs.as_slice(), expected.as_slice());
@@ -1787,7 +1787,7 @@ mod compact_reader_edits_tests {
                         { let alloc = alloc.local(); expected.push(name) };
                     }
                 }
-                ({ let alloc = alloc.local(); merge_readers(&mut base, edits.iter().copied()) })?;
+                ({ let alloc = alloc.local(); merge_readers(&mut base, edits.iter().copied(), alloc) })?;
                 assert_eq!(base.as_slice(), expected.as_slice());
             }
         }
@@ -1941,13 +1941,13 @@ mod compact_reader_edits_tests {
         }
         assert_eq!(crate::pages::bep7::sat_usize(index.seals), (count - 1) / EDGE_PAGE);
         assert!(index.tail.capacity() <= EDGE_PAGE);
-        ({ let alloc = alloc.local(); index.edits_of(cells[0], &mut out) })?;
+        ({ let alloc = alloc.local(); index.edits_of(cells[0], &mut out, alloc) })?;
         assert_eq!(out.len(), readers.len());
         for &reader in readers.iter() {
             index.try_write(cells[0], reader, false)?;
         }
         for &cell in cells.iter() {
-            ({ let alloc = alloc.local(); index.edits_of(cell, &mut out) })?;
+            ({ let alloc = alloc.local(); index.edits_of(cell, &mut out, alloc) })?;
             assert_eq!(out.len(), readers.len());
             assert!(out.iter().all(|&(_, reads)| reads == (cell != cells[0])));
         }
@@ -1994,7 +1994,7 @@ mod compact_reader_edits_tests {
         }
         // Overwrite a subset to exercise newest-wins and seal transitions.
         let mut scratch = guard_column(CapVec::new(), alloc.local());
-        ({ let alloc = alloc.local(); paired.edits_of(mk_cell(Kind::Signature, 0, 0), &mut scratch) })?;
+        ({ let alloc = alloc.local(); paired.edits_of(mk_cell(Kind::Signature, 0, 0), &mut scratch, alloc) })?;
         for i in 0..50u32 {
             let cid = mk_cell(if i % 3 == 0 { Kind::Signature } else { Kind::Given }, i % 25, i);
             let reader = mk_name(Kind::BodyCheck, (i * 7) % 100);
@@ -2238,7 +2238,7 @@ mod compact_reader_edits_tests {
                 mapped.try_write(cell, reader, !reads)?;
             }
             if i == 5_999 {
-                ({ let alloc = alloc.local(); paired.edits_of(cell, &mut scratch) })?;
+                ({ let alloc = alloc.local(); paired.edits_of(cell, &mut scratch, alloc) })?;
             }
         }
 

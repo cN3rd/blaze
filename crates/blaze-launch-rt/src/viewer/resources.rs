@@ -228,10 +228,10 @@ impl<'a> Resources<'a> {
             out.push_str(r#"{"proto":""#);
             out.push_str(socket.proto.name());
             out.push_str(r#"","local":""#);
-            write_end(out, socket.local);
+            write_end(out, socket.local, alloc);
             out.push_str(r#"","remote":""#);
             if !socket.remote.is_unset() {
-                write_end(out, socket.remote);
+                write_end(out, socket.remote, alloc);
             }
             out.push_str(r#"","state":""#);
             out.push_str(socket.state_name());
@@ -243,7 +243,7 @@ impl<'a> Resources<'a> {
                 out.push(',');
             }
             out.push('"');
-            push_json_bytes(out, file.as_slice());
+            push_json_bytes(out, file.as_slice(), alloc);
             out.push('"');
         }
         out.push_str("]}");
@@ -278,10 +278,10 @@ fn write_end(out: &mut String, end: End, alloc: Alloc<'_>) {
         out.push('*');
     } else {
         match end.ip {
-            Ip::V4(bytes) => write_v4(out, bytes),
+            Ip::V4(bytes) => write_v4(out, bytes, alloc),
             Ip::V6(bytes) => {
                 out.push('[');
-                write_v6(out, bytes);
+                write_v6(out, bytes, alloc);
                 out.push(']');
             }
         }
@@ -333,7 +333,7 @@ fn write_v6(out: &mut String, bytes: [u8; 16], alloc: Alloc<'_>) {
         }
         if at == 6 && mapped {
             if let [.., a, b, c, d] = bytes {
-                write_v4(out, [a, b, c, d]);
+                write_v4(out, [a, b, c, d], alloc);
             }
             return;
         }
@@ -366,7 +366,7 @@ pub fn push_json_text(out: &mut String, text: &str, alloc: Alloc<'_>) {
 /// U+FFFD (what `String::from_utf8_lossy` makes).
 pub fn push_json_bytes(out: &mut String, bytes: &[u8], alloc: Alloc<'_>) {
     for chunk in bytes.utf8_chunks() {
-        push_json_text(out, chunk.valid());
+        push_json_text(out, chunk.valid(), alloc);
         if !chunk.invalid().is_empty() {
             out.push('\u{FFFD}');
         }
@@ -412,9 +412,9 @@ impl ResourcesError {
     /// `{"error":{"call":"..","pid":P,"errno":E,"name":".."}}`, appended to `out`.
     pub fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
         out.push_str(r#"{"error":{"call":""#);
-        push_json_text(out, self.call);
+        push_json_text(out, self.call, alloc);
         write_fmt(out, format_args!(r#"","pid":{},"errno":{},"name":""#, self.pid, self.errno));
-        push_json_text(out, self.name);
+        push_json_text(out, self.name, alloc);
         out.push_str(r#""}}"#);
     }
 }

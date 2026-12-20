@@ -3326,7 +3326,7 @@ mod selftest {
         word(&mut bytes, 20, field32(command - 32)?)?;
         // The exporter emits the SuperBlob and hashes the signed pages with SHA-256.
         let signed = {
-            sign::sign_par(&mut bytes, IDENTIFIER, file_size, true, &SequentialExportRunner)
+            sign::sign_par(&mut bytes, IDENTIFIER, file_size, true, &SequentialExportRunner, alloc)
         }.map_err(|e| format!("signing Mach-O fixture: {e}"))?;
         if !signed {
             return Err("Mach-O fixture signature is not representable".to_owned());

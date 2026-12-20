@@ -226,14 +226,14 @@ impl ViewScope {
     /// narrowing to any `&mut S.{...}` or `&S.{...}` at call sites.
     #[inline]
     pub fn bind_whole_mut(&mut self, place: BasePlaceId, struct_id: u32, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
-        self.bind_place(place, PlaceViewTy::whole_mut(struct_id))
+        self.bind_place(place, PlaceViewTy::whole_mut(struct_id), alloc)
     }
 
     /// Binds `place` to a whole shared struct `&S` (`FieldSet::ALL`), enabling automatic
     /// narrowing to any `&S.{...}` at call sites.
     #[inline]
     pub fn bind_whole_shared(&mut self, place: BasePlaceId, struct_id: u32, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
-        self.bind_place(place, PlaceViewTy::whole_shared(struct_id))
+        self.bind_place(place, PlaceViewTy::whole_shared(struct_id), alloc)
     }
 
     /// Looks up the innermost active [`PlaceViewTy`] for `place`.
@@ -1136,7 +1136,7 @@ mod tests {
 
         // Caller holds `&mut ExportState` (`FieldSet::ALL`).
         let state = BasePlaceId::of_pat(PatId(1));
-        assert_eq!({ scope.bind_whole_mut(state, EXPORT_STATE) }, Ok(()));
+        assert_eq!({ scope.bind_whole_mut(state, EXPORT_STATE, alloc) }, Ok(()));
 
         // Callee takes:
         //   param 0: `&mut ExportState.{clobbers, heat, flags}`
@@ -1167,8 +1167,8 @@ mod tests {
         let mut callee_scope = blaze_own::LinearGuard::new(ViewScope::new(), |scope| scope.drop_with(alloc));
         let p_mut = BasePlaceId::of_pat(PatId(10));
         let p_ro = BasePlaceId::of_pat(PatId(11));
-        assert_eq!({ callee_scope.bind_place(p_mut, view_mut_sink) }, Ok(()));
-        assert_eq!({ callee_scope.bind_place(p_ro, view_ro_walk) }, Ok(()));
+        assert_eq!({ callee_scope.bind_place(p_mut, view_mut_sink, alloc) }, Ok(()));
+        assert_eq!({ callee_scope.bind_place(p_ro, view_ro_walk, alloc) }, Ok(()));
 
         assert_eq!(callee_scope.check_field_access(p_mut, F_CLOBBERS, ViewMut::Mut), Ok(()));
         assert_eq!(callee_scope.check_field_access(p_mut, F_HEAT, ViewMut::Mut), Ok(()));
@@ -1203,9 +1203,9 @@ mod tests {
         let state_b = BasePlaceId::of_pat(PatId(2));
         let ro_state = BasePlaceId::of_pat(PatId(3));
 
-        assert_eq!({ scope.bind_whole_mut(state_a, EXPORT_STATE) }, Ok(()));
-        assert_eq!({ scope.bind_whole_mut(state_b, EXPORT_STATE) }, Ok(()));
-        assert_eq!({ scope.bind_whole_shared(ro_state, EXPORT_STATE) }, Ok(()));
+        assert_eq!({ scope.bind_whole_mut(state_a, EXPORT_STATE, alloc) }, Ok(()));
+        assert_eq!({ scope.bind_whole_mut(state_b, EXPORT_STATE, alloc) }, Ok(()));
+        assert_eq!({ scope.bind_whole_shared(ro_state, EXPORT_STATE, alloc) }, Ok(()));
 
         let v_clobbers_heat = PlaceViewTy::unique(
             EXPORT_STATE,
@@ -1280,7 +1280,7 @@ mod tests {
         // 5. Partial view cannot widen to a field outside its own FieldSet.
         let mark = scope.push_scope();
         let partial = BasePlaceId::of_pat(PatId(4));
-        assert_eq!({ scope.bind_place(partial, v_clobbers_heat) }, Ok(()));
+        assert_eq!({ scope.bind_place(partial, v_clobbers_heat, alloc) }, Ok(()));
         assert_eq!(
             scope.check_narrow(partial, v_heat_flags),
             Err(ViewCheckError::InvalidNarrowing {
@@ -1294,7 +1294,7 @@ mod tests {
         // 6. Splitting a partial view in scope produces two disjoint sub-bindings.
         let left_p = BasePlaceId::of_pat(PatId(5));
         let right_p = BasePlaceId::of_pat(PatId(6));
-        let split_res = { scope.split_place(partial, left_p, FieldSet::singleton(F_CLOBBERS), right_p) };
+        let split_res = { scope.split_place(partial, left_p, FieldSet::singleton(F_CLOBBERS), right_p, alloc) };
         let Ok((left_v, right_v)) = split_res else {
             panic!("valid view split must succeed");
         };

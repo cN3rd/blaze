@@ -498,7 +498,7 @@ fn dotted_keys_multiply_inline_depth_without_recursing() {
         let value = doc.to_value_in(heap());
         { let alloc = heap();
             let mut out = cap::String::new();
-            ok(write_inline(some(value.get("a")), &mut out));
+            ok(write_inline(some(value.get("a")), &mut out, alloc));
             assert_eq!(out.as_str().matches("{ ").count(), limits.most_depth * limits.most_key_parts);
             out.free();
         }
@@ -513,7 +513,7 @@ fn deep_nesting_reads_lowers_writes_and_drops_at_one_million_levels() {
         let value = ok(Document::with_parsed(&text, limits, heap(), |doc| doc.to_value_in(heap())));
         { let alloc = heap();
             let mut out = cap::String::new();
-            ok(write_inline(some(value.get("a")), &mut out));
+            ok(write_inline(some(value.get("a")), &mut out, alloc));
             assert_eq!(out.as_str(), inner.as_str(), "write(lower(read(text))) is the text");
             out.free();
         }
@@ -523,7 +523,7 @@ fn deep_nesting_reads_lowers_writes_and_drops_at_one_million_levels() {
         let again = ok(Document::with_parsed(document.as_str(), limits, heap(), |doc| doc.to_map_in(heap())));
         { let alloc = heap();
             let mut out = cap::String::new();
-            ok(write_inline(some(again.get("a")), &mut out));
+            ok(write_inline(some(again.get("a")), &mut out, alloc));
             assert_eq!(out.as_str(), inner.as_str(), "the document written reads back the same");
             out.free();
         }
@@ -698,17 +698,17 @@ fn strings_and_keys_are_spelled_as_cargo_spells_them() {
     assert!(!StringForm::MultiLineLiteral.holds(&repeated("'", 256)));
     { let alloc = heap();
         let mut out = cap::String::new();
-        let refused = write_string_in_form("a'b", StringForm::Literal, &mut out);
+        let refused = write_string_in_form("a'b", StringForm::Literal, &mut out, alloc);
         assert_eq!(refused, Err(StringForm::Literal));
         assert!(out.is_empty());
-        ok(write_string_in_form("a\nb", StringForm::MultiLineLiteral, &mut out));
+        ok(write_string_in_form("a\nb", StringForm::MultiLineLiteral, &mut out, alloc));
         assert_eq!(out.as_str(), "'''\na\nb'''");
         out.free();
     }
 
     let key = |parts: &[&str]| { let alloc = heap();
         let mut out = cap::String::new();
-        write_dotted_key(parts, &mut out);
+        write_dotted_key(parts, &mut out, alloc);
         let line = format(heap(), format_args!("{} = 1", out.as_str()));
         let mut v = lower(&line);
         for part in parts {
@@ -836,7 +836,7 @@ fn the_writer_writes_cargo_layout() {
     { let alloc = heap();
         let mut out = cap::String::new();
         let floats = Value::from_in(&[1.0f64, -0.0, 1e300, f64::NAN, f64::NEG_INFINITY], heap());
-        ok(write_inline(&floats, &mut out));
+        ok(write_inline(&floats, &mut out, alloc));
         assert_eq!(out.as_str(), "[1.0, -0.0, 1e300, nan, -inf]");
         out.free();
     }
@@ -853,7 +853,7 @@ fn the_writer_refuses_by_path() {
     assert_eq!(format(heap(), format_args!("{error}")), "a.b[1]: null has no TOML form");
     { let alloc = heap();
         let mut out = cap::String::new();
-        let error = err(write_inline(&Value::from_in(&u64::MAX, heap()), &mut out));
+        let error = err(write_inline(&Value::from_in(&u64::MAX, heap()), &mut out, alloc));
         assert_eq!((error.path(), error.what), ("", Unwritable::Integer(u64::MAX)));
         out.free();
     }

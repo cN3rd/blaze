@@ -429,10 +429,10 @@ fn concrete_arguments_do_not_require_variance_but_owner_parameters_do() {
     let mut out = [Solving::Bi];
     {
         let concrete = [Region::Param(0), Region::Static];
-        assert_eq!(constrain_field(&laid, &concrete, 1, 0, &Missing, &mut ctx.0, &mut out), Ok(()));
+        assert_eq!(constrain_field(&laid, &concrete, 1, 0, &Missing, &mut ctx.0, &mut out, alloc), Ok(()));
         assert_eq!(out, [Solving::Co]);
         let tied = [Region::Param(0), Region::Param(0)];
-        assert_eq!(constrain_field(&laid, &tied, 1, 0, &Missing, &mut ctx.0, &mut out),
+        assert_eq!(constrain_field(&laid, &tied, 1, 0, &Missing, &mut ctx.0, &mut out, alloc),
             Err(VarianceRefusal::Unsolved { adt: 7, index: 0 }));
     }
 }

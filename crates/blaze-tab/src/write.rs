@@ -276,7 +276,7 @@ fn render<'a, A: Allocator>(
         if let Some(current) = pending.take() {
             if depth >= options.most_depth && matches!(current, Value::List(_) | Value::Map(_)) {
                 return Err(WriteError {
-                    path: format_write_path(stack.as_slice(), options.keys),
+                    path: format_write_path(stack.as_slice(), options.keys, alloc),
                     storage: alloc,
                     what: WriteWhat::TooDeep { most: options.most_depth },
                 });
@@ -293,10 +293,10 @@ fn render<'a, A: Allocator>(
                     let items = list.as_slice();
                     if items.is_empty() {
                         out.push_str("[]");
-                    } else if let Some(cols) = detect_table(items, options, &mut tables) {
+                    } else if let Some(cols) = detect_table(items, options, &mut tables, alloc) {
                         if depth.saturating_add(2) > options.most_depth {
                             let mut error = WriteError {
-                                path: format_write_path(stack.as_slice(), options.keys),
+                                path: format_write_path(stack.as_slice(), options.keys, alloc),
                                 storage: alloc,
                                 what: WriteWhat::TooDeep { most: options.most_depth },
                             };

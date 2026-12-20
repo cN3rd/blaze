@@ -177,12 +177,12 @@ fn block_count(len: usize) -> usize {
 
 fn try_block_storage(len: usize, alloc: Alloc<'_>) -> Result<CapVec<MaybeUninit<Block>>, AllocFailure>
 {
-    CapVec::try_from_elem(MaybeUninit::uninit(), block_count(len))
+    CapVec::try_from_elem(MaybeUninit::uninit(), block_count(len), alloc)
 }
 
 pub(crate) fn try_copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> Result<CapVec<Block>, AllocFailure>
 {
-    let slots = try_block_storage(bytes.len())?;
+    let slots = try_block_storage(bytes.len(), alloc)?;
     // SAFETY: try_block_storage rounded the source length up to whole blocks.
     Ok(unsafe { initialize_blocks(bytes, slots) })
 }
@@ -333,7 +333,7 @@ mod tests {
         let inline = blaze_own::Inline::<1>::new();
         let erased = blaze_own::Erased::new(&inline);
         for len in [usize::MAX >> 1, usize::MAX] {
-            let result = { let alloc = erased.handle(); try_block_storage(len) };
+            let result = { let alloc = erased.handle(); try_block_storage(len, alloc) };
             match result {
                 Err(AllocFailure::CapacityOverflow { .. }) => {}
                 Err(other) => panic!("expected layout overflow, got {other:?}"),

@@ -2662,10 +2662,10 @@ mod tests {
         let blob = store.write_object(ObjectKind::Blob, original).expect("blob");
         let mut scratch = { crate::guarded::Scratch::new() };
         let entries = [TreeBuildEntry { mode: 0o100644, name: path.as_bytes(), oid: blob }];
-        ({ encode_tree_into(&entries, &mut scratch) }).expect("tree");
+        ({ encode_tree_into(&entries, &mut scratch, alloc) }).expect("tree");
         let oid = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("root");
         let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1, tz: "+0000" };
-        { encode_commit_into(oid, &[], author, author, "demo", &mut scratch); }
+        { encode_commit_into(oid, &[], author, author, "demo", &mut scratch, alloc); }
         let sha = store.write_object(ObjectKind::Commit, scratch.as_slice()).expect("commit");
         let mut pack = { crate::guarded::Scratch::new() };
         write_pack_from_store_planted(&store, &[sha, oid, blob], PackWriteOpts::FAST, alloc, &mut pack, blaze_own::planted::NoPlant).expect("pack");
@@ -3207,11 +3207,11 @@ mod tests {
         let active_pin = blaze_proc_macro::probe_clang::active_clang_pin(crate::graph::TRIPLE).unwrap_or([0x55u8; 32]);
         let active_sdk = blaze_build_script::facts::sdk_id_digest("");
         let stale_sdk = blaze_build_script::facts::sdk_id_digest("macos-sdk-14.5");
-        let subj_a = { cc_probe_subject(&active_answerer, &active_pin, &active_sdk, &key_a) };
-        let subj_b = { cc_probe_subject(&active_answerer, &active_pin, &active_sdk, &key_b) };
+        let subj_a = { cc_probe_subject(&active_answerer, &active_pin, &active_sdk, &key_a, alloc) };
+        let subj_b = { cc_probe_subject(&active_answerer, &active_pin, &active_sdk, &key_b, alloc) };
         let stale_pin = [0x99u8; 32];
-        let subj_stale = { cc_probe_subject(&active_answerer, &stale_pin, &active_sdk, &key_b) };
-        let subj_stale_sdk = { cc_probe_subject(&active_answerer, &active_pin, &stale_sdk, &key_b) };
+        let subj_stale = { cc_probe_subject(&active_answerer, &stale_pin, &active_sdk, &key_b, alloc) };
+        let subj_stale_sdk = { cc_probe_subject(&active_answerer, &active_pin, &stale_sdk, &key_b, alloc) };
         let key_a_hex = subj_a.as_str().rsplit('\n').next().unwrap();
         let key_b_hex = subj_b.as_str().rsplit('\n').next().unwrap();
         let dig_a = canonical_reply_digest(&ans_a);

@@ -4155,7 +4155,7 @@ mod tests {
             let array = types.push(PortableTy::Array(byte, 2));
             let length = types.push(PortableTy::ConstParam(0));
             let generic = types.push(PortableTy::ArrayGeneric(byte, length));
-            let fields = types.push_list(&[byte, array]);
+            let fields = types.push_list(&[byte, array], alloc);
             let tuple = types.push(PortableTy::Tuple(fields));
             let record = types.push(PortableTy::Record { schema: 1, fields });
             let mut builder = AirBodyBuilder::new(types);

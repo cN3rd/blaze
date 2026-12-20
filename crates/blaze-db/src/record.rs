@@ -585,11 +585,11 @@ pub fn append_sort_key(val: ValueRef<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -
         }
         ValueRef::Text(s) => {
             out.try_push(TAG_TEXT)?;
-            append_escaped_bytes(s.as_bytes(), out)?;
+            append_escaped_bytes(s.as_bytes(), out, alloc)?;
         }
         ValueRef::Blob(b) => {
             out.try_push(TAG_BLOB)?;
-            append_escaped_bytes(b, out)?;
+            append_escaped_bytes(b, out, alloc)?;
         }
     }
     Ok(())
@@ -598,7 +598,7 @@ pub fn append_sort_key(val: ValueRef<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -
 /// Encodes a single [`ValueRef`] as an order-preserving B+Tree key.
 pub fn encode_sort_key(val: ValueRef<'_>, alloc: Alloc<'_>) -> Result<Vec<u8>, DbError> {
     let mut out = Vec::new();
-    append_sort_key(val, &mut out)?;
+    append_sort_key(val, &mut out, alloc)?;
     Ok(out)
 }
 
@@ -613,8 +613,8 @@ pub fn encode_composite_index_key(
 ) -> Result<Vec<u8>, DbError> {
     let mut out = Vec::new();
     out.try_reserve_exact(32)?;
-    append_sort_key(indexed_val, &mut out)?;
-    append_sort_key(pk_val, &mut out)?;
+    append_sort_key(indexed_val, &mut out, alloc)?;
+    append_sort_key(pk_val, &mut out, alloc)?;
     Ok(out)
 }
 
@@ -624,7 +624,7 @@ pub(crate) fn encode_index_with_pk(
     pk_key: &[u8],
     alloc: Alloc<'_>,
 ) -> Result<Vec<u8>, DbError> {
-    let mut out = encode_sort_key(val)?;
+    let mut out = encode_sort_key(val, alloc)?;
     let len = out.len().checked_add(pk_key.len()).ok_or(DbError::IntegerOverflow)?;
     if len > MAX_KEY_BYTES {
         return Err(DbError::KeyTooLarge { len, max: MAX_KEY_BYTES });
@@ -665,7 +665,7 @@ pub fn decode_sort_key_prefix<A: Allocator + Copy>(
             let heap = Erased::new(provider);
             { let alloc = heap.handle();
                 let mut raw = Vec::new();
-                let consumed = decode_escaped_bytes(bytes.get(1..).unwrap_or(&[]), &mut raw)?;
+                let consumed = decode_escaped_bytes(bytes.get(1..).unwrap_or(&[]), &mut raw, alloc)?;
                 let value = if tag == TAG_TEXT {
                     let text = str::from_utf8(raw.as_slice())
                         .map_err(|source| DbError::InvalidUtf8 { field: "text sort key", source })?;
@@ -972,7 +972,7 @@ mod tests {
     #[test]
     fn packed_real_rejects_negative_zero_on_disk() {
         { let alloc = blaze_own::testing::heap().alloc();
-            let mut row = must_ok(encode_row(&[Value::<TestHeap>::Real(-0.0)]), "row");
+            let mut row = must_ok(encode_row(&[Value::<TestHeap>::Real(-0.0)], alloc), "row");
             assert!(decode_row(row.as_slice(), TestHeap).is_ok());
             *must_some(row.as_mut_slice().last_mut(), "sign byte") = 0x80;
             assert!(matches!(decode_row(row.as_slice(), TestHeap), Err(DbError::CorruptRecord { .. })));

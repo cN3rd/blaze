@@ -2243,7 +2243,7 @@ fn collect_body_reads<'v, 'n, 'w>(
         }
         recorder.checking(Some("the body's diagnostic lines and their words"));
         append_said(&mut said, verdict, borrows, view.records(), &world.front.keys, || {
-            { local_path(&reached, &mut local_owners, one.within) }
+            { local_path(&reached, &mut local_owners, one.within, alloc) }
         })?;
         // The root has precisely its original bytes. Each local appends another complete verdict.
         recorder.checking(Some("the body's encoded verdict bytes"));

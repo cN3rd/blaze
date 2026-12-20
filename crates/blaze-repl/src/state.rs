@@ -487,7 +487,8 @@ impl ReplStateTable {
         let mut evicted = CompactVec::new();
         self.evict_matching(EvictReason::StaleType, &mut evicted, |slot| {
             slot.layout_hash != expected_hash(slot.ty_text.as_str())
-        });
+        },
+        alloc);
         evicted
     }
 
@@ -548,7 +549,7 @@ impl ReplStateTable {
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         let mut slots = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC));
         for slot in self.slots.iter() {
-            slots.push(slot.clone_in());
+            slots.push(slot.clone_in(alloc));
         }
         Self { slots }
     }

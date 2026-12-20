@@ -1275,7 +1275,7 @@ impl World {
                 let digest = prefilter::bucket_digest(list.iter().zip(&fps).map(|(&d, fp)| (d, self.impls[&d].digest, fp)));
                 let mut bucket = Bucket { impls: list, columns: cap::Vec::new(), stride: 0, digest };
                 bucket.stride = { let alloc = blaze_own::testing::heap().alloc();
-                    prefilter::columns_into(&fps, &mut bucket.columns)
+                    prefilter::columns_into(&fps, &mut bucket.columns, alloc)
                 };
                 self.buckets.insert((tr, s), bucket);
             }

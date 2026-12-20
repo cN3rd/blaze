@@ -582,10 +582,10 @@ mod session_tests {
         let mut mid_bytes = [0; PACK_BYTES];
         let mut leaf_bytes = [0; PACK_BYTES];
         let mid_pack = {
-            make_pack(&mut mid_bytes, mid_sha, &[("Cargo.toml", mid_toml.as_bytes()), ("src/lib.rs", b"pub fn m() {}\n")])
+            make_pack(&mut mid_bytes, mid_sha, &[("Cargo.toml", mid_toml.as_bytes()), ("src/lib.rs", b"pub fn m() {}\n")], alloc)
         };
         let leaf_pack = {
-            make_pack(&mut leaf_bytes, leaf_sha, &[("Cargo.toml", leaf_toml), ("src/lib.rs", b"pub fn l() {}\n")])
+            make_pack(&mut leaf_bytes, leaf_sha, &[("Cargo.toml", leaf_toml), ("src/lib.rs", b"pub fn l() {}\n")], alloc)
         };
 
         let target = TargetDesc::new("aarch64-apple-darwin", [CfgAtom::flag("unix", alloc)], alloc);

@@ -181,12 +181,12 @@ fn personalized_ranks_handle_empty_oversized_and_invalid_seeds() {
     let graph = EntityGraph::new_in(a);
     { let alloc = a;
         for count in [0, usize::MAX] {
-            let ranks = graph.personalized_pagerank(count, &[], 0.85, 20, 1e-4);
+            let ranks = graph.personalized_pagerank(count, &[], 0.85, 20, 1e-4, alloc);
             assert!(ranks.is_empty());
         }
         let seeds = [(DocId(0), f32::NAN), (DocId(1), -1.0), (DocId(2), 1.0)];
-        let ranks = graph.personalized_pagerank(2, &seeds, 0.85, 20, 1e-4);
-        let global = graph.compute_pagerank(2, 0.85, 20, 1e-4);
+        let ranks = graph.personalized_pagerank(2, &seeds, 0.85, 20, 1e-4, alloc);
+        let global = graph.compute_pagerank(2, 0.85, 20, 1e-4, alloc);
         assert_eq!(ranks.as_slice(), global.as_slice());
     }
 }
@@ -921,7 +921,7 @@ fn parallel_edges_preserve_small_contributions_and_dangling_mass() {
     graph.add_edge(Edge { dst: DocId(0), ..edge });
     assert_eq!(graph.edge_count(), 0);
     { let alloc = heap();
-        let single = graph.compute_pagerank(1, f32::NAN, 10, 0.0);
+        let single = graph.compute_pagerank(1, f32::NAN, 10, 0.0, alloc);
         assert_eq!(single.as_slice(), &[1.0]);
 
         graph.add_edge(edge);
@@ -930,7 +930,7 @@ fn parallel_edges_preserve_small_contributions_and_dangling_mass() {
         }
         // Two dangling documents redistribute 2/3 of the initial mass evenly.
         // At d = 0.75 the normalized base is 0.75, with another 0.75 at doc 1.
-        let first = graph.compute_pagerank(3, 0.75, 1, 0.0);
+        let first = graph.compute_pagerank(3, 0.75, 1, 0.0, alloc);
         assert_eq!(first.len(), 3);
         for (&rank, target) in first.iter().zip([0.75, 1.5, 0.75]) {
             assert!(blaze_math::absf(rank - target) < 1e-6);
@@ -938,8 +938,8 @@ fn parallel_edges_preserve_small_contributions_and_dangling_mass() {
         let mut reference = EntityGraph::new_in(heap());
         reference.add_edge(edge);
         for damping in [f32::MAX, -1.0, f32::NAN, 0.85] {
-            let ranks = graph.compute_pagerank(3, damping, 50, 0.0);
-            let expected = reference.compute_pagerank(3, damping, 50, 0.0);
+            let ranks = graph.compute_pagerank(3, damping, 50, 0.0, alloc);
+            let expected = reference.compute_pagerank(3, damping, 50, 0.0, alloc);
             assert_eq!(ranks.len(), 3);
             assert_eq!(expected.len(), 3);
             for (&rank, &target) in ranks.iter().zip(expected.iter()) {

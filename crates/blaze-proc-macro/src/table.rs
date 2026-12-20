@@ -178,7 +178,7 @@ impl Table {
     /// Row `row`'s answer in the loose form ([`answer_pieces`]'s bytes): what a run's answer is
     /// compared with.
     fn loose_answer<'a>(&self, row: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, Corrupt> {
-        { loosen(&self.atoms()?, self.row(row).checked()?.answer) }
+        { loosen(&self.atoms()?, self.row(row).checked()?.answer, alloc) }
     }
 
     /// `whole`'s body as a table, or what in it is not one.
@@ -450,7 +450,7 @@ fn dense_produced<'a>(atoms: &Result<Atoms<'_>, Corrupt>, list: &[u8], answer: &
     let mut c = Cursor { bytes: answer };
     let (count, runs, rows) = dense_head(&mut c)?;
     let tokens = TokenStream::from_rows(atoms, rows, Ctx::root(edition), alloc).map_err(Corrupt::Atoms)?;
-    let mut out = { super::new_produced(tokens, reads) };
+    let mut out = { super::new_produced(tokens, reads, alloc) };
     read_runs(&mut c, count, runs, |len, tag, first, stride| {
         for at in 0..len {
             out.origins.push(run_origin(tag, first, stride, at)?);
@@ -739,8 +739,8 @@ fn file_of<'a>(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows
         let base: &[u8; 32] = (*key).try_into().map_err(|_| RecordError::Table { krate: *krate, what: Corrupt::Shape("row key length") })?;
         {
             let part = match *answer {
-                Answer::Loose(bytes) => loose_part(bytes, &mut builder, &mut ids, &mut made),
-                Answer::Kept(bytes) => kept_part(bytes, old, &mut remap, &mut builder, &mut ids),
+                Answer::Loose(bytes) => loose_part(bytes, &mut builder, &mut ids, &mut made, alloc),
+                Answer::Kept(bytes) => kept_part(bytes, old, &mut remap, &mut builder, &mut ids, alloc),
             };
             parts.push(part.map_err(|what| what.for_row(ContentId(*base)))?);
         }

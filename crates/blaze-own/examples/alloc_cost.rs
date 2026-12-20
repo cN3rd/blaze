@@ -335,12 +335,12 @@ fn fast_paths() {
         row(
             "cap::Soa<(u8, u32)> clone_in",
             best(|| per_value(|| {
-                let copy = black_box(&fast_rows).clone_in();
+                let copy = black_box(&fast_rows).clone_in(alloc);
                 black_box(&copy);
                 copy.free();
             })),
             best(|| per_value(|| {
-                let copy = black_box(&plain_rows).clone_in();
+                let copy = black_box(&plain_rows).clone_in(alloc);
                 black_box(&copy);
                 copy.free();
             })),

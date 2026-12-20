@@ -683,7 +683,7 @@ fn render_doctor_human<'a>(report: &DoctorReport, caps: Caps, alloc: Alloc<'a>) 
     for check in &report.checks {
         if let Some(command) = check.remedy {
             let option = FixOption { label: "", file_hint: "", command, code_lines: &[] };
-            { frame::fix_box(&mut output, &FixBox { title: check.title, options: &[option] }, caps); }
+            { frame::fix_box(&mut output, &FixBox { title: check.title, options: &[option] }, caps, alloc); }
         }
         let (badge, token) = check.status.badge();
         let badge = theme.paint(token, badge);

@@ -65,7 +65,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     pub(crate) fn try_reserve(&mut self, additional: usize, table: Table) -> Result<(), StreamError> {
         { let alloc = self.0.1;
-            crate::limit::reserve_table(&mut self.0.0, additional, table)
+            crate::limit::reserve_table(&mut self.0.0, additional, table, alloc)
         }
     }
 

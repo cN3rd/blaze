@@ -75,7 +75,7 @@ pub fn reflect_fields<T>(alloc: Alloc<'_>) -> Result<CapVec<FieldDesc>, AllocFai
 /// directly from comptime `fields_of::<T>()` reflection — no `#[repr(soa)]` required on `T`.
 pub fn soa_column_plan<T>(alloc: Alloc<'_>) -> Result<SoaColumnPlan, AllocFailure> {
     let fields = reflect_fields::<T>()?;
-    let plan = plan_soa_columns(fields.as_slice());
+    let plan = plan_soa_columns(fields.as_slice(), alloc);
     fields.free();
     plan
 }

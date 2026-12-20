@@ -532,7 +532,7 @@ impl RelocWorldWriter<'_> {
 
     /// Replace the destination using its original allocator. A failed write leaves no verified image.
     pub fn write_to(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), RelocError> {
-        { self.pack(out, None) }
+        { self.pack(out, None, alloc) }
     }
 
     /// Supply an Ed25519 signer holding the publisher's private key.
@@ -543,7 +543,7 @@ impl RelocWorldWriter<'_> {
         mut sign: impl FnMut(&[u8; 160]) -> [u8; 64],
     ) -> Result<CapVec<u8>, RelocError> {
         let mut out = scratch(CapVec::new(), alloc);
-        ({ self.pack(&mut out, Some(&mut sign)) })?;
+        ({ self.pack(&mut out, Some(&mut sign), alloc) })?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -574,10 +574,10 @@ impl RelocWorldWriter<'_> {
             grow(out, padding)?;
             let start = out.len();
             match section {
-                Crates => self.write_crates(out)?,
-                Symbols => self.write_symbols(out)?,
-                Impls => self.write_impls(out, &ids)?,
-                Heads | Bodies => self.write_blobs(out, section == Bodies)?,
+                Crates => self.write_crates(out, alloc)?,
+                Symbols => self.write_symbols(out, alloc)?,
+                Impls => self.write_impls(out, &ids, alloc)?,
+                Heads | Bodies => self.write_blobs(out, section == Bodies, alloc)?,
                 Code => self.write_code(out)?,
             }
             let len = narrow(out.len() - start)?;

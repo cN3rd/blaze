@@ -109,7 +109,7 @@ fn example_as_json() {
     assert_eq!(back, example());
     // The `--message-format=json` line wraps the same text.
     {
-        let line = crate::json_message(&example());
+        let line = crate::json_message(&example(), alloc);
         assert_eq!(line.as_str(), format!("{{\"reason\":\"blaze-report\",\"report\":{expected}}}"));
         line.free();
     }
@@ -384,7 +384,7 @@ fn witness_and_patch_json() {
             panic!("witness and patch must decode");
         };
         assert_eq!(back, report);
-        let line = crate::json_message(&report);
+        let line = crate::json_message(&report, alloc);
         assert!(line.as_str().contains(text.as_str()));
         line.free();
         text.free();

@@ -480,7 +480,7 @@ fn synthesize_schedule_adapts_across_profiles_and_goals() {
     let erased = Erased::new(&counting);
     let alloc: Alloc<'_> = erased.handle();
     {
-        let top_k = synthesize_top_k_schedules(energy_problem, &discrete_gpu, 4)
+        let top_k = synthesize_top_k_schedules(energy_problem, &discrete_gpu, 4, alloc)
             .expect("top-k energy schedules");
         let top_k = LinearGuard::new(top_k, |v| v.drop_with(alloc));
         assert!(!top_k.is_empty());

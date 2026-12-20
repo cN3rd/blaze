@@ -406,7 +406,7 @@ fn emit_coop_bridge_in_registers(
             out.push_str("(0));\n  }\n");
         }
         MslCoopBridgeOp::ScaleSoftmax { scale_bits } => {
-            emit_row_softmax(out, None, acc_ty.msl_name(), scale_bits);
+            emit_row_softmax(out, None, acc_ty.msl_name(), scale_bits, alloc);
         }
     }
 }
@@ -553,7 +553,7 @@ pub fn emit_msl41_coop_matmul_chain(
     out.push_str("\n) {\n");
 
     // Stage 0: primary `mpp::tensor_ops::matmul2d` into register-resident `cooperative_tensor`.
-    emit_coop_matmul2d_decl(&mut out, "_bz_desc_0", "_bz_mm_0", &spec.first, spec.simdgroups);
+    emit_coop_matmul2d_decl(&mut out, "_bz_desc_0", "_bz_mm_0", &spec.first, spec.simdgroups, alloc);
     out.push_str(
         "  auto _bz_ct_0 = _bz_mm_0.get_destination_cooperative_tensor<decltype(t_a), decltype(t_b), ",
     );
@@ -565,11 +565,11 @@ pub fn emit_msl41_coop_matmul_chain(
     out.push_str("  _bz_mm_0.run(t_a, t_b, _bz_ct_0);\n");
 
     // Optional register-resident bridge (e.g. `QK^T -> softmax` or ReLU) with zero threadgroup spills.
-    emit_coop_bridge_in_registers(&mut out, "_bz_ct_0", spec.first.acc_ty, spec.bridge);
+    emit_coop_bridge_in_registers(&mut out, "_bz_ct_0", spec.first.acc_ty, spec.bridge, alloc);
 
     if let Some(second) = spec.chained {
         // Stage 1: WWDC26 Metal 4.1 direct register-resident chaining with zero threadgroup-memory spills.
-        emit_coop_matmul2d_decl(&mut out, "_bz_desc_1", "_bz_mm_1", &second, spec.simdgroups);
+        emit_coop_matmul2d_decl(&mut out, "_bz_desc_1", "_bz_mm_1", &second, spec.simdgroups, alloc);
         out.push_str("  if (_bz_mm_1.is_compatible_as_left_input<");
         out.push_str(second.left_ty.msl_name());
         out.push_str(", ");
@@ -649,7 +649,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let msl = emit_msl41_coop_matmul_chain(&spec)?;
+            let msl = emit_msl41_coop_matmul_chain(&spec, alloc)?;
             let src = msl.as_str();
 
             assert_balanced_braces(src);
@@ -685,7 +685,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let msl = emit_msl41_coop_matmul_chain(&spec)?;
+            let msl = emit_msl41_coop_matmul_chain(&spec, alloc)?;
             let src = msl.as_str();
 
             assert_balanced_braces(src);
@@ -730,7 +730,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let expect_invalid = |spec: &MslCoopMatmulSpec<'_>| match emit_msl41_coop_matmul_chain(spec) {
+            let expect_invalid = |spec: &MslCoopMatmulSpec<'_>| match emit_msl41_coop_matmul_chain(spec, alloc) {
                 Err(MslCoopError::InvalidSpec { .. }) => {}
                 Ok(msl) => {
                     msl.free();
@@ -762,7 +762,7 @@ mod tests {
                 qk.with_mode(MslCoopMatmulMode::MultiplyAccumulate),
                 pv,
             ));
-            let ok = emit_msl41_coop_matmul_chain(&v40_single)?;
+            let ok = emit_msl41_coop_matmul_chain(&v40_single, alloc)?;
             assert!(ok.as_str().contains("-std=metal4.0"));
             ok.free();
 

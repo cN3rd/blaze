@@ -3082,7 +3082,7 @@ fn mentions_param0(tys: tc::PTys<'_>, root: PTy, alloc: Alloc<'_>) -> bool {
         }
         kids.clear();
         {
-            if type_children_into(tys, node, &mut kids).is_ok() {
+            if type_children_into(tys, node, &mut kids, alloc).is_ok() {
                 stack.extend_from_slice(&kids);
             }
         }

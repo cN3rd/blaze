@@ -162,7 +162,7 @@ impl<'id> WeightedPatriciaTree<'id> {
                 return Err(HeatError::NonCanonicalSymbols);
             }
             previous = Some(item.symbol);
-            { let alloc = erased.handle(); tree.insert_unique(item)?; }
+            { let alloc = erased.handle(); tree.insert_unique(item, alloc)?; }
         }
         Ok(LinearGuard::dismiss(tree))
     }
@@ -355,7 +355,7 @@ impl<'id> WeightedPatriciaTree<'id> {
             let handle = alloc;
             let mut scratch = LinearGuard::new(
                 { let alloc = handle;
-                    CapVec::try_from_elem([0u8; 32], selected_count)
+                    CapVec::try_from_elem([0u8; 32], selected_count, alloc)
                         .map_err(HeatError::Allocation)?
                 },
                 |buf| buf.drop_with(handle),
@@ -363,7 +363,7 @@ impl<'id> WeightedPatriciaTree<'id> {
             self.write_prefix(scratch.as_mut_slice())?;
             scratch.as_mut_slice().sort_unstable();
             let keys = { let alloc = handle;
-                ThinArcSlice::try_from_header_and_slice((), scratch.as_slice())
+                ThinArcSlice::try_from_header_and_slice((), scratch.as_slice(), alloc)
                     .map_err(HeatError::Allocation)?
             };
             Some(keys)

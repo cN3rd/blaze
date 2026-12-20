@@ -709,7 +709,7 @@ pub(super) fn file_parts_marks<'n>(
         return Ok(());
     }
     rows.0.sort_unstable_by_key(|&(at, _)| at);
-    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(decl, rows.0.as_slice())?, alloc) };
+    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(decl, rows.0.as_slice(), alloc)?, alloc) };
     let frame = *columns.allocator();
     let (column, _) = OriginsRef::open(frame.alloc_slice_copy(&bytes))?;
     columns.insert(item, TextMarks { text: decl, column });
@@ -735,7 +735,7 @@ fn file_marks<'n>(
         }
         rows
     };
-    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(text, rows.0.as_slice())?, alloc) };
+    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(text, rows.0.as_slice(), alloc)?, alloc) };
     let frame = *columns.allocator();
     let (column, _) = OriginsRef::open(frame.alloc_slice_copy(&bytes))?;
     columns.insert(item, TextMarks { text, column });

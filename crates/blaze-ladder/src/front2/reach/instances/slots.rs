@@ -166,7 +166,7 @@ fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) 
     // A closure that is not whole stopped at a trait whose head was not made (or past the
     // bound): that trait's table is refused by name where it is made (the module's doc); the
     // traits read before it still give their slots.
-    let _whole = { supertrait_closure(r, &[principal], &mut traits.0) };
+    let _whole = { supertrait_closure(r, &[principal], &mut traits.0, alloc) };
     for &t in traits.0.iter() {
         // Each `continue` below is a trait or member the table's maker refuses by name
         // (program.rs `object_tables`): "no library key", "its head", "its members", "made, but

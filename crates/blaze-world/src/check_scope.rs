@@ -370,14 +370,14 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
         let sysroot = graph.sysroot();
         let mut reached = WordSet::new(count)?;
         'owners: for owner in 0..count {
-            let side = match closure.reach_owner(graph, owner, &mut reached) {
+            let side = match closure.reach_owner(graph, owner, &mut reached, alloc) {
                 Ok(side) => side,
                 Err(error) => {
                     scopes.push([Err(error), Err(error)]);
                     continue;
                 }
             };
-            let without = append_readers(graph, owner, side, true, &mut reached, &mut readers)?;
+            let without = append_readers(graph, owner, side, true, &mut reached, &mut readers, alloc)?;
             let mut changed = false;
             if side == Side::Target {
                 for root in sysroot.into_iter().flatten().filter(|&root| root != owner) {
@@ -389,7 +389,7 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
                 }
             }
             let with = if changed || (side == Side::Target && without.is_err() && sysroot.iter().any(Option::is_some)) {
-                append_readers(graph, owner, side, false, &mut reached, &mut readers)?
+                append_readers(graph, owner, side, false, &mut reached, &mut readers, alloc)?
             } else {
                 without.clone()
             };

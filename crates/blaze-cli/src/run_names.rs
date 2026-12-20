@@ -2073,8 +2073,8 @@ mod delta_tests {
         let s1 = Key(ContentId::of("delta scope", b"s1"));
         let s1_new = Key(ContentId::of("delta scope", b"s1_new"));
 
-        let tr0 = { make_bzts(ck0) };
-        let tr1 = { make_bzts(ck1) };
+        let tr0 = { make_bzts(ck0, alloc) };
+        let tr1 = { make_bzts(ck1, alloc) };
 
         // Unsorted input must encode deterministically in sorted order.
         let enc_a = TestsDeltaCache::encode(&[(s1, ck1, tr1.as_slice()), (s0, ck0, tr0.as_slice())], alloc).expect("encode a");

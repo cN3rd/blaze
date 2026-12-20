@@ -491,7 +491,7 @@ fn build_name_index_from_chunks<'a>(
     if total_buckets == 0 {
         return Ok((kind_index, CapVec::new()));
     }
-    let mut name_buckets = { let alloc = alloc.local(); CapVec::try_from_elem(0u32, total_buckets) }
+    let mut name_buckets = { let alloc = alloc.local(); CapVec::try_from_elem(0u32, total_buckets, alloc) }
         .map_err(|why| PagesError::allocation(ROOT_PAGE, "name buckets", why))?;
     for meta in kind_index.iter() {
         if meta.bits == 0 || meta.start >= meta.end {
@@ -545,7 +545,7 @@ fn build_cell_offsets_from_chunks<'a>(
         return Ok(CapVec::new());
     }
     let offset_tasks = crate::pages::bep7::sat_usize(max_tid).saturating_add(1);
-    let mut offsets = { let alloc = alloc.local(); CapVec::try_from_elem(0u32, offset_tasks.saturating_add(1)) }
+    let mut offsets = { let alloc = alloc.local(); CapVec::try_from_elem(0u32, offset_tasks.saturating_add(1), alloc) }
         .map_err(|why| PagesError::allocation(ROOT_PAGE, "cell offsets", why))?;
     let mut cur_t = 0usize;
     let mut cno = 0u32;
@@ -1184,7 +1184,7 @@ impl<'a> TaskTable<'a> {
             let sorted_tasks_usize = crate::pages::bep7::sat_usize(self.sorted_tasks);
             let local = self.alloc.local();
             let mut offsets = guard_column(
-                { let alloc = local; CapVec::try_from_elem(0u32, sorted_tasks_usize.saturating_add(1)) }
+                { let alloc = local; CapVec::try_from_elem(0u32, sorted_tasks_usize.saturating_add(1), alloc) }
                     .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold offsets", why))?,
                 local,
             );

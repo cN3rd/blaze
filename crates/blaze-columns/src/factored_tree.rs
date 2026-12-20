@@ -23,7 +23,7 @@ impl From<AllocFailure> for TreeError {
 // cap::Vec supports exact reservation but has no in-place shrink operation.
 fn compact<T: Copy>(values: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     if values.len() < values.capacity() {
-        let tight = values.try_clone_in()?;
+        let tight = values.try_clone_in(alloc)?;
         replace_linear(values, tight).drop_with(alloc);
     }
     Ok(())
@@ -133,7 +133,7 @@ fn encode<E, C: FactoredColumns<N>, const N: usize>(
         let mut shape = Shape::EMPTY;
         tree.tags.try_push(tag).map_err(|err| err.why)?;
         inline for field in payload {
-            field.encode_scalar(tree, &mut shape)?;
+            field.encode_scalar(tree, &mut shape, alloc)?;
         }
         // Every u8 tag has a slot in the 256-entry table.
         let entry = tree.shapes.get_mut(usize::from(tag)).ok_or(TreeError::Variants)?;
@@ -144,7 +144,7 @@ fn encode<E, C: FactoredColumns<N>, const N: usize>(
             }
             tree.skips.try_push(Skip { nodes: 0, branches: 0, scalars: [0; N] }).map_err(|err| err.why)?;
             inline for field in payload {
-                field.encode_child(tree)?;
+                field.encode_child(tree, alloc)?;
             }
             let mut deltas = tree.positions;
             for (delta, start) in deltas.iter_mut().zip(positions) {
@@ -154,7 +154,8 @@ fn encode<E, C: FactoredColumns<N>, const N: usize>(
                 nodes: tree.tags.len().saturating_sub(node),
                 branches: tree.skips.len().saturating_sub(branch),
                 scalars: deltas,
-            })?;
+            },
+            alloc)?;
         }
     }
     Ok(())
@@ -185,7 +186,7 @@ impl<E: core::reflect::Enum, C: FactoredColumns<N>, const N: usize> FactoredTree
             shapes: [Shape::EMPTY; 256],
             source: PhantomData,
         };
-        let mut tree = LinearGuard::new(tree.encode_reflected(value)?, move |t| t.drop_with(alloc));
+        let mut tree = LinearGuard::new(tree.encode_reflected(value, alloc)?, move |t| t.drop_with(alloc));
         tree.shrink_to_fit()?;
         Ok(LinearGuard::dismiss(tree))
     }
@@ -461,7 +462,7 @@ where
     C: FactoredColumns<N> + ColumnSlot<T>,
 {
     fn encode_scalar(&self, tree: &mut FactoredTree<E, C, N>, shape: &mut Shape<N>, alloc: Alloc<'_>) -> Result<(), TreeError> {
-        tree.push_scalar(shape, *self)
+        tree.push_scalar(shape, *self, alloc)
     }
 
     fn encode_child(&self, _: &mut FactoredTree<E, C, N>, alloc: Alloc<'_>) -> Result<(), TreeError> { Ok(()) }

@@ -145,7 +145,7 @@ pub fn write_causal_parquet<'a, A: Allocator>(
     alloc: Alloc<'a>,
 ) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
     let options = Options { compression: Compression::HOT, ..Options::DEFAULT };
-    { encode_checked(graph, meta, options) }
+    { encode_checked(graph, meta, options, alloc) }
 }
 
 /// Serializes `graph` and `meta` into Parquet bytes using caller-specified [`Options`].
@@ -157,7 +157,7 @@ pub fn write_causal_parquet_with_options<'a, A: Allocator>(
 ) -> Result<cap::Vec<u8>, CausalParquetError> {
     // The codec returns an allocator-owning buffer without a safe ownership transfer.
     // Keep the default CLI path zero-copy and convert only for custom options.
-    let bytes = encode_checked(graph, meta, options)?;
+    let bytes = encode_checked(graph, meta, options, alloc)?;
     cap::Vec::try_from_slice(bytes.as_slice())
         .map_err(|failure| CausalParquetError::Parquet(allocation_error("parquet output", failure)))
 }

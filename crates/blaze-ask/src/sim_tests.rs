@@ -350,7 +350,7 @@ fn run_case(tape: &Tape, p: P, alloc: Alloc<'static>) -> Result<(), Broke> {
             return Err(oracle(format_args!("a cycle named {got:?}; the planted one is {:?}", w.cycle)));
         }
     }
-    if reaches_cycle(&w) {
+    if reaches_cycle(&w, alloc) {
         if cycles.is_empty() {
             return Err(oracle(format_args!("the planted cycle {:?} was reached and not reported", w.cycle)));
         }

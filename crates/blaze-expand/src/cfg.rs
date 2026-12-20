@@ -538,7 +538,7 @@ pub fn cfg_attr_metas<'a, E>(
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, Range<u32>>, CfgAttrError<E>> {
-    cfg_attr_ranges(attr, false, atom).map(GuardedVec::new)
+    cfg_attr_ranges(attr, false, atom, alloc).map(GuardedVec::new)
 }
 
 pub(crate) fn cfg_attr_ranges<'a, E>(
@@ -548,7 +548,7 @@ pub(crate) fn cfg_attr_ranges<'a, E>(
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, CapVec<Range<u32>>>, CfgAttrError<E>> {
     let mut out = guard(CapVec::<Range<u32>>::new(), alloc);
-    cfg_attr_metas_in(attr, cfg_version, atom, |range| out.0.push(range))?;
+    cfg_attr_metas_in(attr, cfg_version, atom, |range| out.0.push(range), alloc)?;
     Ok(out)
 }
 
@@ -560,7 +560,7 @@ pub fn cfg_attr_metas_with_version<'a, E>(
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
 ) -> Result<GuardedVec<'a, Range<u32>>, CfgAttrError<E>> {
     {
-        cfg_attr_ranges(attr, cfg_version, atom).map(GuardedVec::new)
+        cfg_attr_ranges(attr, cfg_version, atom, alloc).map(GuardedVec::new)
     }
 }
 

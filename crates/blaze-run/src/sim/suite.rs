@@ -47,7 +47,7 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                     let changed: GuardedVec<'static, CodeId> =
                         (0..BODIES).filter(|_| tape.one_in(3, "changed")).map(body).collect();
                     let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<TestId>| ids.drop_with(alloc));
-                    tests.affected(&changed, &mut got);
+                    tests.affected(&changed, &mut got, alloc);
                     let want: GuardedVec<'static, TestId> = known
                         .iter()
                         .filter(|test| match model.get(*test) {
@@ -93,10 +93,10 @@ fn reverse_declarations_and_replacements_keep_only_unrecorded_and_changed_tests(
         assert_eq!(tests.verdict(id(22)), Some(Verdict::Passed));
         let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<TestId>| ids.drop_with(alloc));
         got.push(id(99));
-        tests.affected(&[body(1), body(1)], &mut got);
+        tests.affected(&[body(1), body(1)], &mut got, alloc);
         assert_eq!(got.as_slice(), &[id(99), id(5), id(17)]);
         tests.record(id(5), Verdict::Passed, &[]);
-        tests.affected(&[], &mut got);
+        tests.affected(&[], &mut got, alloc);
         assert_eq!(got.len(), 3);
     }
 }
@@ -123,7 +123,7 @@ fn entered_reads_the_bitmaps_and_what_optimized_bodies_inlined() {
             .collect();
         let alloc = blaze_own::testing::heap().alloc();
         let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<CodeId>| ids.drop_with(alloc));
-        { entered(&marked, &ids, |slot: SlotId| inlined[slot.index()].as_slice(), &mut got); }
+        { entered(&marked, &ids, |slot: SlotId| inlined[slot.index()].as_slice(), &mut got, alloc); }
         let mut want = BTreeSet::new();
         for at in 0..slots {
             if bitmaps.iter().any(|bitmap| bitmap[at] != 0) {
@@ -146,7 +146,8 @@ fn threads_marking_the_same_slot_expand_its_inlined_bodies_once() {
         entered(&[SlotId(0); 128], &[body(0)], |_| {
             calls.set(calls.get() + 1);
             inlined.as_slice()
-        }, &mut got);
+        }, &mut got,
+        alloc);
     }
     assert_eq!(calls.get(), 1);
     assert_eq!(got.as_slice(), &[body(0), body(1), body(2)]);

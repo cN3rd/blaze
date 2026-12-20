@@ -251,7 +251,7 @@ pub fn parse_max_complexity_attr(body: &str) -> Option<ComplexityClass> {
 /// Analyzes `text` using [`ComplexityConfig::DEFAULT`].
 /// Free the returned vector with the same `using alloc: Alloc<'_>` capability.
 pub fn analyze_complexity(text: &str, alloc: Alloc<'_>) -> Vec<ComplexityFinding> {
-    analyze_complexity_with(text, ComplexityConfig::DEFAULT)
+    analyze_complexity_with(text, ComplexityConfig::DEFAULT, alloc)
 }
 
 /// Engine integration hook invoked from `Pass::walk` when any of [`Rule::COMPLEXITY_DENY`] runs.
@@ -315,7 +315,7 @@ pub(crate) fn run_for_pass(
     // A declared bound may depend on a callee declared inside a child.
     // Only that check needs discovery across holes. Loop checks are local.
     let read_callees = has_contract && rules.runs(Rule::MaxComplexityAttr);
-    let findings = analyze_unit(text, ComplexityConfig::DEFAULT, &hole_spans, read_callees);
+    let findings = analyze_unit(text, ComplexityConfig::DEFAULT, &hole_spans, read_callees, alloc);
     let mut holes = hole_spans.as_slice();
     let mut fi = 0usize;
     // Bounded: one iteration per finding emitted.
@@ -623,7 +623,7 @@ pub fn analyze_complexity_with(
     config: ComplexityConfig,
     alloc: Alloc<'_>,
 ) -> Vec<ComplexityFinding> {
-    analyze_unit(text, config, &[], false)
+    analyze_unit(text, config, &[], false, alloc)
 }
 
 /// An outlined local function contributes its attributes and name to the
@@ -708,7 +708,7 @@ fn analyze_unit(
         }
         if !hole.is_empty() {
             if read_callees {
-                child_declarations(text, hole, line, &mut toks);
+                child_declarations(text, hole, line, &mut toks, alloc);
             }
             // Never join attributes, expressions or same-line proof comments
             // across an omitted item. Line numbers are private proof keys.
@@ -787,6 +787,7 @@ fn analyze_unit(
         &mut fns,
         &mut callees,
         &mut out,
+        alloc,
     );
 
     // The first entry for each (name, owner) has the highest declared complexity.
@@ -815,6 +816,7 @@ fn analyze_unit(
             fns[fi],
             config,
             &mut out,
+            alloc,
         );
         fi += 1;
     }
@@ -1001,7 +1003,7 @@ fn discover_functions<'t>(
                     Owner::Free | Owner::Module(_) | Owner::Method(_) | Owner::AnyMethod => block,
                 };
                 let (max_complexity, suppress_mask, comptime) =
-                    scan_fn_outer_attrs(text, toks, match_pos, i, name_span, out);
+                    scan_fn_outer_attrs(text, toks, match_pos, i, name_span, out, alloc);
                 // Keep malformed contract diagnostics, but neither charge a compile-time
                 // body to its caller nor index it as a runtime callee.
                 if comptime {
@@ -1217,6 +1219,7 @@ fn analyze_function(
     let mut reservations = Vec::<(u32, usize)>::new();
     parse_fn_signature(
         text, toks, match_pos, sig_start, body_open, config, &mut locals, &mut using_stack,
+        alloc,
     );
 
     let mut brace_depth = 1u32;
@@ -1340,7 +1343,7 @@ fn analyze_function(
                     if check_pushes && !top.is_small_const {
                         let parent = loops.last().and_then(|frame| frame.repeating)
                             .and_then(|idx| loops.get(idx)).map(|frame| frame.body_open);
-                        pushes.leave(top, parent, item, out);
+                        pushes.leave(top, parent, item, out, alloc);
                     }
                 }
                 if using_stack.last().is_some_and(|u| u.brace_depth == brace_depth) {
@@ -1416,6 +1419,7 @@ fn analyze_function(
                     "let" => {
                         parse_let_binding(
                             text, toks, match_pos, i, body_close, brace_depth, config, &mut locals,
+                            alloc,
                         );
                     }
                     "region" if i + 1 < body_close && toks[i + 1].kind == TokenKind::Ident => {
@@ -1502,6 +1506,7 @@ fn analyze_function(
                         &mut reservations,
                         &mut pushes.seen,
                         out,
+                        alloc,
                     );
                 }
 
@@ -1521,6 +1526,7 @@ fn analyze_function(
                         declared,
                         item,
                         out,
+                        alloc,
                     );
                 }
             }
@@ -2702,7 +2708,7 @@ impl PushWalk {
                 .is_some_and(|&next| is_ident(text, next, "else"));
         if is_match || has_else {
             if ends.is_empty() {
-                index_branch_ends(text, toks, match_pos, ends);
+                index_branch_ends(text, toks, match_pos, ends, alloc);
             }
             let (close, join) = ends[i];
             let split = if has_else && join > close {
@@ -3031,7 +3037,7 @@ mod tests {
     fn run(src: &str) -> Rows<ComplexityFinding> {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let found = analyze_complexity(src);
+            let found = analyze_complexity(src, alloc);
             let out = Rows::from_iter(found.iter().copied());
             found.free();
             out
@@ -3811,7 +3817,7 @@ mod tests {
         }";
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let findings = analyze_complexity_with(src, ComplexityConfig { small_const_loop_bound: 2 });
+            let findings = analyze_complexity_with(src, ComplexityConfig { small_const_loop_bound: 2 }, alloc);
             assert_eq!(findings.len(), 3);
             findings.free();
         }

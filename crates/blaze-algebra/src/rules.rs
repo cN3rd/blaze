@@ -551,11 +551,11 @@ pub fn export_lean_theorems<A: Allocator + Copy>(
             format_into(&mut out, format_args!("{} → ", r.requires));
         }
         { let alloc = storage.handle();
-            if fmt_pat_lean(r.lhs, r.lhs.len() - 1, &mut out).is_none() {
+            if fmt_pat_lean(r.lhs, r.lhs.len() - 1, &mut out, alloc).is_none() {
                 return invalid_pattern();
             }
             out.push_str(" = ");
-            if fmt_pat_lean(r.rhs, r.rhs.len() - 1, &mut out).is_none() {
+            if fmt_pat_lean(r.rhs, r.rhs.len() - 1, &mut out, alloc).is_none() {
                 return invalid_pattern();
             }
         }

@@ -46,25 +46,25 @@ pub fn encode_cache_in<'a>(
         for f in spec.flags.iter() {
             out.push_str("F\t");
             if let Some(l) = f.long.as_ref() {
-                push_sanitized(&mut out, l.as_str());
+                push_sanitized(&mut out, l.as_str(), alloc);
             }
             out.push('\t');
             if let Some(s) = f.short.as_ref() {
-                push_sanitized(&mut out, s.as_str());
+                push_sanitized(&mut out, s.as_str(), alloc);
             }
             out.push('\t');
             if let Some(h) = f.value_hint.as_ref() {
-                push_sanitized(&mut out, h.as_str());
+                push_sanitized(&mut out, h.as_str(), alloc);
             }
             out.push('\t');
-            push_sanitized(&mut out, f.description.as_str());
+            push_sanitized(&mut out, f.description.as_str(), alloc);
             out.push('\n');
         }
         for s in spec.subcommands.iter() {
             out.push_str("S\t");
-            push_sanitized(&mut out, s.name.as_str());
+            push_sanitized(&mut out, s.name.as_str(), alloc);
             out.push('\t');
-            push_sanitized(&mut out, s.description.as_str());
+            push_sanitized(&mut out, s.description.as_str(), alloc);
             out.push('\n');
         }
         out.push_str("E\n");

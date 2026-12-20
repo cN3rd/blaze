@@ -603,7 +603,7 @@ pub(crate) fn classify_probe_cwd<'a>(cwd_override: &str, mount: &str, out_dir: &
     if same_guest_dir(cwd_override, out_dir) {
         return ProbeCwd::MountOrOutDir;
     }
-    match guest_dir_under_rel(cwd_override, out_dir) {
+    match guest_dir_under_rel(cwd_override, out_dir, alloc) {
         Some(rel) => ProbeCwd::OutSubdir(rel),
         None => ProbeCwd::Disallowed,
     }
@@ -711,7 +711,7 @@ impl ScriptSandbox {
         // clean subdirectories strictly under `out_dir` are hermetic probe working directories
         // (rule 21).
         if let Some(cwd_override) = spawned.cwd {
-            let cwd = { classify_probe_cwd(cwd_override, mount.as_str(), out_dir) };
+            let cwd = { classify_probe_cwd(cwd_override, mount.as_str(), out_dir, alloc) };
             let bad_reason = match cwd {
                 ProbeCwd::MountOrOutDir => None,
                 ProbeCwd::OutSubdir(rel) => match self.out.get(rel.0.as_str()) {
@@ -788,7 +788,7 @@ impl ScriptSandbox {
                         Ok(resolved) => resolved,
                         Err(why) => return Err(self.refuse(Refusal::Spawn(refused(why.as_str().to_owned())))),
                     };
-                    let subject = { facts::cc_probe_subject(&resolved.answerer_id, &clang, &c_probes.sdk_digest, &resolved.key) };
+                    let subject = { facts::cc_probe_subject(&resolved.answerer_id, &clang, &c_probes.sdk_digest, &resolved.key, alloc) };
                     self.record(subject.as_str().to_owned(), Some(resolved.canonical_digest));
                     let answer = resolved.answered;
                     self.deliver(program, spawned.modes, answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes())
@@ -888,6 +888,7 @@ impl ScriptSandbox {
                 reads,
                 writes,
                 present,
+                alloc,
             )
         };
         let request = match built {
@@ -933,7 +934,7 @@ impl ScriptSandbox {
             // A member's tree is mutable between commands, so reproduce the request's whole
             // read grant with checkout cells.
             if matches!(script.root.seen(), SeenRoot::Package | SeenRoot::Git { .. })
-                || ({ self.record_executor_tree(tree) })
+                || ({ self.record_executor_tree(tree, alloc) })
             {
                 self.record(subject(SPAWN_GRANT), Some(grant));
             }

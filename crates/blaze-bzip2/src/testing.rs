@@ -138,7 +138,7 @@ pub fn encode_in<A: Allocator + Clone>(data: &[u8], opts: EncodeOpts, alloc: A) 
     let mut out = Vec::new_in(alloc.clone());
     let storage = Erased::new(alloc);
     { let alloc = storage.handle();
-        encode_blocks(&mut Bits { out: &mut out, acc: 0, n: 0 }, data, opts)?;
+        encode_blocks(&mut Bits { out: &mut out, acc: 0, n: 0 }, data, opts, alloc)?;
     }
     Ok(out)
 }
@@ -174,7 +174,7 @@ fn encode_blocks<A: Allocator>(bits: &mut Bits<'_, A>, data: &[u8], opts: Encode
         let taken = if run >= 4 { run } else { 1 };
         if block.len() + chunk.len() > cap {
             let block_crc = crc.finish();
-            write_block(bits, &block, block_crc, first, last_was_run, opts)?;
+            write_block(bits, &block, block_crc, first, last_was_run, opts, alloc)?;
             stream_crc = combine(stream_crc, block_crc);
             first = false;
             block.clear();
@@ -189,7 +189,7 @@ fn encode_blocks<A: Allocator>(bits: &mut Bits<'_, A>, data: &[u8], opts: Encode
     }
     if !block.is_empty() {
         let block_crc = crc.finish();
-        write_block(bits, &block, block_crc, first, last_was_run, opts)?;
+        write_block(bits, &block, block_crc, first, last_was_run, opts, alloc)?;
         stream_crc = combine(stream_crc, block_crc);
     }
     bits.put(END_MAGIC, 48)?;
@@ -345,7 +345,7 @@ fn write_block<A: Allocator>(
         block
     };
     let mut last = scratch(block.len(), alloc)?;
-    let orig = bwt(block, &mut last)?;
+    let orig = bwt(block, &mut last, alloc)?;
 
     // The map and the move-to-front code with RUNA/RUNB runs.
     let alphabet_overflow = capacity("bzip2 alphabet", 256);

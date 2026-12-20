@@ -88,7 +88,7 @@ pub(crate) enum AttributesFile {
 /// Ask for absences too, so a later creation invalidates the answer.
 pub(crate) fn checkout_text_auto(index: &Index<'_>, work: &str, common: &str, files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<bool, Refused> {
     let mut bytes = Scratch::new();
-    let mut auto = worktree_rules(index, work, ".gitattributes", AttributesFile::Top, files, &mut bytes)?;
+    let mut auto = worktree_rules(index, work, ".gitattributes", AttributesFile::Top, files, &mut bytes, alloc)?;
     bytes.clear();
     if files.read(&join(common, "info/attributes").0, &mut bytes) {
         auto |= sets_text_auto(&bytes, AttributesFile::Top)?;
@@ -106,7 +106,7 @@ pub(crate) fn checkout_text_auto(index: &Index<'_>, work: &str, common: &str, fi
             }
             if slash >= shared {
                 let relative = join(path.get(..slash).ok_or(Refused::QuotedPath)?, ".gitattributes");
-                worktree_rules(index, work, &relative.0, nested, files, &mut bytes)?;
+                worktree_rules(index, work, &relative.0, nested, files, &mut bytes, alloc)?;
             }
         }
         previous = path;

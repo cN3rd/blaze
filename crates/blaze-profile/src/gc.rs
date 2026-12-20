@@ -325,6 +325,7 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
                 brand,
                 plan.dead_apps.as_slice(),
                 plan.dead_records.as_slice(),
+                alloc,
             )?
         },
         |p| p.drop_with(handle),
@@ -332,13 +333,13 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
 
     // 5. Remove dead generations (fails with zero mutation on OOM; `prepared` drops cleanly).
     let reclaimed_generations = { let alloc = handle;
-        log.remove_dead_generations(brand, plan.dead_generations.as_slice())?
+        log.remove_dead_generations(brand, plan.dead_generations.as_slice(), alloc)?
     };
 
     // 6. Infallible commit of dead app removal + pre-built compacted page slabs.
     let reclaimed_apps = registry.remove_dead_apps(brand, plan.dead_apps.as_slice());
     let (reclaimed_records, reclaimed_bytes) = { let alloc = handle;
-        registry.commit_page_reclaim(LinearGuard::dismiss(prepared))
+        registry.commit_page_reclaim(LinearGuard::dismiss(prepared), alloc)
     };
 
     Ok(ReclaimReport {

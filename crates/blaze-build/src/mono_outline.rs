@@ -97,7 +97,7 @@ fn is_concrete<A: Allocator + Copy>(tys: PTys<'_>, mut ty: PTy, owner: ItemKey, 
             | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => {}
         }
         let start = pending.len();
-        let children = { let alloc = erased.handle(); each_child_cap(tys, node, &mut pending) };
+        let children = { let alloc = erased.handle(); each_child_cap(tys, node, &mut pending, alloc) };
         if children.is_err()
             || pending.iter().skip(start).any(|child| child.0 >= ty.0)
         {
@@ -426,7 +426,7 @@ pub fn plan_mono_outlines<'a>(
         *seen = 1;
         { let alloc = arena; stack.push((e, true)); }
         children.clear();
-        { let alloc = arena; collect_expr_children(body, expr, &mut children); }
+        { let alloc = arena; collect_expr_children(body, expr, &mut children, alloc); }
         for &c in children.iter().rev() {
             if visited.get(c.ix()) == Some(&0) {
                 { let alloc = arena; stack.push((c, false)); }
@@ -456,7 +456,7 @@ pub fn plan_mono_outlines<'a>(
 
         // Compute children stats.
         children.clear();
-        { let alloc = arena; collect_expr_children(body, expr, &mut children); }
+        { let alloc = arena; collect_expr_children(body, expr, &mut children, alloc); }
         let mut size = 1u32;
         let mut kids_concrete = true;
         let mut has_ret = matches!(expr, Expr::Return { .. });
@@ -1417,7 +1417,7 @@ fn mark_expr_sets<A: Allocator + Copy>(
         }
         kids.clear();
         { let alloc = arena;
-            collect_expr_children(body, expr, &mut kids);
+            collect_expr_children(body, expr, &mut kids, alloc);
             stack.extend_from_slice(&kids);
         }
     }

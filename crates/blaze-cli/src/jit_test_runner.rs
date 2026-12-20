@@ -301,7 +301,7 @@ pub(crate) fn verify_sfi_test_record<'a>(
     if check_record_purity_detail(code_bytes).is_err() {
         return Err(SfiTrapKind::ImpureForeignSymbol);
     }
-    let Ok(view) = read_record(code_bytes) else {
+    let Ok(view) = read_record(code_bytes, alloc) else {
         return Err(SfiTrapKind::MalformedRecord);
     };
     if view.is_x86_64() || view.targets() != 0 {

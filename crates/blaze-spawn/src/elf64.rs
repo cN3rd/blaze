@@ -670,12 +670,12 @@ pub fn build_process_image<'a>(
     gid: u64,
     alloc: Alloc<'a>,
 ) -> Result<ProcessImage<'a>, ElfError> {
-    let mut main = load_elf64(main_elf, DEFAULT_PIE_BASE, LINUX_PAGE_SIZE)?;
+    let mut main = load_elf64(main_elf, DEFAULT_PIE_BASE, LINUX_PAGE_SIZE, alloc)?;
     if main.interp_path.is_some() != interp_elf.is_some() {
         return Err(ElfError::BadPhdrTable);
     }
     let interp = match interp_elf {
-        Some(bytes) => Some(load_elf64(bytes, DEFAULT_INTERP_BASE, LINUX_PAGE_SIZE)?),
+        Some(bytes) => Some(load_elf64(bytes, DEFAULT_INTERP_BASE, LINUX_PAGE_SIZE, alloc)?),
         None => None,
     };
     let (start_pc, interp_base) = match &interp {
@@ -739,7 +739,8 @@ pub fn build_process_image<'a>(
         exec_path,
         argv,
         envp,
-    })?;
+    },
+    alloc)?;
     let brk_base = main.brk_base;
     Ok(ProcessImage {
         main,

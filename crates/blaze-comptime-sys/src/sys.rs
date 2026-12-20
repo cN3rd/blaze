@@ -1114,17 +1114,17 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 } else {
                     let from = &buffers.path[..];
                     let to = (self.pending == Pending::Rename).then_some(&buffers.path2[..]);
-                    relocate(&mut buffers.cwd, from, to);
+                    relocate(&mut buffers.cwd, from, to, alloc);
                     for open in buffers.opens.iter_mut().flatten() {
                         match &mut open.desc {
-                            Desc::Dir { path, .. } | Desc::DirStub { path } => relocate(path, from, to),
+                            Desc::Dir { path, .. } | Desc::DirStub { path } => relocate(path, from, to, alloc),
                             Desc::File { .. } | Desc::Null { .. } | Desc::PipeRead { .. }
                             | Desc::PipeWrite { .. } | Desc::Std(_) => {}
                         }
                     }
                     if to.is_some() {
                         for file in files.slots.iter_mut() {
-                            relocate(&mut file.path, from, to);
+                            relocate(&mut file.path, from, to, alloc);
                         }
                         files.rebuild();
                     }
@@ -1238,7 +1238,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             (Pending::Socket, _) => self.finish(Err(Errno::Perm)),
             // The table's errno, whatever the host answered (call.rs `Denied`).
             (Pending::Denied { errno }, _) => self.finish(Err(errno)),
-            (Pending::Spawn { sinks }, Got::Spawned { status }) => self.spawned_answer(sinks, status),
+            (Pending::Spawn { sinks }, Got::Spawned { status }) => self.spawned_answer(sinks, status, alloc),
             (Pending::SpawnForward { sinks, status, stderr: Some(stream) }, Got::Done) => ask_guest(
                 &mut self.guest,
                 &mut self.state,
@@ -1247,7 +1247,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 Pending::SpawnForward { sinks, status, stderr: None },
             ),
             (Pending::SpawnForward { sinks, status, stderr: None }, Got::Done) => {
-                self.deliver_pipes(sinks);
+                self.deliver_pipes(sinks, alloc);
                 let Ok(index) = i32::try_from(self.buffers.0.children.len()) else {
                     return self.finish(Err(Errno::Again));
                 };
@@ -1614,7 +1614,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     pub fn open(&mut self, at: i32, path: &[u8], flags: i32) -> Result<(), Fault> {
         self.begin()?;
         let c = consts(self.os);
-        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path) };
+        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path, alloc) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1791,7 +1791,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     fn look(&mut self, at: i32, path: &[u8], pending: Pending) -> Result<(), Fault> {
         self.begin()?;
-        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path) };
+        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path, alloc) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1951,7 +1951,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     pub fn rename(&mut self, from_at: i32, from: &[u8], to_at: i32, to: &[u8]) -> Result<(), Fault> {
         self.begin()?;
-        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(to_at, to) };
+        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(to_at, to, alloc) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1959,7 +1959,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         // can reuse `self.buffers.0.path` and `self.buffers.0.path2` for `from` without any heap allocation.
         let buffers = &mut self.buffers.0;
         swap_linear(&mut buffers.path, &mut buffers.scratch);
-        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(from_at, from) };
+        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(from_at, from, alloc) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1981,7 +1981,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     fn path_call(&mut self, at: i32, path: &[u8], call: impl for<'p> Fn(&'p [u8]) -> Call<'p>) -> Result<(), Fault> {
         self.begin()?;
-        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path) };
+        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path, alloc) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -2041,7 +2041,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         // `self.buffers.0.path2` holds the name the call asked (see `getenv`).
         let mut var = Var { previous: None, text: Vec::new(), name_len: 0, set };
         var.assign(&self.buffers.0.path2, value, set);
-        self.buffers.0.insert_var(var);
+        self.buffers.0.insert_var(var, alloc);
         self.env_index(self.buffers.0.vars.len() - 1)
     }
 
@@ -2100,7 +2100,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         {
             let mut var = Var { previous: None, text: Vec::new(), name_len: 0, set: false };
             var.assign(name, value.unwrap_or(&[]), value.is_some());
-            self.buffers.0.insert_var(var);
+            self.buffers.0.insert_var(var, alloc);
         }
         take_option(&mut self.buffers.0.env_all).drop_with(alloc);
         Ok(())
@@ -2346,7 +2346,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             },
             None => None,
         };
-        let resolved = { self.spawn_sinks(act) };
+        let resolved = { self.spawn_sinks(act, alloc) };
         let sinks = match resolved {
             Ok(sinks) => sinks,
             Err(errno) => return self.finish(Err(errno)),
@@ -2357,7 +2357,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             buffers.scratch.clear();
             { buffers.scratch.extend_from_slice(path); }
             let raw = self.scratch_owned();
-            let res = { self.resolve_into_path(consts(self.os).at_fdcwd, &raw) };
+            let res = { self.resolve_into_path(consts(self.os).at_fdcwd, &raw, alloc) };
             replace_linear(&mut self.buffers.0.scratch, raw).drop_with(alloc);
             if let Err(errno) = res {
                 return self.finish(Err(errno));

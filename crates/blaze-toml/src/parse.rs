@@ -162,7 +162,7 @@ impl<'t, 'id> Document<'t, 'id> {
         };
 
         let branded = alloc;
-        { let alloc = erased.handle(); parser.document(branded)? };
+        { let alloc = erased.handle(); parser.document(branded, alloc)? };
         Ok(LinearGuard::dismiss(doc))
     }
 }
@@ -302,7 +302,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                 Some(b'#' | b'\n' | b'\r') => self.end_of_line()?,
                 Some(b'[') => table = self.header(branded)?,
                 Some(_) => {
-                    self.keyval(table, branded)?;
+                    self.keyval(table, branded, alloc)?;
                     self.end_of_line()?;
                     let end = match self.plant.has(TomlPlant::BodyEndShort) {
                         true => self.at.saturating_sub(1),
@@ -339,11 +339,11 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
         let mut parent = 0;
         let (&last, init) = key.split().ok_or_else(|| self.unexpected(self.at, Expected::Key))?;
         for part in init {
-            parent = self.descend_header(parent, *part, branded)?;
+            parent = self.descend_header(parent, *part, branded, alloc)?;
         }
         let table = match array {
-            true => self.array_table(parent, last, span, branded)?,
-            false => self.define_table(parent, last, span, branded)?,
+            true => self.array_table(parent, last, span, branded, alloc)?,
+            false => self.define_table(parent, last, span, branded, alloc)?,
         };
         self.end_of_line()?;
         let bound = self.node_bound();
@@ -359,7 +359,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
         loop {
             let slot = slots.next()
                 .ok_or_else(|| self.err(self.at, What::KeyTooLong { most }))?;
-            *slot = self.simple_key()?;
+            *slot = self.simple_key(alloc)?;
             key.len += 1;
             self.spaces();
             if self.peek() != Some(b'.') {
@@ -388,7 +388,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
 
     /// `key = value` into `table`.
     fn keyval<A: Allocator>(&mut self, table: u32, branded: &BrandedAlloc<'id, A>, alloc: Alloc<'_>) -> Result<(), Error> {
-        let (parent, last) = self.keyval_head(table, branded)?;
+        let (parent, last) = self.keyval_head(table, branded, alloc)?;
         self.value(parent, last, branded).map(|_| ())
     }
 
@@ -405,7 +405,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
         let mut parent = table;
         let (&last, init) = key.split().ok_or_else(|| self.unexpected(self.at, Expected::Key))?;
         for part in init {
-            parent = self.descend_dotted(parent, *part, branded)?;
+            parent = self.descend_dotted(parent, *part, branded, alloc)?;
         }
         if let Some(existing) = self.doc.child(parent, self.doc.text_of(last.text)) {
             let first = self.first(existing)?;
@@ -615,7 +615,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                     self.begin(open, Part { text: Text::EMPTY, span: here }, depth, branded)?
                 }
                 false => {
-                    let (parent, last) = self.keyval_head(open, branded)?;
+                    let (parent, last) = self.keyval_head(open, branded, alloc)?;
                     self.begin(parent, last, depth, branded)?
                 }
             };
@@ -676,7 +676,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                 self.at += 1;
                 return Ok(Began::Opened(id));
             }
-            Some(b'0'..=b'9') if self.is_datetime() => (Kind::Datetime, self.datetime()?),
+            Some(b'0'..=b'9') if self.is_datetime() => (Kind::Datetime, self.datetime(alloc)?),
             Some(b'+' | b'-' | b'0'..=b'9' | b'i' | b'n') => self.number()?,
             Some(_) | None => return Err(self.unexpected(start, Expected::Value)),
         };
@@ -722,7 +722,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                 None => return Err(self.err(self.at, What::End { expected: Expected::Quote })),
                 Some(b'"') => {
                     if !multi {
-                        self.arena_str(run..self.at)?;
+                        self.arena_str(run..self.at, alloc)?;
                         self.at += 1;
                         break;
                     }
@@ -734,12 +734,12 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                     if quotes > 5 {
                         return Err(self.unexpected(self.at + 5, Expected::EndOfLine));
                     }
-                    self.arena_str(run..self.at + quotes - 3)?;
+                    self.arena_str(run..self.at + quotes - 3, alloc)?;
                     self.at += quotes;
                     break;
                 }
                 Some(b'\\') => {
-                    self.arena_str(run..self.at)?;
+                    self.arena_str(run..self.at, alloc)?;
                     self.escape(multi)?;
                     run = self.at;
                 }
@@ -780,11 +780,11 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
             Some(b'r') => '\r',
             // TOML 1.1's two: escape, and a scalar of two hex digits.
             Some(b'e') => '\u{1b}',
-            Some(b'x') => return self.unicode(2),
+            Some(b'x') => return self.unicode(2, alloc),
             Some(b'"') => '"',
             Some(b'\\') => '\\',
-            Some(b'u') => return self.unicode(4),
-            Some(b'U') => return self.unicode(8),
+            Some(b'u') => return self.unicode(4, alloc),
+            Some(b'U') => return self.unicode(8, alloc),
             Some(first @ (b' ' | b'\t' | b'\n' | b'\r')) if multi => {
                 // A line-ending backslash: blanks, a newline, then every blank and newline go.
                 self.at += 1;
@@ -806,7 +806,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                 return Err(self.err(escaped, What::BadEscape { found }));
             }
         };
-        self.arena_char(ch)?;
+        self.arena_char(ch, alloc)?;
         self.at += 2;
         Ok(())
     }
@@ -823,7 +823,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
             value = value * 16 + d;
         }
         match char::from_u32(value) {
-            Some(ch) => self.arena_char(ch)?,
+            Some(ch) => self.arena_char(ch, alloc)?,
             None => return Err(self.err(self.at, What::NotAScalar { value })),
         }
         self.at = start + digits;
@@ -843,7 +843,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                 None => return Err(self.err(self.at, What::End { expected: Expected::Quote })),
                 Some(b'\'') => {
                     if !multi {
-                        self.arena_str(start..self.at)?;
+                        self.arena_str(start..self.at, alloc)?;
                         self.at += 1;
                         break;
                     }
@@ -855,7 +855,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                     if quotes > 5 {
                         return Err(self.unexpected(self.at + 5, Expected::EndOfLine));
                     }
-                    self.arena_str(start..self.at + quotes - 3)?;
+                    self.arena_str(start..self.at + quotes - 3, alloc)?;
                     self.at += quotes;
                     break;
                 }

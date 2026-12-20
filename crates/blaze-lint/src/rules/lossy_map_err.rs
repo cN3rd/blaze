@@ -142,13 +142,13 @@ impl<'u> Bindings<'u> {
                 if let Some(name) = binding {
                     // Formatting and token macros share the same identity import rule.
                     if !MacroSet::Formatting.canonical_import(path, binding) {
-                        { self.shadow_macro(name, scope_end); }
+                        { self.shadow_macro(name, scope_end, alloc); }
                     }
                 }
             });
         } else if let (Some(name), Some(end)) = (v.path_ident(i + 2), v.closing(i + 3)) {
             if !super::disabled_cfg(v, i) {
-                self.shadow_macro(name, scope_end);
+                self.shadow_macro(name, scope_end, alloc);
             }
             self.header_end = self.header_end.max(end + 1);
         }
@@ -232,7 +232,7 @@ impl<'u> Bindings<'u> {
             last
         };
         if !not_an_error(v, receiver) {
-            self.handler(v, start, close, template);
+            self.handler(v, start, close, template, alloc);
         }
     }
 
@@ -252,7 +252,7 @@ impl<'u> Bindings<'u> {
             return;
         }
         let Some(body) = body_start(v, bar + 1, end) else { return };
-        if body >= end || self.diverges(v, body, end) || self.refused.is_some() {
+        if body >= end || self.diverges(v, body, end, alloc) || self.refused.is_some() {
             return;
         }
         // A wildcard can re-tag a unit allocation failure. Require the path to
@@ -262,7 +262,7 @@ impl<'u> Bindings<'u> {
             && super::path_end(v, body) == Some((end - 1, end))
         {
             if self.alloc_failure_shadows.is_none() {
-                self.alloc_failure_shadows = Some(shadows_alloc_failure(v, &mut self.refused));
+                self.alloc_failure_shadows = Some(shadows_alloc_failure(v, &mut self.refused, alloc));
             }
             let owner = if body == end - 1 {
                 None
@@ -281,7 +281,7 @@ impl<'u> Bindings<'u> {
         if !self.stack.is_empty() {
             record_growth(&mut self.refused, self.branches.try_push((close, Arm::Conditional)));
         }
-        self.track(v, param..stop, v.span(param, stop - 1), template, 0, body, close);
+        self.track(v, param..stop, v.span(param, stop - 1), template, 0, body, close, alloc);
     }
 
     /// Any component can carry the cause. Report the whole pattern once.
@@ -400,7 +400,7 @@ impl<'u> Bindings<'u> {
         }
         if self.pending.last().is_some_and(|&(comma, ..)| comma == i) {
             if let Some((_, close, template)) = self.pending.pop() {
-                self.handler(v, i + 1, close, template);
+                self.handler(v, i + 1, close, template, alloc);
             }
         }
         if self.stack.is_empty() {
@@ -465,7 +465,7 @@ impl<'u> Bindings<'u> {
                         && matches!(prev, Some(K::Ident | K::Raw | K::Lit | K::P(b')' | b']' | b'}' | b'?')));
                     let block = tok.k == K::P(b'{') && !matches!(prev, Some(K::Ident | K::Raw | K::P(b'>')));
                     if !index && !block {
-                        self.destructure(v, i, close);
+                        self.destructure(v, i, close, alloc);
                     }
                 }
             }
@@ -499,7 +499,7 @@ impl<'u> Bindings<'u> {
                         *arm = body;
                     }
                 }
-                Control::Format { fmt, close } => self.literal_captures(v.str_at(fmt), close),
+                Control::Format { fmt, close } => self.literal_captures(v.str_at(fmt), close, alloc),
                 Control::Quote { close } => {
                     // Only interpolations read bindings, even inside nested groups.
                     for at in i + 1..close {
@@ -517,7 +517,7 @@ impl<'u> Bindings<'u> {
                     }
                     // The guard keyword does not introduce an ordinary if body.
                     self.header_end = to + usize::from(to == start && v.is_ident(to, "if"));
-                    self.shadow(v, i, to, start, end);
+                    self.shadow(v, i, to, start, end, alloc);
                 }
             }
             return;
@@ -525,7 +525,7 @@ impl<'u> Bindings<'u> {
         // Loops and labeled blocks run unconditionally up to the first split or exit.
         let labeled_block = tok.k == K::P(b':') && i > 0
             && v.kind(i - 1) == Some(K::Life) && v.punct(i + 1, b'{');
-        let closure = match self.closures.at(v, i, v.len()) {
+        let closure = match self.closures.at(v, i, v.len(), alloc) {
             Ok(closure) => closure,
             Err(error) => {
                 self.refused = Some(error);
@@ -625,7 +625,7 @@ impl<'u> Bindings<'u> {
             }
         } else if let Some((body, last)) = closure {
             record_growth(&mut self.refused, self.branches.try_push((last + 1, Arm::Conditional)));
-            self.parameters(v, i, body - 1, body, last + 1);
+            self.parameters(v, i, body - 1, body, last + 1, alloc);
         } else if lazy {
             // Skip whole groups, including calls with block arguments. Stop at
             // the next lazy operator so each flat operand is scanned just once.
@@ -652,7 +652,7 @@ impl<'u> Bindings<'u> {
             }
             record_growth(&mut self.refused, self.branches.try_push((end, Arm::Conditional)));
         } else if tok.k == K::P(b'!') && i > 0 {
-            self.macro_args(v, i);
+            self.macro_args(v, i, alloc);
         } else if let Some(name) = v.path_ident(i) {
             if !self.skipped_names.remove(&i) && !tok.after_dot() && !tok.after_colons() && !tok.is_decl_name()
                 && !v.punct(i + 1, b':') && !(v.punct(i + 1, b'!') && !v.punct(i + 2, b'='))
@@ -706,7 +706,7 @@ impl<'u> Bindings<'u> {
         self.header_end = body;
         each_part(v, open + 1, close, |from, to| {
             {
-                self.shadow(v, from, top_colon(v, from, to).unwrap_or(to), body, end);
+                self.shadow(v, from, top_colon(v, from, to).unwrap_or(to), body, end, alloc);
             }
         });
     }
@@ -727,7 +727,7 @@ impl<'u> Bindings<'u> {
         }
         matches!(v.ident(at), Some("panic" | "unreachable" | "todo" | "unimplemented"))
             && v.punct(at + 1, b'!')
-            && self.known_macro(v, at + 1, MacroSet::Formatting)
+            && self.known_macro(v, at + 1, MacroSet::Formatting, alloc)
     }
 
     fn known_macro(&mut self, v: &View<'u, '_>, bang: usize, set: MacroSet, alloc: Alloc<'_>) -> bool {
@@ -737,7 +737,7 @@ impl<'u> Bindings<'u> {
         }
         let masks = if matches!(set, MacroSet::Tokens) { &mut self.token_macros } else { &mut self.format_macros };
         if masks.is_none() {
-            match super::macro_masks(v, set) {
+            match super::macro_masks(v, set, alloc) {
                 Ok(local) => *masks = Some(local),
                 Err(error) => {
                     self.refused = Some(error);
@@ -752,7 +752,7 @@ impl<'u> Bindings<'u> {
         let Some(close) = v.closing(bang + 1) else { return };
         let leaf = v.path_ident(bang - 1);
         if MacroSet::Tokens.bit(leaf) != 0 {
-            if !self.known_macro(v, bang, MacroSet::Tokens) {
+            if !self.known_macro(v, bang, MacroSet::Tokens, alloc) {
                 return;
             }
             if let Some(name @ ("quote" | "quote_spanned")) = leaf {
@@ -770,7 +770,7 @@ impl<'u> Bindings<'u> {
             }
             return;
         }
-        if MacroSet::Formatting.bit(leaf) == 0 || !self.known_macro(v, bang, MacroSet::Formatting) {
+        if MacroSet::Formatting.bit(leaf) == 0 || !self.known_macro(v, bang, MacroSet::Formatting, alloc) {
             return;
         }
         let (preceding, conditional_message) = match leaf {
@@ -834,8 +834,8 @@ impl<'u> Bindings<'u> {
             return;
         }
         let mut joined = blaze_own::cap::String::new();
-        let parsed = match Self::fold_continuations(literal, &mut joined) {
-            Ok(quoted) => blaze_text::parse_quoted(quoted),
+        let parsed = match Self::fold_continuations(literal, &mut joined, alloc) {
+            Ok(quoted) => blaze_text::parse_quoted(quoted, alloc),
             Err(failure) => Err(blaze_own::ParseIn::Refused(failure)),
         };
         match parsed {
@@ -1105,7 +1105,7 @@ fn shadows_alloc_failure<'u>(
                 each_part(v, open + 1, close, |from, to| pattern(from, to, body, Some(end)));
             }
         } else if v.punct(i, b'|') {
-            match closures.at(v, i, v.len()) {
+            match closures.at(v, i, v.len(), alloc) {
                 Ok(Some((body, last))) => {
                     each_part(v, i + 1, body - 1, |from, to| pattern(from, to, body, Some(last + 1)));
                 }
@@ -1264,7 +1264,7 @@ pub(crate) fn captures_without_space(literal: &str) -> Result<bool, LintError> {
         let check = Check { span: Span::new(0, 1), template: Template::LossyMapErr, kind: 0, used: false };
         record_growth(&mut bindings.refused, bindings.checks.try_push(check));
         bindings.bind("e", 0, End::Token(1), Some(0));
-        { let alloc = decoder.handle(); bindings.literal_captures(literal, 0); }
+        { let alloc = decoder.handle(); bindings.literal_captures(literal, 0, alloc); }
         let mut findings = Vec::new();
         let result = bindings.finish(&mut findings);
         let captured = findings.is_empty();

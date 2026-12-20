@@ -224,10 +224,10 @@ impl<'a> Batch<'a> {
             out.try_extend_from_slice(&u32::try_from(self.actions.len()).unwrap_or(u32::MAX).to_le_bytes())?;
             out.try_extend_from_slice(&0u32.to_le_bytes())?;
             for action in self.actions.iter() {
-                put_ref(&mut out, &action.made)?;
+                put_ref(&mut out, &action.made, alloc)?;
                 out.try_extend_from_slice(&u32::try_from(action.inputs.len()).unwrap_or(u32::MAX).to_le_bytes())?;
                 for input in &action.inputs {
-                    put_ref(&mut out, input)?;
+                    put_ref(&mut out, input, alloc)?;
                 }
             }
         }
@@ -328,7 +328,7 @@ impl<'a> Outcome<'a> {
             }
             out.try_extend_from_slice(&self.logs)?;
             if let Status::NotAnInput(it) = &self.status {
-                put_ref(&mut out, &it.asked)?;
+                put_ref(&mut out, &it.asked, alloc)?;
             }
         }
         Ok(out)

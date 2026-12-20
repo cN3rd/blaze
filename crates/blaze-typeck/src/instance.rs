@@ -160,7 +160,7 @@ impl<W: World> ClosureSource for Asked<'_, '_, '_, W> {
             return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(Question::Closure(owner, ordinal))).into());
         };
         let mut subst = crate::scratch_vec(cx.alloc());
-        { let alloc = cx.alloc(); copy_substitution(cx, args, &mut subst)?; }
+        { let alloc = cx.alloc(); copy_substitution(cx, args, &mut subst, alloc)?; }
         let sig = import(cx, self, facts.types, facts.sig, &subst, depth)?;
         let env = env.map(|p| import(cx, self, facts.types, p, &subst, depth)).transpose()?;
         Ok(cx.imported_closure(owner, ordinal, args, sig, facts.kind, env)?)
@@ -208,7 +208,7 @@ impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, '_, W> {
             return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(Question::Closure(owner, ordinal))).into());
         };
         let mut subst = crate::scratch_vec(cx.alloc());
-        { let alloc = cx.alloc(); copy_substitution(cx, args, &mut subst)?; }
+        { let alloc = cx.alloc(); copy_substitution(cx, args, &mut subst, alloc)?; }
         // A signature may name another closure of the same body (`|| |y| y`): this source.
         let types = self.types;
         let sig = import(cx, self, types, sig, &subst, depth)?;
@@ -268,7 +268,7 @@ impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, '_, W> {
             return self.asked.coroutine_of(cx, owner, ordinal, args, depth);
         };
         let mut subst = crate::scratch_vec(cx.alloc());
-        { let alloc = cx.alloc(); copy_substitution(cx, args, &mut subst)?; }
+        { let alloc = cx.alloc(); copy_substitution(cx, args, &mut subst, alloc)?; }
         let output = import(cx, self, types, output, &subst, depth)?;
         let interior = import(cx, self, types, interior, &subst, depth)?;
         Ok(cx.imported_coroutine(owner, ordinal, args, output, interior)?)

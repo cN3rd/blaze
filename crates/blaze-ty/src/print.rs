@@ -188,10 +188,10 @@ impl Printer<'_, '_> {
                 self.list(preds, 0, len, " + ");
                 self.push(Text("dyn "));
             }
-            TyKind::Closure(d, l) => self.wrapped("{closure ", d, l),
-            TyKind::CoroutineClosure(d, l) => self.wrapped("{async closure ", d, l),
-            TyKind::Coroutine(d, l) => self.wrapped("{coroutine ", d, l),
-            TyKind::CoroutineWitness(d, l) => self.wrapped("{witness ", d, l),
+            TyKind::Closure(d, l) => self.wrapped("{closure ", d, l, alloc),
+            TyKind::CoroutineClosure(d, l) => self.wrapped("{async closure ", d, l, alloc),
+            TyKind::Coroutine(d, l) => self.wrapped("{coroutine ", d, l, alloc),
+            TyKind::CoroutineWitness(d, l) => self.wrapped("{witness ", d, l, alloc),
             TyKind::Tuple(l) => {
                 let len = self.tys.list_len(l);
                 self.push(Text(if len == 1 { ",)" } else { ")" }));
@@ -318,7 +318,7 @@ impl Printer<'_, '_> {
             ConstKind::Bound(d, v) => self.seq(&[Text("^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))]),
             ConstKind::Placeholder(u, v) => self.seq(&[Text("!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))]),
             ConstKind::Value(_, v) => self.push(Num(v)),
-            ConstKind::Unevaluated(d, l) => self.wrapped("{const ", d, l),
+            ConstKind::Unevaluated(d, l) => self.wrapped("{const ", d, l, alloc),
             ConstKind::Error => self.push(Text("{const error}")),
             ConstKind::Canonical(v) => self.seq(&[Text("^c"), Num(u128::from(v))]),
         }

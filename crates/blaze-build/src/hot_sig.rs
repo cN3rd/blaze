@@ -630,7 +630,7 @@ pub fn hash_abi_type<F: SchemaFacts>(
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], HotSigError> {
     {
-        hash_abi_type_inner(facts, tys, root)
+        hash_abi_type_inner(facts, tys, root, alloc)
     }
 }
 

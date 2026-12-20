@@ -1111,7 +1111,7 @@ pub fn ensure_shelf_with(
     //     expand wildcards or a symlink targets a different name), refusing escaping targets or
     //     cycles loudly so no extracted symlink in the published shelf is ever dangling.
     ({
-        resolve_dangling_symlinks(&archive_path, &stage_path, &paths.archive_top, unpacker)
+        resolve_dangling_symlinks(&archive_path, &stage_path, &paths.archive_top, unpacker, alloc)
     }).map_err(
         |detail| ClangShelfError::Unpack {
             archive: archive_path.display().to_string(),
@@ -1232,7 +1232,7 @@ fn resolve_stage_symlink_target(
 fn staged_library_links_resolve_to_literal_members_only() {
     let alloc = blaze_own::testing::heap().alloc();
     let resolve = |target: &str| {
-        resolve_stage_symlink_target(Path::new("lib/alias"), Path::new(target))
+        resolve_stage_symlink_target(Path::new("lib/alias"), Path::new(target), alloc)
     };
     assert_eq!(resolve("../bin/clang").as_deref(), Ok("bin/clang"));
     for target in ["../../outside", "/outside", "C:other", "lib*.so", "name\n", "a\0b"] {
@@ -1293,7 +1293,7 @@ fn collect_dangling_symlinks<'a>(
                 let target = fs::read_link(&abs_path).map_err(|err| {
                     std::format!("reading symlink target `{}`: {err}", rel_path.display())
                 })?;
-                let target_rel = resolve_stage_symlink_target(&rel_path, &target)?;
+                let target_rel = resolve_stage_symlink_target(&rel_path, &target, alloc)?;
                 bytes_left = bytes_left.checked_sub(target_rel.len()).ok_or_else(path_limit)?;
                 match fs::canonicalize(&abs_path) {
                     Ok(path) if path.starts_with(&root) => {}
@@ -1327,7 +1327,7 @@ fn resolve_dangling_symlinks(
 ) -> Result<(), OwnedStr> {
     let mut requested: BTreeSet<std::string::String> = BTreeSet::new();
     for _hop in 0..MAX_SYMLINK_HOPS {
-        let dangling = collect_dangling_symlinks(stage_path)?;
+        let dangling = collect_dangling_symlinks(stage_path, alloc)?;
         if dangling.is_empty() {
             return Ok(());
         }
@@ -1360,7 +1360,7 @@ fn resolve_dangling_symlinks(
         unpacker.unpack(archive_path, stage_path, archive_targets.as_slice())?;
     }
 
-    let remaining = collect_dangling_symlinks(stage_path)?;
+    let remaining = collect_dangling_symlinks(stage_path, alloc)?;
     if remaining.is_empty() {
         return Ok(());
     }

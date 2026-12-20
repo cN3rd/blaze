@@ -1147,7 +1147,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
             Ok((Stepped::Found(key), was_edge_hit, resolved_lir_key, _, _)) => {
                 *self.cached += 1;
                 if let Some(lk) = resolved_lir_key {
-                    { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk); }
+                    { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk, alloc); }
                 }
                 let outcome = if was_edge_hit && lir_only_instance {
                     RowOutcome::LirStubKeyed(key)
@@ -1211,7 +1211,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                     self.heap,
                 )?;
                 if let Some(lk) = resolved_lir_key {
-                    { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk); }
+                    { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk, alloc); }
                 }
                 let staged_puts = if is_stub { 2usize } else { 1usize };
                 self.record_staged_puts(staged_puts)?;
@@ -1564,7 +1564,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
             propagate_row_depths(self.row_depths, row, self.walk.len());
         }
         if let Some(lk) = resolved_lir_key {
-            { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk); }
+            { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk, alloc); }
         }
         match begun {
             Ok(Ok(stepped)) => {
@@ -1950,7 +1950,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
                     Stepped::Found(key) => {
                         *self.cached += 1;
                         if let Some(lk) = resolved_lir_key {
-                            { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk); }
+                            { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk, alloc); }
                         }
                         self.edge_recorder.record_row(
                             self.walk,
@@ -2007,7 +2007,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
                             self.heap,
                         )?;
                         if let Some(lk) = resolved_lir_key {
-                            { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk); }
+                            { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk, alloc); }
                         }
                         if kind == RowKind::Instance && !is_stub && !done.adopted_handoff {
                             let item = self.walk.tabled(row);
@@ -2358,7 +2358,7 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         }
     }
 
-    { let alloc = heap.alloc(); source.drain_hit_program_air(host.dep_typed_program); }
+    { let alloc = heap.alloc(); source.drain_hit_program_air(host.dep_typed_program, alloc); }
 
     if host.used_parallel {
         let need_len = host.walk.len().saturating_sub(start_row);
@@ -2728,7 +2728,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                 Ok((Stepped::Found(key), was_edge_hit, resolved_lir_key, _, _)) => {
                     state.counts.cached += 1;
                     if let Some(lk) = resolved_lir_key {
-                        { let alloc = inputs.heap.alloc(); set_row_lir_key(&mut state.row_lir_keys, row, lk); }
+                        { let alloc = inputs.heap.alloc(); set_row_lir_key(&mut state.row_lir_keys, row, lk, alloc); }
                     }
                     let outcome = if was_edge_hit && lir_only_instance {
                         RowOutcome::LirStubKeyed(key)
@@ -2792,7 +2792,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                         inputs.heap,
                     )?;
                     if let Some(lk) = resolved_lir_key {
-                        { let alloc = inputs.heap.alloc(); set_row_lir_key(&mut state.row_lir_keys, row, lk); }
+                        { let alloc = inputs.heap.alloc(); set_row_lir_key(&mut state.row_lir_keys, row, lk, alloc); }
                     }
                     if let Some(top) = state.top_stats.as_mut() {
                         if let Some(sizes) = state.maker.take_last_make() {
@@ -3101,7 +3101,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
             let name = built.c_str(cs.start, cs.len).ok_or_else(|| error(format_args!("invalid foreign static name")))?;
             c_statics.push(ForeignStatic { item: cs.item, name, weak: cs.weak });
         }
-        let routines = { state.maker.as_maker().bind_routines(&mut funcs) }
+        let routines = { state.maker.as_maker().bind_routines(&mut funcs, alloc) }
             .map_err(|why| error(format_args!("bind routines: {why}")))?;
         let names = InstanceNames {
             funcs: &funcs,

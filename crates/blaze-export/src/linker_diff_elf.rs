@@ -172,7 +172,7 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
                     image.sections.push(SectionInfo {
                         flags: u64::from(rd_u32(row, 4).ok_or(ROW_FIELD)?),
                         align: rd_u64(row, 48).ok_or(ROW_FIELD)?,
-                        name: load_name(load_index),
+                        name: load_name(load_index, alloc),
                         vaddr,
                         file_offset: offset,
                         size,
@@ -206,7 +206,7 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
             SHT_NOTE => notes(bytes, image)?,
             SHT_DYNSYM | SHT_SYMTAB => {
                 let (symbols, strings) = symbol_table(file, sections, row)?;
-                read_symbols(symbols, strings, image, &mut budget)?;
+                read_symbols(symbols, strings, image, &mut budget, alloc)?;
             }
             SHT_RELA => {
                 let link = rd_u32(row, 40).ok_or(ROW_FIELD)?;
@@ -229,9 +229,9 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
     }
     if let Some(row) = dynamic_header {
         let dyn_bytes = range(file, rd_u64(row, 8).ok_or(ROW_FIELD)?, rd_u64(row, 32).ok_or(ROW_FIELD)?, "ELF dynamic table")?;
-        dynamic(file, programs, sections, dyn_bytes, &mut rela_ranges, image, &mut budget)?;
+        dynamic(file, programs, sections, dyn_bytes, &mut rela_ranges, image, &mut budget, alloc)?;
     }
-    dedup_relocs(&mut image.relocs)?;
+    dedup_relocs(&mut image.relocs, alloc)?;
     Ok(())
 }
 
@@ -450,7 +450,7 @@ fn dynamic(
                 return Err(DiffError::Unsupported("ELF dynamic symbol count without a hash table"));
             };
             let table = Table::new(load, 0, syment, count, SYMBOL_SIZE, "ELF dynamic symbols")?;
-            read_symbols(table, strings, image, budget)?;
+            read_symbols(table, strings, image, budget, alloc)?;
             table
         }
     } else {

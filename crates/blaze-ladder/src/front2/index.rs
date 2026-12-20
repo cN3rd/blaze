@@ -163,8 +163,8 @@ impl IndexIn {
         let shared = alloc;
         let alloc = shared.local();
         {
-            let found = collect_source_langs(names, lang_crates)?;
-            let scope = copy_scope(lang_crates);
+            let found = collect_source_langs(names, lang_crates, alloc)?;
+            let scope = copy_scope(lang_crates, alloc);
             let mut langs = Covariant::new(Map::with_capacity(found.len()), alloc);
             let mut lang_by_key = Covariant::new(Map::<LibKey, IndexName>::with_capacity(found.len()), alloc);
             for (&name, &(key, _)) in found.iter() {
@@ -396,7 +396,7 @@ impl<'n> Index<'n> {
         let impls: &'n [ImplAt<'n>] = frame.alloc_slice_copy(&impls);
         let data = {
             let scope = Covariant::new(Vec::from_slice(linked.roots()), alloc);
-            keys_of(&langs, scope, Some(names))
+            keys_of(&langs, scope, Some(names), alloc)
         };
         Ok(Index { impls, data: IndexData::Owned(data) })
     }
@@ -427,8 +427,8 @@ impl<'n> Index<'n> {
     /// index: the command's frame, or a world's allocator).
     pub fn from_source_in<S: super::source::NamesSource<'n>>(names: S, lang_crates: &[usize], alloc: Alloc<'n>) -> Result<Index<'n>, LangTwice> {
         {
-            let langs = collect_source_langs(names, lang_crates)?;
-            let data = IndexData::Owned(keys_of(&langs, copy_scope(lang_crates), names.solved()));
+            let langs = collect_source_langs(names, lang_crates, alloc)?;
+            let data = IndexData::Owned(keys_of(&langs, copy_scope(lang_crates, alloc), names.solved(), alloc));
             Ok(Index { impls: Default::default(), data })
         }
     }

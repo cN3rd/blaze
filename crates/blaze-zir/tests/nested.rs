@@ -17,7 +17,8 @@ mod tests {
         let whole = {
             nested::digest_body_blocks(text, &mut |bytes| {
                 { buf.extend_from_slice(bytes) }
-            })
+            },
+            alloc)
         };
         (whole, buf)
     }

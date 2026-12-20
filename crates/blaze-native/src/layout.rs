@@ -2014,7 +2014,7 @@ impl<'p, 'a> Lay<'p, 'a> {
 }
 
 pub fn lay<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: Alloc<'a>) -> Result<Image<'a>, LayoutError<'a>> {
-    { lay_image(plan, inputs, layout) }
+    { lay_image(plan, inputs, layout, alloc) }
 }
 
 fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: Alloc<'a>) -> Result<Image<'a>, LayoutError<'a>> {
@@ -2067,17 +2067,17 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
     let mut guard = LinearGuard::new(state, |state| state.drop_with(alloc));
     let me = &mut *guard;
     me.classify()?;
-    me.merge_eh()?;
+    me.merge_eh(alloc)?;
     me.collect()?;
 
     // The read-only segment.
-    let mut at = me.place_text(layout.header_reserve)?;
+    let mut at = me.place_text(layout.header_reserve, alloc)?;
     at = me.place(Region::Const, at)?;
     let eh_at = align(at, 3)?;
     at = me.set_region(Region::EhFrame, eh_at, index64(me.eh.len())?, 3)?;
     // The unwind index's size needs only the code's addresses and the counts; its contents
     // are written once the GOT and the data are placed.
-    let unwind_len = me.unwind_len()?;
+    let unwind_len = me.unwind_len(alloc)?;
     at = me.set_region(Region::UnwindInfo, align(at, 2)?, unwind_len, 2)?;
 
     // The writable segment, on a new page.
@@ -2148,7 +2148,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
     let zero_log2 = me.region(Region::Zero)?.2;
     let end = me.set_region(Region::Zero, zero_start, at - zero_start, zero_log2)?;
     me.image.end = end;
-    me.index_section_runs()?;
+    me.index_section_runs(alloc)?;
 
     // The file bytes, from the end of the header to the end of initialized data.
     let file_len = init_end.checked_sub(layout.header_reserve).ok_or(LayoutError::Overflow)?;
@@ -2324,7 +2324,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
             .ok_or(LayoutError::Overflow)?;
         me.apply(o, s, r)?;
     }
-    me.fill_got()?;
+    me.fill_got(alloc)?;
     // BNL2's pointer rows: each `FixTo::Word` cell (C data holding a Rust function's address),
     // sorted by cell; the launcher writes each with its word's slot thunk (one address per
     // function).
@@ -2380,7 +2380,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
             }
             Platform::LinuxArm64 | Platform::LinuxX86_64 => {
                 let eh = me.image.bytes.get(eh_start..eh_end).ok_or(LayoutError::Overflow)?;
-                unwind::eh_frame_hdr(eh, eh_at, unwind_at, &mut out).map_err(|e| me.unwind_error(&[], e))?;
+                unwind::eh_frame_hdr(eh, eh_at, unwind_at, &mut out, alloc).map_err(|e| me.unwind_error(&[], e))?;
                 index64(out.len())?
             }
         };
@@ -2657,7 +2657,7 @@ mod x86_64_tests {
         let mut b = ElfObjBuilder::new(EM_X86_64);
         let mut bytes = {
             b.data.push(1);
-            b.sym("end", 1, 6, 3, 1, 0);
+            b.sym("end", 1, 6, 3, 1, 0, alloc);
             b.build()
         };
         let shoff = usize::try_from(u64::from_le_bytes(bytes[40..48].try_into().expect("e_shoff"))).expect("index");
@@ -2668,7 +2668,7 @@ mod x86_64_tests {
         assert_eq!(obj.sections[3].kind, SectionKind::ThreadData);
 
         let bad = {
-            b.sym("past_end", 1, 1, 3, 1, u64::MAX);
+            b.sym("past_end", 1, 1, 3, 1, u64::MAX, alloc);
             b.build()
         };
         let result = { object::read(Platform::LinuxX86_64, &bad) };
@@ -2690,8 +2690,8 @@ mod x86_64_tests {
                 b.data.resize(size, 0);
                 if paired {
                     b.tdata.push(1);
-                    let thunk = b.sym("__tlv_bootstrap", 1, 0, 0, 0, 0);
-                    let var = b.sym("var", 0, 6, 4, 0, 1);
+                    let thunk = b.sym("__tlv_bootstrap", 1, 0, 0, 0, 0, alloc);
+                    let var = b.sym("var", 0, 6, 4, 0, 1, alloc);
                     b.data_relas.push((0, thunk, 257, 0)); // R_AARCH64_ABS64
                     b.data_relas.push((16, var, 257, 0));
                 }
@@ -2722,7 +2722,7 @@ mod x86_64_tests {
         let bytes = {
             let mut b = ElfObjBuilder::new(EM_X86_64);
             b.text.push(0xc3);
-            b.sym("__blaze_native_v1", 1, 2, 1, 0, 1);
+            b.sym("__blaze_native_v1", 1, 2, 1, 0, 1, alloc);
             b.build()
         };
         let from = Origin { package: "test", file: "collision.o" };
@@ -2786,7 +2786,7 @@ mod x86_64_tests {
                 let mut b = ElfObjBuilder::new(EM_AARCH64);
                 b.text.resize(12, 0);
                 b.text[offset..offset + 4].copy_from_slice(&0x9400_0000u32.to_le_bytes());
-                let callee = b.sym("callee", 1, 2, 1, target, 4);
+                let callee = b.sym("callee", 1, 2, 1, target, 4, alloc);
                 b.text_relas.push((u64::try_from(offset).expect("site"), callee, 283, 0)); // R_AARCH64_CALL26
                 b.build()
             };
@@ -2843,7 +2843,7 @@ mod x86_64_tests {
             for &(section, name) in entries {
                 let off = u64::try_from(b.text.len()).expect("function offset");
                 b.text.push(0xc3); // ret
-                let sym = b.sym(name, 1, 2, 1, off, 1);
+                let sym = b.sym(name, 1, 2, 1, off, 1, alloc);
                 b.init_arrays.push((section, sym));
             }
             b.build()
@@ -2909,14 +2909,14 @@ mod x86_64_tests {
         b.data.extend_from_slice(&[0u8; 16]); // 2 qwords: [callee, ext_var]
         b.tdata.extend_from_slice(&0x1234_5678u64.to_le_bytes());
 
-        b.sym("entry", 1, 2, 1, 0, 42);
-        let s_callee = b.sym("callee", 1, 2, 1, 48, 6);
-        let s_msg = b.sym("msg", 1, 1, 2, 0, 10);
-        let s_tls = b.sym("tls_var", 1, 6, 4, 0, 8);
-        let s_puts = b.sym("puts", 1, 0, 0, 0, 0);
-        let s_rust = b.sym("rust_cb", 1, 0, 0, 0, 0);
-        let s_atexit = b.sym("atexit", 1, 0, 0, 0, 0);
-        let s_ext = b.sym("ext_var", 1, 0, 0, 0, 0);
+        b.sym("entry", 1, 2, 1, 0, 42, alloc);
+        let s_callee = b.sym("callee", 1, 2, 1, 48, 6, alloc);
+        let s_msg = b.sym("msg", 1, 1, 2, 0, 10, alloc);
+        let s_tls = b.sym("tls_var", 1, 6, 4, 0, 8, alloc);
+        let s_puts = b.sym("puts", 1, 0, 0, 0, 0, alloc);
+        let s_rust = b.sym("rust_cb", 1, 0, 0, 0, 0, alloc);
+        let s_atexit = b.sym("atexit", 1, 0, 0, 0, 0, alloc);
+        let s_ext = b.sym("ext_var", 1, 0, 0, 0, 0, alloc);
 
         b.text_relas.push((1, s_callee, R_X86_64_PLT32, -4));
         b.text_relas.push((6, s_puts, R_X86_64_PLT32, -4));
@@ -2934,7 +2934,7 @@ mod x86_64_tests {
     #[test]
     fn x86_64_elf_object_read_layout_stubs_got_and_tls() {
         let alloc = blaze_own::testing::heap().alloc();
-        let bytes = { x86_64_fixture() };
+        let bytes = { x86_64_fixture(alloc) };
 
         // Cross-arch guard: reading an EM_X86_64 object for LinuxArm64 MUST fail.
         assert!(matches!(
@@ -3008,7 +3008,7 @@ mod x86_64_tests {
             let mut le = ElfObjBuilder::new(EM_X86_64);
             le.text.extend_from_slice(&[0x48, 0x8D, 0x80, 0, 0, 0, 0, 0xC3]);
             le.tdata.extend_from_slice(&0u64.to_le_bytes());
-            let s_le = le.sym("le_var", 1, 6, 4, 0, 8);
+            let s_le = le.sym("le_var", 1, 6, 4, 0, 8, alloc);
             le.text_relas.push((3, s_le, R_X86_64_TPOFF32, 0));
             le.build()
         };

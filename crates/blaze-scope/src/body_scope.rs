@@ -406,7 +406,7 @@ fn finish_body<'a>(
     // The ordinals: the body's written blocks in text order, as crate::blocks numbers them.
     let nested = { blaze_zir::nested::scan(text) };
     let ordinals = {
-        block_ordinals(krate, at, &nested)
+        block_ordinals(krate, at, &nested, alloc)
     };
     let ordinals = ordinals.0.as_slice();
 

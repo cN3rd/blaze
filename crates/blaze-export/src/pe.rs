@@ -490,7 +490,7 @@ pub fn emit_pe32plus<'a>(
     alloc: Alloc<'_>,
 ) -> Result<PeEmitSummary, ExportError> {
     let mut sink = PeVecImageSink { out, alloc };
-    emit_pe32plus_into_sink(spec, &mut sink, &SequentialExportRunner).map_err(ExportError::PeEmit)?
+    emit_pe32plus_into_sink(spec, &mut sink, &SequentialExportRunner, alloc).map_err(ExportError::PeEmit)?
 }
 
 struct PeVecImageSink<'a, 'b> {
@@ -524,7 +524,7 @@ pub fn emit_pe32plus_into_sink<R: ExportRunner, S: ImageSink<Error: Send>>(
     runner: &R,
     alloc: Alloc<'_>,
 ) -> Result<Result<PeEmitSummary, ExportError>, S::Error> {
-    emit_pe32plus_to_output(spec, &mut ContiguousSink(sink), runner)
+    emit_pe32plus_to_output(spec, &mut ContiguousSink(sink), runner, alloc)
 }
 
 pub fn emit_pe32plus_into_slices<R: ExportRunner, S: SliceOutputSink>(
@@ -533,7 +533,7 @@ pub fn emit_pe32plus_into_slices<R: ExportRunner, S: SliceOutputSink>(
     runner: &R,
     alloc: Alloc<'_>,
 ) -> Result<Result<PeEmitSummary, ExportError>, S::Error> {
-    emit_pe32plus_to_output(spec, &mut OffsetSink(sink), runner)
+    emit_pe32plus_to_output(spec, &mut OffsetSink(sink), runner, alloc)
 }
 
 fn emit_pe32plus_to_output<R: ExportRunner, S: EmitSink>(
@@ -542,7 +542,7 @@ fn emit_pe32plus_to_output<R: ExportRunner, S: EmitSink>(
     runner: &R,
     alloc: Alloc<'_>,
 ) -> Result<Result<PeEmitSummary, ExportError>, S::Error> {
-    match plan_and_emit_pe32plus(spec, sink, runner) {
+    match plan_and_emit_pe32plus(spec, sink, runner, alloc) {
         Ok(image) => image,
         Err(error) => Ok(Err(ExportError::PeEmit(error))),
     }
@@ -780,7 +780,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     let mut idt_size: u32 = 0;
     if has_idata {
         idata_rva = next_rva;
-        let built = build_idata(idata_rva, spec.imports, &mut idata_bytes)?;
+        let built = build_idata(idata_rva, spec.imports, &mut idata_bytes, alloc)?;
         iat_rva = built.iat_rva;
         iat_size = built.iat_size;
         idt_rva = built.idt_rva;
@@ -853,6 +853,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
             rdata_rva,
             data_rva,
             &mut edata_bytes,
+            alloc,
         )?;
         edata_size = u32::try_from(edata_bytes.len())
             .map_err(|cause| PeEmitError::Integer { what: ".edata size", cause })?;
@@ -910,6 +911,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
             &sorted_unwind,
             &mut pdata_bytes,
             &mut xdata_bytes,
+            alloc,
         )?;
         let xdata_size = u32::try_from(xdata_bytes.len())
             .map_err(|cause| PeEmitError::Integer { what: ".xdata size", cause })?;
@@ -955,6 +957,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
             rdata_rva,
             data_rva,
             &mut reloc_bytes,
+            alloc,
         )?;
         reloc_size = u32::try_from(reloc_bytes.len())
             .map_err(|cause| PeEmitError::Integer { what: ".reloc size", cause })?;
@@ -1059,6 +1062,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
         (pdata_rva, pdata_size),
         (reloc_rva, reloc_size),
         (iat_rva, iat_size),
+        alloc,
     );
     // Sanity invariant: opt header is exactly 240 bytes and checksum is at opt_start + 64.
     if out.len() - opt_start != OPTIONAL_HEADER_LEN || checksum_offset - opt_start != CHECKSUM_OPT_OFFSET {
@@ -2484,6 +2488,7 @@ pub(crate) fn write_laid_par_into_sink<R: ExportRunner, S: EmitSink>(
         sink,
         runner,
         times,
+        alloc,
     ) {
         Ok(res) => res,
         Err(err) => Ok(Err(err)),
@@ -2517,6 +2522,7 @@ pub(crate) fn write_dylib_laid_par<R: ExportRunner>(
         &mut sink,
         runner,
         times,
+        alloc,
     ) {
         Ok(Ok(res)) => res,
         Ok(Err(never)) => match never {},
@@ -2618,7 +2624,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         move |v| v.drop_with(alloc),
     );
     let mut import_slot_idx = LinearGuard::new(
-        Vec::<usize>::try_from_elem(0usize, laid.imports.len())
+        Vec::<usize>::try_from_elem(0usize, laid.imports.len(), alloc)
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?,
         move |v| v.drop_with(alloc),
     );
@@ -2957,7 +2963,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
                     .ok_or(ExportError::PeEmit(PeEmitError::EmptyImportList))?,
             });
         }
-        let built = build_idata(idata_rva, &pe_import_dlls, &mut idata_bytes).map_err(ExportError::PeEmit)?;
+        let built = build_idata(idata_rva, &pe_import_dlls, &mut idata_bytes, alloc).map_err(ExportError::PeEmit)?;
         iat_rva = built.iat_rva;
         iat_size = built.iat_size;
         idt_rva = built.idt_rva;
@@ -3009,6 +3015,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             rdata_rva,
             data_rva,
             &mut edata_bytes,
+            alloc,
         )
         .map_err(ExportError::PeEmit)?;
         edata_size = u32::try_from(edata_bytes.len())
@@ -3066,6 +3073,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             &unwind_entries,
             &mut pdata_bytes,
             &mut xdata_bytes,
+            alloc,
         )
         .map_err(ExportError::PeEmit)?;
         let xdata_size = u32::try_from(xdata_bytes.len())
@@ -3106,7 +3114,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     let mut reloc_size: u32 = 0;
     if has_reloc {
         reloc_rva = next_rva;
-        build_base_relocs(&relocs, text_rva, rdata_rva, data_rva, &mut reloc_bytes).map_err(ExportError::PeEmit)?;
+        build_base_relocs(&relocs, text_rva, rdata_rva, data_rva, &mut reloc_bytes, alloc).map_err(ExportError::PeEmit)?;
         reloc_size = u32::try_from(reloc_bytes.len())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".reloc size", cause }))?;
         let reloc_raw_size = align_up_u32(reloc_size, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
@@ -3139,6 +3147,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         overrides_slice,
         text_buf.as_mut_slice(),
         runner,
+        alloc,
     )?;
     let direct_reloc_ns = runner.now_ns().saturating_sub(t_reloc_emit);
     times.reloc_ns = times.reloc_ns.saturating_add(direct_reloc_ns);
@@ -3224,6 +3233,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         (pdata_rva, pdata_size),
         (reloc_rva, reloc_size),
         (iat_rva, iat_size),
+        alloc,
     );
     if out.len() - opt_start != OPTIONAL_HEADER_LEN || checksum_offset - opt_start != CHECKSUM_OPT_OFFSET {
         return Err(ExportError::PeEmit(PeEmitError::ImageTooLarge));
@@ -3549,8 +3559,8 @@ mod tests {
 
             let mut pe1 = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
             let mut pe2 = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            let sum1 = ok(emit_pe32plus(&spec, &mut pe1), "emit x86_64 exe #1");
-            let sum2 = ok(emit_pe32plus(&spec, &mut pe2), "emit x86_64 exe #2");
+            let sum1 = ok(emit_pe32plus(&spec, &mut pe1, alloc), "emit x86_64 exe #1");
+            let sum2 = ok(emit_pe32plus(&spec, &mut pe2, alloc), "emit x86_64 exe #2");
 
             // Byte-determinism across runs
             assert!(sum1 == sum2);
@@ -3637,8 +3647,8 @@ mod tests {
 
             let mut dll1 = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
             let mut dll2 = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            let sum1 = ok(emit_pe32plus(&dll_spec, &mut dll1), "emit aarch64 dll #1");
-            let sum2 = ok(emit_pe32plus(&dll_spec, &mut dll2), "emit aarch64 dll #2");
+            let sum1 = ok(emit_pe32plus(&dll_spec, &mut dll1, alloc), "emit aarch64 dll #1");
+            let sum2 = ok(emit_pe32plus(&dll_spec, &mut dll2, alloc), "emit aarch64 dll #2");
             assert!(sum1 == sum2);
             assert!(dll1.as_slice() == dll2.as_slice());
 
@@ -3672,7 +3682,7 @@ mod tests {
                 relocs: &relocs,
             };
             let mut exe = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            let _ = ok(emit_pe32plus(&exe_spec, &mut exe), "emit aarch64 exe");
+            let _ = ok(emit_pe32plus(&exe_spec, &mut exe, alloc), "emit aarch64 exe");
             let exe_facts = ok(verify_pe32plus(&exe), "verify aarch64 exe");
             assert!(exe_facts.arch == PeArch::Aarch64);
             assert!(!exe_facts.is_dll);
@@ -3710,7 +3720,7 @@ mod tests {
             };
 
             let mut good = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            let summary = ok(emit_pe32plus(&spec, &mut good), "emit good PE");
+            let summary = ok(emit_pe32plus(&spec, &mut good, alloc), "emit good PE");
             assert!(verify_pe32plus(&good).is_ok());
 
             // Control 1: Bad DOS magic
@@ -3892,6 +3902,7 @@ mod tests {
                 {
                     export_records_par_vec(
                         &prog, &[], None, platform, ElfLinkMode::DynamicGlibc, out, None, &SequentialExportRunner,
+                        alloc,
                     )
                 }
             };
@@ -3914,6 +3925,7 @@ mod tests {
             let (dll_sum, _) = {
                 ok(export_records_dylib_inner(
                     &prog, &[], platform, &[("blaze_entry", main_sym)], "win_smoke.dll", &mut dll, &SequentialExportRunner,
+                    alloc,
                 ), "export windows dll")
             };
             assert!(dll_sum.platform == platform);

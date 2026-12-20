@@ -43,7 +43,7 @@ fn guarded<T: for<'a> DropWith<Alloc<'a>>>(#[blaze::consumes] value: T) -> Linea
 }
 
 fn encoded(expr: &Expr) -> LinearGuard<Tree, fn(Tree)> {
-    guarded({ let alloc = heap().alloc(); Tree::from_reflected(expr) }.unwrap())
+    guarded({ let alloc = heap().alloc(); Tree::from_reflected(expr, alloc) }.unwrap())
 }
 
 impl PartialEq for Expr {
@@ -208,7 +208,7 @@ fn factored_construction_and_append_release_partial_buffers() {
         let erased = blaze_own::Erased::new(allocator);
         let cx = erased.handle();
         let tree = { let alloc = cx;
-            Tree::from_reflected(&value)?.encode_reflected(&value)?
+            Tree::from_reflected(&value, alloc)?.encode_reflected(&value, alloc)?
         };
         tree.drop_with(cx);
         Ok(())
@@ -221,7 +221,7 @@ fn factored_counts_reject_overflow_before_appending() {
     let mut shape = Shape { children: u32::MAX, scalars: [u32::MAX, 0] };
     assert_eq!(shape.add_child(), Err(TreeError::Children));
     let mut tree = encoded(&Expr::Lit(1));
-    let result = { let alloc = heap().alloc(); tree.push_scalar(&mut shape, 2i64) };
+    let result = { let alloc = heap().alloc(); tree.push_scalar(&mut shape, 2i64, alloc) };
     assert_eq!(result, Err(TreeError::Scalars { slot: 0 }));
     assert_eq!(tree.values::<i64>(), &[1]);
     assert_eq!(tree.positions, [1, 0]);
@@ -291,7 +291,7 @@ fn factored_wide_skips_across_appended_roots() {
     let end = tree.positions;
     let branches = tree.skips.len();
     let mut tree = guarded({ let alloc = heap().alloc();
-        LinearGuard::dismiss(tree).encode_reflected(&value)
+        LinearGuard::dismiss(tree).encode_reflected(&value, alloc)
     }.unwrap());
     ({ let alloc = heap().alloc(); tree.shrink_to_fit() }).unwrap();
     assert_eq!(tree.heap_bytes(), tree.payload_bytes());
@@ -355,7 +355,7 @@ fn factored_reflected_boolean_tree() {
     let not = Predicate::Not(RecursiveChild(&no));
     let and = Predicate::And { left: RecursiveChild(&yes), enabled: false, right: RecursiveChild(&not) };
     let tree = guarded({ let alloc = heap().alloc();
-        FactoredTree::<_, Flags, 1>::from_reflected(&and)
+        FactoredTree::<_, Flags, 1>::from_reflected(&and, alloc)
     }.unwrap());
     assert_eq!(tree.tags(), &[2, 0, 1, 0]);
     assert_eq!(tree.values::<bool>(), &[false, true, false]);

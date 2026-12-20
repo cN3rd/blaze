@@ -76,11 +76,11 @@ fn history(beside: bool, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
         w.command(&[], |_| Ok(()), true)?;
         w.sim.advance(Duration::from_secs(1));
     }
-    let left = readable(&mut w, core::iter::once(OWNER).chain(BESIDE))?;
+    let left = readable(&mut w, core::iter::once(OWNER).chain(BESIDE), alloc)?;
     if left.len() != 1 + BESIDE.len() {
         problems.push(format!("{} of the owner and its {} records beside it read back after the sweep", left.len(), BESIDE.len()));
     }
-    let dead = readable(&mut w, DEAD)?;
+    let dead = readable(&mut w, DEAD, alloc)?;
     if !dead.is_empty() {
         problems.push(format!("{} dead records were not swept: no slice ran", dead.len()));
     }

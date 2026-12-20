@@ -427,7 +427,7 @@ impl<'a> RootTable<'a> {
     fn push_as(&mut self, what: &'static str, tabled: ItemKey, item: ItemKey, args: List, ground: PTys<'_>) -> Result<Symbol, RootsError> {
         self.name.clear();
         { let alloc = self.alloc;
-            encode_instance_into(item, args, ground, &mut self.name).map_err(|error| RootsError::Symbol { what, error })?;
+            encode_instance_into(item, args, ground, &mut self.name, alloc).map_err(|error| RootsError::Symbol { what, error })?;
             let symbol = fn_symbol_of_name(&self.name);
             self.rows.push(tabled, &self.name);
             self.symbols.push(symbol);

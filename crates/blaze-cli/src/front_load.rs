@@ -4589,7 +4589,7 @@ pub(crate) mod tests {
         // Force raw encoding independently of compression thresholds and origin formats.
         let alloc = heap.alloc();
         let mut raw = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        ({ ExpansionRecord::write_raw("raw", &[], &mut raw.0) }).expect("raw record");
+        ({ ExpansionRecord::write_raw("raw", &[], &mut raw.0, alloc) }).expect("raw record");
         let raw_key = blaze_scope::expansion_records::record_key(raw.0.as_slice());
         let snapshot = kept_with_extra(&names, true, Some(raw.0.as_slice()));
         let key = names.crates()[0].key;

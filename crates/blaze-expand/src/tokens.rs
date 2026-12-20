@@ -397,7 +397,7 @@ impl<'a> Ident<'a> {
         let mut parts = guard(CapVec::<char>::new(), arena);
         { let alloc = arena;
             for c in blaze_unicode::nfd_chars(self.0) {
-                reserve_table(&mut parts.0, 1, Table::Text)?;
+                reserve_table(&mut parts.0, 1, Table::Text, alloc)?;
                 parts.0.push(c);
             }
         }
@@ -857,7 +857,7 @@ impl<'a> TokenStream<'a> {
     /// Also report each matched pair, so a reader can index groups during validation.
     pub(crate) fn check_groups(&self, pair: impl FnMut(u32, u32)) -> Option<u32> {
         { let alloc = self.allocator();
-            self.unbalanced_in(0..self.len(), pair)
+            self.unbalanced_in(0..self.len(), pair, alloc)
         }
     }
 
@@ -1086,7 +1086,7 @@ impl<'a> TokenStream<'a> {
         // Streams with a single context need no index allocation.
         if rows.is_empty() {
             {
-                reserve_table(&mut tables.contexts, 1, Table::Contexts)?;
+                reserve_table(&mut tables.contexts, 1, Table::Contexts, alloc)?;
                 tables.context_slots.clear();
                 tables.contexts.push(node);
             }
@@ -1105,7 +1105,7 @@ impl<'a> TokenStream<'a> {
         }
         let ctx = Ctx::of_node(Table::Contexts.index(rows.len())?)?;
         {
-            reserve_table(&mut tables.contexts, 1, Table::Contexts)?;
+            reserve_table(&mut tables.contexts, 1, Table::Contexts, alloc)?;
             tables.contexts.push(node);
         }
         *place = index(tables.contexts.len());
@@ -1133,7 +1133,7 @@ impl<'a> TokenStream<'a> {
                 return self.context(node);
             }
             {
-                reserve_table(&mut marks.0, 1, Table::Contexts)?;
+                reserve_table(&mut marks.0, 1, Table::Contexts, alloc)?;
                 marks.0.push(node.mark);
             }
             cur = node.parent;
@@ -1357,7 +1357,7 @@ pub(crate) fn lex_placed<'a>(
     places: Option<impl FnMut(usize, (u32, u32))>,
 ) -> Result<TokenStream<'a>, LexError> {
     {
-        lex_placed_in(text, shape, edition, places)
+        lex_placed_in(text, shape, edition, places, alloc)
     }
 }
 
@@ -2231,7 +2231,7 @@ mod text_tests {
             let mut marks = guard(CapVec::<(StreamMark, usize)>::new(), alloc);
             let ident = TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone };
             for _ in 0..tape.index(if cfg!(miri) { 16 } else { 120 }, "steps") {
-                let drawn_text = { piece_text(tape) };
+                let drawn_text = { piece_text(tape, alloc) };
                 let text = drawn_text.as_str();
                 let path = tape.index(PATHS.len(), "path");
                 match path {
@@ -2270,7 +2270,7 @@ mod text_tests {
                         { keep(want, other_texts.0[at].as_str()) };
                     }
                     7 => {
-                        let tail_text = { piece_text(tape) };
+                        let tail_text = { piece_text(tape, alloc) };
                         let tail = tail_text.as_str();
                         let suffix_len = ok(u32::try_from(tail.len()));
                         let kind = TokenKind::Literal { kind: LitKind::Str, suffix_len, spacing: Spacing::Alone };
@@ -2313,7 +2313,7 @@ mod text_tests {
             let mut builder = AtomsBuilder::new_in(alloc, tape.below(u64::MAX, "seed"));
             let mut interned = guard(CapVec::<u32>::new(), alloc);
             {
-                ok(builder.intern_stream(&stream, &mut interned.0));
+                ok(builder.intern_stream(&stream, &mut interned.0, alloc));
             }
             let built = builder.finish();
             let mut rows = guard(CapVec::<u8>::new(), alloc);

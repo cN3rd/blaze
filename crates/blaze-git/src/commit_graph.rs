@@ -484,7 +484,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
                         }
                     }
                 }
-                layer.validate_ancestry()?;
+                layer.validate_ancestry(alloc)?;
                 total = total
                     .checked_add(layer.len())
                     .ok_or_else(|| err(0, ErrorKind::Malformed))?;

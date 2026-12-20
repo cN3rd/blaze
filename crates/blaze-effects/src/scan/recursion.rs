@@ -49,7 +49,7 @@ impl<'a> RecursionCtx<'a> {
         summary: &'a [LocalSummary],
         alloc: Alloc<'_>,
     ) -> Step<Self, F> {
-        let Ok(incoming) = Vec::try_from_elem(Incoming::Unseen, body.blocks.len()) else {
+        let Ok(incoming) = Vec::try_from_elem(Incoming::Unseen, body.blocks.len(), alloc) else {
             return Err(Exit::LIMIT);
         };
         let mut incoming = guard(incoming, alloc);

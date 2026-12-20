@@ -671,7 +671,7 @@ pub fn judge(change: &Change<'_>, out: &mut Vec<JudgeFinding>, alloc: Alloc<'_>)
             }),
             Some(tree) => {
                 at += 1;
-                both_sides(change, base, tree, last, out);
+                both_sides(change, base, tree, last, out, alloc);
             }
         }
     }

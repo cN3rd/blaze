@@ -137,6 +137,7 @@ pub(crate) fn command(
             { let alloc = heap_alloc;
                 collect_rs_files(
                     cx, &dir, start.as_ref(), skip_tests, skip_tests && in_tests, frame, &mut candidates,
+                    alloc,
                 )?;
             }
             (dir, display_prefix)

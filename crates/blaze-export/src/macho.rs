@@ -447,7 +447,7 @@ pub(crate) fn chained_fixups<'n, F: Sync>(
     imports: &[ChainImport<'n>],
     alloc: Alloc<'_>,
 ) -> Result<(CapVec<u8>, CapVec<(u64, u64)>), ChainError> {
-    chained_fixups_par(fixups, slot, segs, rows, imports, &SequentialExportRunner)
+    chained_fixups_par(fixups, slot, segs, rows, imports, &SequentialExportRunner, alloc)
 }
 
 /// Parallel `chained_fixups`: encodes chained pointer values in parallel across `fixups` and
@@ -464,7 +464,7 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
 ) -> Result<(CapVec<u8>, CapVec<(u64, u64)>), ChainError> {
     let slot_ref = &slot;
     let imports_len = usize_to_u64(imports.len());
-    let mut encoded = LinearGuard::new(CapVec::try_from_elem(None, fixups.len())
+    let mut encoded = LinearGuard::new(CapVec::try_from_elem(None, fixups.len(), alloc)
         .map_err(|cause| ChainError::Allocation { what: "chained pointers", cause })?, move |v| v.drop_with(alloc));
     runner.try_for_each_chunk_mut(encoded.as_mut_slice(), 512, |start, chunk| {
         for (i, out_slot) in chunk.iter_mut().enumerate() {
@@ -906,7 +906,7 @@ fn chained_par<'n, R: ExportRunner>(
     let row_of_slice = row_of.as_slice();
     let direct_of_slice = direct_of.as_slice();
     let mut prog_chains = LinearGuard::new(
-        CapVec::try_from_elem(Err(ExportError::IncompleteWorker { what: "Mach-O program fixups" }), prog_fixups.len())
+        CapVec::try_from_elem(Err(ExportError::IncompleteWorker { what: "Mach-O program fixups" }), prog_fixups.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "Mach-O program fixups", cause })?,
         move |v| v.drop_with(alloc),
     );
@@ -969,7 +969,7 @@ fn chained_par<'n, R: ExportRunner>(
             }
         }
     }
-    let active_libraries = LinearGuard::new(dead_strip_libraries(laid, &kept, native), move |v| v.drop_with(alloc));
+    let active_libraries = LinearGuard::new(dead_strip_libraries(laid, &kept, native, alloc), move |v| v.drop_with(alloc));
     #[cfg(not(feature = "native"))]
     let (rows, count) = (ImportRows::Plain, kept.len());
     #[cfg(feature = "native")]
@@ -1000,7 +1000,7 @@ fn chained_par<'n, R: ExportRunner>(
             all_imports.extend_from_slice(&m.imports);
         }
     }
-    let (blob, slots) = chained_fixups_par(&all, |c: &(u64, Chain)| *c, &chain_segs, rows, &all_imports, runner)
+    let (blob, slots) = chained_fixups_par(&all, |c: &(u64, Chain)| *c, &chain_segs, rows, &all_imports, runner, alloc)
         .map_err(|error| match error {
             ChainError::Allocation { what, cause } => ExportError::Allocation { what, cause },
             ChainError::Runner { what, error } => ExportError::Runner { what, error },
@@ -1055,7 +1055,7 @@ fn sanitized_info(name: &str) -> (usize, bool) {
 /// signed. `identifier` is the signature's; `seed` joins the content in the file's `LC_UUID`
 /// (the profile's digest, or zeros). Returns the UUID.
 pub fn write(laid: &Laid<'_, '_>, eh: &EhSections, identifier: &str, seed: &[u8; 32], out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<[u8; 16], ExportError> {
-    write_native(laid, eh, None, &[], identifier, seed, out)
+    write_native(laid, eh, None, &[], identifier, seed, out, alloc)
 }
 
 /// [`write`] with the program's native image merged (native_merge.rs) and optional local
@@ -1074,7 +1074,7 @@ pub fn write_native(
     alloc: Alloc<'_>,
 ) -> Result<[u8; 16], ExportError> {
     let mut times = ExportLinkTimes::default();
-    write_native_par(laid, eh, native, symbol_names, identifier, seed, out, &SequentialExportRunner, &mut times)
+    write_native_par(laid, eh, native, symbol_names, identifier, seed, out, &SequentialExportRunner, &mut times, alloc)
 }
 
 /// Parallel [`write_native`]: O(1) symbol name index, single exact reservation of `link` and `out`,
@@ -1092,7 +1092,7 @@ pub fn write_native_par<R: ExportRunner>(
     times: &mut ExportLinkTimes,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 16], ExportError> {
-    write_native_with_producer_par(laid, eh, native, symbol_names, identifier, DEFAULT_PRODUCER, seed, out, runner, times)
+    write_native_with_producer_par(laid, eh, native, symbol_names, identifier, DEFAULT_PRODUCER, seed, out, runner, times, alloc)
 }
 
 /// Parallel [`write_native_par`] with an explicit compiler provenance string (`__TEXT,__blaze_ver`).
@@ -1555,13 +1555,14 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     }
 
     // `__LINKEDIT`'s pieces, at offsets from its start.
-    let chain_segments = LinearGuard::new(segs_with_linkedit(&segs, vm_end), move |v| v.drop_with(alloc));
+    let chain_segments = LinearGuard::new(segs_with_linkedit(&segs, vm_end, alloc), move |v| v.drop_with(alloc));
     let (fixups_blob, slots, kept_imports, import_row_of, active_libraries) = chained_par(
         laid,
         native,
         is_dylib,
         &chain_segments,
         runner,
+        alloc,
     )?;
     LinearGuard::dismiss(chain_segments).free();
     let fixups_blob = LinearGuard::new(fixups_blob, move |v| v.drop_with(alloc));
@@ -1586,7 +1587,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         for exp in dylib_exports {
             trie_entries.push((exp.name, EXPORT_KIND_REGULAR, exp.at));
         }
-        let trie = encode_export_trie(&trie_entries).map_err(|e| match e {
+        let trie = encode_export_trie(&trie_entries, alloc).map_err(|e| match e {
             TrieError::Shape { what, .. } => ExportError::InvalidExportName { what },
             TrieError::TooLarge { what, len } => ExportError::TooLarge { what, len },
             TrieError::Integer { what, len, cause } => ExportError::Integer { what, len, cause },
@@ -1624,7 +1625,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     // `sort_unstable + dedup_by_key` byte-for-byte — Rule 25) and resolve in placement order.
     let mut local_syms = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     if !symbol_names.is_empty() {
-        let sanitized = CapVec::try_from_elem(None, symbol_names.len())
+        let sanitized = CapVec::try_from_elem(None, symbol_names.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "Mach-O symbol names", cause })?;
         let mut sanitized = LinearGuard::new(sanitized, move |v| v.drop_with(alloc));
         runner.try_for_each_chunk_mut(sanitized.as_mut_slice(), 512, |start, chunk| {
@@ -1733,7 +1734,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             for row in (0..total_syms).step_by(512) {
                 splits.push(row * 16);
             }
-            let mut done = LinearGuard::new(CapVec::try_from_elem(None, splits.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O worker results", cause })?, move |v| v.drop_with(alloc));
+            let mut done = LinearGuard::new(CapVec::try_from_elem(None, splits.len(), alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O worker results", cause })?, move |v| v.drop_with(alloc));
             splits.push(nlist_bytes);
             runner.try_map_splits_mut(nlist_region, splits.as_slice(), done.as_mut_slice(), |part, chunk| {
                 for (i, slot) in chunk.chunks_exact_mut(16).enumerate() {
@@ -1824,7 +1825,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             splits.push(off);
         }
         splits.push(local_strtab_end.saturating_sub(2));
-        let mut done = LinearGuard::new(CapVec::try_from_elem(None, num_chunks).map_err(|cause| ExportError::Allocation { what: "Mach-O worker results", cause })?, move |v| v.drop_with(alloc));
+        let mut done = LinearGuard::new(CapVec::try_from_elem(None, num_chunks, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O worker results", cause })?, move |v| v.drop_with(alloc));
         let local_syms_slice = local_syms.as_slice();
         if let Some(region) = link.get_mut(strtab_start + 2..strtab_start + local_strtab_end) {
             runner.try_map_splits_mut(region, splits.as_slice(), done.as_mut_slice(), |part_idx, slice| {
@@ -1916,12 +1917,13 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     let mut cmds = LinearGuard::new(Commands::new(), |cmds| cmds.free());
     for seg in segs.iter() {
         match seg.name {
-            "__TEXT" => cmds.segment(segment(seg, base), text_sections),
-            "__DATA_CONST" => cmds.segment(segment(seg, base), const_sections.iter().copied()),
-            "__DATA" => cmds.segment(segment(seg, base), data_sections.iter().copied()),
+            "__TEXT" => cmds.segment(segment(seg, base), text_sections, alloc),
+            "__DATA_CONST" => cmds.segment(segment(seg, base), const_sections.iter().copied(), alloc),
+            "__DATA" => cmds.segment(segment(seg, base), data_sections.iter().copied(), alloc),
             "__DWARF" => cmds.segment(segment(seg, base), [
                 section("__debug_line", seg.name, base, seg.vm, debug_len, seg.file, 0, S_ATTR_DEBUG),
-            ]),
+            ],
+            alloc),
             #[cfg(feature = "native")]
             NATIVE_TEXT | NATIVE_DATA => {
                 let sects: &[Sect] = match native {
@@ -1933,9 +1935,9 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
                     let offset = if s.zero { 0 } else { s.at - seg.vm + seg.file };
                     section(s.name, seg.name, base, s.at, s.len, offset, s.align_log2, s.flags)
                 });
-                cmds.segment(segment(seg, base), sections);
+                cmds.segment(segment(seg, base), sections, alloc);
             }
-            _ => cmds.segment(segment(seg, base), []),
+            _ => cmds.segment(segment(seg, base), [], alloc),
         }
     }
     let n_local_u64 = u64_of(n_local, "the Mach-O local symbol count")?;
@@ -1993,7 +1995,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         let mut direct_reloc_ns = 0u64;
         if let Some((members, text_plan)) = text_emit {
             let t_reloc_emit = runner.now_ns();
-            out.text(text_plan, members, laid.imports.as_slice(), laid.text_at, runner)?;
+            out.text(text_plan, members, laid.imports.as_slice(), laid.text_at, runner, alloc)?;
             times.aot_parallel_mmap_atoms = usize_to_u64(text_plan.unique_atom_count());
             direct_reloc_ns = runner.now_ns().saturating_sub(t_reloc_emit);
             times.reloc_ns = times.reloc_ns.saturating_add(direct_reloc_ns);
@@ -2034,7 +2036,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         times.uuid_ns = runner.now_ns().saturating_sub(t_uuid);
 
         let t_sign = runner.now_ns();
-        out.sign(code_limit_usize, identifier, text_size, !is_dylib, runner)?;
+        out.sign(code_limit_usize, identifier, text_size, !is_dylib, runner, alloc)?;
         if late {
             if let Some(&(at, value)) = slots.last() {
                 out.copy(file_of(at)?, &value.to_le_bytes(), runner)?;
@@ -2341,7 +2343,7 @@ pub(crate) fn try_patch_macho_observed(
     alloc: Alloc<'_>,
 ) -> Result<PatchOutcome, ExportError> {
     {
-        patch_macho_in_place(existing_image, plan, uuid_seed, observe)
+        patch_macho_in_place(existing_image, plan, uuid_seed, observe, alloc)
     }
 }
 
@@ -2420,7 +2422,7 @@ fn patch_macho_in_place(
         if let Some(dst) = existing_image.get_mut(off..end) {
             dst.copy_from_slice(bytes);
             observe(PatchEvent::Written { offset: off, len: bytes.len() });
-            mark_dirty_pages(off, bytes.len(), parsed.page_bytes, &mut dirty_pages);
+            mark_dirty_pages(off, bytes.len(), parsed.page_bytes, &mut dirty_pages, alloc);
         }
     }
 
@@ -2444,7 +2446,7 @@ fn patch_macho_in_place(
                 if let Some(first16) = digest.get(..16) {
                     uuid_slot.copy_from_slice(first16);
                     observe(PatchEvent::Written { offset: uoff, len: 16 });
-                    mark_dirty_pages(uoff, 16, parsed.page_bytes, &mut dirty_pages);
+                    mark_dirty_pages(uoff, 16, parsed.page_bytes, &mut dirty_pages, alloc);
                 }
             }
         }
@@ -2520,7 +2522,7 @@ mod par_tests {
             ];
             let slot = |at: &u64| (*at, Chain::Rebase { target: Target36::ZERO, high8: 0 });
             let offsets = [PAGE + 8, PAGE + 20, 3 * PAGE];
-            let (blob, words) = chained_fixups(&offsets, slot, &segs, ImportRows::Plain, &[])
+            let (blob, words) = chained_fixups(&offsets, slot, &segs, ImportRows::Plain, &[], alloc)
                 .map_err(|error| crate::test_alloc::format!("chained fixups: {error:?}"))?;
             let blob = LinearGuard::new(blob, |v| v.free());
             let words = LinearGuard::new(words, |v| v.free());
@@ -2533,7 +2535,7 @@ mod par_tests {
             assert_eq!(bytes::get16(&blob, info + 26), 0);
             assert_eq!(words[0].1 >> 51, 3);
             assert_eq!(words[1].1 >> 51, 0);
-            match chained_fixups(&[large], slot, &segs, ImportRows::Plain, &[]) {
+            match chained_fixups(&[large], slot, &segs, ImportRows::Plain, &[], alloc) {
                 Err(ChainError::Format(error)) => assert_eq!(error.what, "a segment's 16-bit page count"),
                 Err(error) => panic!("unexpected chained fixup failure: {error:?}"),
                 Ok((blob, words)) => {
@@ -2550,7 +2552,7 @@ mod par_tests {
     fn macho_write_native_par_is_byte_identical_across_worker_counts_with_fixups_eh_and_symtab() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            assert_macho_parallel_determinism()
+            assert_macho_parallel_determinism(alloc)
         }
     }
 
@@ -2567,7 +2569,7 @@ mod par_tests {
         {
             let mut r = Emitted::new_in(alloc);
             r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
-            records.push((pers_sym, encode_test_record(r)?));
+            records.push((pers_sym, encode_test_record(r, alloc)?));
             owned_names.push((pers_sym, test_name(format_args!("rust_eh_personality"))?));
         }
 
@@ -2603,7 +2605,7 @@ mod par_tests {
                 r.unwind_frame = Some(Frame::PLAIN);
             }
             declare(&mut r, &BasicDeclares)?;
-            records.push((sym, encode_test_record(r)?));
+            records.push((sym, encode_test_record(r, alloc)?));
             let owned = if idx % 17 == 0 {
                 test_name(format_args!("crate::mod\0_fn_{idx}"))?
             } else {
@@ -2678,6 +2680,7 @@ mod par_tests {
         let mut seq_out = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
         let (seq_exp, _, _) = export_records_par_vec(
             &prog, &[], None, Platform::MacosArm64, ElfLinkMode::DynamicGlibc, &mut seq_out, None, &SequentialExportRunner,
+            alloc,
         )?;
         check::macho(&seq_out)?;
 
@@ -2686,6 +2689,7 @@ mod par_tests {
             let runner = ThreadExportRunner::new_forced(workers);
             let (par_exp, _, _) = export_records_par_vec(
                 &prog, &[], None, Platform::MacosArm64, ElfLinkMode::DynamicGlibc, &mut par_out, None, &runner,
+                alloc,
             )?;
             assert_eq!(par_exp, seq_exp, "Mach-O Exported metadata mismatch at {workers} workers");
             assert_eq!(
@@ -2702,7 +2706,7 @@ mod par_tests {
     fn macho_delta_patch_link_matches_full_rebuild_bit_for_bit_and_rejects_every_skip_reason() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            assert_macho_delta_matches_rebuild()
+            assert_macho_delta_matches_rebuild(alloc)
         }
     }
 
@@ -2732,7 +2736,7 @@ mod par_tests {
             r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
             r.unwind_frame = Some(Frame::PLAIN);
             declare(&mut r, &BasicDeclares)?;
-            encode_test_record(r)
+            encode_test_record(r, alloc)
         }
 
         fn build_full<'a, 'r>(
@@ -2752,12 +2756,12 @@ mod par_tests {
                     tier: Some(Tier::Fast),
                 });
             }
-            let tail = eh_room(&members, None, Platform::MacosArm64)?;
+            let tail = eh_room(&members, None, Platform::MacosArm64, alloc)?;
             let laid = LinearGuard::new(lay_out(&members, data_items, main_sym, None, plan(), tail, alloc)?, |v| v.free());
-            let eh = LinearGuard::new(eh_sections(&laid, &members, None, Platform::MacosArm64)?, |v| v.free());
+            let eh = LinearGuard::new(eh_sections(&laid, &members, None, Platform::MacosArm64, alloc)?, |v| v.free());
             let aux = macho_aux_digest(&eh, names, "delta_test", alloc);
             let mut img = LinearGuard::new(CapVec::new(), |v| v.free());
-            write_native(&laid, &eh, None, names, "delta_test", seed, &mut img)?;
+            write_native(&laid, &eh, None, names, "delta_test", seed, &mut img, alloc)?;
             Ok((LinearGuard::dismiss(laid), aux, LinearGuard::dismiss(img)))
         }
 
@@ -2783,7 +2787,7 @@ mod par_tests {
             syms.push(sym);
             // Each function ~160 bytes (32 NOPs + prologue/call/epilogue) so image spans 50+ 4 KiB pages.
             let call = if idx == 0 || idx == target_idx { Some(callee_sym) } else { None };
-            records.push(make_fn_record(u16::try_from(idx + 1)?, 32, call)?);
+            records.push(make_fn_record(u16::try_from(idx + 1)?, 32, call, alloc)?);
             owned_names.push((sym, test_name(format_args!("pkg::delta_fn_{idx}"))?));
         }
 
@@ -2807,7 +2811,7 @@ mod par_tests {
         }
 
         let seed = [0x3Cu8; 32];
-        let (base_laid, base_aux, base_img) = build_full(&syms, &records, &data_items, main_sym, &sym_names, &seed)?;
+        let (base_laid, base_aux, base_img) = build_full(&syms, &records, &data_items, main_sym, &sym_names, &seed, alloc)?;
         let base_laid = LinearGuard::new(base_laid, |v| v.free());
         let base_img = LinearGuard::new(base_img, |v| v.free());
         let base_facts = check::macho(&base_img)?;
@@ -2851,8 +2855,8 @@ mod par_tests {
         drop(base_laid);
 
         // 1. Edit ONE function (`target_idx`, same size, different immediate): full rebuild vs delta patch!
-        *records.get_mut_at(target_idx).ok_or("missing edit target")? = make_fn_record(0xBEEF, 32, Some(callee_sym))?;
-        let (edited_laid, edited_aux, full_rebuild_img) = build_full(&syms, &records, &data_items, main_sym, &sym_names, &seed)?;
+        *records.get_mut_at(target_idx).ok_or("missing edit target")? = make_fn_record(0xBEEF, 32, Some(callee_sym), alloc)?;
+        let (edited_laid, edited_aux, full_rebuild_img) = build_full(&syms, &records, &data_items, main_sym, &sym_names, &seed, alloc)?;
         let edited_laid = LinearGuard::new(edited_laid, |v| v.free());
         let full_rebuild_img = LinearGuard::new(full_rebuild_img, |v| v.free());
         assert_ne!(base_img.as_slice(), full_rebuild_img.as_slice());
@@ -2883,7 +2887,7 @@ mod par_tests {
 
         // 2. Direct `plan_changed_members` (zero full relayout) with a SHRUNK function body:
         //    pads trailing bytes in slot with ARM64 NOP (0xD503_201F) and rehashes ONLY touched pages!
-        let shrunk_rec = make_fn_record(0xCAFE, 20, Some(callee_sym))?;
+        let shrunk_rec = make_fn_record(0xCAFE, 20, Some(callee_sym), alloc)?;
         let shrunk_member = [Member {
             symbol: syms[target_idx],
             record: read_v2(shrunk_rec.as_slice())?,
@@ -2932,13 +2936,13 @@ mod par_tests {
             PatchOutcome::NeedFullLink { reason: PatchSkipReason::HeaderOrLoadCommandMismatch }
         );
         // 3c. Function grew past its aligned slot -> FunctionGrewPastSlot
-        let grown_rec = make_fn_record(0xDEAD, 80, Some(callee_sym))?;
+        let grown_rec = make_fn_record(0xDEAD, 80, Some(callee_sym), alloc)?;
         let grown_member = [Member {
             symbol: syms[target_idx],
             record: read_v2(grown_rec.as_slice())?,
             tier: Some(Tier::Fast),
         }];
-        let grown_err = expect_patch_skip(DeltaPlan::plan_changed_members(&prev_slots, &grown_member, |_| None, |_| None, |_| None, alloc));
+        let grown_err = expect_patch_skip(DeltaPlan::plan_changed_members(&prev_slots, &grown_member, |_| None, |_| None, |_| None, alloc), alloc);
         assert!(matches!(
             grown_err,
             PatchSkipReason::FunctionGrewPastSlot { symbol, need, have }
@@ -2951,14 +2955,14 @@ mod par_tests {
             tier: Some(Tier::Fast),
         }];
         assert_eq!(
-            expect_patch_skip(DeltaPlan::plan_changed_members(&prev_slots, &unknown_member, |_| None, |_| None, |_| None, alloc)),
+            expect_patch_skip(DeltaPlan::plan_changed_members(&prev_slots, &unknown_member, |_| None, |_| None, |_| None, alloc), alloc),
             PatchSkipReason::FunctionSetChanged
         );
         // 3e. Aux/symtab digest changed -> DataOrSymtabChanged
         let mut diff_aux = edited_aux;
         diff_aux[0] ^= 0x01;
         assert_eq!(
-            expect_patch_skip(DeltaPlan::plan_from_laid(&prev_slots, &edited_laid, diff_aux, alloc)),
+            expect_patch_skip(DeltaPlan::plan_from_laid(&prev_slots, &edited_laid, diff_aux, alloc), alloc),
             PatchSkipReason::DataOrSymtabChanged
         );
         // 3f. Corrupted CodeDirectory magic -> SignatureMissing

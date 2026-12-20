@@ -361,7 +361,7 @@ pub mod core_fmt {
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> LintOutput<'a, Vec<CoreFmtHit>> {
         {
             let mut out = LintOutput::keep(Vec::new(), alloc);
-            scan_into(text, out.columns_mut());
+            scan_into(text, out.columns_mut(), alloc);
             out.columns_mut().sort_unstable();
             out
         }
@@ -645,7 +645,7 @@ pub mod magic {
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> MagicOut<'a> {
         {
             let mut out = LintOutput::keep(ScanColumns { hits: Vec::new(), data: Vec::new() }, alloc);
-            scan_into(text, out.columns_mut());
+            scan_into(text, out.columns_mut(), alloc);
             out
         }
     }
@@ -695,7 +695,7 @@ pub mod magic {
                         ";" if depth == 0 => break,
                         "=" if depth == 0 => saw_eq = true,
                         _ if saw_eq => {
-                            if let Some((ds, de)) = byte_str(kt).and_then(|kind| decode_byte_str_into(ks, kind, data)) {
+                            if let Some((ds, de)) = byte_str(kt).and_then(|kind| decode_byte_str_into(ks, kind, data, alloc)) {
                                 if de.saturating_sub(ds) >= 4 {
                                     hits.push(MagicHit { byte: kt.start, data_start: ds, data_end: de });
                                 } else {
@@ -710,7 +710,7 @@ pub mod magic {
                 i = k + 1;
                 continue;
             }
-            if let Some((ds, de)) = byte_str(tok).and_then(|kind| decode_byte_str_into(s, kind, data)) {
+            if let Some((ds, de)) = byte_str(tok).and_then(|kind| decode_byte_str_into(s, kind, data, alloc)) {
                 let is_blaze = data
                     .as_slice()
                     .get(ds..de)
@@ -869,7 +869,7 @@ pub mod vocab {
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> VocabOut<'a> {
         {
             let mut out = LintOutput::keep(ScanColumns { hits: Vec::new(), data: Vec::new() }, alloc);
-            scan_into(text, out.columns_mut());
+            scan_into(text, out.columns_mut(), alloc);
             out
         }
     }

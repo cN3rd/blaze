@@ -178,7 +178,7 @@ impl<'a, V> CellTable<'a, V> {
                     self.order.try_reserve(1)?;
                 }
                 if grow {
-                    let slots = Vec::try_from_elem(Slot::EMPTY, self.next_size())?;
+                    let slots = Vec::try_from_elem(Slot::EMPTY, self.next_size(), alloc)?;
                     self.replace_slots(slots);
                 }
             }

@@ -107,8 +107,8 @@ where
         }
         let (owners, indices) = buf.0.columns();
         let mut scratch = guard(Vec::with_capacity(id_col_bound(rows.len())), alloc);
-        let enum_len = encode_opt_id(owners, "the variant table's enum keys", &mut scratch.0, out)?;
-        let idx_len = encode_opt_u64(indices, 0, "the variant table's indices", &mut scratch.0, out)?;
+        let enum_len = encode_opt_id(owners, "the variant table's enum keys", &mut scratch.0, out, alloc)?;
+        let idx_len = encode_opt_u64(indices, 0, "the variant table's indices", &mut scratch.0, out, alloc)?;
         patch_dir(out, dir_at, [enum_len, idx_len])?;
     }
     super::cols::patch_dir(out, 8 + 4 * F_VARIANTS_COUNT, [count, at])
@@ -187,7 +187,7 @@ mod tests {
         let scratch_cap = scratch.0.capacity();
         let mut col_out: RecordBytes<'_> = RecordBytes::with_capacity_in(id_col_bound(COUNT), alloc);
         let col_ptr = col_out.as_ptr();
-        let written = { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch.0, &mut col_out) }.expect("encode_opt_id");
+        let written = { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch.0, &mut col_out, alloc) }.expect("encode_opt_id");
         assert_eq!(scratch.0.as_ptr(), scratch_ptr, "scratch must not reallocate for distinct IDs");
         assert_eq!(scratch.0.capacity(), scratch_cap, "scratch capacity must not grow");
         assert_eq!(col_out.as_ptr(), col_ptr, "column output must not reallocate");

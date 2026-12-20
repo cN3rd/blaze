@@ -253,7 +253,7 @@ pub(crate) fn parse_pattern_internal<A: Allocator + Copy>(
     }
 
     let scratch = Erased::new(&storage);
-    { let alloc = scratch.handle(); parse_with_stacks(pattern, limits, options, storage, plant) }
+    { let alloc = scratch.handle(); parse_with_stacks(pattern, limits, options, storage, plant, alloc) }
 }
 
 fn parse_with_stacks<A: Allocator + Copy>(
@@ -347,6 +347,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                                 &mut declarations,
                                 &mut named_captures,
                                 &mut capture_names,
+                                alloc,
                             )?;
                             frames
                                 .try_push(GroupFrame {
@@ -375,6 +376,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                                 &mut declarations,
                                 &mut named_captures,
                                 &mut capture_names,
+                                alloc,
                             )?;
                             frames
                                 .try_push(GroupFrame {
@@ -519,11 +521,11 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     '+' => (1u32, None),
                     _ => (0u32, Some(1u32)),
                 };
-                apply_quantifier(&mut frames, &mut seq_stack, &mut nodes, offset, min, max, greedy)?;
+                apply_quantifier(&mut frames, &mut seq_stack, &mut nodes, offset, min, max, greedy, alloc)?;
             }
             '{' => {
                 let (min, max, greedy) = parse_counted_repeat(&mut cursor, offset, limits)?;
-                apply_quantifier(&mut frames, &mut seq_stack, &mut nodes, offset, min, max, greedy)?;
+                apply_quantifier(&mut frames, &mut seq_stack, &mut nodes, offset, min, max, greedy, alloc)?;
             }
             other => {
                 let ci = flags.case_insensitive && plant != RegexPlant::IgnoreCaseFlag;

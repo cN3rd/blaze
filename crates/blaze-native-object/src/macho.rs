@@ -186,7 +186,7 @@ pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadErr
                 }
                 for n in 0..nsects {
                     let s = at + SEGMENT_LEN + n * SECTION_LEN;
-                    read_section(bytes, s, sections, &mut addresses, &mut tables, &mut ranges, &mut vm_ranges, vm..vm_end, file..file + len)?;
+                    read_section(bytes, s, sections, &mut addresses, &mut tables, &mut ranges, &mut vm_ranges, vm..vm_end, file..file + len, alloc)?;
                 }
             }
             LC_SYMTAB => {
@@ -221,7 +221,7 @@ pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadErr
                 dysymtab = Some(at);
                 // TOC, dylib_module_64, references, indirect symbols and two relocation arrays.
                 for (field, stride) in [(32, 8), (40, 56), (48, 4), (56, 4), (64, RELOC_LEN), (72, RELOC_LEN)] {
-                    auxiliary_table(bytes, at + field, stride, &mut ranges)?;
+                    auxiliary_table(bytes, at + field, stride, &mut ranges, alloc)?;
                 }
             }
             LC_BUILD_VERSION => {
@@ -234,7 +234,7 @@ pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadErr
                     return Err(ReadError::Malformed { what: "incorrect mach-o load command size", at: at32(at) });
                 }
                 if cmd != LC_VERSION_MIN_MACOSX {
-                    auxiliary_table(bytes, at + 8, 1, &mut ranges)?;
+                    auxiliary_table(bytes, at + 8, 1, &mut ranges, alloc)?;
                 }
             }
             LC_LINKER_OPTION => {
@@ -286,13 +286,13 @@ pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadErr
     }
 
     for table in tables.iter() {
-        read_relocs(bytes, *table, sections, &addresses, symbols.len(), relocs)?;
+        read_relocs(bytes, *table, sections, &addresses, symbols.len(), relocs, alloc)?;
     }
     finish_relocs(relocs, sections, Platform::MacosArm64)?;
 
     for section in sections.iter() {
         if section.kind == SectionKind::CompactUnwind {
-            read_compact_unwind(section, sections, relocs, symbols, unwind)?;
+            read_compact_unwind(section, sections, relocs, symbols, unwind, alloc)?;
         }
     }
 

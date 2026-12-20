@@ -294,7 +294,7 @@ pub fn ops<T: Eq + Hash, A: Allocator + Copy>(
         Algorithm::Patience => {
             let scratch = blaze_own::Erased::new(opts.alloc);
             { let alloc = scratch.handle();
-                patience::diff_patience(old, new, opts.budget, opts.alloc)
+                patience::diff_patience(old, new, opts.budget, opts.alloc, alloc)
             }
         }
     }
@@ -338,7 +338,7 @@ pub fn lines<'a, A: Allocator + Copy>(
     new: &'a str,
     opts: DiffOpts<A>,
 ) -> Result<Vec<TextChange<'a>, A>, DiffError> {
-    diff_text(old, new, opts, |text, grant| { let alloc = grant; tokenize::split_line_tokens(text) })
+    diff_text(old, new, opts, |text, grant| { let alloc = grant; tokenize::split_line_tokens(text, alloc) })
 }
 
 /// Diff two texts word-by-word (words, whitespace runs, and punctuation), returning coalesced
@@ -348,7 +348,7 @@ pub fn words<'a, A: Allocator + Copy>(
     new: &'a str,
     opts: DiffOpts<A>,
 ) -> Result<Vec<TextChange<'a>, A>, DiffError> {
-    diff_text(old, new, opts, |text, grant| { let alloc = grant; tokenize::split_word_tokens(text) })
+    diff_text(old, new, opts, |text, grant| { let alloc = grant; tokenize::split_word_tokens(text, alloc) })
 }
 
 /// Diff two texts character-by-character (`char`), returning coalesced zero-copy [`TextChange`] runs.
@@ -357,7 +357,7 @@ pub fn chars<'a, A: Allocator + Copy>(
     new: &'a str,
     opts: DiffOpts<A>,
 ) -> Result<Vec<TextChange<'a>, A>, DiffError> {
-    diff_text(old, new, opts, |text, grant| { let alloc = grant; tokenize::split_char_tokens(text) })
+    diff_text(old, new, opts, |text, grant| { let alloc = grant; tokenize::split_char_tokens(text, alloc) })
 }
 
 fn diff_text<'a, A: Allocator + Copy>(
@@ -399,11 +399,11 @@ pub(crate) fn hunks_planted<'a, A: Allocator + Copy>(
     let scratch = Erased::new(opts.alloc);
     let grant = scratch.handle();
     let old_lines = LinearGuard::new(
-        { let alloc = grant; tokenize::split_lines(old) }.map_err(DiffError::Alloc)?,
+        { let alloc = grant; tokenize::split_lines(old, alloc) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
     let new_lines = LinearGuard::new(
-        { let alloc = grant; tokenize::split_lines(new) }.map_err(DiffError::Alloc)?,
+        { let alloc = grant; tokenize::split_lines(new, alloc) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
     let edit_ops = ops(

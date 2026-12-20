@@ -831,7 +831,7 @@ pub struct ZirFile {
 impl ZirFile {
     /// Eagerly lower a source file, including its function bodies.
     pub fn parse(text: &str, alloc: Alloc<'_>) -> Result<Self, ParseError> {
-        lower::parse(text, Edition::CURRENT, Extensions::NONE, detect_verification_enabled(text), false)
+        lower::parse(text, Edition::CURRENT, Extensions::NONE, detect_verification_enabled(text), false, alloc)
     }
 
     pub fn token_text(&self, index: usize) -> &str { self.view().token_text(index) }
@@ -910,9 +910,10 @@ impl ZirFile {
                 }
             }
             Ok(())
-        })?;
+        },
+        alloc)?;
         let comptime = self.extensions != Extensions::ALL_BLAZE && fingerprint::has_comptime_qualifier(parent, i);
-        let file = lower::lower_tokens(file, parser::TopEntryPoint::Expr, comptime)?;
+        let file = lower::lower_tokens(file, parser::TopEntryPoint::Expr, comptime, alloc)?;
         Ok(ZirSlab { file })
     }
 
@@ -953,16 +954,17 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
         let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021, alloc)
             .map_err(|_| "lex rendered holes")?;
         let origins = places.iter().map(|&(_, _, index)| TokenOrigin::Def(index));
-        let mut expansion = expand::test_expansion(tokens, origins, Some(18));
+        let mut expansion = expand::test_expansion(tokens, origins, Some(18), alloc);
         expansion.holes.push(blaze_expand::Hole { token: 5, of: HoleOf::Column });
         let mut scratch = OutlineScratch::new_in(alloc);
         let slab = guard(ZirSlab::from_expansion(
             &expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Disabled,
             RenderedItems { text, columns: None, places: &places, scratch: &mut scratch },
+            alloc,
         ).map_err(|_| "lower rendered expansion")?, alloc);
-        let first = guard(slab.file.lower_body(ItemIdx(0)).map_err(|_| "lower first body")?, alloc);
-        let middle = guard(slab.file.lower_body(ItemIdx(1)).map_err(|_| "lower middle body")?, alloc);
-        let last = guard(slab.file.lower_body(ItemIdx(2)).map_err(|_| "lower last body")?, alloc);
+        let first = guard(slab.file.lower_body(ItemIdx(0), alloc).map_err(|_| "lower first body")?, alloc);
+        let middle = guard(slab.file.lower_body(ItemIdx(1), alloc).map_err(|_| "lower middle body")?, alloc);
+        let last = guard(slab.file.lower_body(ItemIdx(2), alloc).map_err(|_| "lower last body")?, alloc);
         assert_eq!(first.view().holes, &[Hole::new(1, HoleOf::Column)]);
         assert!(middle.view().holes.is_empty());
         assert_eq!(last.view().holes, &[Hole::new(1, HoleOf::Line)]);
@@ -997,7 +999,7 @@ pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions, alloc: Alloc<
 {
     if u32::try_from(bytes.len()).is_err() { return Err(ParseError::TooLarge); }
     let text = core::str::from_utf8(bytes).map_err(ParseError::Utf8)?;
-    lower::parse(text, edition, ext, detect_verification_enabled(text), true)
+    lower::parse(text, edition, ext, detect_verification_enabled(text), true, alloc)
 }
 
 /// An expansion or deferred body is a side slab, never a splice into the parent.

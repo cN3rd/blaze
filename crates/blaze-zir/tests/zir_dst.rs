@@ -379,6 +379,7 @@ fn lower_expansion(expansion: &Expansion<'_>, fragment: Fragment, alloc: Alloc<'
     {
         ZirSlab::from_expansion(
             expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Disabled, fragment,
+            alloc,
         ).map_err(|_| Failure::Expansion)
     }
 }

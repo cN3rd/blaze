@@ -1261,7 +1261,7 @@ pub fn decode_emit_mode_json<A: Allocator + Clone>(
 
 /// Encode `mode` as deterministic compact JSON.
 pub fn encode_emit_mode_json<'a>(mode: EmitMode, alloc: Alloc<'a>) -> JsonEncoding<'a> {
-    encode_json(&mode)
+    encode_json(&mode, alloc)
 }
 
 /// Strictly decode a canonical [`BuildSpec`] from JSON (`blaze build '{...}'` / `blaze repl`).
@@ -1274,7 +1274,7 @@ pub fn decode_build_spec_json<A: Allocator + Clone>(
 
 /// Encode `spec` as deterministic compact JSON (sorted keys).
 pub fn encode_build_spec_json<'a, A: Allocator>(spec: &BuildSpec<A>, alloc: Alloc<'a>) -> JsonEncoding<'a> {
-    encode_json(spec)
+    encode_json(spec, alloc)
 }
 
 /// Strictly decode a [`BuildSpec`] from compact `blaze-tab`.
@@ -1287,7 +1287,7 @@ pub fn decode_build_spec_tab<'a>(
 
 /// Encode `spec` as compact LLM-first `blaze-tab`.
 pub fn encode_build_spec_tab<'a, A: Allocator>(spec: &BuildSpec<A>, alloc: Alloc<'a>) -> TabEncoding<'a> {
-    encode_tab(spec)
+    encode_tab(spec, alloc)
 }
 
 /// Strictly decode a canonical [`TestSpec`] from JSON (`blaze test '{...}'`).
@@ -1300,7 +1300,7 @@ pub fn decode_test_spec_json<A: Allocator + Clone>(
 
 /// Encode `spec` as deterministic compact JSON.
 pub fn encode_test_spec_json<'a, A: Allocator>(spec: &TestSpec<A>, alloc: Alloc<'a>) -> JsonEncoding<'a> {
-    encode_json(spec)
+    encode_json(spec, alloc)
 }
 
 /// Strictly decode a [`TestSpec`] from compact `blaze-tab`.
@@ -1313,7 +1313,7 @@ pub fn decode_test_spec_tab<'a>(
 
 /// Encode `spec` as compact LLM-first `blaze-tab`.
 pub fn encode_test_spec_tab<'a, A: Allocator>(spec: &TestSpec<A>, alloc: Alloc<'a>) -> TabEncoding<'a> {
-    encode_tab(spec)
+    encode_tab(spec, alloc)
 }
 
 /// Strictly decode a canonical [`CheckSpec`] from JSON (`blaze check '{...}'`).
@@ -1326,7 +1326,7 @@ pub fn decode_check_spec_json<A: Allocator + Clone>(
 
 /// Encode `spec` as deterministic compact JSON.
 pub fn encode_check_spec_json<'a, A: Allocator>(spec: &CheckSpec<A>, alloc: Alloc<'a>) -> JsonEncoding<'a> {
-    encode_json(spec)
+    encode_json(spec, alloc)
 }
 
 /// Strictly decode a [`CheckSpec`] from compact `blaze-tab`.
@@ -1339,7 +1339,7 @@ pub fn decode_check_spec_tab<'a>(
 
 /// Encode `spec` as compact LLM-first `blaze-tab`.
 pub fn encode_check_spec_tab<'a, A: Allocator>(spec: &CheckSpec<A>, alloc: Alloc<'a>) -> TabEncoding<'a> {
-    encode_tab(spec)
+    encode_tab(spec, alloc)
 }
 
 /// Strictly decode a canonical [`RunSpec`] from JSON (`blaze run '{...}'`).
@@ -1352,7 +1352,7 @@ pub fn decode_run_spec_json<A: Allocator + Clone>(
 
 /// Encode `spec` as deterministic compact JSON.
 pub fn encode_run_spec_json<'a, A: Allocator>(spec: &RunSpec<A>, alloc: Alloc<'a>) -> JsonEncoding<'a> {
-    encode_json(spec)
+    encode_json(spec, alloc)
 }
 
 // ---------------------------------------------------------------------------

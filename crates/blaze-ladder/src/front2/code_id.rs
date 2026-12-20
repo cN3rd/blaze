@@ -526,7 +526,7 @@ pub fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], CodeIdError> {
     {
-        compute_closure_id(provider, env, root_symbol, max_nodes)
+        compute_closure_id(provider, env, root_symbol, max_nodes, alloc)
     }
 }
 
@@ -541,7 +541,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
     let mut worklist = guard(Vec::new(), alloc);
     let mut reached = guard(Vec::new(), alloc);
 
-    enqueue_symbol(root_symbol, max_nodes, &mut visited.0, &mut worklist.0)?;
+    enqueue_symbol(root_symbol, max_nodes, &mut visited.0, &mut worklist.0, alloc)?;
 
     while let Some(sym) = worklist.0.pop() {
         if provider.is_active_const(sym) {
@@ -564,7 +564,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
                 });
             };
             for &target in targets {
-                enqueue_symbol(target, max_nodes, &mut visited.0, &mut worklist.0)?;
+                enqueue_symbol(target, max_nodes, &mut visited.0, &mut worklist.0, alloc)?;
             }
         }
         for ffi in node.ffi_calls {
@@ -576,7 +576,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
             }
         }
         for &callee in node.direct_callees {
-            enqueue_symbol(callee, max_nodes, &mut visited.0, &mut worklist.0)?;
+            enqueue_symbol(callee, max_nodes, &mut visited.0, &mut worklist.0, alloc)?;
         }
         reached.0.try_push(node).map_err(|_| CodeIdError::Alloc)?;
     }

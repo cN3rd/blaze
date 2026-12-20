@@ -1589,7 +1589,7 @@ impl<'b> EntryView<'b> {
         let record = match proof {
             Some(verified) if core::ptr::eq(verified.bytes(), nested) => blaze_tier::record::read_preverified(verified),
             Some(_) => Err(FormError::Digest),
-            None => read_record(nested),
+            None => read_record(nested, alloc),
         }.map_err(EntryError::Record)?;
         if usize::try_from(insts).unwrap_or(usize::MAX) > record.code().len() {
             return Err(EntryError::Instructions(AddressWord::Instructions {
@@ -1918,7 +1918,7 @@ pub fn instance_declares(
     for &table in vtables {
         trees.0.clear();
         {
-            vtable_trees(table, ground, &mut trees.0).map_err(CodeRecordError::Symbol)?;
+            vtable_trees(table, ground, &mut trees.0, alloc).map_err(CodeRecordError::Symbol)?;
         }
         d.vtable(table.principal, &trees.0, alloc).map_err(large)?;
     }
@@ -2084,7 +2084,7 @@ mod entry_tests {
             OptRecordAbiOpts::for_machine_fast(machine), alloc,
         ), "direct selector emits the vector-predicate function");
         assert_eq!(attempt, Some(DirectIselAttempt::Hit));
-        assert!(!crate::must_ok(read_record(&record), "sealed AArch64 record").code().is_empty());
+        assert!(!crate::must_ok(read_record(&record, alloc), "sealed AArch64 record").code().is_empty());
     }
 
     #[test]

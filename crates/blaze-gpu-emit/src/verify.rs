@@ -318,7 +318,7 @@ pub fn verify_module(
     if module.func_count() == 0 {
         return Err(GpuAirVerifyError::EmptyModule);
     }
-    verify_tables(module)?;
+    verify_tables(module, alloc)?;
 
     let r_count = module.region_count();
     let v_count = module.val_count();
@@ -347,6 +347,7 @@ pub fn verify_module(
             false,
             region_seen.as_mut_slice(),
             &mut stack,
+            alloc,
         )?;
 
         while let Some(frame) = stack.as_mut_slice().last_mut() {
@@ -445,6 +446,7 @@ pub fn verify_module(
                             require_pure || child_pure,
                             region_seen.as_mut_slice(),
                             &mut stack,
+                            alloc,
                         )?;
                     }
                 }
@@ -468,7 +470,7 @@ pub fn verify_module(
         }
     }
 
-    verify_events(module, node_region.as_slice())?;
+    verify_events(module, node_region.as_slice(), alloc)?;
 
     let digest = compute_digest(module);
     Ok(VerifiedGpuAir {
@@ -2809,7 +2811,7 @@ pub fn verify_safe_gpu_air(
     }
 
     let mut stack = LinearGuard::new(CompactVec::<SafeGpuFrame>::new(), |v| v.drop_with(alloc));
-    push_safe_frame(&mut stack, func.root_region, Uniformity::Uniform, module, policy)?;
+    push_safe_frame(&mut stack, func.root_region, Uniformity::Uniform, module, policy, alloc)?;
 
     while let Some(top) = stack.as_mut_slice().last_mut() {
         let rid = top.region;
@@ -2830,7 +2832,7 @@ pub fn verify_safe_gpu_air(
                     });
                 }
                 for &ov in module.node_outputs(nid) {
-                    check_val_pod(module, rid, ov)?;
+                    check_val_pod(module, rid, ov, alloc)?;
                 }
             }
 
@@ -2861,16 +2863,16 @@ pub fn verify_safe_gpu_air(
                 NodeKind::If { cond, then_region, else_region, .. } => {
                     let cond_u = module.val_uniformity(cond).unwrap_or(Uniformity::Divergent);
                     let branch_u = ctrl_u.join(cond_u);
-                    push_safe_frame(&mut stack, else_region, branch_u, module, policy)?;
-                    push_safe_frame(&mut stack, then_region, branch_u, module, policy)?;
+                    push_safe_frame(&mut stack, else_region, branch_u, module, policy, alloc)?;
+                    push_safe_frame(&mut stack, then_region, branch_u, module, policy, alloc)?;
                 }
 
                 NodeKind::Switch { scrutinee, arms, default_region, .. } => {
                     let sc_u = module.val_uniformity(scrutinee).unwrap_or(Uniformity::Divergent);
                     let arm_u = ctrl_u.join(sc_u);
-                    push_safe_frame(&mut stack, default_region, arm_u, module, policy)?;
+                    push_safe_frame(&mut stack, default_region, arm_u, module, policy, alloc)?;
                     for &arm in module.switch_arm_slice(arms).iter().rev() {
-                        push_safe_frame(&mut stack, arm.region, arm_u, module, policy)?;
+                        push_safe_frame(&mut stack, arm.region, arm_u, module, policy, alloc)?;
                     }
                 }
 
@@ -2886,7 +2888,7 @@ pub fn verify_safe_gpu_air(
                         .join(module.val_uniformity(start).unwrap_or(Uniformity::Divergent))
                         .join(module.val_uniformity(end).unwrap_or(Uniformity::Divergent))
                         .join(module.val_uniformity(step).unwrap_or(Uniformity::Divergent));
-                    push_safe_frame(&mut stack, body_region, loop_u, module, policy)?;
+                    push_safe_frame(&mut stack, body_region, loop_u, module, policy, alloc)?;
                 }
 
                 NodeKind::While { cond_region, body_region, .. } => {
@@ -2897,8 +2899,8 @@ pub fn verify_safe_gpu_air(
                         .and_then(|&v| module.val_uniformity(v))
                         .unwrap_or(Uniformity::Divergent);
                     let loop_u = ctrl_u.join(cond_u);
-                    push_safe_frame(&mut stack, body_region, loop_u, module, policy)?;
-                    push_safe_frame(&mut stack, cond_region, loop_u, module, policy)?;
+                    push_safe_frame(&mut stack, body_region, loop_u, module, policy, alloc)?;
+                    push_safe_frame(&mut stack, cond_region, loop_u, module, policy, alloc)?;
                 }
 
                 NodeKind::Tile { input, tile_m, tile_n, body_region, cute_tile, .. } => {
@@ -2916,7 +2918,7 @@ pub fn verify_safe_gpu_air(
                         align,
                         policy.max_shared_bytes,
                     )?;
-                    push_safe_frame(&mut stack, body_region, ctrl_u, module, policy)?;
+                    push_safe_frame(&mut stack, body_region, ctrl_u, module, policy, alloc)?;
                 }
 
                 NodeKind::MatMulTile { lhs, tile_m, tile_n, tile_k, cute_tile, .. } => {
@@ -2982,15 +2984,15 @@ pub fn verify_safe_gpu_air(
                             | FusedStage::ZipMap { region }
                             | FusedStage::Filter { region } => region,
                         };
-                        push_safe_frame(&mut stack, sr, ctrl_u, module, policy)?;
+                        push_safe_frame(&mut stack, sr, ctrl_u, module, policy, alloc)?;
                     }
                 }
 
                 NodeKind::Map { body_region, .. } => {
-                    push_safe_frame(&mut stack, body_region, ctrl_u, module, policy)?;
+                    push_safe_frame(&mut stack, body_region, ctrl_u, module, policy, alloc)?;
                 }
                 NodeKind::Filter { pred_region, .. } => {
-                    push_safe_frame(&mut stack, pred_region, ctrl_u, module, policy)?;
+                    push_safe_frame(&mut stack, pred_region, ctrl_u, module, policy, alloc)?;
                 }
 
                 NodeKind::ConstI32(_)
@@ -3122,7 +3124,7 @@ fn push_safe_frame(
     }
     if policy.require_pod {
         for &p in module.region_params(region) {
-            check_val_pod(module, region, p)?;
+            check_val_pod(module, region, p, alloc)?;
         }
     }
     stack
@@ -3299,20 +3301,23 @@ fn constant_tensor_load_checks_logical_extent() {
             };
             let root = m.create_region(
                 RegionKind::FuncRoot, &[(tensor, u, pure), (AirGpuTy::State, u, pure)],
+                alloc,
             );
             let buf = m.region_params(root)[0];
             let state = m.region_params(root)[1];
             let literal = m.push_node(
                 NodeKind::ConstU32(index), pure, u, NumericPolicy::STRICT, &[(AirGpuTy::U32, u, pure)],
+                alloc,
             );
             let idx = m.node_outputs(literal)[0];
             let load = m.push_node(
                 NodeKind::Load { buf, idx, state }, read, u, NumericPolicy::STRICT,
                 &[(AirGpuTy::F32, u, pure), (AirGpuTy::State, u, read)],
+                alloc,
             );
-            m.seal_region(root, &[literal, load], &[]);
-            m.push_func("tensor_load", root, true, [1, 1, 1]);
-            assert_eq!(verify_module(&m).is_ok(), index < 6);
+            m.seal_region(root, &[literal, load], &[], alloc);
+            m.push_func("tensor_load", root, true, [1, 1, 1], alloc);
+            assert_eq!(verify_module(&m, alloc).is_ok(), index < 6);
             m.free();
         }
     }
@@ -3331,20 +3336,21 @@ fn constant_integer_division_rejects_zero_and_signed_overflow() {
         for op in [BinaryOp::Div, BinaryOp::Rem] {
             for divisor in [0, -1, 1] {
                 let mut m = AirGpuModule::new();
-                let root = m.create_region(RegionKind::FuncRoot, &[]);
+                let root = m.create_region(RegionKind::FuncRoot, &[], alloc);
                 let u = Uniformity::Uniform;
                 let pure = EffectMask::PURE;
                 let ports = [(AirGpuTy::I64, u, pure)];
-                let a = m.push_node(NodeKind::ConstI64(i64::MIN), pure, u, NumericPolicy::STRICT, &ports);
-                let b = m.push_node(NodeKind::ConstI64(divisor), pure, u, NumericPolicy::STRICT, &ports);
+                let a = m.push_node(NodeKind::ConstI64(i64::MIN), pure, u, NumericPolicy::STRICT, &ports, alloc);
+                let b = m.push_node(NodeKind::ConstI64(divisor), pure, u, NumericPolicy::STRICT, &ports, alloc);
                 let lhs = m.node_outputs(a)[0];
                 let rhs = m.node_outputs(b)[0];
                 let c = m.push_node(
                     NodeKind::Binary { op, lhs, rhs }, pure, u, NumericPolicy::STRICT, &ports,
+                    alloc,
                 );
-                m.seal_region(root, &[a, b, c], &[]);
-                m.push_func("division", root, true, [1, 1, 1]);
-                assert_eq!(verify_module(&m).is_ok(), divisor == 1);
+                m.seal_region(root, &[a, b, c], &[], alloc);
+                m.push_func("division", root, true, [1, 1, 1], alloc);
+                assert_eq!(verify_module(&m, alloc).is_ok(), divisor == 1);
                 m.free();
             }
         }
@@ -3382,33 +3388,35 @@ fn switch_cases_are_unique_at_selector_width() {
             let mut m = AirGpuModule::new();
             let uniform = Uniformity::Uniform;
             let pure = EffectMask::PURE;
-            let root = m.create_region(RegionKind::FuncRoot, &[(ty, uniform, pure)]);
-            let first = m.create_region(RegionKind::SwitchArm, &[]);
-            let second = m.create_region(RegionKind::SwitchArm, &[]);
-            let default_region = m.create_region(RegionKind::SwitchArm, &[]);
+            let root = m.create_region(RegionKind::FuncRoot, &[(ty, uniform, pure)], alloc);
+            let first = m.create_region(RegionKind::SwitchArm, &[], alloc);
+            let second = m.create_region(RegionKind::SwitchArm, &[], alloc);
+            let default_region = m.create_region(RegionKind::SwitchArm, &[], alloc);
             for region in [first, second, default_region] {
-                m.seal_region(region, &[], &[]);
+                m.seal_region(region, &[], &[], alloc);
             }
             let arms = m.push_switch_arms(&[
                 SwitchArm { value: u64::MAX, region: first },
                 SwitchArm { value: u64::from(u32::MAX), region: second },
-            ]);
+            ],
+            alloc);
             let scrutinee = m.region_params(root)[0];
             let switch = m.push_node(
                 NodeKind::Switch { scrutinee, inputs: RangeU32::EMPTY, arms, default_region },
                 pure, uniform, NumericPolicy::STRICT, &[],
+                alloc,
             );
-            m.seal_region(root, &[switch], &[]);
-            m.push_func("cases", root, true, [1, 1, 1]);
+            m.seal_region(root, &[switch], &[], alloc);
+            m.push_func("cases", root, true, [1, 1, 1], alloc);
             if ty == AirGpuTy::I32 {
                 assert!(matches!(
-                    verify_module(&m),
+                    verify_module(&m, alloc),
                     Err(GpuAirVerifyError::TypeMismatch {
                         what: "Duplicate Switch case at scrutinee width", ..
                     })
                 ));
             } else {
-                verify_module(&m).unwrap_or_else(|e| panic!("{}", e.describe()));
+                verify_module(&m, alloc).unwrap_or_else(|e| panic!("{}", e.describe()));
             }
             m.free();
         }

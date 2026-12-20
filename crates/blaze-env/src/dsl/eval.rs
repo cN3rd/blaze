@@ -103,7 +103,7 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 "pkg" => {
                     let pkg = self.parse_pkg_arg(arena)?;
-                    ({ let alloc = arena.alloc(); env.packages.append_package(pkg) })?;
+                    ({ let alloc = arena.alloc(); env.packages.append_package(pkg, alloc) })?;
                 }
                 "var" => {
                     let key = self.parse_str_value(arena)?;
@@ -292,7 +292,7 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 "pkg" => {
                     let pkg = self.parse_pkg_arg(arena)?;
-                    ({ let alloc = arena.alloc(); home.packages.append_package(pkg) })?;
+                    ({ let alloc = arena.alloc(); home.packages.append_package(pkg, alloc) })?;
                 }
                 "var" => {
                     let key = self.parse_str_value(arena)?;
@@ -380,7 +380,7 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 "pkg" => {
                     let pkg = self.parse_pkg_arg(arena)?;
-                    ({ let alloc = arena.alloc(); sys.packages.append_package(pkg) })?;
+                    ({ let alloc = arena.alloc(); sys.packages.append_package(pkg, alloc) })?;
                 }
                 "service" => {
                     let name = self.parse_str_value(arena)?;

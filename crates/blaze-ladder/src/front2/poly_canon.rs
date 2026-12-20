@@ -1090,7 +1090,7 @@ pub fn analyze_adt_fields<'a>(
         let mut has_drop = false;
         for &field_ty in input.field_tys {
             let target = UsageTarget::Fields { out: &mut out, graph: None, has_drop: &mut has_drop };
-            walk_usage(field_ty, WalkCtx::ByValue, input.tys, facts, target, &mut stack)?;
+            walk_usage(field_ty, WalkCtx::ByValue, input.tys, facts, target, &mut stack, alloc)?;
         }
     }
     Ok(out)
@@ -1154,7 +1154,7 @@ pub fn analyze_adt_graph<'a>(
                     let target = UsageTarget::Fields {
                         out: &mut scratch_out, graph: Some(&graph_lookup), has_drop: &mut has_drop,
                     };
-                    walk_usage(field_ty, WalkCtx::ByValue, a.tys, external_facts, target, &mut stack)?;
+                    walk_usage(field_ty, WalkCtx::ByValue, a.tys, external_facts, target, &mut stack, alloc)?;
                 }
                 let row = keys.get_mut(pos).ok_or(PolyError::TableFull)?;
                 if has_drop && !row.3 {
@@ -1393,7 +1393,7 @@ fn walk_usage(
                 } else {
                     if !facts.is_trait_method(k) && !items.is_empty() {
                         if let UsageTarget::Params { source: UsageSource::Body(edges), .. } = &mut target {
-                            append_edge(edges, k, l, false);
+                            append_edge(edges, k, l, false, alloc);
                             continue;
                         }
                     }
@@ -1813,7 +1813,7 @@ pub fn propagate_call_graph<'a, 't>(
                         let target = UsageTarget::Params {
                             out: &mut next_caller, layout, concrete, source: UsageSource::Argument,
                         };
-                        walk_usage(arg, ctx, caller_tys, facts, target, &mut stack)?;
+                        walk_usage(arg, ctx, caller_tys, facts, target, &mut stack, alloc)?;
                     }
                 }
 
@@ -1852,7 +1852,7 @@ pub fn encode_canonical_instance(
     out: &mut Covariant<'_, CapVec<u8>>,
 ) -> Result<(), PolyError> {
     { let alloc = scratch;
-        encode_canonical_instance_in(item, canon, ground, out)
+        encode_canonical_instance_in(item, canon, ground, out, alloc)
     }
 }
 
@@ -1865,7 +1865,7 @@ fn encode_canonical_instance_in(
 ) -> Result<(), PolyError> {
     use blaze_format::WriteBuffer;
     out.extend_from_slice(&item.0.to_le_bytes());
-    encode_canonical_args_in(canon, ground, out)
+    encode_canonical_args_in(canon, ground, out, alloc)
 }
 
 fn encode_canonical_args_in(
@@ -1911,7 +1911,7 @@ fn encode_canonical_args_in(
     }
 
     if !concrete_tys.is_empty() {
-        encode_ground_forest(concrete_tys.as_slice(), ground, out)?;
+        encode_ground_forest(concrete_tys.as_slice(), ground, out, alloc)?;
     }
     Ok(())
 }
@@ -1925,7 +1925,7 @@ impl PolyShapeKey {
     pub fn from_canon(canon: &[CanonTy], ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Self, PolyError> {
         { let alloc = scratch;
             let mut bytes = Covariant::new(CapVec::new(), alloc);
-            encode_canonical_args_in(canon, ground, &mut bytes)?;
+            encode_canonical_args_in(canon, ground, &mut bytes, alloc)?;
             Ok(Self::from_encoded_args(bytes.as_slice()))
         }
     }
@@ -1944,7 +1944,7 @@ pub fn canonical_fn_symbol(
 ) -> Result<Symbol, PolyError> {
     { let alloc = scratch;
         let mut bytes = Covariant::new(CapVec::new(), alloc);
-        encode_canonical_instance_in(item, canon, ground, &mut bytes)?;
+        encode_canonical_instance_in(item, canon, ground, &mut bytes, alloc)?;
         Ok(canonical_symbol_of_bytes(bytes.as_slice()))
     }
 }
@@ -1972,7 +1972,7 @@ pub fn witness_fn_symbol(
     { let alloc = scratch;
         let mut bytes = Covariant::new(CapVec::new(), alloc);
         if !arg_slice.is_empty() {
-            encode_ground_forest(arg_slice, ground, &mut bytes)?;
+            encode_ground_forest(arg_slice, ground, &mut bytes, alloc)?;
         }
         h.update(&blaze_own::Int::widen_to::<u64>(bytes.len()).to_le_bytes()).update(bytes.as_slice());
         let count = u32::try_from(bounds.len()).map_err(|_| PolyError::TableFull)?;
@@ -1985,7 +1985,7 @@ pub fn witness_fn_symbol(
                 .map_err(|_| PolyError::NotGround { what: "witness bound args past ground table" })?;
             bytes.clear();
             if !b_args.is_empty() {
-                encode_ground_forest(b_args, ground, &mut bytes)?;
+                encode_ground_forest(b_args, ground, &mut bytes, alloc)?;
             }
             h.update(&blaze_own::Int::widen_to::<u64>(bytes.len()).to_le_bytes()).update(bytes.as_slice());
         }
@@ -2235,7 +2235,7 @@ fn canonicalize_instance_key_planted<'a>(
         // Encode the structural forest once for both identities. Only the symbol includes
         // the item prefix; the shape key is shared across items in its own hash domain.
         let mut bytes = Covariant::new(CapVec::new(), alloc);
-        encode_canonical_instance_in(item, out_canon.as_slice(), ground.view(), &mut bytes)?;
+        encode_canonical_instance_in(item, out_canon.as_slice(), ground.view(), &mut bytes, alloc)?;
         let symbol = canonical_symbol_of_bytes(bytes.as_slice());
         let args_at = item.0.to_le_bytes().len();
         let args = bytes.as_slice().get(args_at..).ok_or(PolyError::NotGround {
@@ -2465,7 +2465,7 @@ pub fn poly_body_text_digest(
     // Digest signature input & output types structurally (table-index-independent, Rule 25).
     { let alloc = scratch;
         let mut sig_bytes = Covariant::new(CapVec::new(), alloc);
-        encode_sig_types_structural(sig.inputs, sig.output, sig.types, &mut sig_bytes)?;
+        encode_sig_types_structural(sig.inputs, sig.output, sig.types, &mut sig_bytes, alloc)?;
         h.part(sig_bytes.as_slice());
     }
 
@@ -2553,7 +2553,7 @@ fn witness_syntax<'s, 't>(
     patterns: &'s mut CapVec<WitnessParamPat<'t>>,
     alloc: Alloc<'_>,
 ) -> Option<WitnessSyntax<'s>> {
-    let mut pos = witness_tokens(lexed, tokens, false)?;
+    let mut pos = witness_tokens(lexed, tokens, false, alloc)?;
     let toks = tokens.as_slice();
     if toks.len() < 4 || toks.last()?.0 != "}" {
         return None;
@@ -2583,11 +2583,11 @@ fn witness_syntax<'s, 't>(
     pos += 2;
     let mut gen_span = None;
     if toks.get(pos)?.0 == "<" {
-        let end = parse_own_generic_names(toks, pos, params)?;
+        let end = parse_own_generic_names(toks, pos, params, alloc)?;
         gen_span = Some((pos, end));
         pos = end + 1;
     }
-    let tail = witness_tail(toks, pos, input_count, patterns);
+    let tail = witness_tail(toks, pos, input_count, patterns, alloc);
     Some(WitnessSyntax { toks, own_params: params.as_slice(), gen_span, tail })
 }
 
@@ -2602,7 +2602,7 @@ fn witness_tail<'s, 't>(
         return None;
     }
     let params_end = skip_balanced_delim(toks, pos, "(", ")")?;
-    if !extract_param_patterns(toks.get(pos + 1..params_end)?, patterns) || patterns.len() != input_count {
+    if !extract_param_patterns(toks.get(pos + 1..params_end)?, patterns, alloc) || patterns.len() != input_count {
         return None;
     }
     let body_end = toks.len() - 1;
@@ -2730,7 +2730,7 @@ fn witness_text_usage<'a>(
         WitnessSource::Text(text) => {
             lexed = LexedStr::new(Edition::Edition2024, text);
             let Some(parsed) = ({ let alloc = scratch;
-                witness_syntax(&lexed, sig.inputs.len(), &mut tokens, &mut params, &mut patterns)
+                witness_syntax(&lexed, sig.inputs.len(), &mut tokens, &mut params, &mut patterns, alloc)
             }) else {
                 fill_concrete(&mut usage, ParamUse::UNANALYZED_CALLEE);
                 return Ok(usage);
@@ -3061,7 +3061,7 @@ pub fn analyze_witness_free_plan<'a>(
     let input_capacity = sig.inputs.len().min(MAX_WITNESS_FREE_TOKENS);
     let mut patterns = Covariant::new({ let alloc = scratch; CapVec::with_capacity(input_capacity) }, scratch);
     let Some(syntax) = ({ let alloc = scratch;
-        witness_syntax(&lexed, sig.inputs.len(), &mut tokens, &mut params, &mut patterns)
+        witness_syntax(&lexed, sig.inputs.len(), &mut tokens, &mut params, &mut patterns, alloc)
     }) else {
         return Ok(concrete_plan(ParamUse::UNANALYZED_CALLEE));
     };
@@ -3080,7 +3080,7 @@ pub fn analyze_witness_free_plan<'a>(
     let mut impl_where_start: Option<usize> = None;
     if let Some(ref lexed_hdr) = impl_lexed {
         let params = { let alloc = scratch;
-            parse_impl_header_params(lexed_hdr, parent_count, &mut impl_toks, &mut parent_params)
+            parse_impl_header_params(lexed_hdr, parent_count, &mut impl_toks, &mut parent_params, alloc)
         };
         if let Some((g_span, w_start)) = params {
             impl_gen_span = g_span;
@@ -4081,7 +4081,7 @@ fn parse_impl_header_params<'t>(
 ) -> Option<(Option<(usize, usize)>, Option<usize>)> {
     impl_toks.clear();
     parent_params.clear();
-    let mut pos = witness_tokens(lexed, impl_toks, true)?;
+    let mut pos = witness_tokens(lexed, impl_toks, true, alloc)?;
     let slice = impl_toks.as_slice();
     while let Some(&(tok, _)) = slice.get(pos) {
         if tok == "impl" {
@@ -4099,7 +4099,7 @@ fn parse_impl_header_params<'t>(
     let mut gen_span: Option<(usize, usize)> = None;
     if slice.get(pos).map(|(t, _)| *t) == Some("<") {
         let gen_start = pos;
-        let gen_end = parse_own_generic_names(slice, gen_start, parent_params)?;
+        let gen_end = parse_own_generic_names(slice, gen_start, parent_params, alloc)?;
         gen_span = Some((gen_start, gen_end));
         pos = gen_end + 1;
     }
@@ -5665,13 +5665,13 @@ fn encode_sig_types_structural(
             return Err(PolyError::TypeWalkCap { cap: MAX_TYPE_WALK_NODES });
         }
         let node = tys.node(ty).map_err(|_| PolyError::Ty(ty))?;
-        encode_pnode_head(node, out, false)?;
+        encode_pnode_head(node, out, false, alloc)?;
         // Preorder: reverse child order on the stack and prefix each variable list with its length.
         match node {
             PNode::Tuple(l) | PNode::Dynamic(l) | PNode::Union(l) | PNode::Record(_, l)
             | PNode::Adt(_, l) | PNode::FnDef(_, l) | PNode::FnPtr(l, _) | PNode::ExTrait(_, l)
             | PNode::Opaque(_, l) | PNode::Alias { args: l, .. } | PNode::Closure { args: l, .. }
-            | PNode::Coroutine { args: l, .. } => push_sig_list(l, tys, &mut stack, out)?,
+            | PNode::Coroutine { args: l, .. } => push_sig_list(l, tys, &mut stack, out, alloc)?,
             PNode::Ref(_, t) | PNode::OutRef(t) | PNode::Ptr(_, t) | PNode::Slice(t)
             | PNode::ConstValue { ty: t, .. } => stack.push(t),
             PNode::Array(a, b) | PNode::Future(_, a, b) => {
@@ -5679,12 +5679,12 @@ fn encode_sig_types_structural(
                 stack.push(a);
             }
             PNode::Pat(base, l) => {
-                push_sig_list(l, tys, &mut stack, out)?;
+                push_sig_list(l, tys, &mut stack, out, alloc)?;
                 stack.push(base);
             }
             PNode::ExProj { args, term, .. } => {
                 stack.push(term);
-                push_sig_list(args, tys, &mut stack, out)?;
+                push_sig_list(args, tys, &mut stack, out, alloc)?;
             }
             PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
             | PNode::Never | PNode::ExAuto(_) | PNode::Foreign(_) | PNode::Param(_) | PNode::ConstParam(_)
@@ -5793,9 +5793,9 @@ pub fn analyze_checked_body<'a>(
                 record_edges: false,
             };
             for &inp in sig.inputs {
-                sig_cx.walk_value(inp)?;
+                sig_cx.walk_value(inp, alloc)?;
             }
-            sig_cx.walk_value(sig.output)?;
+            sig_cx.walk_value(sig.output, alloc)?;
         }
 
         let mut cx = CheckedWalkCx {
@@ -5808,7 +5808,7 @@ pub fn analyze_checked_body<'a>(
             record_edges: true,
         };
 
-        cx.walk_body(view, checked, None)?;
+        cx.walk_body(view, checked, None, alloc)?;
 
         // 7. Walk resolved callees (`checked.callees`): classify intrinsics, flag trait methods,
         //    record direct generic calls for interprocedural propagation.
@@ -5816,10 +5816,10 @@ pub fn analyze_checked_body<'a>(
             let items = checked.callees.column::<1>();
             let arg_lists = checked.callees.column::<2>();
             for (&item, &args) in items.iter().zip(arg_lists.iter()) {
-                cx.visit_callee_item(item, args)?;
+                cx.visit_callee_item(item, args, alloc)?;
             }
         }
-        cx.pack_edges()?;
+        cx.pack_edges(alloc)?;
     }
 
     Ok(FnAnalysis { item, param_count, local_use, call_edges, edge_args })
@@ -5872,7 +5872,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
     ) -> Result<(), PolyError> {
         let checked_tys = self.tys;
         for &ty in checked.local_ty.iter().chain(checked.pat_ty.iter()) {
-            self.walk_value(ty)?;
+            self.walk_value(ty, alloc)?;
         }
         for (idx, &ty) in checked.expr_ty.iter().enumerate() {
             if witness_callees.and_then(|callees| callees.get(idx)) == Some(&true)
@@ -5880,7 +5880,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
             {
                 continue;
             }
-            self.walk_value(ty)?;
+            self.walk_value(ty, alloc)?;
         }
 
         // 3. Walk every HIR expression for value ops, casts, indexing, offset_of, const blocks, asm, etc.
@@ -5912,9 +5912,9 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
                         );
                         let lhs_node = comparison.then(|| checked_tys.node(lhs_ty));
                         if let Some(Ok(PNode::Ptr(_, pointee) | PNode::Ref(_, pointee))) = lhs_node {
-                            self.walk_ty(pointee, WalkCtx::BehindThinPtr, ParamUse::OPAQUE_PTR, ParamUse::VALUE_OP)?;
+                            self.walk_ty(pointee, WalkCtx::BehindThinPtr, ParamUse::OPAQUE_PTR, ParamUse::VALUE_OP, alloc)?;
                         } else {
-                            self.walk_ty(lhs_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP)?;
+                            self.walk_ty(lhs_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP, alloc)?;
                         }
                     }
                 }
@@ -5922,11 +5922,11 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
                     if let Some(&op_ty) = checked.expr_ty.get(operand.ix()) {
                         match op {
                             blaze_typeck::UnOp::Neg | blaze_typeck::UnOp::Not => {
-                                self.walk_ty(op_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP)?;
+                                self.walk_ty(op_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP, alloc)?;
                             }
                             blaze_typeck::UnOp::Deref => {
                                 if !matches!(checked_tys.node(op_ty), Ok(PNode::Ptr(..) | PNode::Ref(..))) {
-                                    self.walk_ty(op_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH)?;
+                                    self.walk_ty(op_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH, alloc)?;
                                 }
                             }
                         }
@@ -5942,20 +5942,20 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
                     };
                     if let (Some(src), Some(dst)) = (src_ty, expr_ty) {
                         if is_ptr_or_addr(src) && is_ptr_or_addr(dst) {
-                            self.walk_ty(src, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
-                            self.walk_ty(dst, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                            self.walk_ty(src, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
+                            self.walk_ty(dst, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
                         } else {
-                            self.walk_ty(src, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP)?;
-                            self.walk_ty(dst, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP)?;
+                            self.walk_ty(src, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP, alloc)?;
+                            self.walk_ty(dst, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP, alloc)?;
                         }
                     }
                 }
                 blaze_typeck::Expr::Index { base, .. } => {
                     if let Some(&base_ty) = checked.expr_ty.get(base.ix()) {
                         if let Ok(PNode::Slice(elem) | PNode::Array(elem, _)) = checked_tys.node(base_ty) {
-                            self.walk_ty(elem, WalkCtx::ByValue, ParamUse::SIZE_ALIGN, ParamUse::UNANALYZED_CALLEE)?;
+                            self.walk_ty(elem, WalkCtx::ByValue, ParamUse::SIZE_ALIGN, ParamUse::UNANALYZED_CALLEE, alloc)?;
                         } else {
-                            self.walk_ty(base_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH)?;
+                            self.walk_ty(base_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH, alloc)?;
                         }
                     }
                 }
@@ -5972,17 +5972,17 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
                 blaze_typeck::Expr::Call { callee, args } => {
                     if let Some(&callee_ty) = checked.expr_ty.get(callee.ix()) {
                         if !matches!(checked_tys.node(callee_ty), Ok(PNode::FnDef(..))) {
-                            self.walk_ty(callee_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                            self.walk_ty(callee_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
                             if witness_callees.is_none() {
                                 continue;
                             }
                             if let Some(ret_ty) = expr_ty {
-                                self.walk_ty(ret_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                                self.walk_ty(ret_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
                             }
                             if let Some(arg_exprs) = view.expr_lists.get(args.range()) {
                                 for &arg in arg_exprs {
                                     if let Some(&arg_ty) = checked.expr_ty.get(arg.ix()) {
-                                        self.walk_ty(arg_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                                        self.walk_ty(arg_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
                                     }
                                 }
                             }
@@ -6044,9 +6044,9 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
                         && matches!(kinds.get(row), Some(AdjustKind::Borrow { .. }));
                     for &dst in tys.get(start..row).ok_or(PolyError::TableFull)? {
                         if borrowed {
-                            self.walk_ty(dst, WalkCtx::BehindThinPtr, ParamUse::OPAQUE_PTR, ParamUse::UNANALYZED_CALLEE)?;
+                            self.walk_ty(dst, WalkCtx::BehindThinPtr, ParamUse::OPAQUE_PTR, ParamUse::UNANALYZED_CALLEE, alloc)?;
                         } else {
-                            self.walk_ty(dst, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                            self.walk_ty(dst, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
                         }
                     }
                     continue;
@@ -6059,36 +6059,36 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
                 | AdjustKind::UnionWiden
                 | AdjustKind::RecordProject
                 | AdjustKind::UniformityWiden => {
-                    self.walk_ty(dst_ty, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                    self.walk_ty(dst_ty, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
                     row += 1;
                     continue;
                 }
             };
             if let Some(&src) = checked.expr_ty.get(e.ix()) {
-                self.walk_ty(src, WalkCtx::Concrete, ParamUse::BY_VALUE, flag)?;
+                self.walk_ty(src, WalkCtx::Concrete, ParamUse::BY_VALUE, flag, alloc)?;
             }
-            self.walk_ty(dst_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, flag)?;
+            self.walk_ty(dst_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, flag, alloc)?;
             row += 1;
         }
 
         // Witness analysis validates plain trait bounds during its callee walk.
         for proj in checked.selected.iter() {
             if proj.name.is_some() || (witness_callees.is_none() && !proj.global_env) {
-                self.walk_list(proj.args, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH)?;
+                self.walk_list(proj.args, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH, alloc)?;
             }
         }
         for &list in checked.const_args.column::<1>() {
-            self.walk_list(list, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH)?;
+            self.walk_list(list, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH, alloc)?;
         }
         for &list in checked.pat_const_args.column::<1>() {
-            self.walk_list(list, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH)?;
+            self.walk_list(list, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH, alloc)?;
         }
         Ok(())
     }
 
     fn walk_value(&mut self, ty: PTy, alloc: Alloc<'_>) -> Result<(), PolyError> {
-        self.walk_ty(ty, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
-        self.walk_drop_ty(ty)
+        self.walk_ty(ty, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
+        self.walk_drop_ty(ty, alloc)
     }
 
     fn mark_param(&mut self, index: u32, flag: ParamUse) -> Result<(), PolyError> {
@@ -6114,11 +6114,11 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
             // Signature-only walk (types from `sig.types`, not `checked.types`): conservatively
             // mark params concrete rather than mixing `PTys` tables in `edge_args`.
             for &arg in list {
-                self.walk_ty(arg, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                self.walk_ty(arg, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
             }
             return Ok(());
         }
-        append_edge(self.call_edges, callee, args, is_drop_edge);
+        append_edge(self.call_edges, callee, args, is_drop_edge, alloc);
         Ok(())
     }
 
@@ -6126,10 +6126,10 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
         if let Some(which) = self.facts.intrinsic_which(key) {
             match IntrinsicClass::of(which) {
                 IntrinsicClass::NoTypeDependence => {
-                    self.walk_list(args, WalkCtx::Phantom, ParamUse::PHANTOM, ParamUse::VALUE_OP)?;
+                    self.walk_list(args, WalkCtx::Phantom, ParamUse::PHANTOM, ParamUse::VALUE_OP, alloc)?;
                 }
                 IntrinsicClass::OpaquePtr => {
-                    self.walk_list(args, WalkCtx::BehindThinPtr, ParamUse::OPAQUE_PTR, ParamUse::UNANALYZED_CALLEE)?;
+                    self.walk_list(args, WalkCtx::BehindThinPtr, ParamUse::OPAQUE_PTR, ParamUse::UNANALYZED_CALLEE, alloc)?;
                 }
                 IntrinsicClass::LayoutOnly => {
                     let layout_flag = if matches!(which, Which::NeedsDrop) {
@@ -6139,22 +6139,22 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
                     } else {
                         ParamUse::SIZE_ALIGN | ParamUse::BY_VALUE
                     };
-                    self.walk_list(args, WalkCtx::ByValue, layout_flag, ParamUse::UNANALYZED_CALLEE)?;
+                    self.walk_list(args, WalkCtx::ByValue, layout_flag, ParamUse::UNANALYZED_CALLEE, alloc)?;
                 }
                 IntrinsicClass::Reflection => {
-                    self.walk_list(args, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::REFLECTION)?;
+                    self.walk_list(args, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::REFLECTION, alloc)?;
                 }
                 IntrinsicClass::ValueOp => {
-                    self.walk_list(args, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP)?;
+                    self.walk_list(args, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP, alloc)?;
                 }
                 IntrinsicClass::UnsizedMeta => {
-                    self.walk_list(args, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNSIZED_META)?;
+                    self.walk_list(args, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNSIZED_META, alloc)?;
                 }
             }
         } else if self.facts.is_trait_method(key) {
-            self.walk_list(args, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH)?;
+            self.walk_list(args, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH, alloc)?;
         } else {
-            self.record_edge(key, args, false)?;
+            self.record_edge(key, args, false, alloc)?;
         }
         Ok(())
     }
@@ -6169,7 +6169,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
     ) -> Result<(), PolyError> {
         let items = self.tys.list(list).map_err(|_| PolyError::TyList(list))?;
         for &t in items {
-            self.walk_ty(t, ctx, layout_flag, concrete_flag)?;
+            self.walk_ty(t, ctx, layout_flag, concrete_flag, alloc)?;
         }
         Ok(())
     }
@@ -6190,7 +6190,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
         let target = UsageTarget::Params {
             out: &mut *self.local_use, layout: layout_flag, concrete: concrete_flag, source,
         };
-        walk_usage(root, root_ctx, self.tys, self.facts, target, self.stack)
+        walk_usage(root, root_ctx, self.tys, self.facts, target, self.stack, alloc)
     }
 
     fn walk_drop_ty(&mut self, root: PTy, alloc: Alloc<'_>) -> Result<(), PolyError> {
@@ -6292,7 +6292,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
                     if let Some((param_uses, has_drop_impl)) = self.facts.adt_summary(k) {
                         if has_drop_impl {
                             if let Some(drop_fn) = self.record_edges.then(|| self.facts.adt_drop_fn(k)).flatten() {
-                                self.record_edge(drop_fn, l, true)?;
+                                self.record_edge(drop_fn, l, true, alloc)?;
                             } else {
                                 for &arg in args {
                                     self.stack.push((arg, WalkCtx::Concrete, false));
@@ -6506,7 +6506,7 @@ fn witness_layout_arguments(
             matches!(node, PNode::Param(_))
         };
         let ctx = if supported { WalkCtx::ByValue } else { WalkCtx::Concrete };
-        cx.walk_ty(target, ctx, ParamUse::SIZE_ALIGN | ParamUse::WITNESS_REF, ParamUse::UNANALYZED_CALLEE)?;
+        cx.walk_ty(target, ctx, ParamUse::SIZE_ALIGN | ParamUse::WITNESS_REF, ParamUse::UNANALYZED_CALLEE, alloc)?;
     }
     Ok(())
 }
@@ -6734,9 +6734,9 @@ pub fn analyze_witness_plan<'a>(
         // 1. Walk signature inputs & output (`sig.types`).
         {
             for &inp in sig.inputs {
-                mark_compound_embedded_params(sig.types, inp, facts, local_use.as_mut_slice(), &mut embed_stack, true)?;
+                mark_compound_embedded_params(sig.types, inp, facts, local_use.as_mut_slice(), &mut embed_stack, true, alloc)?;
             }
-            mark_compound_embedded_params(sig.types, sig.output, facts, local_use.as_mut_slice(), &mut embed_stack, true)?;
+            mark_compound_embedded_params(sig.types, sig.output, facts, local_use.as_mut_slice(), &mut embed_stack, true, alloc)?;
             let mut sig_cx = CheckedWalkCx {
                 tys: sig.types,
                 facts,
@@ -6747,9 +6747,9 @@ pub fn analyze_witness_plan<'a>(
                 record_edges: false,
             };
             for &inp in sig.inputs {
-                sig_cx.walk_value(inp)?;
+                sig_cx.walk_value(inp, alloc)?;
             }
-            sig_cx.walk_value(sig.output)?;
+            sig_cx.walk_value(sig.output, alloc)?;
         }
 
         // Collect direct `Expr::Call { callee, .. }` `(call_expr, callee_expr)` pairs so `FnDef`
@@ -6771,16 +6771,16 @@ pub fn analyze_witness_plan<'a>(
 
         // 2. Walk locals, patterns, and non-callee expression types.
         for &ty in checked.local_ty.iter().chain(checked.pat_ty.iter()) {
-            mark_compound_embedded_params(checked_tys, ty, facts, local_use.as_mut_slice(), &mut embed_stack, false)?;
+            mark_compound_embedded_params(checked_tys, ty, facts, local_use.as_mut_slice(), &mut embed_stack, false, alloc)?;
         }
         for (idx, &ty) in checked.expr_ty.iter().enumerate() {
             if direct_call_callees.as_slice().get(idx) == Some(&true) && matches!(checked_tys.node(ty), Ok(PNode::FnDef(..))) {
                 continue;
             }
-            mark_compound_embedded_params(checked_tys, ty, facts, local_use.as_mut_slice(), &mut embed_stack, false)?;
+            mark_compound_embedded_params(checked_tys, ty, facts, local_use.as_mut_slice(), &mut embed_stack, false, alloc)?;
         }
         for &ty in checked.adjusts.column::<2>().iter() {
-            mark_compound_embedded_params(checked_tys, ty, facts, local_use.as_mut_slice(), &mut embed_stack, false)?;
+            mark_compound_embedded_params(checked_tys, ty, facts, local_use.as_mut_slice(), &mut embed_stack, false, alloc)?;
         }
         let mut cx = CheckedWalkCx {
             tys: checked_tys,
@@ -6792,7 +6792,7 @@ pub fn analyze_witness_plan<'a>(
             record_edges: false,
         };
 
-        cx.walk_body(view, checked, Some(direct_call_callees.as_slice()))?;
+        cx.walk_body(view, checked, Some(direct_call_callees.as_slice()), alloc)?;
 
         // Helper: marks every concrete value argument and return type of call expression
         // `call_expr` as `Concrete` (skipping the receiver when `skip_receiver` is `true` for a
@@ -6809,19 +6809,19 @@ pub fn analyze_witness_plan<'a>(
                 let adj_tys = checked.adjusts.column::<2>();
                 let mark_expr_concrete = |cx: &mut CheckedWalkCx<'_, '_, '_, '_>, e: blaze_typeck::ExprId| -> Result<(), PolyError> {
                     if let Some(&ty) = checked.expr_ty.get(e.ix()) {
-                        cx.walk_ty(ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                        cx.walk_ty(ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
                     }
                     // Typeck writeback sorts adjustments by expression.
                     let first = adj_exprs.partition_point(|id| *id < e);
                     let end = adj_exprs.partition_point(|id| *id <= e);
                     for &adj_ty in adj_tys.get(first..end).ok_or(PolyError::TableFull)? {
-                        cx.walk_ty(adj_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                        cx.walk_ty(adj_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
                     }
                     Ok(())
                 };
                 // Return type of the call expression itself.
                 if let Some(&ret_ty) = checked.expr_ty.get(call_expr.ix()) {
-                    cx.walk_ty(ret_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                    cx.walk_ty(ret_ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
                 }
                 let Some(&expr) = view.exprs.get(call_expr.ix()) else {
                     return Ok(());
@@ -6870,11 +6870,11 @@ pub fn analyze_witness_plan<'a>(
                         builtin,
                         blaze_build::WitnessBuiltin::Drop | blaze_build::WitnessBuiltin::Forget
                     );
-                    return witness_layout_arguments(cx, arg_list, allow_multi, false);
+                    return witness_layout_arguments(cx, arg_list, allow_multi, false, alloc);
                 }
                 if let Some(which) = facts.intrinsic_which(callee_item) {
                     if matches!(which, Which::Offset | Which::ArithOffset) {
-                        return witness_layout_arguments(cx, arg_list, false, true);
+                        return witness_layout_arguments(cx, arg_list, false, true, alloc);
                     }
                     if matches!(which,
                         Which::SizeOf | Which::AlignOf | Which::SizeOfVal | Which::AlignOfVal
@@ -6884,12 +6884,12 @@ pub fn analyze_witness_plan<'a>(
                         | Which::VolatileCopyMemory | Which::VolatileCopyNonoverlappingMemory
                         | Which::VolatileSetMemory | Which::Forget
                     ) {
-                        return witness_layout_arguments(cx, arg_list, matches!(which, Which::Forget), false);
+                        return witness_layout_arguments(cx, arg_list, matches!(which, Which::Forget), false, alloc);
                     }
                     if IntrinsicClass::of(which) == IntrinsicClass::LayoutOnly {
-                        return cx.walk_list(arg_list, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP);
+                        return cx.walk_list(arg_list, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::VALUE_OP, alloc);
                     }
-                    return cx.visit_callee_item(callee_item, arg_list);
+                    return cx.visit_callee_item(callee_item, arg_list, alloc);
                 }
                 if facts.witness_constructor(callee_item) {
                     return Ok(());
@@ -6908,7 +6908,7 @@ pub fn analyze_witness_plan<'a>(
                             if p < param_count {
                                 let mut tail_ground = true;
                                 for &tail_ty in tail {
-                                    if !is_strictly_ground_ty(checked_tys, tail_ty, &mut ground_stack)? {
+                                    if !is_strictly_ground_ty(checked_tys, tail_ty, &mut ground_stack, alloc)? {
                                         tail_ground = false;
                                         break;
                                     }
@@ -6948,13 +6948,13 @@ pub fn analyze_witness_plan<'a>(
                         }
                     }
                     if !witness_ok {
-                        cx.walk_list(arg_list, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH)?;
+                        cx.walk_list(arg_list, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::TRAIT_DISPATCH, alloc)?;
                     }
                     walk_call_boundary(cx, call_expr, overloaded_call, witness_ok)?;
                     return Ok(());
                 }
                 // Any non-trait generic callee whose args mention a generic param conservatively stays Concrete.
-                cx.walk_list(arg_list, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
+                cx.walk_list(arg_list, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE, alloc)?;
                 walk_call_boundary(cx, call_expr, overloaded_call, false)?;
                 Ok(())
             }
@@ -7093,7 +7093,7 @@ impl<'a> CanonTable<'a> {
     ) -> Result<(Symbol, bool), PolyError> {
         let canon = canonicalize_args(usage, args, scratch)?;
         let sym = canonical_fn_symbol(item, canon.as_slice(), ground, scratch)?;
-        let is_new = { let alloc = self.alloc; self.insert_symbol(sym)? };
+        let is_new = { let alloc = self.alloc; self.insert_symbol(sym, alloc)? };
         self.stats.total_instances = self.stats.total_instances.saturating_add(1);
         self.stats.collapsed_params = self.stats.collapsed_params.saturating_add(canon.canonicalized_count());
         if is_new {
@@ -7200,7 +7200,7 @@ fn encode_ground_forest(
             done.push(existing);
             continue;
         }
-        open_forest_node(root, ground, &mut node_buf, &mut frames, &mut kids, &done)?;
+        open_forest_node(root, ground, &mut node_buf, &mut frames, &mut kids, &done, alloc)?;
         while let Some(&f) = frames.last() {
             let have = done.len().checked_sub(u32_idx(f.done_at)).ok_or(PolyError::Ty(f.ty))?;
             if have < u32_idx(f.kids_len) {
@@ -7208,7 +7208,7 @@ fn encode_ground_forest(
                 let child = *kids.as_slice().get(at).ok_or(PolyError::Ty(f.ty))?;
                 match memo.get().0.get(&child) {
                     Some(&id) => done.push(id),
-                    None => open_forest_node(child, ground, &mut node_buf, &mut frames, &mut kids, &done)?,
+                    None => open_forest_node(child, ground, &mut node_buf, &mut frames, &mut kids, &done, alloc)?,
                 }
                 continue;
             }
@@ -7217,7 +7217,7 @@ fn encode_ground_forest(
                 node_buf.extend_from_slice(&id.to_le_bytes());
             }
             let bytes = node_buf.as_slice().get(f.head_at..).ok_or(PolyError::Ty(f.ty))?;
-            let id = write_forest_node(&mut spans, &mut by_bytes, bytes, out, base)?;
+            let id = write_forest_node(&mut spans, &mut by_bytes, bytes, out, base, alloc)?;
             memo.insert(f.ty, id);
             node_buf.truncate(f.head_at);
             kids.truncate(u32_idx(f.kids_at));
@@ -7246,7 +7246,7 @@ fn open_forest_node(
 ) -> Result<(), PolyError> {
     let node = ground.node(ty).map_err(|_| PolyError::NotGround { what: "a type past the ground table" })?;
     let head_at = node_buf.len();
-    encode_pnode_head(node, node_buf, true)?;
+    encode_pnode_head(node, node_buf, true, alloc)?;
     let kids_at = kids.len();
     ground.children_of(node, &mut TypeChildren(kids, alloc)).map_err(|_| PolyError::NotGround { what: "a type's list past the ground table" })?;
     let kids_len = kids.len() - kids_at;
@@ -8155,7 +8155,7 @@ mod tests {
             crate::must_ok(encode_canonical_instance(fn_key, c1.as_slice(), g1.view(), scratch_alloc.handle(), &mut bytes1), "encode canonical instance");
         }
         {
-            crate::must_ok(encode_canonical_instance_in(fn_key, c2.as_slice(), g2.view(), &mut bytes2), "encode canonical instance in");
+            crate::must_ok(encode_canonical_instance_in(fn_key, c2.as_slice(), g2.view(), &mut bytes2, alloc), "encode canonical instance in");
         }
         assert_eq!(bytes1.as_slice(), bytes2.as_slice());
         assert_eq!(canonical_symbol_of_bytes(&bytes1), canonical_symbol_of_bytes(&bytes2));
@@ -8352,7 +8352,7 @@ mod tests {
                 record_edges: true,
             };
             {
-                crate::must_ok(cx.visit_callee_item(ItemKey(1), args), "visit callee item");
+                crate::must_ok(cx.visit_callee_item(ItemKey(1), args, alloc), "visit callee item");
             }
             assert_eq!(local_use, [usage], "{which:?}");
         }
@@ -8392,8 +8392,8 @@ mod tests {
         let mut out_a = Covariant::new(CapVec::new(), alloc);
         let mut out_b = Covariant::new(CapVec::new(), alloc);
         {
-            crate::must_ok(encode_canonical_instance_in(fn_key, &[CanonTy::Concrete(d40_a)], g1.view(), &mut out_a), "encode canonical instance in");
-            crate::must_ok(encode_canonical_instance_in(fn_key, &[CanonTy::Concrete(d40_b)], g2.view(), &mut out_b), "encode canonical instance in");
+            crate::must_ok(encode_canonical_instance_in(fn_key, &[CanonTy::Concrete(d40_a)], g1.view(), &mut out_a, alloc), "encode canonical instance in");
+            crate::must_ok(encode_canonical_instance_in(fn_key, &[CanonTy::Concrete(d40_b)], g2.view(), &mut out_b, alloc), "encode canonical instance in");
         }
 
         assert_eq!(out_a.as_slice(), out_b.as_slice());
@@ -8661,7 +8661,7 @@ mod tests {
             record_edges: false,
         };
         {
-            crate::must_ok(cx.walk_drop_ty(weak_ty), "walk drop ty");
+            crate::must_ok(cx.walk_drop_ty(weak_ty, alloc), "walk drop ty");
         }
         assert_eq!(local_use[0].level(), CanonLevel::Concrete, "T in Weak<T, &A> must stay Concrete");
         assert_eq!(

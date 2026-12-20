@@ -367,7 +367,7 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
             }
         }
         self.files.current.set(parent);
-        let result = self.inner.expand_body(call, cfg, out);
+        let result = self.inner.expand_body(call, cfg, out, alloc);
         self.files.current.set(None);
         let supplied = self.files.supplied.take();
         if matches!(result, Expansion::Expanded) {

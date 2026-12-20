@@ -1001,7 +1001,7 @@ fn any_item_attr(view: &View<'_, '_>, mut item: usize, matches_attr: impl Fn(usi
         }
     }
     if item > 0 && view.punct(item - 1, b')') {
-        if let Some(open) = view.opening(item - 1).filter(|&open| open > 0 && view.is_ident(open - 1, "pub")) {
+        if let Some(open) = view.opening(item - 1).filter(|&open| open > 0 && view.is_ident(open - 1, "pub"), alloc) {
             item = open;
         }
     }
@@ -1009,7 +1009,7 @@ fn any_item_attr(view: &View<'_, '_>, mut item: usize, matches_attr: impl Fn(usi
         item -= 1;
     }
     while item > 0 && view.punct(item - 1, b']') {
-        let Some(open) = view.opening(item - 1).filter(|&open| open > 0 && view.punct(open - 1, b'#')) else {
+        let Some(open) = view.opening(item - 1).filter(|&open| open > 0 && view.punct(open - 1, b'#'), alloc) else {
             break;
         };
         if matches_attr(open + 1, item - 1) {
@@ -1063,7 +1063,7 @@ fn collect_macro_bindings(
             || (view.is_ident(i, "extern") && view.is_ident(i + 1, "crate"))
         {
             let source = if view.is_ident(i, "use") { i + 1 } else { i + 2 };
-            let (end, roots) = local.record_import(view, (start, inherited), source)?;
+            let (end, roots) = local.record_import(view, (start, inherited), source, alloc)?;
             dependencies |= roots;
             i = end;
         } else {
@@ -1093,19 +1093,19 @@ fn collect_macro_bindings(
 }
 
 fn local_macro_masks(view: &View<'_, '_>, alloc: Alloc<'_>) -> Result<LocalMacros, LintError> {
-    macro_masks(view, MacroSet::Evaluated)
+    macro_masks(view, MacroSet::Evaluated, alloc)
 }
 
 fn macro_masks(view: &View<'_, '_>, set: MacroSet, alloc: Alloc<'_>) -> Result<LocalMacros, LintError> {
     let mut local = LocalMacros { set, masks: Vec::new(), exported: 0, extern_root_shadows: 0 };
     let mut blocks = Vec::new();
-    let mut bindings = collect_macro_bindings(view, &mut local, &mut blocks);
+    let mut bindings = collect_macro_bindings(view, &mut local, &mut blocks, alloc);
     // Items bind even before their declaration. Revisit dependent imports
     // only if a root they trusted was shadowed somewhere in this unit.
     if let Ok(roots) = bindings {
         if roots != 0 && local.masks.iter().any(|mask| mask.scoped & roots != 0) {
             blocks.clear();
-            bindings = collect_macro_bindings(view, &mut local, &mut blocks);
+            bindings = collect_macro_bindings(view, &mut local, &mut blocks, alloc);
         }
     }
     blocks.free();
@@ -1182,7 +1182,7 @@ fn module_scopes(v: &View<'_, '_>, scopes: &mut Vec<usize>, alloc: Alloc<'_>) ->
 
 /// Publish only complete edits that fit the fix column.
 fn replacement(buf: &mut Vec<u8>, range: Span, pieces: &[&str], alloc: Alloc<'_>) -> Result<Plan, LintError> {
-    Ok(buffered_text(buf, pieces)?.map_or(Plan::None, |text| Plan::ReplaceBuf { range, text }))
+    Ok(buffered_text(buf, pieces, alloc)?.map_or(Plan::None, |text| Plan::ReplaceBuf { range, text }))
 }
 
 pub(crate) fn buffered_text(
@@ -1590,7 +1590,7 @@ impl<'u> Stream<'u> {
         if i >= self.quoted_until && !tok.in_attr() && (stage0 || ignored || rules.runs_any(QUOTE_READERS)) {
             let quoted = if tok.k == K::P(b'!') {
                 if self.local_macros.is_none() {
-                    self.local_macros = Some(local_macro_masks(view)?);
+                    self.local_macros = Some(local_macro_masks(view, alloc)?);
                 }
                 self.local_macros.as_ref().and_then(|local| quoted_input_end(view, i, local))
             } else {
@@ -2475,7 +2475,7 @@ pub(crate) mod tests {
             { let alloc = storage.handle();
                 let mut cands = blaze_own::cap::Vec::new();
                 let mut fixes = blaze_own::cap::Vec::new();
-                let result = super::edition_unit(&rules, &view, &mut cands, &mut fixes);
+                let result = super::edition_unit(&rules, &view, &mut cands, &mut fixes, alloc);
                 cands.free();
                 fixes.free();
                 assert!(matches!(result, Err(crate::LintError::Refused(blaze_own::AllocFailure::Refused { .. }))));

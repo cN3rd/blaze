@@ -83,7 +83,7 @@ impl<T: SoaRow> Soa<T> {
     fn grow(&mut self, additional: usize, exact: bool, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         // SAFETY: alloc owns the slab, the schema is unchanged and exclusive
         // access permits moving every live row.
-        unsafe { self.slab.try_grow(T::LAYOUT.slab_fields(), additional, exact) }
+        unsafe { self.slab.try_grow(T::LAYOUT.slab_fields(), additional, exact, alloc) }
     }
 
     pub fn try_push(&mut self, row: T, alloc: Alloc<'_>) -> Result<RowId<T>, SoaPushError<T>> {

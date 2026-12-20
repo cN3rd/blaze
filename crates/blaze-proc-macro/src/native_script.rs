@@ -314,7 +314,7 @@ mod d96_tests {
             macos_min: "11.0",
         };
         let primary = |kind, sdk| {
-            { super::sysroot_primary_read(&make(kind, sdk)) }
+            { super::sysroot_primary_read(&make(kind, sdk), alloc) }
         };
         assert_eq!(primary(Sysroot::LinuxHost, "/usr").0.as_str(), "/usr/include");
         assert_eq!(
@@ -714,7 +714,7 @@ fn store_out_dir_checked<'a>(
         tail.clear();
         let mut scan = |data: &[u8]| -> Result<(), NativeScriptError> {
             let host = {
-                scan_stream_chunk(data, forbidden_hosts, max_needle, &mut tail, &mut bridge)
+                scan_stream_chunk(data, forbidden_hosts, max_needle, &mut tail, &mut bridge, alloc)
             };
             if let Some(host) = host {
                 return Err(NativeScriptError::HostPath { file: file.name.as_str().into(), host: host.into() });
@@ -1197,7 +1197,7 @@ mod stored_tests {
                     raw.push_str(&format!("cargo:rustc-env={}={}\n", k.as_str(), v.as_str()));
                 }
             }
-            let pairs = { super::build_stdout_pairs(&[], &c, Some(cfg_dir), super::FactStdoutPaths::default(), "/out", "/package") };
+            let pairs = { super::build_stdout_pairs(&[], &c, Some(cfg_dir), super::FactStdoutPaths::default(), "/out", "/package", alloc) };
             let mapped = map_paths(raw.as_bytes(), &pairs, alloc);
             std::string::String::from_utf8(mapped.as_slice().to_vec()).required("utf8")
         };
@@ -1243,7 +1243,7 @@ mod stored_tests {
             macos_min: "14.0",
         };
         let env = c_env(&c, alloc);
-        let forbidden = { super::build_forbidden_hosts(&c, Some(cfg_dir)) };
+        let forbidden = { super::build_forbidden_hosts(&c, Some(cfg_dir), alloc) };
         let (_io, fs_root) = crate::record::native_fs_root_for_test(&root).required("fs root");
         let out_dir = crate::record::subdir_for_abs(&fs_root, &out).required("out dir");
         for var in ["CC", "CCC_OVERRIDE_OPTIONS", "BINDGEN_EXTRA_CLANG_ARGS"] {
@@ -1302,6 +1302,7 @@ mod stored_tests {
                     },
                     "/out",
                     "/workspace/crates/blaze-std",
+                    alloc,
                 )
             };
             map_paths(raw.as_bytes(), &pairs, alloc)
@@ -1486,6 +1487,7 @@ mod stored_tests {
                 &all_glob,
                 "/tmp/out",
                 ContentId([0x11; 32]),
+                alloc,
             )
         })
         .ok()
@@ -1515,6 +1517,7 @@ mod stored_tests {
                 &all_glob,
                 "/tmp/out",
                 ContentId([0x22; 32]),
+                alloc,
             )
         })
         .ok()
@@ -1558,6 +1561,7 @@ mod stored_tests {
                 &all_glob,
                 "/tmp/out",
                 ContentId([0x33; 32]),
+                alloc,
             )
         })
         .err()
@@ -1942,7 +1946,7 @@ fn collect_outputs<'a>(
 
 /// Runs `script` confined and makes its record's outputs.
 pub fn run_script<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<NativeScriptRun<'a>, NativeScriptError> {
-    { run_script_in(script) }
+    { run_script_in(script, alloc) }
 }
 
 fn push_exec<'s>(out: &mut CapVec<&'s str>, path: &'s str, alloc: Alloc<'_>) {
@@ -2183,37 +2187,37 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let exec = {
         let mut out = Scratch::new();
         for path in exec.iter() {
-            push_exec(&mut out, path.0.as_str());
+            push_exec(&mut out, path.0.as_str(), alloc);
         }
         if let Some(ld_lld) = staged_ld_lld.as_ref().map(|path| path.0.as_str()) {
-            push_exec(&mut out, ld_lld);
+            push_exec(&mut out, ld_lld, alloc);
         }
         if let Some((_, dsym_bin)) = dsymutil {
-            push_exec(&mut out, dsym_bin.as_str());
+            push_exec(&mut out, dsym_bin.as_str(), alloc);
         }
         if xcode_dev_dir.is_some() {
-            push_exec(&mut out, "/Applications/Xcode.app/Contents/Developer/usr/bin/gnumake");
+            push_exec(&mut out, "/Applications/Xcode.app/Contents/Developer/usr/bin/gnumake", alloc);
         }
         if runs_out_dir && Path::new("/usr/bin/cmp").is_file() {
-            push_exec(&mut out, "/usr/bin/cmp");
+            push_exec(&mut out, "/usr/bin/cmp", alloc);
         }
         // The fact shim (N7), started through its links (`rustc`, `cargo`, `pkg-config`, `sw_vers`).
         if let Some(facts) = script.facts {
-            push_exec(&mut out, facts.shim.as_str());
+            push_exec(&mut out, facts.shim.as_str(), alloc);
             for link in facts.links.iter() {
-                push_exec(&mut out, link.as_str());
+                push_exec(&mut out, link.as_str(), alloc);
             }
         }
         // Standalone tests passing `facts: None` still get the staged pinned-rustc shell shim.
         if let Some(pinned_rustc_str) = fallback_pinned_rustc.as_ref().map(|path| path.0.as_str()) {
-            push_exec(&mut out, pinned_rustc_str);
+            push_exec(&mut out, pinned_rustc_str, alloc);
             for helper in sh_helpers.iter() {
-                push_exec(&mut out, helper.as_str());
+                push_exec(&mut out, helper.as_str(), alloc);
             }
         }
         out
     };
-    let primary_sysroot_read = sysroot_primary_read(c);
+    let primary_sysroot_read = sysroot_primary_read(c, alloc);
     let mut reads = Scratch::new();
     if script.confined.is_none() {
         reads.push(c.package);
@@ -2264,6 +2268,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
             &all_glob,
             c.out_dir,
             script.key,
+            alloc,
         )
     })
     .map_err(|err| match err {
@@ -2432,7 +2437,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
         cargo: shim_cargo.as_ref().map(|path| path.0.as_str()),
         facts_folder,
     };
-    let pairs = { build_stdout_pairs(script.shown, c, linux_cfg_dir, fact_paths, shown_out, shown_package) };
+    let pairs = { build_stdout_pairs(script.shown, c, linux_cfg_dir, fact_paths, shown_out, shown_package, alloc) };
     // The capture bound covers the input. If a spelling can expand, account
     // for map_paths' first match at each byte before allocating its result.
     if pairs.iter().any(|(real, shown)| !real.is_empty() && shown.len() > real.len()) {
@@ -2457,7 +2462,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     // toolchain, `clang.cfg`, or sysroot/linker path (e.g. `CC`, `CCC_OVERRIDE_OPTIONS`,
     // `BINDGEN_EXTRA_CLANG_ARGS`, or Nix store `RPATH`/`PT_INTERP`), so path-independent keys
     // can never cache machine-specific output bytes (Rule 25).
-    let forbidden_hosts = { build_forbidden_hosts(c, linux_cfg_dir) };
+    let forbidden_hosts = { build_forbidden_hosts(c, linux_cfg_dir, alloc) };
     store_out_dir_checked(script.fs_root, c.out_dir, script.files, &kept, &mut outputs, file_limits, forbidden_hosts.as_slice(), alloc)?;
     if !headers.is_empty() {
         let sys_root = subdir_for_abs(script.fs_root, c.sysroot)

@@ -1301,7 +1301,7 @@ mod tests {
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let input = graph.input(0, Shape::d2(3, 5), ScalarTy::F32, policy);
+            let input = graph.input(0, Shape::d2(3, 5), ScalarTy::F32, policy, alloc);
             let out = graph.push_node(ComputeNode {
                 op: ComputeOp::FusedMapReduce {
                     input, map_op: ElemOp::NegInfMask, reduce_op: MonoidOp::Max, axis: 0,
@@ -1310,7 +1310,7 @@ mod tests {
                 ty: ScalarTy::F32,
                 policy,
             });
-            graph.set_output(out);
+            graph.set_output(out, alloc);
             let mut src = String::new();
             assert!(emit_compute_ptx(
                 &graph, None, "bad\n.entry", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc),
@@ -1325,9 +1325,9 @@ mod tests {
             assert!(src.as_str().contains("setp.gt.f32     %p_mask, %f_acc, %f_mapped;"));
             assert!(src.as_str().contains("selp.f32        %f_acc, %f_acc, %f_mapped, %p_mask;"));
             src.clear();
-            let tensor = graph.input(1, Shape::d3(2, 3, 4), ScalarTy::F32, policy);
+            let tensor = graph.input(1, Shape::d3(2, 3, 4), ScalarTy::F32, policy, alloc);
             let reduced = graph.reduce(tensor, MonoidOp::Min, 1, policy);
-            graph.set_output(reduced);
+            graph.set_output(reduced, alloc);
             assert_eq!(emit_compute_ptx(&graph, None, "minimum", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("%p_oob, %r_row, 8;"));
             assert!(src.as_str().contains("%r_idx, %r_idx, 4, %r_inner;"));
@@ -1347,11 +1347,11 @@ mod tests {
         let alloc = erased.handle();
         {
             let mut graph = ComputeGraph::new();
-            let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F32, NumericPolicy::STRICT);
+            let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F32, NumericPolicy::STRICT, alloc);
             let mut src = String::new();
             for policy in [NumericPolicy::STRICT, NumericPolicy::RELAXED] {
                 let softmax = graph.softmax(input, 1, policy);
-                graph.set_output(softmax);
+                graph.set_output(softmax, alloc);
                 let result = emit_compute_ptx(
                     &graph, None, "softmax", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc),
                 );
@@ -1380,11 +1380,11 @@ mod tests {
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let input = graph.input(0, Shape::d2(1, u32::MAX), ScalarTy::F32, policy);
-            let mapped = graph.map_unary(input, ElemOp::NegInfMask, policy);
+            let input = graph.input(0, Shape::d2(1, u32::MAX), ScalarTy::F32, policy, alloc);
+            let mapped = graph.map_unary(input, ElemOp::NegInfMask, policy, alloc);
             let softmax = graph.softmax(input, 0, NumericPolicy::RELAXED);
-            let wide = graph.input(1, Shape::d2(1, 1 << 30), ScalarTy::F32, policy);
-            let stencil = graph.stencil2d(wide, 4, BoundaryMode::Neumann, policy);
+            let wide = graph.input(1, Shape::d2(1, 1 << 30), ScalarTy::F32, policy, alloc);
+            let stencil = graph.stencil2d(wide, 4, BoundaryMode::Neumann, policy, alloc);
             let mut src = String::new();
             for (node, conversion) in [
                 (input, "cvt.sat.u32.u64 %r_idx"),
@@ -1392,7 +1392,7 @@ mod tests {
                 (softmax, "cvt.sat.u32.u64 %r_row"),
                 (stencil, "cvt.sat.u32.u64 %r_x"),
             ] {
-                graph.set_output(node);
+                graph.set_output(node, alloc);
                 src.clear();
                 assert_eq!(emit_compute_ptx(
                     &graph, None, "wide", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc),
@@ -1416,10 +1416,10 @@ mod tests {
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let a = graph.input(0, Shape::d2(2, 17), ScalarTy::F32, policy);
-            let b = graph.input(1, Shape::d2(65, 17), ScalarTy::F32, policy);
+            let a = graph.input(0, Shape::d2(2, 17), ScalarTy::F32, policy, alloc);
+            let b = graph.input(1, Shape::d2(65, 17), ScalarTy::F32, policy, alloc);
             let product = graph.matmul(a, b, true, policy);
-            graph.set_output(product);
+            graph.set_output(product, alloc);
             let mut src = String::new();
             assert_eq!(emit_compute_ptx(&graph, None, "mm", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("@%p_out_ok bra  MM_SHARED;"));
@@ -1429,9 +1429,9 @@ mod tests {
             assert!(src.as_str().contains("%r_kb, %r_kb, %r_k_len;"));
             src.clear();
             let cast = graph.cast(a, ScalarTy::I32, policy);
-            let huge = graph.input(2, Shape::d2(65536, 65536), ScalarTy::F32, policy);
+            let huge = graph.input(2, Shape::d2(65536, 65536), ScalarTy::F32, policy, alloc);
             let shape = Shape::d2(1, 6145);
-            let q = graph.input(3, shape, ScalarTy::F32, NumericPolicy::FLASH_F32);
+            let q = graph.input(3, shape, ScalarTy::F32, NumericPolicy::FLASH_F32, alloc);
             let attention = graph.push_node(ComputeNode {
                 op: ComputeOp::FusedFlashAttention {
                     q, k: q, v: q, seq_len: 1, head_dim: 6145, causal: false,
@@ -1441,11 +1441,11 @@ mod tests {
                 ty: ScalarTy::F32,
                 policy: NumericPolicy::FLASH_F32,
             });
-            let exp = graph.map_unary(a, ElemOp::Exp, policy);
-            let packed = graph.input(4, Shape::d1(3), ScalarTy::F16, policy);
+            let exp = graph.map_unary(a, ElemOp::Exp, policy, alloc);
+            let packed = graph.input(4, Shape::d1(3), ScalarTy::F16, policy, alloc);
             let widen = graph.cast(packed, ScalarTy::F32, policy);
             for output in [cast, huge, attention, exp, packed, widen] {
-                graph.set_output(output);
+                graph.set_output(output, alloc);
                 assert!(graph.verify().is_ok());
                 assert!(emit_compute_ptx(
                     &graph, None, "bad", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc),

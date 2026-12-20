@@ -152,7 +152,7 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
         frame.push(BAND_TAG | width.bits());
         frame.resize(end, 0);
         let planes = frame.get_mut(prefix + HEADER..end)?;
-        let mut pivots = match Vec::try_from_elem(0u128, slots) {
+        let mut pivots = match Vec::try_from_elem(0u128, slots, alloc) {
             Ok(pivots) => pivots,
             Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
         };

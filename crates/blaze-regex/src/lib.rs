@@ -407,7 +407,7 @@ impl<A: Allocator> Regex<A> {
         let mut ast = parse::parse_pattern_internal(pattern, limits, options, storage, plant)?;
         let erased = Erased::new(&storage);
         { let alloc = erased.handle();
-            let nfa = nfa::compile_ast(&mut ast, limits, storage, plant)?;
+            let nfa = nfa::compile_ast(&mut ast, limits, storage, plant, alloc)?;
             Ok(Self {
                 nfa,
                 named_captures: cap::Vec::try_from_slice(ast.named_captures.as_slice())
@@ -610,6 +610,7 @@ impl<A: Allocator> Regex<A> {
                     vm.best_slots(),
                     self.nfa.num_groups(),
                     &mut out,
+                    alloc,
                 )?;
             } else {
                 out.try_push_str(replacement).map_err(RegexError::alloc)?;
@@ -729,7 +730,7 @@ fn expand_replacement(
                 }
                 if j > digit_start && bytes.get(j).copied() == Some(b'}') {
                     if !overflow {
-                        push_group_span(text, slots, num_groups, group, out)?;
+                        push_group_span(text, slots, num_groups, group, out, alloc)?;
                     }
                     i = j.saturating_add(1);
                 } else {
@@ -753,7 +754,7 @@ fn expand_replacement(
                     j = j.saturating_add(1);
                 }
                 if !overflow {
-                    push_group_span(text, slots, num_groups, group, out)?;
+                    push_group_span(text, slots, num_groups, group, out, alloc)?;
                 }
                 i = j;
             }

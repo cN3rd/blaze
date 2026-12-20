@@ -638,7 +638,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
             }
         }
         let revision = self.next_revision()?;
-        self.install(key, NodeKind::Input, Some((value, fp)), revision)?;
+        self.install(key, NodeKind::Input, Some((value, fp)), revision, alloc)?;
         Ok(true)
     }
 
@@ -655,7 +655,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     {
         let revision = self.next_revision()?;
         let owned = Vec::try_from_slice(deps)?;
-        self.install(key, NodeKind::Derived { deps: owned, compute }, None, revision)
+        self.install(key, NodeKind::Derived { deps: owned, compute }, None, revision, alloc)
     }
 
     fn enter(&mut self, index: usize, stack: &mut Vec<Frame>, alloc: Alloc<'_>) -> Result<(), MemoError>
@@ -712,7 +712,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     continue;
                 }
                 if frame.dirty {
-                    let next = self.compute_node(deps.as_slice(), *compute)?;
+                    let next = self.compute_node(deps.as_slice(), *compute, alloc)?;
                     let next_fp = fingerprint(&next);
                     let target = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
                     target.recomputations = target.recomputations.saturating_add(1);
@@ -1053,18 +1053,18 @@ mod tests {
         let handle = erased.handle();
         { let alloc = handle;
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.set_input("A", 10), Ok(true));
-            assert_eq!(graph.define_derived("B", &["A"], node_parity), Ok(()));
-            assert_eq!(graph.define_derived("C", &["B"], scale), Ok(()));
+            assert_eq!(graph.set_input("A", 10, alloc), Ok(true));
+            assert_eq!(graph.define_derived("B", &["A"], node_parity, alloc), Ok(()));
+            assert_eq!(graph.define_derived("C", &["B"], scale, alloc), Ok(()));
             assert_eq!(graph.eval(&"C"), Ok(&0));
             let first = graph.revision();
-            assert_eq!(graph.set_input("A", 12), Ok(true));
+            assert_eq!(graph.set_input("A", 12, alloc), Ok(true));
             assert_eq!(graph.eval(&"C"), Ok(&0));
             assert_eq!(graph.recomputations(&"B"), Some(2));
             assert_eq!(graph.changed_at(&"B"), Some(first));
             assert_eq!(graph.recomputations(&"C"), Some(1));
             assert_eq!(graph.verified_at(&"C"), Some(graph.revision()));
-            assert_eq!(graph.set_input("A", 13), Ok(true));
+            assert_eq!(graph.set_input("A", 13, alloc), Ok(true));
             assert_eq!(graph.eval(&"C"), Ok(&100));
             assert_eq!(graph.recomputations(&"B"), Some(3));
             assert_eq!(graph.recomputations(&"C"), Some(2));
@@ -1080,11 +1080,11 @@ mod tests {
         let handle = erased.handle();
         { let alloc = handle;
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.set_input("input", 3), Ok(true));
-            assert_eq!(graph.define_derived("A", &["input"], sum), Ok(()));
-            assert_eq!(graph.define_derived("B", &["A"], node_parity), Ok(()));
-            assert_eq!(graph.define_derived("C", &["A"], scale), Ok(()));
-            assert_eq!(graph.define_derived("D", &["B", "C"], sum), Ok(()));
+            assert_eq!(graph.set_input("input", 3, alloc), Ok(true));
+            assert_eq!(graph.define_derived("A", &["input"], sum, alloc), Ok(()));
+            assert_eq!(graph.define_derived("B", &["A"], node_parity, alloc), Ok(()));
+            assert_eq!(graph.define_derived("C", &["A"], scale, alloc), Ok(()));
+            assert_eq!(graph.define_derived("D", &["B", "C"], sum, alloc), Ok(()));
             assert_eq!(graph.eval(&"D"), Ok(&301));
             assert_eq!(graph.eval(&"D"), Ok(&301));
             assert_eq!(graph.recomputations(&"A"), Some(1));
@@ -1100,15 +1100,15 @@ mod tests {
         let handle = erased.handle();
         { let alloc = handle;
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.define_derived("A", &["A"], sum), Ok(()));
+            assert_eq!(graph.define_derived("A", &["A"], sum, alloc), Ok(()));
             assert_eq!(graph.eval(&"A"), Err(MemoError::Cycle));
-            assert_eq!(graph.define_derived("A", &["B"], sum), Ok(()));
-            assert_eq!(graph.define_derived("B", &["C"], sum), Ok(()));
-            assert_eq!(graph.define_derived("C", &["A"], sum), Ok(()));
-            assert_eq!(graph.define_derived("D", &[], sum), Ok(()));
+            assert_eq!(graph.define_derived("A", &["B"], sum, alloc), Ok(()));
+            assert_eq!(graph.define_derived("B", &["C"], sum, alloc), Ok(()));
+            assert_eq!(graph.define_derived("C", &["A"], sum, alloc), Ok(()));
+            assert_eq!(graph.define_derived("D", &[], sum, alloc), Ok(()));
             assert_eq!(graph.eval(&"A"), Err(MemoError::Cycle));
             assert_eq!(graph.eval(&"D"), Ok(&0));
-            assert_eq!(graph.set_input("C", 7), Ok(true));
+            assert_eq!(graph.set_input("C", 7, alloc), Ok(true));
             assert_eq!(graph.eval(&"A"), Ok(&7));
             graph.drop_with(handle);
         }
@@ -1121,11 +1121,11 @@ mod tests {
         let handle = erased.handle();
         { let alloc = handle;
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.define_derived("A", &["B"], sum), Ok(()));
-            assert_eq!(graph.define_derived("B", &["C"], sum), Ok(()));
+            assert_eq!(graph.define_derived("A", &["B"], sum, alloc), Ok(()));
+            assert_eq!(graph.define_derived("B", &["C"], sum, alloc), Ok(()));
             assert_eq!(graph.eval(&"C"), Err(MemoError::MissingNode));
             assert_eq!(graph.eval(&"A"), Err(MemoError::MissingNode));
-            assert_eq!(graph.set_input("C", 5), Ok(true));
+            assert_eq!(graph.set_input("C", 5, alloc), Ok(true));
             assert_eq!(graph.eval(&"A"), Ok(&5));
             graph.drop_with(handle);
         }
@@ -1139,9 +1139,9 @@ mod tests {
         { let alloc = handle;
             let mut graph = MemoGraph::new();
             assert!(graph.is_empty());
-            assert_eq!(graph.set_input("A", 10_i64), Ok(true));
+            assert_eq!(graph.set_input("A", 10_i64, alloc), Ok(true));
             let first = graph.revision();
-            assert_eq!(graph.set_input("A", 10), Ok(false));
+            assert_eq!(graph.set_input("A", 10, alloc), Ok(false));
             assert_eq!(graph.revision(), first);
             assert_eq!(graph.len(), 1);
             assert_eq!(graph.changed_at(&"A"), Some(first));
@@ -1157,8 +1157,8 @@ mod tests {
         { let alloc = handle;
             let mut graph = MemoGraph::new();
             graph.revision = Revision(u64::MAX - 1);
-            assert_eq!(graph.set_input("A", 1_i64), Ok(true));
-            assert_eq!(graph.set_input("A", 2), Err(MemoError::RevisionOverflow));
+            assert_eq!(graph.set_input("A", 1_i64, alloc), Ok(true));
+            assert_eq!(graph.set_input("A", 2, alloc), Err(MemoError::RevisionOverflow));
             assert_eq!(graph.revision(), Revision(u64::MAX));
             assert_eq!(graph.eval(&"A"), Ok(&1));
             graph.drop_with(handle);
@@ -1172,9 +1172,9 @@ mod tests {
         let handle = erased.handle();
         { let alloc = handle;
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.define_derived(0_u8, &[], sum), Ok(()));
-            assert_eq!(graph.define_derived(1, &[0; 128], sum), Ok(()));
-            assert_eq!(graph.define_derived(2, &[1], sum), Ok(()));
+            assert_eq!(graph.define_derived(0_u8, &[], sum, alloc), Ok(()));
+            assert_eq!(graph.define_derived(1, &[0; 128], sum, alloc), Ok(()));
+            assert_eq!(graph.define_derived(2, &[1], sum, alloc), Ok(()));
 
             // Leave room for the DFS stack but not 128 argument references.
             let mut pressure = crate::cap::Vec::<u8>::new();
@@ -1199,18 +1199,18 @@ mod tests {
         let handle = erased.handle();
         { let alloc = handle;
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.set_input("A", 3), Ok(true));
-            assert_eq!(graph.define_derived("B", &["A"], scale), Ok(()));
+            assert_eq!(graph.set_input("A", 3, alloc), Ok(true));
+            assert_eq!(graph.define_derived("B", &["A"], scale, alloc), Ok(()));
             assert_eq!(graph.eval(&"B"), Ok(&300));
             let first = graph.revision();
             assert!(matches!(
-                graph.define_derived("B", &["A"; 1024], sum),
+                graph.define_derived("B", &["A"; 1024], sum, alloc),
                 Err(MemoError::Alloc(_))
             ));
             assert_eq!(graph.revision(), first);
             assert_eq!(graph.eval(&"B"), Ok(&300));
 
-            assert_eq!(graph.set_input("A", 4), Ok(true));
+            assert_eq!(graph.set_input("A", 4, alloc), Ok(true));
             let mut pressure = crate::cap::Vec::<u8>::new();
             assert_eq!(pressure.try_reserve_exact(scratch.remaining()), Ok(()));
             assert!(matches!(graph.eval(&"B"), Err(MemoError::Alloc(_))));
@@ -1227,17 +1227,17 @@ mod tests {
         let handle = erased.handle();
         { let alloc = handle;
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.set_input("A", 10), Ok(true));
-            assert_eq!(graph.define_derived("B", &["A"], node_parity), Ok(()));
-            assert_eq!(graph.define_derived("C", &["B"], scale), Ok(()));
+            assert_eq!(graph.set_input("A", 10, alloc), Ok(true));
+            assert_eq!(graph.define_derived("B", &["A"], node_parity, alloc), Ok(()));
+            assert_eq!(graph.define_derived("C", &["B"], scale, alloc), Ok(()));
             assert_eq!(graph.eval(&"C"), Ok(&0));
             let first = graph.revision();
-            assert_eq!(graph.define_derived("B", &[], sum), Ok(()));
+            assert_eq!(graph.define_derived("B", &[], sum, alloc), Ok(()));
             assert_eq!(graph.eval(&"C"), Ok(&0));
             assert_eq!(graph.recomputations(&"B"), Some(2));
             assert_eq!(graph.changed_at(&"B"), Some(first));
             assert_eq!(graph.recomputations(&"C"), Some(1));
-            assert_eq!(graph.define_derived("B", &["A"], sum), Ok(()));
+            assert_eq!(graph.define_derived("B", &["A"], sum, alloc), Ok(()));
             assert_eq!(graph.eval(&"C"), Ok(&1000));
             assert_eq!(graph.recomputations(&"C"), Some(2));
             graph.drop_with(handle);

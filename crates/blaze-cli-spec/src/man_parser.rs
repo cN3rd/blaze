@@ -11,7 +11,7 @@ use crate::{CliSpec, FlagSpec, SpecSource, SubcommandSpec, literal_name};
 
 /// Parse Fish `complete -c <cmd> -s <short> -l <long> -d '<desc>'` text in `alloc`.
 pub fn parse_fish_completions_in<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    { parse_fish(cmd, src) }
+    { parse_fish(cmd, src, alloc) }
 }
 
 fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
@@ -23,7 +23,7 @@ fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
         {
             continue;
         }
-        let tokens = split_shell_words(line);
+        let tokens = split_shell_words(line, alloc);
         let mut short: Option<&str> = None;
         let mut long = None;
         let mut has_command = false;
@@ -107,17 +107,17 @@ fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
         }
         tokens.drop_with_alloc_elems(alloc);
     }
-    deduplicate(&mut spec);
+    deduplicate(&mut spec, alloc);
     spec
 }
 
 /// Parse formatted `man` page text (stripping overstrikes) for flags into `alloc`.
 pub fn parse_man_output_in<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    { parse_man(cmd, raw) }
+    { parse_man(cmd, raw, alloc) }
 }
 
 fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    let clean = strip_ansi_and_overstrike_in(raw);
+    let clean = strip_ansi_and_overstrike_in(raw, alloc);
     let mut spec = CliSpec::empty_in(cmd, SpecSource::Man, alloc);
     let mut lines: Vec<&str> = Vec::new();
     for l in clean.as_str().lines() {
@@ -198,7 +198,7 @@ fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
     }
     lines.free();
     clean.free();
-    deduplicate(&mut spec);
+    deduplicate(&mut spec, alloc);
     spec
 }
 
@@ -210,9 +210,9 @@ fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
 /// to at most 220 UTF-8 bytes on a char boundary.
 pub fn parse_man_summary_in(src: &str, alloc: Alloc<'_>) -> Option<String> {
     {
-        let clean = strip_ansi_and_overstrike_in(src);
+        let clean = strip_ansi_and_overstrike_in(src, alloc);
         let mut joined = String::new();
-        let summary = summary_text(clean.as_str(), &mut joined)
+        let summary = summary_text(clean.as_str(), &mut joined, alloc)
             .map(|text| String::from_str(text));
         joined.free();
         clean.free();
@@ -249,7 +249,7 @@ fn summary_text<'s>(clean: &str, joined: &'s mut String, alloc: Alloc<'_>) -> Op
         if !joined.as_str().is_empty() {
             joined.push(' ');
         }
-        push_collapsed_ws(joined, trimmed);
+        push_collapsed_ws(joined, trimmed, alloc);
     }
 
     let full = joined.as_str().trim();

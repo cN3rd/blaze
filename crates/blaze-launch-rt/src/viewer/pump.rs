@@ -417,7 +417,7 @@ impl<'a, R: Ring> Pump<'a, R> {
                     // At most a ring's worth: a writer faster than the drop cannot hold it here.
                     while dropped < cap {
                         self.scratch.get_mut().0.clear();
-                        let took = run.ring.drain_into(self.config.drain_most, &mut self.scratch.get_mut().0);
+                        let took = run.ring.drain_into(self.config.drain_most, &mut self.scratch.get_mut().0, alloc);
                         dropped += took;
                         if took < self.config.drain_most {
                             break;
@@ -559,7 +559,7 @@ impl<'a, R: Ring> Pump<'a, R> {
             let mut text = guard(String::new(), self.alloc);
             text.get_mut().0.push_str(r#"{"type":"run_started","run":"#);
             if let Some(run) = self.runs.get().0.get(at) {
-                write_run(&mut text.get_mut().0, run);
+                write_run(&mut text.get_mut().0, run, alloc);
             }
             text.get_mut().0.push('}');
             self.actions.get_mut().0.push(Action::BroadcastText { text });
@@ -630,7 +630,7 @@ impl<'a, R: Ring> Pump<'a, R> {
                 if at > 0 {
                     out.get_mut().0.push(',');
                 }
-                write_run(&mut out.get_mut().0, run);
+                write_run(&mut out.get_mut().0, run, alloc);
             }
             out.get_mut().0.push_str("]}");
             out
@@ -667,8 +667,8 @@ impl<'a, R: Ring> Pump<'a, R> {
             let mut changed = false;
             for run in self.runs.get_mut().0.iter_mut().filter(|run| !run.ended) {
                 self.scratch.get_mut().0.clear();
-                batch_header(&mut self.scratch.get_mut().0, run.id.get().0.as_str());
-                let drained = run.ring.drain_into(most, &mut self.scratch.get_mut().0);
+                batch_header(&mut self.scratch.get_mut().0, run.id.get().0.as_str(), alloc);
+                let drained = run.ring.drain_into(most, &mut self.scratch.get_mut().0, alloc);
                 if drained > 0 {
                     full |= drained >= most;
                     let bytes = guard(Vec::from_slice(self.scratch.as_slice()), self.alloc);
@@ -677,7 +677,7 @@ impl<'a, R: Ring> Pump<'a, R> {
                     run.ended = true;
                     let mut text = guard(String::new(), self.alloc);
                     text.get_mut().0.push_str(r#"{"type":"run_ended","id":""#);
-                    push_json_text(&mut text.get_mut().0, run.id.get().0.as_str());
+                    push_json_text(&mut text.get_mut().0, run.id.get().0.as_str(), alloc);
                     text.get_mut().0.push_str(r#"","status":0}"#);
                     self.actions.get_mut().0.push(Action::BroadcastText { text });
                     changed = true;
@@ -732,9 +732,9 @@ fn batch_header(frame: &mut Vec<u8>, id: &str, alloc: Alloc<'_>) {
 fn write_run<R: Ring>(out: &mut String, run: &Run<'_, R>, alloc: Alloc<'_>) {
     let stats = run.ring.stats();
     out.push_str(r#"{"id":""#);
-    push_json_text(out, run.id.get().0.as_str());
+    push_json_text(out, run.id.get().0.as_str(), alloc);
     write_fmt(out, format_args!(r#"","pid":{},"package":""#, run.meta.pid));
-    push_json_text(out, run.meta.package.as_str());
+    push_json_text(out, run.meta.package.as_str(), alloc);
     write_fmt(out, format_args!(
         r#"","alive":{},"started_ms":{},"stats":{{"cap":{},"pushed":{},"popped":{},"dropped":{},"shadow_overflows":{},"unwound_spans":{}}},"slots":{{"#,
         run.alive,
@@ -751,7 +751,7 @@ fn write_run<R: Ring>(out: &mut String, run: &Run<'_, R>, alloc: Alloc<'_>) {
             out.push(',');
         }
         write_fmt(out, format_args!(r#""{id}":""#));
-        push_json_text(out, name.as_str());
+        push_json_text(out, name.as_str(), alloc);
         out.push('"');
     }
     out.push_str("}}");

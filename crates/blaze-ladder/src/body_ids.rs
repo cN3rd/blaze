@@ -3405,7 +3405,7 @@ mod tests {
         let witness = crate::must_ok(blaze_build::instance::witness_body_instance(tabled, erased_args, &[bound], &mut ground), "construct witness body instance");
         let mut encoded = Covariant::new(CapVec::new(), alloc);
         {
-            crate::must_ok(crate::symbols::encode_instance_into(witness.item, witness.args, ground.view(), &mut encoded), "encode witness body");
+            crate::must_ok(crate::symbols::encode_instance_into(witness.item, witness.args, ground.view(), &mut encoded, alloc), "encode witness body");
         }
         assert!(key(encoded.as_slice()).is_some(), "could not key a layout-only witness body");
         let mut walk = Walk::new_in(alloc);
@@ -3484,7 +3484,7 @@ mod tests {
             if depth + 1 < self.stop {
                 let mut callee = Covariant::new(CapVec::new(), self.alloc);
                 { let alloc = self.alloc;
-                    r_name(depth + 1, &mut callee);
+                    r_name(depth + 1, &mut callee, alloc);
                 }
                 { let alloc = entry.get().1;
                     entry.extend_from_slice(&R.to_le_bytes());
@@ -3525,7 +3525,7 @@ mod tests {
             let mut model = RecModel { alloc, stop };
             let mut root = Covariant::new(CapVec::new(), alloc);
             {
-                r_name(0, &mut root);
+                r_name(0, &mut root, alloc);
             }
             let ran = walk.run((ItemKey(R), &root), &ids, &mut store, &builder(), &producer, &mut model, &Toy, 1 << 16);
             (ran, walk.len())

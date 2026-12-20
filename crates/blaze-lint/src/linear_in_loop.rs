@@ -242,7 +242,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             K::Ident if tok.in_attr() || tok.in_comptime() => {}
             K::Ident => {
                 if tok.in_loop() && tok.after_dot() && !tok.in_attr() {
-                    self.check_linear_method(i, tok, tok_str(self.text, tok), state)?;
+                    self.check_linear_method(i, tok, tok_str(self.text, tok), state, alloc)?;
                 }
                 if let Some(kind) = binding_kind(self.text, self.toks, self.match_pos, i) {
                     let key = (tok_str(self.text, tok), kind, state.function());

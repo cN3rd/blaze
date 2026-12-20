@@ -1132,7 +1132,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             //    then branches to `kernel` (if `>= 2` iterations) or `epilogue` (`n == 1`).
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut pro_map = crate::guard_vec({ let alloc = wave_alloc; val_map.clone_in() }, wave_alloc);
+            let mut pro_map = crate::guard_vec({ let alloc = wave_alloc; val_map.clone_in(alloc) }, wave_alloc);
             let mut pro_aliases = blaze_own::LinearGuard::new(
                 { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
                 move |v: blaze_own::cap::Vec<(u32, u32)>| { let alloc = wave_alloc; v.free() },
@@ -1195,7 +1195,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
 
 
             // Emit Stage 1 for iteration `i_k` consuming prefetched `k_loaded`.
-            let mut s1_map = crate::guard_vec({ let alloc = wave_alloc; val_map.clone_in() }, wave_alloc);
+            let mut s1_map = crate::guard_vec({ let alloc = wave_alloc; val_map.clone_in(alloc) }, wave_alloc);
             for pos in 0..plan.pre_args.len() {
                 set_at(&mut s1_map, h_params.start + pos, at(&k_params, pos));
             }
@@ -1210,7 +1210,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                 .rposition(|&i| matches!(view.op(to_idx(i)), Op::Load | Op::Store))
                 .map_or(0, |pos| pos + 1);
             let (prefix, suffix) = plan.stage1_insts.split_at(split);
-            let mut s0_map = crate::guard_vec({ let alloc = wave_alloc; val_map.clone_in() }, wave_alloc);
+            let mut s0_map = crate::guard_vec({ let alloc = wave_alloc; val_map.clone_in(alloc) }, wave_alloc);
             set_at(&mut s0_map, to_idx(plan.iv_inst), i_next);
             for (insts, stage0) in [(prefix, false), (plan.stage0_insts.as_slice(), true), (suffix, false)] {
                 let map = if stage0 { &mut s0_map } else { &mut s1_map };
@@ -1262,7 +1262,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             let ek1 = push_iconst(&mut func, plan.iv_ty, 1);
             let i_after = push_bin(&mut func, Op::Add, Flags::NONE, plan.iv_ty, at(&e_params, plan.iv_pos), ek1);
 
-            let mut e_map = crate::guard_vec({ let alloc = wave_alloc; val_map.clone_in() }, wave_alloc);
+            let mut e_map = crate::guard_vec({ let alloc = wave_alloc; val_map.clone_in(alloc) }, wave_alloc);
             for pos in 0..plan.pre_args.len() {
                 set_at(&mut e_map, h_params.start + pos, at(&e_params, pos));
             }

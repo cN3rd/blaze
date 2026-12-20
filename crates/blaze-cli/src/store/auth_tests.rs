@@ -146,7 +146,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
                 let _ = self.last_reconcile_auth.try_push_str(auth);
             }
             let req = LinearGuard::new(
-                decode_iblt_message(req_body, DeltaSyncLimits::SHIPPED)
+                decode_iblt_message(req_body, DeltaSyncLimits::SHIPPED, alloc)
                     .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
                 move |m: IbltMessage| m.drop_with(alloc),
             );
@@ -156,7 +156,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
             let seed = client.seed();
             let count = u32::try_from(client.symbols().len()).unwrap_or(0);
             let server = LinearGuard::new(
-                RatelessSketch::from_keys(&[self.remote_key], 0, count, seed)
+                RatelessSketch::from_keys(&[self.remote_key], 0, count, seed, alloc)
                     .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
                 move |s: RatelessSketch| s.drop_with(alloc),
             );
@@ -174,7 +174,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
                 move |m: IbltMessage| m.drop_with(alloc),
             );
             let wire = LinearGuard::new(
-                encode_iblt_message(&msg)
+                encode_iblt_message(&msg, alloc)
                     .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
                 move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
             );
@@ -209,7 +209,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
             }
         }
         let resp = LinearGuard::new(
-            encode_pull_batch_resp(items.as_slice(), MAX_BATCH_PAYLOAD_BYTES)
+            encode_pull_batch_resp(items.as_slice(), MAX_BATCH_PAYLOAD_BYTES, alloc)
                 .map_err(RemoteCasClientError::Cas)?,
             move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
         );
@@ -341,7 +341,7 @@ fn logged_in_attaches_bearer_auth_on_ribbon_and_iblt_without_leaking_secret() {
     BrandedAlloc::scope(&counting, |alloc| {
         let erased = Erased::new(alloc.alloc());
         let ribbon_wire = { let alloc = erased.handle();
-            let filter = must_ok(RibbonFilter::from_keys(&[remote_key]), "ribbon");
+            let filter = must_ok(RibbonFilter::from_keys(&[remote_key], alloc), "ribbon");
             let wire = must_ok(filter.encode(), "encode ribbon");
             let copied = wire.as_slice().to_vec();
             wire.drop_with(alloc);

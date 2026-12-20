@@ -19,14 +19,14 @@ fn format_label(prefix: &str, suffix: &str, alloc: Alloc<'_>) -> CapString {
 }
 
 fn exercise_frame_vec(count: u8, alloc: Alloc<'_>) -> (usize, u8, u8) {
-    let v = build_packet_payload(count);
+    let v = build_packet_payload(count, alloc);
     let summary = (v.len(), v[0], v[v.len() - 1]);
     v.drop_in_bump();
     summary
 }
 
 fn exercise_frame_string(alloc: Alloc<'_>) -> (usize, bool) {
-    let s = format_label("blaze-", "using-alloc");
+    let s = format_label("blaze-", "using-alloc", alloc);
     let out = (s.len(), s.as_str() == "blaze-using-alloc");
     s.drop_in_bump();
     out
@@ -45,7 +45,7 @@ fn bstd_cap_frame_using_alloc_and_o1_reset() {
     let mark = frame.mark();
     let (len, first, last) = with_alloc(&frame, |a| {
         { let alloc = a;
-            exercise_frame_vec(32)
+            exercise_frame_vec(32, alloc)
         }
     });
     assert_eq!((len, first, last), (32, 0, 31));
@@ -56,7 +56,7 @@ fn bstd_cap_frame_using_alloc_and_o1_reset() {
     // Direct `Provide<Alloc<'_>>` binding with `using alloc: Alloc<'_>` string builder + O(1) reset.
     let alloc_handle: Alloc<'_> = frame.provide();
     let (slen, matched) = { let alloc = alloc_handle;
-        exercise_frame_string()
+        exercise_frame_string(alloc)
     };
     assert_eq!(slen, "blaze-using-alloc".len());
     assert!(matched);

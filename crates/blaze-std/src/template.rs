@@ -336,7 +336,7 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
         alloc: A,
     ) -> Result<(), TemplateError> {
         let scratch = Erased::new(alloc);
-        { let alloc = scratch.handle(); self.render_into_planted(data, limits, out, false) }
+        { let alloc = scratch.handle(); self.render_into_planted(data, limits, out, false, alloc) }
     }
 
     fn render_into_planted<W: fmt::Write>(
@@ -508,7 +508,7 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
         let mut sink = TryStringSink { buf: &mut out, alloc_err: None };
         let scratch = Erased::new(alloc);
         let result = { let alloc = scratch.handle();
-            self.render_into_planted(data, limits, &mut sink, plant_skip_html_escape)
+            self.render_into_planted(data, limits, &mut sink, plant_skip_html_escape, alloc)
         };
         if let Err(err) = result {
             if err == TemplateError::Fmt {

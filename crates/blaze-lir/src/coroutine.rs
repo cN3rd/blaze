@@ -797,7 +797,7 @@ pub(super) fn try_filled<'s, T: Clone>(
     item: T,
     alloc: Alloc<'s>,
 ) -> Result<GuardedVec<'s, T>, CoroutineError> {
-    let buffer = ({ cap::Vec::try_from_elem(item, len) }).map_err(CoroutineError::Allocation)?;
+    let buffer = ({ cap::Vec::try_from_elem(item, len, alloc) }).map_err(CoroutineError::Allocation)?;
     Ok(guard_vec(buffer, alloc))
 }
 

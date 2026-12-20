@@ -423,7 +423,7 @@ fn previous_expansion_record_form_2_is_refused() {
     let bump = super::SyncFrame::leaked();
     let mut bytes = crate::guarded::guard(blaze_own::cap::Vec::new(), bump.alloc());
     { let alloc = bump.alloc();
-        ExpansionRecord::write_raw("pub struct S;", &[], &mut bytes.0).expect("write raw record");
+        ExpansionRecord::write_raw("pub struct S;", &[], &mut bytes.0, alloc).expect("write raw record");
     }
     let old = bytes.0.as_mut_slice();
     old[..4].copy_from_slice(&2u32.to_le_bytes());

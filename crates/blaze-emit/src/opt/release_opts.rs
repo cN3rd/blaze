@@ -69,7 +69,7 @@ fn frame_escape_blocks<'a>(view: &View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard
             *slot = next;
             Some(())
         };
-        let mut escaped = { vec_filled(view.blocks(), false) };
+        let mut escaped = { vec_filled(view.blocks(), false, alloc) };
         for (b, (&reach, escape)) in reachable.iter().zip(escaped.as_mut_slice()).enumerate() {
             if !reach {
                 continue;
@@ -136,7 +136,7 @@ fn frame_escape_blocks<'a>(view: &View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard
         }
         flood_blocks(view, escaped.as_mut_slice(), &mut work, cx)?;
         Some(escaped)
-    }).unwrap_or_else(|| { vec_filled(view.blocks(), true) })
+    }).unwrap_or_else(|| { vec_filled(view.blocks(), true, alloc) })
 }
 
 fn escapes_frame(view: &View<'_>, inst: usize, taint: &[bool]) -> bool {

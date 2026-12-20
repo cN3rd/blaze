@@ -149,7 +149,7 @@ pub fn ask(
     names: &mut dyn ValueNames,
     alloc: Alloc<'_>,
 ) -> Result<Asked, TextAt> {
-    let found = in_scope(v, scope, v.name(name)?, own_item)?;
+    let found = in_scope(v, scope, v.name(name)?, own_item, alloc)?;
     ask_found(v, name, &found, names)
 }
 
@@ -192,7 +192,7 @@ impl<'a, 'b> Lookup<'a, 'b> {
         }
         let key = (scope.0, owner.map(|(s, _)| s.0));
         if !self.lists.contains_key(&key) {
-            let found = in_scope(v, scope, hash, owner.is_some())?;
+            let found = in_scope(v, scope, hash, owner.is_some(), alloc)?;
             self.lists.insert(key, found);
         }
         let found = self.lists.get(&key).ok_or(TextAt::Row(BadRow { column: "scopes", tag: u16::MAX }))?;
@@ -289,7 +289,7 @@ mod tests {
             assert_eq!(asked, Asked::Unbound);
         }
         assert_eq!(blocks.lists.len(), 1);
-        let held = { reads_hold(&view, &mut NoModule) }
+        let held = { reads_hold(&view, &mut NoModule, alloc) }
             .map_err(|_| "replay block reads")?;
         assert!(held);
         Ok(())

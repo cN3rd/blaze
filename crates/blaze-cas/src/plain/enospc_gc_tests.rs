@@ -369,7 +369,7 @@ fn recover_unroot_holed(
     let had_lost = !recovered.report().lost.is_empty();
     if had_lost {
         { let alloc = blaze_own::Alloc::of(root);
-            let holed = recovered.holed_roots();
+            let holed = recovered.holed_roots(alloc);
             if !holed.is_empty() {
                 for name in holed.iter() {
                     recovered.unroot(name);

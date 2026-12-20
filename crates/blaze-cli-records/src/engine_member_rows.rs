@@ -640,7 +640,7 @@ mod tests {
     fn a_row_with_every_part_round_trips_in_bytes() {
         let heap = blaze_own::testing::heap();
         let g = heap.alloc();
-        let row = { let alloc = g; full() };
+        let row = { let alloc = g; full(alloc) };
         let bytes = bytes_of(&row, g);
         let back = open(&bytes, g).unwrap_or_else(|e| panic!("the row failed to open: {e}"));
         assert_eq!(back, row, "the opened row is the row encoded");
@@ -657,7 +657,7 @@ mod tests {
             assert_eq!(open(&bytes, g).unwrap_or_else(|e| panic!("a refused row failed to open: {e}")).blocks, Err(why), "the cause is kept");
         }
         // CONTROL.
-        let mut other = { let alloc = g; full() };
+        let mut other = { let alloc = g; full(alloc) };
         other.written[1].key = Some(key(9));
         assert_ne!(&bytes_of(&other, g)[..], &bytes[..], "a moved key is another row's bytes");
     }
@@ -669,7 +669,7 @@ mod tests {
     fn a_row_short_or_long_is_refused_at_open() {
         let heap = blaze_own::testing::heap();
         let g = heap.alloc();
-        let row = { let alloc = g; full() };
+        let row = { let alloc = g; full(alloc) };
         let bytes = bytes_of(&row, g);
         assert!(open(&bytes, g).is_ok(), "CONTROL: the whole row opens");
         for cut in 0..bytes.len() {
@@ -702,13 +702,13 @@ mod tests {
     fn open_rejects_descending_blocks_and_repeated_or_descending_locals() {
         let heap = blaze_own::testing::heap();
         let g = heap.alloc();
-        let mut row = { let alloc = g; full() };
+        let mut row = { let alloc = g; full(alloc) };
         if let Ok(blocks) = &mut row.blocks {
             blocks.reverse();
         }
         assert!(matches!(open(&bytes_of(&row, g), g), Err(RowRefused::Order { what: "blocks", .. })));
         for local in [(key(5), key(6)), (key(5), key(4))] {
-            let mut row = { let alloc = g; full() };
+            let mut row = { let alloc = g; full(alloc) };
             { let alloc = g; row.block_locals.push(local); }
             assert!(matches!(open(&bytes_of(&row, g), g), Err(RowRefused::Order { what: "block locals", .. })));
         }

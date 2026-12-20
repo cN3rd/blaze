@@ -168,7 +168,7 @@ impl<'a> Lower<'_, '_, 'a> {
                 for &arg in actual {
                     args.push(self.expr(arg, child)?);
                 }
-                self.application(func, args, u32::from(args_len))?
+                self.application(func, args, u32::from(args_len), alloc)?
             }
         };
         let _ = self.terms.0.insert(id, term);
@@ -398,7 +398,7 @@ mod tests {
             };
             assert!(cert.fresh_verified);
             {
-                if let Err(error) = verify_lrat_text(cert.cnf_text.as_str(), cert.lrat_text.as_str()) {
+                if let Err(error) = verify_lrat_text(cert.cnf_text.as_str(), cert.lrat_text.as_str(), alloc) {
                     panic!("recheck congruence LRAT: {error:?}");
                 }
             }

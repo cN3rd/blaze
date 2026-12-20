@@ -130,12 +130,12 @@ impl AroFrontEnd {
         source: &[u8],
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
-        self.pp.preprocess_buffer(target, dialect, lang, filename, source)
+        self.pp.preprocess_buffer(target, dialect, lang, filename, source, alloc)
     }
 
     /// Parses the completed preprocessor output and appends a translation unit to the AST.
     pub fn parse_preprocessed(&mut self, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
-        parse_tokens(&self.pp, &mut self.ast)
+        parse_tokens(&self.pp, &mut self.ast, alloc)
     }
 
     /// Preprocesses and parses a single in-memory source buffer with no external includes.
@@ -148,9 +148,9 @@ impl AroFrontEnd {
         source: &[u8],
         alloc: Alloc<'_>,
     ) -> Result<NodeId, FrontParseError> {
-        self.preprocess_buffer(target, dialect, lang, filename, source)
+        self.preprocess_buffer(target, dialect, lang, filename, source, alloc)
             .map_err(FrontParseError::Pp)?;
-        self.parse_preprocessed().map_err(FrontParseError::Parse)
+        self.parse_preprocessed(alloc).map_err(FrontParseError::Parse)
     }
 
     /// Releases all buffers owned by the preprocessor and AST back to `alloc`.

@@ -454,7 +454,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
         let erased = Erased::new(self.alloc);
         let scratch = erased.handle();
         let mut parsed = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(scratch));
-        ({ let alloc = scratch; parse_pattern(pattern, &mut parsed) })?;
+        ({ let alloc = scratch; parse_pattern(pattern, &mut parsed, alloc) })?;
 
         // Phase 2: Read-only conflict and duplicate validation along any existing prefix.
         if !self.nodes.is_empty() {
@@ -1213,7 +1213,7 @@ mod tests {
         let erased = Erased::new(alloc);
         let scratch = erased.handle();
         let mut pat_segs = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(scratch));
-        let parsed = { let alloc = scratch; parse_pattern(pattern, &mut pat_segs) };
+        let parsed = { let alloc = scratch; parse_pattern(pattern, &mut pat_segs, alloc) };
         if parsed.is_err() {
             return None;
         }
