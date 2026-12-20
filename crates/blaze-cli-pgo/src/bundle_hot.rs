@@ -305,20 +305,20 @@ pub(crate) fn plan_hot_closure<'a>(
     alloc: Alloc<'a>,
 ) -> (Scratch<'a, usize>, HotBundleSummary) {
     let mut visited = {
-        let mut visited = Scratch::with_capacity(nodes.len());
-        visited.resize(nodes.len(), false);
+        let mut visited = Scratch::with_capacity(nodes.len(), alloc);
+        visited.resize(nodes.len(), false, alloc);
         visited
     };
-    let mut queue = { Scratch::with_capacity(nodes.len()) };
+    let mut queue = { Scratch::with_capacity(nodes.len(), alloc) };
     for &root in root_indices {
         if root < nodes.len() && !visited[root] {
             visited[root] = true;
-            { queue.push((root, 0u32)); }
+            { queue.push((root, 0u32), alloc); }
         }
     }
 
     let mut head = 0usize;
-    let mut compiled = { Scratch::new() };
+    let mut compiled = { Scratch::new(alloc) };
     let mut hot_selected = 0usize;
     let mut cold_skipped = 0usize;
     let mut pgo_hot_hits = 0usize;
@@ -339,7 +339,7 @@ pub(crate) fn plan_hot_closure<'a>(
             hot_selected,
         );
         match decision {
-            HotRowDecision::AdmitData => { compiled.push(idx) },
+            HotRowDecision::AdmitData => { compiled.push(idx, alloc) },
             HotRowDecision::CompileHot { reason, opt_tier } => {
                 hot_selected += 1;
                 if reason == HotReason::PgoHot {
@@ -349,7 +349,7 @@ pub(crate) fn plan_hot_closure<'a>(
                     OptTier::FastDev => fast_dev_bodies += 1,
                     OptTier::Balanced | OptTier::Release => balanced_bodies += 1,
                 }
-                { compiled.push(idx); }
+                { compiled.push(idx, alloc); }
             }
             HotRowDecision::SkipColdLazy => {
                 cold_skipped += 1;
@@ -359,7 +359,7 @@ pub(crate) fn plan_hot_closure<'a>(
         for &callee in node.callees {
             if callee < nodes.len() && !visited[callee] {
                 visited[callee] = true;
-                { queue.push((callee, depth.saturating_add(1))); }
+                { queue.push((callee, depth.saturating_add(1)), alloc); }
             }
         }
     }
@@ -476,8 +476,8 @@ mod tests {
     fn profile_coverage_includes_all_observations_before_any_budget() {
         let alloc = blaze_own::testing::heap().alloc();
         let bodies = {
-            let mut bodies = Scratch::with_capacity(6_000);
-            bodies.extend_from_iter((0..6_000).map(|id| body(id, 1)));
+            let mut bodies = Scratch::with_capacity(6_000, alloc);
+            bodies.extend_from_iter((0..6_000).map(|id| body(id, 1)), alloc);
             bodies
         };
         let policy = profile(bodies.as_slice(), &[], HotBundleConfig::DEFAULT);

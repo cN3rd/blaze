@@ -127,16 +127,16 @@ impl<'r, 'a> Rows<'r, 'a> {
             Rows {
                 heads: Covariant::new(CapVec::new(), alloc),
                 unlisted: Covariant::new(CapVec::new(), alloc),
-                calls: Scratch::new(),
+                calls: Scratch::new(alloc),
             }
         }
     }
 
     /// Every row of `other` after these.
     pub fn append(&mut self, other: &Rows<'r, '_>, alloc: Alloc<'_>) {
-        self.heads.extend_from_slice(&other.heads);
-        self.unlisted.extend_from_slice(&other.unlisted);
-        self.calls.extend_from_slice(&other.calls);
+        self.heads.extend_from_slice(&other.heads, alloc);
+        self.unlisted.extend_from_slice(&other.unlisted, alloc);
+        self.calls.extend_from_slice(&other.calls, alloc);
     }
 }
 
@@ -160,8 +160,8 @@ fn head_order<'h>(one: &Head<'h>) -> (Name, Cell, Name, [u8; WANT_BYTES], Cell, 
 /// Keep the least (entry, file, cell) for each signature.
 fn signature_index<'a>(heads: &[Head<'_>], alloc: Alloc<'a>) -> Scratch<'a, u32> {
     let mut by_sig = {
-        let mut indices = Scratch::with_capacity(heads.len());
-        indices.extend_from_iter((0..heads.len()).map(|at| u32::try_from(at).unwrap_or(u32::MAX)));
+        let mut indices = Scratch::with_capacity(heads.len(), alloc);
+        indices.extend_from_iter((0..heads.len()).map(|at| u32::try_from(at).unwrap_or(u32::MAX)), alloc);
         indices
     };
     by_sig.sort_unstable_by_key(|at| {
@@ -654,21 +654,21 @@ impl<'r> Cursor<'r> {
 
     fn rows<'a>(&mut self, alloc: Alloc<'a>) -> Result<Rows<'r, 'a>, ListingRefused> {
         let n = self.count(HEAD_LEAST, "heads")?;
-        let mut heads = Covariant::new(CapVec::with_capacity(n), alloc);
+        let mut heads = Covariant::new(CapVec::with_capacity(n, alloc), alloc);
         for _ in 0..n {
-            heads.push(self.head()?);
+            heads.push(self.head()?, alloc);
         }
         let n = self.count(UNLISTED_LEAST, "unlisted heads")?;
-        let mut unlisted = Covariant::new(CapVec::with_capacity(n), alloc);
+        let mut unlisted = Covariant::new(CapVec::with_capacity(n, alloc), alloc);
         for _ in 0..n {
             let sig = self.name("unlisted head's name")?;
-            unlisted.push((sig, self.text("unlisted head's reason")?));
+            unlisted.push((sig, self.text("unlisted head's reason")?), alloc);
         }
         let n = self.count(CALL_LEAST, "calls")?;
-        let mut calls = Scratch::with_capacity(n);
+        let mut calls = Scratch::with_capacity(n, alloc);
         for _ in 0..n {
             let entry = self.name("call's entry")?;
-            calls.push((entry, blaze_id::ItemKey(self.id("call's key")?)));
+            calls.push((entry, blaze_id::ItemKey(self.id("call's key")?)), alloc);
         }
         Ok(Rows { heads, unlisted, calls })
     }
@@ -696,7 +696,7 @@ impl<'r> Cursor<'r> {
 pub fn open_part<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<Rows<'r, 'a>, ListingRefused> {
     let mut c = Cursor { bytes, at: 0 };
     c.header(&PART_MAGIC, "a file's part")?;
-    let rows = { c.rows() }?;
+    let rows = { c.rows(alloc) }?;
     c.end()?;
     Ok(rows)
 }
@@ -718,11 +718,11 @@ pub enum Check {
 pub fn open_join<'r, 'a>(bytes: &'r [u8], check: Check, alloc: Alloc<'a>) -> Result<Joined<'r, 'a>, ListingRefused> {
     let mut c = Cursor { bytes, at: 0 };
     c.header(&JOIN_MAGIC, "a crate's join")?;
-    let rows = { c.rows() }?;
+    let rows = { c.rows(alloc) }?;
     let n = c.count(4, "head-name index rows")?;
-    let mut by_sig = { Scratch::with_capacity(n) };
+    let mut by_sig = { Scratch::with_capacity(n, alloc) };
     for _ in 0..n {
-        { by_sig.push(c.read_u32("head-name index row")?); }
+        { by_sig.push(c.read_u32("head-name index row")?, alloc); }
     }
     let digest = c.id("digest")?;
     c.end()?;
@@ -799,16 +799,17 @@ mod tests {
                     member: (at == 5).then_some("measure"),
                     entry_name: "impl Measure for Point",
                     by,
-                });
+                },
+                alloc);
             }
             let twice = Head { name: "Other", item: Cell([99; 16]), ..out.heads[2] };
-            out.heads.push(twice);
-            out.unlisted.push((name(Kind::Signature, 50), "no entry covers it"));
-            out.unlisted.push((name(Kind::Signature, 50), "a later reason"));
-            out.unlisted.push((name(Kind::Signature, 49), "uncovered"));
-            out.calls.push((name(Kind::Signature, 11), lib(9)));
-            out.calls.push((name(Kind::Signature, 11), lib(9)));
-            out.calls.push((name(Kind::Signature, 10), lib(8)));
+            out.heads.push(twice, alloc);
+            out.unlisted.push((name(Kind::Signature, 50), "no entry covers it"), alloc);
+            out.unlisted.push((name(Kind::Signature, 50), "a later reason"), alloc);
+            out.unlisted.push((name(Kind::Signature, 49), "uncovered"), alloc);
+            out.calls.push((name(Kind::Signature, 11), lib(9)), alloc);
+            out.calls.push((name(Kind::Signature, 11), lib(9)), alloc);
+            out.calls.push((name(Kind::Signature, 10), lib(8)), alloc);
             out
         }
     }
@@ -888,12 +889,12 @@ mod tests {
         assert!(matches!(open_part(&joined, g), Err(ListingRefused::Magic { .. })), "a join is no part");
         assert!(matches!(open_join(&part, Check::Full, g), Err(ListingRefused::Magic { .. })), "a part is no join");
         let copy_bytes = |source: &[u8]| { let alloc = g;
-            let mut bytes = Scratch::with_capacity(source.len());
-            bytes.extend_from_slice(source);
+            let mut bytes = Scratch::with_capacity(source.len(), alloc);
+            bytes.extend_from_slice(source, alloc);
             bytes
         };
         let mut long = copy_bytes(&joined);
-        { let alloc = g; long.push(0); }
+        { let alloc = g; long.push(0, alloc); }
         assert!(matches!(open_join(&long, Check::Full, g), Err(ListingRefused::Trailing { left: 1, .. })), "a trailing byte is refused");
         assert!(matches!(open_join(&long, Check::Store, g), Err(ListingRefused::Trailing { left: 1, .. })), "Check::Store still refuses trailing bytes");
         let mut version = copy_bytes(&joined);
@@ -935,7 +936,7 @@ mod tests {
         joined.by_sig.truncate(0);
         let missing = join_bytes(&joined, heap.shared());
         assert_eq!(open_join(&missing, Check::Full, g), Err(ListingRefused::SignatureIndex));
-        { let alloc = g; joined.by_sig.push(1); }
+        { let alloc = g; joined.by_sig.push(1, alloc); }
         let wrong = join_bytes(&joined, heap.shared());
         assert_eq!(open_join(&wrong, Check::Full, g), Err(ListingRefused::SignatureIndex));
     }

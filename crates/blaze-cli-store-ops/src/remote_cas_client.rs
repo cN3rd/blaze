@@ -277,7 +277,7 @@ pub(crate) fn acquire_github_oidc_jwt_over<'id, T: RemoteCasTransport, A: Alloca
         return Err(RemoteCasClientError::OidcTokenMalformed);
     }
     let erased = Erased::new(alloc.alloc());
-    let mut body = { let alloc = erased.handle(); Scratch::new() };
+    let mut body = { let alloc = erased.handle(); Scratch::new(alloc) };
     let found = { let alloc = erased.handle();
         transport.get_bytes(
             req_url.as_str(),
@@ -337,7 +337,7 @@ pub trait RemoteCasTransport {
                     .map_err(RemoteCasClientError::Cas)?,
                 |v| v.drop_with(erased.handle()),
             );
-            let mut answer = { let alloc = erased.handle(); Scratch::new() };
+            let mut answer = { let alloc = erased.handle(); Scratch::new(alloc) };
             { let alloc = erased.handle();
                 self.post_batch(
                     request.url.as_str(), request.auth(), wire.as_slice(),
@@ -471,7 +471,7 @@ impl RemoteCasTransport for HttpRemoteCasTransport {
                 Ok(Some((got_key, fetched))) if got_key == key => match fetched {
                     Fetched::Answered { status: 200, body, .. } => {
                         out_buf
-                            .try_extend_from_slice(body.as_slice())
+                            .try_extend_from_slice(body.as_slice(), alloc)
                             .map_err(|_| RemoteCasClientError::AllocFailure)?;
                         Ok(true)
                     }
@@ -508,7 +508,7 @@ impl RemoteCasTransport for HttpRemoteCasTransport {
             self.submit_post(url, auth_header, req_body, max_resp_bytes, 0, &tx)?;
             drop(tx);
             let (_, body) = receive_post(&rx)?;
-            out_buf.try_extend_from_slice(body.as_slice())
+            out_buf.try_extend_from_slice(body.as_slice(), alloc)
                 .map_err(|_| RemoteCasClientError::AllocFailure)
         }
         #[cfg(not(feature = "fetch"))]
@@ -659,14 +659,14 @@ fn sync_peer_seed_pack<'id, A: Allocator>(
     let erased = Erased::new(alloc.alloc());
     let mut payloads = { let alloc = erased.handle();
         guard(
-            Map::try_with_capacity(decoded.items().len())
+            Map::try_with_capacity(decoded.items().len(), alloc)
                 .map_err(|_| RemoteCasClientError::AllocFailure)?,
             erased.handle(),
         )
     };
     let mut peer_keys = { let alloc = erased.handle();
         guard(
-            Vec::try_with_capacity(decoded.items().len())
+            Vec::try_with_capacity(decoded.items().len(), alloc)
                 .map_err(|_| RemoteCasClientError::AllocFailure)?,
             erased.handle(),
         )
@@ -677,9 +677,9 @@ fn sync_peer_seed_pack<'id, A: Allocator>(
             continue;
         }
         { let alloc = erased.handle();
-            let _ = payloads.0.try_insert(item.key, item.payload)
+            let _ = payloads.0.try_insert(item.key, item.payload, alloc)
                 .map_err(|_| RemoteCasClientError::AllocFailure)?;
-            peer_keys.0.try_push(item.key).map_err(|_| RemoteCasClientError::AllocFailure)?;
+            peer_keys.0.try_push(item.key, alloc).map_err(|_| RemoteCasClientError::AllocFailure)?;
         }
         if sink.contains(&item.key)? {
             shared_keys.try_push(item.key).map_err(|_| RemoteCasClientError::AllocFailure)?;
@@ -802,7 +802,7 @@ impl<D: Driver> LocalCasRecordSink for LentCasRecordSink<'_, D> {
         };
         match opt {
             Some(held) => {
-                out.try_extend_from_slice(held.bytes)
+                out.try_extend_from_slice(held.bytes, alloc)
                     .map_err(|_| RemoteCasClientError::AllocFailure)?;
                 Ok(true)
             }
@@ -954,7 +954,7 @@ impl BootRibbonPrefetch {
             match blaze_http::mailbox::answer("remote CAS boot BLZRIB01 prefetch", &request.rx, wait) {
                 Ok(Some((_, blaze_http::driver::Fetched::Answered { status: 200, body, .. }))) => {
                     out_buf
-                        .try_extend_from_slice(body.as_slice())
+                        .try_extend_from_slice(body.as_slice(), alloc)
                         .map_err(|_| RemoteCasClientError::AllocFailure)?;
                     Ok(true)
                 }
@@ -1141,7 +1141,7 @@ impl RemoteCasClient {
         let cfg = endpoint.sync_config(prefetch_pgo)?;
         let erased = Erased::new(alloc.alloc());
         let sync = { let alloc = erased.handle();
-            RemoteCasSync::start(cfg).map_err(RemoteCasClientError::Cas)?
+            RemoteCasSync::start(cfg, alloc).map_err(RemoteCasClientError::Cas)?
         };
         Ok(RemoteCasClient { endpoint, sync })
     }
@@ -1172,7 +1172,7 @@ impl RemoteCasClient {
     ) -> Result<bool, RemoteCasClientError> {
         let erased = Erased::new(alloc.alloc());
         let actions = { let alloc = erased.handle();
-            guard(self.sync.drain_actions().map_err(RemoteCasClientError::Cas)?, erased.handle())
+            guard(self.sync.drain_actions(alloc).map_err(RemoteCasClientError::Cas)?, erased.handle())
         };
         let mut fetched_any = false;
         for action in actions.0.as_slice() {
@@ -1182,7 +1182,7 @@ impl RemoteCasClient {
             if let RemoteCasAction::PrefetchBootIndex { ribbon_url, requires_oidc, .. } = action {
                 let resolved_url = self.endpoint.resolve_action_url(ribbon_url.as_str())?;
                 let auth = if *requires_oidc { auth_header } else { None };
-                let mut raw = { let alloc = erased.handle(); Scratch::new() };
+                let mut raw = { let alloc = erased.handle(); Scratch::new(alloc) };
                 let found = { let alloc = erased.handle();
                     transport.get_bytes(resolved_url.as_str(), auth, MAX_RIBBON_WIRE_BYTES, &mut raw, alloc)?
                 };
@@ -1211,7 +1211,7 @@ impl RemoteCasClient {
     ) -> Result<(), RemoteCasClientError> {
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            let actions = guard(self.sync.drain_actions().map_err(RemoteCasClientError::Cas)?, erased.handle());
+            let actions = guard(self.sync.drain_actions(alloc).map_err(RemoteCasClientError::Cas)?, erased.handle());
             if actions.0.as_slice().iter().any(|action| matches!(action, RemoteCasAction::PostIbltReconcile { .. })) {
                 return Err(RemoteCasClientError::ReconciliationUnavailable);
             }
@@ -1238,7 +1238,7 @@ impl RemoteCasClient {
         let is_local = sink.contains(&key)?;
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.sync.on_key_needed(key, ns, is_local, now_ms)
+            self.sync.on_key_needed(key, ns, is_local, now_ms, alloc)
                 .map_err(RemoteCasClientError::Cas)
         }
     }
@@ -1269,7 +1269,7 @@ impl RemoteCasClient {
             if !self.sync.take_reconcile_action(frame_id) {
                 return Err(RemoteCasClientError::ReconciliationUnavailable);
             }
-            let mut answer = { let alloc = erased.handle(); Scratch::new() };
+            let mut answer = { let alloc = erased.handle(); Scratch::new(alloc) };
             let request = self.sync.reconcile_req_bytes(frame_id)
                 .ok_or(RemoteCasClientError::ReconciliationUnavailable)?;
             { let alloc = erased.handle();
@@ -1308,9 +1308,9 @@ impl RemoteCasClient {
     ) -> Result<PullRoundSummary, RemoteCasClientError> {
         let erased = Erased::new(alloc.alloc());
         let actions = { let alloc = erased.handle();
-            self.sync.on_tick(flush_now_ms).map_err(RemoteCasClientError::Cas)?;
+            self.sync.on_tick(flush_now_ms, alloc).map_err(RemoteCasClientError::Cas)?;
             self.sync.drain_compile_now().drop_with(erased.handle());
-            guard(self.sync.drain_actions().map_err(RemoteCasClientError::Cas)?, erased.handle())
+            guard(self.sync.drain_actions(alloc).map_err(RemoteCasClientError::Cas)?, erased.handle())
         };
         let mut summary = PullRoundSummary {
             private_batch_requests: 0,
@@ -1455,7 +1455,7 @@ impl RemoteCasClient {
         let erased = Erased::new(alloc.alloc());
         let actions = { let alloc = erased.handle();
             self.sync.finish_build(alloc).map_err(RemoteCasClientError::Cas)?;
-            guard(self.sync.drain_actions().map_err(RemoteCasClientError::Cas)?, erased.handle())
+            guard(self.sync.drain_actions(alloc).map_err(RemoteCasClientError::Cas)?, erased.handle())
         };
 
         let mut summary = PushRoundSummary {
@@ -1487,34 +1487,34 @@ impl RemoteCasClient {
 
             // Materialize all payload bytes into one flat contiguous scratch buffer + span table
             // so `BatchPushItem<'_>` slices stay zero-stored-allocator and borrow cleanly.
-            let mut flat_payloads = { let alloc = erased.handle(); Scratch::new() };
+            let mut flat_payloads = { let alloc = erased.handle(); Scratch::new(alloc) };
             let scratch = erased.handle();
             let mut spans = { let alloc = scratch;
-                guard(Vec::try_with_capacity(recs.len()).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+                guard(Vec::try_with_capacity(recs.len(), alloc).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
             };
             for rec in recs {
                 let start = flat_payloads.len();
-                let found = { let alloc = scratch; sink.read_record(&rec.key, &mut flat_payloads)? };
+                let found = { let alloc = scratch; sink.read_record(&rec.key, &mut flat_payloads, alloc)? };
                 if !found {
                     return Err(RemoteCasClientError::MissingBatchRecord);
                 }
                 let end = flat_payloads.len();
                 { let alloc = scratch;
-                    spans.0.try_push((rec.key, start, end)).map_err(|_| RemoteCasClientError::AllocFailure)?;
+                    spans.0.try_push((rec.key, start, end), alloc).map_err(|_| RemoteCasClientError::AllocFailure)?;
                 }
             }
 
             let req_wire = {
                 let flat_slice = flat_payloads.as_slice();
                 let mut items = { let alloc = scratch;
-                    guard(Vec::try_with_capacity(spans.0.len()).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+                    guard(Vec::try_with_capacity(spans.0.len(), alloc).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
                 };
                 for &(key, start, end) in spans.0.as_slice() {
                     let payload = flat_slice
                         .get(start..end)
                         .ok_or(RemoteCasClientError::MissingBatchRecord)?;
                     { let alloc = scratch;
-                        items.0.try_push(BatchPushItem { key, payload }).map_err(|_| RemoteCasClientError::AllocFailure)?;
+                        items.0.try_push(BatchPushItem { key, payload }, alloc).map_err(|_| RemoteCasClientError::AllocFailure)?;
                     }
                 }
                 LinearGuard::new(
@@ -1526,7 +1526,7 @@ impl RemoteCasClient {
 
             let resolved_url = self.endpoint.resolve_action_url(endpoint_url.as_str())?;
             let batch_auth = if requires_oidc { auth_str } else { None };
-            let mut resp_wire = { let alloc = erased.handle(); Scratch::new() };
+            let mut resp_wire = { let alloc = erased.handle(); Scratch::new(alloc) };
             { let alloc = erased.handle();
                 transport.post_batch(
                     resolved_url.as_str(),
@@ -1555,7 +1555,7 @@ impl RemoteCasClient {
     pub fn free<'id, A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.sync.free();
+            self.sync.free(alloc);
         }
     }
 }
@@ -1583,10 +1583,10 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
 ) -> Result<R, RemoteCasClientError> {
     let cap = keys.len().min(MAX_BATCH_KEYS);
     let erased = Erased::new(alloc.alloc());
-    let mut flat_payloads = { let alloc = erased.handle(); Scratch::new() };
+    let mut flat_payloads = { let alloc = erased.handle(); Scratch::new(alloc) };
     let scratch = erased.handle();
     let mut spans = { let alloc = scratch;
-        guard(Vec::try_with_capacity(cap).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+        guard(Vec::try_with_capacity(cap, alloc).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
     };
 
     for &key in keys.iter() {
@@ -1594,7 +1594,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
             break;
         }
         let start = flat_payloads.len();
-        let found = { let alloc = scratch; sink.read_record(&key, &mut flat_payloads)? };
+        let found = { let alloc = scratch; sink.read_record(&key, &mut flat_payloads, alloc)? };
         if !found {
             continue;
         }
@@ -1610,13 +1610,13 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
             continue;
         }
         { let alloc = scratch;
-            spans.0.try_push((key, start, end)).map_err(|_| RemoteCasClientError::AllocFailure)?;
+            spans.0.try_push((key, start, end), alloc).map_err(|_| RemoteCasClientError::AllocFailure)?;
         }
     }
 
     let flat_slice = flat_payloads.as_slice();
     let mut items = { let alloc = scratch;
-        guard(Vec::try_with_capacity(spans.0.len()).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+        guard(Vec::try_with_capacity(spans.0.len(), alloc).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
     };
     for &(key, start, end) in spans.0.as_slice() {
         let payload = flat_slice
@@ -1630,6 +1630,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
                     signature_verified,
                     payload,
                 },
+                alloc,
             ).map_err(|_| RemoteCasClientError::AllocFailure)?;
         }
     }
@@ -1850,8 +1851,8 @@ impl RemoteCasSession {
             RibbonJoin::Pending(pending) => pending,
         };
         let erased = Erased::new(alloc.alloc());
-        let mut raw = { let alloc = erased.handle(); Scratch::new() };
-        let collected = { let alloc = erased.handle(); pending.collect_into(&mut raw) };
+        let mut raw = { let alloc = erased.handle(); Scratch::new(alloc) };
+        let collected = { let alloc = erased.handle(); pending.collect_into(&mut raw, alloc) };
         let result = match collected {
             Ok(found) => self.client.on_boot_ribbon_bytes(
                 found.then_some(raw.as_slice()),
@@ -1870,7 +1871,7 @@ impl RemoteCasSession {
         }
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.tracking_failed = self.branch_seed_keys.try_insert(key).is_err();
+            self.tracking_failed = self.branch_seed_keys.try_insert(key, alloc).is_err();
         }
     }
 
@@ -1899,11 +1900,11 @@ impl RemoteCasSession {
                 if read_seed_pack_file(cx, fs, path.as_str(), &mut wire)? {
                     let erased = Erased::new(alloc.alloc());
                     let local_keys = { let alloc = erased.handle();
-                        let mut local_keys = Scratch::new();
-                        local_keys.try_reserve(self.branch_seed_keys.len())
+                        let mut local_keys = Scratch::new(alloc);
+                        local_keys.try_reserve(self.branch_seed_keys.len(), alloc)
                             .map_err(|_| RemoteCasError::Client(RemoteCasClientError::AllocFailure))?;
                         for &key in self.branch_seed_keys.iter() {
-                            local_keys.push(key);
+                            local_keys.push(key, alloc);
                         }
                         local_keys
                     };
@@ -2034,7 +2035,7 @@ impl RemoteCasSession {
         }
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.tracking_failed = self.produced.try_insert(key, byte_len).is_err();
+            self.tracking_failed = self.produced.try_insert(key, byte_len, alloc).is_err();
         }
     }
 
@@ -2089,8 +2090,8 @@ impl RemoteCasSession {
     pub(crate) fn free<'id, A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.produced.free();
-            self.branch_seed_keys.free();
+            self.produced.free(alloc);
+            self.branch_seed_keys.free(alloc);
         }
         self.client.free(alloc);
     }
@@ -2470,7 +2471,7 @@ mod tests {
         ) -> Result<bool, RemoteCasClientError> {
             for e in self.entries.as_slice() {
                 if &e.key == key {
-                    out.try_extend_from_slice(e.as_slice())
+                    out.try_extend_from_slice(e.as_slice(), alloc)
                         .map_err(|_| RemoteCasClientError::AllocFailure)?;
                     return Ok(true);
                 }
@@ -2481,7 +2482,7 @@ mod tests {
 
     fn encode_test_ribbon(keys: &[[u8; 32]], alloc: blaze_own::Alloc<'_>) -> Vec<u8> {
         let ribbon = guard(must_ok(RibbonFilter::from_keys(keys, alloc), "build Ribbon"), alloc);
-        must_ok(ribbon.0.encode(), "encode Ribbon")
+        must_ok(ribbon.0.encode(alloc), "encode Ribbon")
     }
 
     pub(crate) struct MockCasServer<'b> {
@@ -2548,13 +2549,13 @@ mod tests {
             }
             if !self.oidc_json.is_empty() && url.contains("audience=") {
                 out_buf
-                    .try_extend_from_slice(self.oidc_json)
+                    .try_extend_from_slice(self.oidc_json, alloc)
                     .map_err(|_| RemoteCasClientError::AllocFailure)?;
                 return Ok(true);
             }
             if url.ends_with(RIBBON_PATH_SUFFIX) {
                 out_buf
-                    .try_extend_from_slice(self.ribbon_wire)
+                    .try_extend_from_slice(self.ribbon_wire, alloc)
                     .map_err(|_| RemoteCasClientError::AllocFailure)?;
                 return Ok(true);
             }
@@ -2569,7 +2570,7 @@ mod tests {
                 if rhex == hex {
                     let start = out_buf.len();
                     out_buf
-                        .try_extend_from_slice(rec.as_slice())
+                        .try_extend_from_slice(rec.as_slice(), alloc)
                         .map_err(|_| RemoteCasClientError::AllocFailure)?;
                     if self.tamper_key == Some(rec.key) {
                         if let Some(first) = out_buf.as_mut_slice().get_mut(start) {
@@ -2627,13 +2628,13 @@ mod tests {
                     |sketch: RatelessSketch| sketch.drop_with(alloc),
                 );
                 let difference = LinearGuard::new(
-                    server.subtract(client).map_err(delta_error)?,
+                    server.subtract(client, alloc).map_err(delta_error)?,
                     |sketch: RatelessSketch| sketch.drop_with(alloc),
                 );
                 let response = LinearGuard::new(
                     IbltMessage::ReconcileResp {
                         seed: client.seed(),
-                        outcome: difference.peel().map_err(delta_error)?,
+                        outcome: difference.peel(alloc).map_err(delta_error)?,
                     },
                     |message: IbltMessage| message.drop_with(alloc),
                 );
@@ -2641,7 +2642,7 @@ mod tests {
                     encode_iblt_message(&response, alloc).map_err(delta_error)?,
                     |bytes: Vec<u8>| bytes.drop_with(alloc),
                 );
-                return out_buf.try_extend_from_slice(wire.as_slice())
+                return out_buf.try_extend_from_slice(wire.as_slice(), alloc)
                     .map_err(|_| RemoteCasClientError::AllocFailure);
             }
             if let Ok(pull_req) = decode_pull_batch_req(req_body) {
@@ -2688,7 +2689,7 @@ mod tests {
                         .map_err(RemoteCasClientError::Cas)?,
                     |v| v.drop_with(alloc),
                 );
-                return out_buf.try_extend_from_slice(encoded.as_slice())
+                return out_buf.try_extend_from_slice(encoded.as_slice(), alloc)
                     .map_err(|_| RemoteCasClientError::AllocFailure);
             }
 
@@ -2709,7 +2710,7 @@ mod tests {
                     deduplicated_count: 0,
                     rejected_count: 0,
                 });
-                ({ out_buf.try_extend_from_slice(&ack) })
+                ({ out_buf.try_extend_from_slice(&ack, alloc) })
                     .map_err(|_| RemoteCasClientError::AllocFailure)
             })
         }
@@ -2739,8 +2740,8 @@ mod tests {
             "offline seed",
         );
         { let alloc = heap.alloc();
-            let mut raw = Scratch::new();
-            assert!(!must_ok(ribbon.collect_into(&mut raw), "offline ribbon collection"));
+            let mut raw = Scratch::new(alloc);
+            assert!(!must_ok(ribbon.collect_into(&mut raw, alloc), "offline ribbon collection"));
         }
         BrandedAlloc::scope(heap.alloc(), |alloc| {
             let mut sink = InMemoryCasSink::new();
@@ -3007,7 +3008,7 @@ mod tests {
             // 3. Tampered BLZRIB01 trailer refusal.
             let mut bad_ribbon = { let alloc = erased.handle();
                 LinearGuard::new(
-                    must_ok(Vec::try_from_slice(ribbon_wire.as_slice()), "copy ribbon"),
+                    must_ok(Vec::try_from_slice(ribbon_wire.as_slice(), alloc), "copy ribbon"),
                     |v| v.drop_with(erased.handle()),
                 )
             };
@@ -3503,7 +3504,7 @@ mod tests {
             let keys = { let alloc = erased.handle();
                 let mut keys = guard(OrderSet::new(), erased.handle());
                 for key in [r0.key, non_b3_key, r1.key, r0.key] {
-                    keys.0.insert(key);
+                    keys.0.insert(key, alloc);
                 }
                 keys
             };

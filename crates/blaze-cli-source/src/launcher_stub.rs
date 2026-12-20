@@ -388,7 +388,7 @@ pub fn resign_macho_after_patch(
     bytes.get_mut(linkedit_off + 48..linkedit_off + 56).ok_or("truncated __LINKEDIT filesize")?
         .copy_from_slice(&new_linkedit_filesize.to_le_bytes());
     bytes.truncate(sig_off);
-    if !blaze_export::sign::sign(bytes, "blaze-launcher", text_len, true) {
+    if !blaze_export::sign::sign(bytes, "blaze-launcher", text_len, true, alloc) {
         return Err("could not append launcher Mach-O signature");
     }
     Ok(())
@@ -681,8 +681,8 @@ pub fn read_geometry_sidecar(sidecar_path: &str) -> Option<LauncherGeometry> {
 }
 
 fn sidecar_temp<'a>(sidecar_path: &str, pid: u32, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let mut tmp = guard(String::with_capacity(sidecar_path.len().saturating_add(24)), alloc);
-    format_into(&mut tmp.0, format_args!("{sidecar_path}.tmp.{pid}"));
+    let mut tmp = guard(String::with_capacity(sidecar_path.len().saturating_add(24), alloc), alloc);
+    format_into(&mut tmp.0, format_args!("{sidecar_path}.tmp.{pid}"), alloc);
     tmp
 }
 
@@ -926,10 +926,10 @@ pub fn clone_and_patch_launcher(
         .ok_or(ClonePatchError::Slot("slot out of bounds"))?;
 
     let path = {
-        let mut path = guard(String::with_capacity(output_path.len().saturating_add(32)), alloc);
+        let mut path = guard(String::with_capacity(output_path.len().saturating_add(32), alloc), alloc);
         match output_path.rsplit_once('/') {
-            Some((dir, file)) => format_into(&mut path.0, format_args!("{dir}/.{file}.blaze-jit-{pid}.tmp")),
-            None => format_into(&mut path.0, format_args!(".{output_path}.blaze-jit-{pid}.tmp")),
+            Some((dir, file)) => format_into(&mut path.0, format_args!("{dir}/.{file}.blaze-jit-{pid}.tmp"), alloc),
+            None => format_into(&mut path.0, format_args!(".{output_path}.blaze-jit-{pid}.tmp"), alloc),
         }
         path
     };
@@ -1203,7 +1203,8 @@ impl<'a> JitBuildManifest<'a> {
         format_into(out, format_args!(
             "mode=jit-exec\nversion={JIT_MANIFEST_VERSION}\nblaze_hex={}\ncheckout_hex={}\n",
             Hex(self.blaze.as_bytes()), Hex(self.checkout.as_bytes()),
-        ));
+        ),
+        alloc);
         for (key, value) in [
             ("store_home_hex", self.store_home),
             ("blaze_home_hex", self.blaze_home),
@@ -1211,7 +1212,7 @@ impl<'a> JitBuildManifest<'a> {
             ("sdk_root_hex", self.sdk_root),
         ] {
             if let Some(path) = value {
-                format_into(out, format_args!("{key}={}\n", Hex(path.as_bytes())));
+                format_into(out, format_args!("{key}={}\n", Hex(path.as_bytes())), alloc);
             }
         }
         let patch_mode = match self.reflect_patches {
@@ -1224,7 +1225,8 @@ impl<'a> JitBuildManifest<'a> {
             Hex(&self.cert), Hex(self.package.as_bytes()), Hex(self.bin.as_bytes()),
             Hex(self.manifest.as_bytes()), Hex(self.root.as_bytes()), Hex(self.edition.as_bytes()),
             self.scope_kind.as_str(), Hex(&self.toolchain), Hex(&self.pgo_key), Hex(&self.launcher_digest),
-        ));
+        ),
+        alloc);
         text
     }
 
@@ -1376,7 +1378,7 @@ mod tests {
             pgo_key: [0x33; 32],
             launcher_digest: [0x44; 32],
         };
-        let payload = { original.encode() };
+        let payload = { original.encode(alloc) };
         let encoded = &payload.0;
         assert!(encoded.len() < STUB_SLOT_SIZE - STUB_SLOT_HEADER);
         assert!(encoded.as_str().contains("\npackage_hex=68656c6c6f\nbin_hex=68656c6c6f\n"));
@@ -1393,7 +1395,7 @@ mod tests {
             sdk_root: None,
             ..original.clone()
         };
-        let only_encoded = { blaze_home_only.encode() };
+        let only_encoded = { blaze_home_only.encode(alloc) };
         let only_decoded = JitBuildManifest::decode(only_encoded.0.as_bytes(), &frame)
             .map_err(|err| err.to_string())?;
         assert_eq!(only_decoded, blaze_home_only);

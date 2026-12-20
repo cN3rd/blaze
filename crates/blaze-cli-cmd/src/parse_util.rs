@@ -21,10 +21,10 @@ pub fn transport_args(args: Args, alloc: blaze_own::SharedAlloc<'static>) -> (Ar
     }
     if args.get(1) == Some("status") {
         let words = { let alloc = alloc.local();
-            let mut words = guarded::Scratch::new();
-            words.push("blaze");
-            words.push("daemon");
-            words.extend_from_iter(args.each().skip(1));
+            let mut words = guarded::Scratch::new(alloc);
+            words.push("blaze", alloc);
+            words.push("daemon", alloc);
+            words.extend_from_iter(args.each().skip(1), alloc);
             words
         };
         return (Args::from_list(bstd::args::ArgList::from_slices_in(words.as_slice(), alloc)), true);
@@ -33,14 +33,14 @@ pub fn transport_args(args: Args, alloc: blaze_own::SharedAlloc<'static>) -> (Ar
         return (args, false);
     }
     let words = { let alloc = alloc.local();
-        let mut words = guarded::Scratch::with_capacity(args.len());
+        let mut words = guarded::Scratch::with_capacity(args.len(), alloc);
         let mut guest = false;
         for (index, word) in args.each().enumerate() {
             if index != 0 && !guest && word == "--no-daemon" {
                 continue;
             }
             guest |= index != 0 && word == "--";
-            words.push(word);
+            words.push(word, alloc);
         }
         words
     };
@@ -68,7 +68,7 @@ pub fn extract_manifest_path(args: &Args) -> Result<Option<&str>, &'static str> 
 /// external crate fetches. Returns empty when `--workspace` / `--all` is present.
 pub fn extract_packages<'a, 'f>(args: &'a Args, frame: &'f Frame) -> guarded::Scratch<'f, &'a str> {
     { let alloc = frame.arena().alloc();
-        let mut out = guarded::Scratch::new();
+        let mut out = guarded::Scratch::new(alloc);
         let mut iter = args.each().skip(2).take_while(|a| *a != "--");
         while let Some(arg) = iter.next() {
             if arg == blaze_cli_spec::FLAG_WORKSPACE || arg == "--all" {
@@ -77,11 +77,11 @@ pub fn extract_packages<'a, 'f>(args: &'a Args, frame: &'f Frame) -> guarded::Sc
             }
             if matches!(arg, "-p" | "--package") {
                 if let Some(val) = iter.next().filter(|val| !val.is_empty()).filter(|val| !val.starts_with('-')) {
-                    out.push(val);
+                    out.push(val, alloc);
                 }
             } else if let Some(val) = arg.strip_prefix("--package=").or_else(|| arg.strip_prefix("-p=")) {
                 if !val.is_empty() {
-                    out.push(val);
+                    out.push(val, alloc);
                 }
             }
         }

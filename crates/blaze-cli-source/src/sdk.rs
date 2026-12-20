@@ -734,12 +734,12 @@ fn build_record_bytes<'f, M: Machine, P: Planted<SdkPlant>>(
         return Err(Kept::AnswerAbsent);
     }
     { let alloc = blaze_own::Alloc::of(frame);
-        let mut record = guarded::Scratch::with_capacity(4 + 32 + 2 + answer.len() + after.len());
-        record.extend_from_slice(MAGIC);
-        record.extend_from_slice(&key.0);
-        record.extend_from_slice(&u16::try_from(answer.len()).unwrap_or(u16::MAX).to_le_bytes());
-        record.extend_from_slice(answer.as_bytes());
-        record.extend_from_slice(&after);
+        let mut record = guarded::Scratch::with_capacity(4 + 32 + 2 + answer.len() + after.len(), alloc);
+        record.extend_from_slice(MAGIC, alloc);
+        record.extend_from_slice(&key.0, alloc);
+        record.extend_from_slice(&u16::try_from(answer.len()).unwrap_or(u16::MAX).to_le_bytes(), alloc);
+        record.extend_from_slice(answer.as_bytes(), alloc);
+        record.extend_from_slice(&after, alloc);
         Ok(record)
     }
 }
@@ -2872,9 +2872,9 @@ mod linux_sysroot_tests {
         assert_eq!(reads[0].as_str(), "/package/src/test.c");
 
         let obj_bytes = {
-            let mut bytes = guarded::Scratch::new();
+            let mut bytes = guarded::Scratch::new(alloc);
             let area = FileArea { folder: must_some(area_real.to_str(), "utf8") };
-            must_ok(area.read(object, &mut bytes), "read stored object");
+            must_ok(area.read(object, &mut bytes, alloc), "read stored object");
             bytes
         };
         assert!(

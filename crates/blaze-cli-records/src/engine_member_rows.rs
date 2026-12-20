@@ -205,8 +205,8 @@ impl<'r, 'a> WrittenIndex<'r, 'a> {
     /// Builds the sorted index over `written` in `O(W log W)`.
     pub fn build(written: &[Written<'r>], alloc: Alloc<'a>) -> Self {
         let mut sorted = {
-            let mut sorted = Scratch::with_capacity(written.len());
-            sorted.extend_from_iter(written.iter().enumerate().map(|(orig, &w)| (w.top.0, w.top.1.0, orig, w)));
+            let mut sorted = Scratch::with_capacity(written.len(), alloc);
+            sorted.extend_from_iter(written.iter().enumerate().map(|(orig, &w)| (w.top.0, w.top.1.0, orig, w)), alloc);
             sorted
         };
         sorted.sort_unstable_by_key(|&(file, entry, orig, _)| (file, entry, orig));
@@ -282,7 +282,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
             let listed = list_with(records, Listing::FnsAndInitializers, alloc);
             (covered::written_by(records, texts, &listed, alloc), covered::in_blocks(records, texts, &listed, alloc))
         }
-        None => { (Scratch::new(), Ok(Scratch::new())) },
+        None => { (Scratch::new(alloc), Ok(Scratch::new(alloc))) },
     };
     // The bodies a macro wrote that no entry covers: neither at a file entry nor in a block's
     // module (counted only when the blocks were told apart, as before).
@@ -291,8 +291,8 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
     if let Ok(blocks) = blocks.as_ref() {
         if written.iter().any(|w| w.top.is_err()) {
             let mut block_keys = {
-                let mut keys = Scratch::with_capacity(blocks.len());
-                keys.extend_from_iter(blocks.iter().map(|one| one.key));
+                let mut keys = Scratch::with_capacity(blocks.len(), alloc);
+                keys.extend_from_iter(blocks.iter().map(|one| one.key), alloc);
                 keys
             };
             block_keys.sort_unstable();
@@ -301,14 +301,14 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
                 if !key.map_or(false, |key| block_keys.binary_search(&key).is_ok()) {
                     uncovered = uncovered.saturating_add(1);
                     if named.len() < MOST_UNCOVERED_NAMED {
-                        { named.push(kept_text(frame, format_args!("{}", covered::written_label(records, w)))); }
+                        { named.push(kept_text(frame, format_args!("{}", covered::written_label(records, w))), alloc); }
                     }
                 }
             }
         }
     }
     let placed = {
-        let mut placed = Covariant::new(Vec::with_capacity(written.len()), alloc);
+        let mut placed = Covariant::new(Vec::with_capacity(written.len(), alloc), alloc);
         for w in written.iter() {
             let Ok(top) = w.top else { continue };
             placed.push(Written {
@@ -316,13 +316,14 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
                 key: covered::body_key(records, w.listed.body),
                 by: w.by,
                 label: kept_text(frame, format_args!("{}", covered::written_label(records, w))),
-            });
+            },
+            alloc);
         }
         placed
     };
     let blocks = blocks.map(|blocks| {
-        let mut out = Covariant::new(Vec::with_capacity(blocks.len()), alloc);
-        out.extend_from_iter(blocks.iter().map(|b| Block { owner: b.owner, key: b.key, name: body_name(records, b.listed.body) }));
+        let mut out = Covariant::new(Vec::with_capacity(blocks.len(), alloc), alloc);
+        out.extend_from_iter(blocks.iter().map(|b| Block { owner: b.owner, key: b.key, name: body_name(records, b.listed.body) }), alloc);
         out
     });
     let mut block_locals = Covariant::new(Vec::new(), alloc);
@@ -334,7 +335,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
             if let Ok(Some(id)) = items.identity_at(idx) {
                 if matches!(id.kind, blaze_surface::ItemKind::Function | blaze_surface::ItemKind::Const | blaze_surface::ItemKind::Static) {
                     if let Some(blaze_scope::resolve::At::Expansion(exp)) = id.at {
-                        { block_locals.push((exp, id.key)); }
+                        { block_locals.push((exp, id.key), alloc); }
                     }
                 }
             }
@@ -342,14 +343,14 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
         if let Some(texts) = texts.filter(|_| !block_locals.is_empty()) {
             let krate = items.key();
             let mut stop_blocks = {
-                let mut keys = Scratch::with_capacity(items.items());
+                let mut keys = Scratch::with_capacity(items.items(), alloc);
                 for idx in 0..items.items() {
                     if let Ok(Some(id)) = items.identity_at(idx) {
-                        keys.push(covered::block_key(krate, id.key));
+                        keys.push(covered::block_key(krate, id.key), alloc);
                         if matches!(id.kind, blaze_surface::ItemKind::Impl | blaze_surface::ItemKind::Trait) {
                             if let Ok(Some(members)) = items.members(id.key) {
                                 for m in members.iter().flatten() {
-                                    keys.push(covered::block_key(krate, m.key));
+                                    keys.push(covered::block_key(krate, m.key), alloc);
                                 }
                             }
                         }
@@ -365,7 +366,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
                 let (exp, key) = block_locals[i];
                 if !stop(exp) {
                     if let Ok(covered::Up::Stopped(block)) = covered::walk_up(texts, exp, &mut |_, _| {}, &stop) {
-                        { block_locals.push((block, key)); }
+                        { block_locals.push((block, key), alloc); }
                     }
                 }
             }
@@ -535,13 +536,13 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
     if n > MOST_UNCOVERED_NAMED || u32::try_from(n).map_or(true, |n| n > uncovered) {
         return Err(RowRefused::Named { named: u32::try_from(n).unwrap_or(u32::MAX), uncovered });
     }
-    let mut named = { Covariant::new(Vec::with_capacity(n), alloc) };
+    let mut named = { Covariant::new(Vec::with_capacity(n, alloc), alloc) };
     for _ in 0..n {
-        { named.push(c.text("named body")?); }
+        { named.push(c.text("named body")?, alloc); }
     }
     // file 4, entry 4, tag 1, two texts' lengths 8.
     let n = c.count(17, "written bodies")?;
-    let mut written = { Covariant::new(Vec::with_capacity(n), alloc) };
+    let mut written = { Covariant::new(Vec::with_capacity(n, alloc), alloc) };
     for _ in 0..n {
         let file = c.read_u32("written body's file")?;
         let entry = c.read_u32("written body's entry")?;
@@ -553,14 +554,14 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
         };
         let by = c.text("written body's macro")?;
         let label = c.text("written body's label")?;
-        { written.push(Written { top: (file, ItemIndex(entry)), key, by, label }); }
+        { written.push(Written { top: (file, ItemIndex(entry)), key, by, label }, alloc); }
     }
     let at = c.at;
     let blocks = match c.read_u8("blocks")? {
         0 => {
             // owner 32, key 32, a text's length 4.
             let n = c.count(68, "bodies of blocks")?;
-            let mut blocks = { Covariant::new(Vec::with_capacity(n), alloc) };
+            let mut blocks = { Covariant::new(Vec::with_capacity(n, alloc), alloc) };
             for _ in 0..n {
                 let at = c.at;
                 let owner = c.key("block body's owner")?;
@@ -569,7 +570,7 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
                     return Err(RowRefused::Order { at, what: "blocks" });
                 }
                 let name = c.text("block body's name")?;
-                { blocks.push(Block { owner, key, name }); }
+                { blocks.push(Block { owner, key, name }, alloc); }
             }
             Ok(blocks)
         }
@@ -581,7 +582,7 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
         found => return Err(RowRefused::Tag { at, what: "blocks", found }),
     };
     let n = c.count(64, "block locals")?;
-    let mut block_locals = { Covariant::new(Vec::with_capacity(n), alloc) };
+    let mut block_locals = { Covariant::new(Vec::with_capacity(n, alloc), alloc) };
     for _ in 0..n {
         let at = c.at;
         let exp = c.key("block local's expansion")?;
@@ -589,7 +590,7 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
         if block_locals.last().is_some_and(|prev| *prev >= (exp, key)) {
             return Err(RowRefused::Order { at, what: "block locals" });
         }
-        { block_locals.push((exp, key)); }
+        { block_locals.push((exp, key), alloc); }
     }
     if c.at != bytes.len() {
         return Err(RowRefused::Trailing { at: c.at, left: bytes.len() - c.at });
@@ -613,22 +614,22 @@ mod tests {
     /// bodies of blocks.
     fn full<'a>(alloc: Alloc<'a>) -> MemberRow<'static, 'a> {
         let mut named = Covariant::new(Vec::new(), alloc);
-        named.push("{the expansion of `m!`}::a");
-        named.push("{the expansion of `m!`}::b");
+        named.push("{the expansion of `m!`}::a", alloc);
+        named.push("{the expansion of `m!`}::b", alloc);
         let mut written = Covariant::new(Vec::new(), alloc);
-        written.push(Written { top: (0, ItemIndex(3)), key: Some(key(1)), by: "m", label: "{the expansion of `m!`}::f" });
-        written.push(Written { top: (1, ItemIndex(0)), key: None, by: "crate::n", label: "{the expansion of `crate::n!`}::clone" });
+        written.push(Written { top: (0, ItemIndex(3)), key: Some(key(1)), by: "m", label: "{the expansion of `m!`}::f" }, alloc);
+        written.push(Written { top: (1, ItemIndex(0)), key: None, by: "crate::n", label: "{the expansion of `crate::n!`}::clone" }, alloc);
         let mut blocks = Covariant::new(Vec::new(), alloc);
-        blocks.push(Block { owner: key(1), key: key(2), name: "serialize" });
-        blocks.push(Block { owner: key(4), key: key(3), name: "_" });
+        blocks.push(Block { owner: key(1), key: key(2), name: "serialize" }, alloc);
+        blocks.push(Block { owner: key(4), key: key(3), name: "_" }, alloc);
         let mut block_locals = Covariant::new(Vec::new(), alloc);
-        block_locals.push((key(5), key(6)));
+        block_locals.push((key(5), key(6)), alloc);
         MemberRow { uncovered: 3, named, written, blocks: Ok(blocks), block_locals }
     }
 
     fn bytes_of<'a>(row: &MemberRow<'_, '_>, alloc: Alloc<'a>) -> Scratch<'a, u8> {
-        let mut out = { Scratch::new() };
-        encode(row, &mut |chunk| { out.extend_from_slice(chunk) });
+        let mut out = { Scratch::new(alloc) };
+        encode(row, &mut |chunk| { out.extend_from_slice(chunk, alloc) });
         out
     }
 
@@ -675,24 +676,24 @@ mod tests {
         for cut in 0..bytes.len() {
             assert!(open(&bytes[..cut], g).is_err(), "a row cut at byte {cut} of {} is refused", bytes.len());
         }
-        let mut long = { let alloc = g; Scratch::new() };
+        let mut long = { let alloc = g; Scratch::new(alloc) };
         { let alloc = g;
-            long.extend_from_slice(&bytes);
-            long.push(0);
+            long.extend_from_slice(&bytes, alloc);
+            long.push(0, alloc);
         }
         assert!(matches!(open(&long, g), Err(RowRefused::Trailing { left: 1, .. })), "a trailing byte is refused");
         // The written count (after magic, version, uncovered, named count and two named texts)
         // set past what the bytes hold.
         let named_end = 8 + 4 + 4 + 4 + (4 + row.named[0].len()) + (4 + row.named[1].len());
-        let mut counted = { let alloc = g; Scratch::new() };
-        { let alloc = g; counted.extend_from_slice(&bytes); }
+        let mut counted = { let alloc = g; Scratch::new(alloc) };
+        { let alloc = g; counted.extend_from_slice(&bytes, alloc); }
         counted[named_end..named_end + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(matches!(open(&counted, g), Err(RowRefused::Count { what: "written bodies", .. })), "a count past the bytes is refused before any list is reserved");
         // Another form on either side of today's, derived from the constant (never a literal: a
         // bump of `VERSION` must not make the planted form the current one).
         for found in [VERSION.wrapping_sub(1), VERSION.wrapping_add(1)] {
-            let mut version = { let alloc = g; Scratch::new() };
-            { let alloc = g; version.extend_from_slice(&bytes); }
+            let mut version = { let alloc = g; Scratch::new(alloc) };
+            { let alloc = g; version.extend_from_slice(&bytes, alloc); }
             version[8..12].copy_from_slice(&found.to_le_bytes());
             assert_eq!(open(&version, g), Err(RowRefused::Version { found }), "another form ({found}, today's {VERSION}) is refused, never read");
         }
@@ -709,7 +710,7 @@ mod tests {
         assert!(matches!(open(&bytes_of(&row, g), g), Err(RowRefused::Order { what: "blocks", .. })));
         for local in [(key(5), key(6)), (key(5), key(4))] {
             let mut row = { let alloc = g; full(alloc) };
-            { let alloc = g; row.block_locals.push(local); }
+            { let alloc = g; row.block_locals.push(local, alloc); }
             assert!(matches!(open(&bytes_of(&row, g), g), Err(RowRefused::Order { what: "block locals", .. })));
         }
     }
@@ -720,16 +721,16 @@ mod tests {
     fn previous_version_2_is_refused() {
         let heap = blaze_own::testing::heap();
         let g = heap.alloc();
-        let mut v2 = { let alloc = g; Scratch::new() };
+        let mut v2 = { let alloc = g; Scratch::new(alloc) };
         { let alloc = g;
-            v2.extend_from_slice(&MAGIC);
-            v2.extend_from_slice(&2u32.to_le_bytes());
-            v2.extend_from_slice(&0u32.to_le_bytes()); // uncovered
-            v2.extend_from_slice(&0u32.to_le_bytes()); // named
-            v2.extend_from_slice(&0u32.to_le_bytes()); // written
-            v2.extend_from_slice(&0u32.to_le_bytes()); // entries
-            v2.extend_from_slice(&0u32.to_le_bytes()); // owned
-            v2.extend_from_slice(&0u32.to_le_bytes()); // groups
+            v2.extend_from_slice(&MAGIC, alloc);
+            v2.extend_from_slice(&2u32.to_le_bytes(), alloc);
+            v2.extend_from_slice(&0u32.to_le_bytes(), alloc); // uncovered
+            v2.extend_from_slice(&0u32.to_le_bytes(), alloc); // named
+            v2.extend_from_slice(&0u32.to_le_bytes(), alloc); // written
+            v2.extend_from_slice(&0u32.to_le_bytes(), alloc); // entries
+            v2.extend_from_slice(&0u32.to_le_bytes(), alloc); // owned
+            v2.extend_from_slice(&0u32.to_le_bytes(), alloc); // groups
         }
         assert_eq!(open(&v2, g), Err(RowRefused::Version { found: 2 }));
     }
@@ -791,12 +792,12 @@ mod tests {
         let mut written = Covariant::new(Vec::new(), g);
         // Intentionally unsorted by file and entry, with multiple bodies sharing `(2, 5)`.
         { let alloc = g;
-            written.push(Written { top: (2, ItemIndex(5)), key: Some(key(10)), by: "first_m", label: "lbl_first" });
-            written.push(Written { top: (0, ItemIndex(9)), key: Some(key(11)), by: "m0", label: "lbl_0_9" });
-            written.push(Written { top: (2, ItemIndex(5)), key: Some(key(12)), by: "second_m", label: "lbl_second" });
-            written.push(Written { top: (2, ItemIndex(1)), key: None, by: "m_none", label: "lbl_2_1" });
-            written.push(Written { top: (2, ItemIndex(5)), key: Some(key(13)), by: "third_m", label: "lbl_third" });
-            written.push(Written { top: (0, ItemIndex(2)), key: Some(key(14)), by: "m0_early", label: "lbl_0_2" });
+            written.push(Written { top: (2, ItemIndex(5)), key: Some(key(10)), by: "first_m", label: "lbl_first" }, alloc);
+            written.push(Written { top: (0, ItemIndex(9)), key: Some(key(11)), by: "m0", label: "lbl_0_9" }, alloc);
+            written.push(Written { top: (2, ItemIndex(5)), key: Some(key(12)), by: "second_m", label: "lbl_second" }, alloc);
+            written.push(Written { top: (2, ItemIndex(1)), key: None, by: "m_none", label: "lbl_2_1" }, alloc);
+            written.push(Written { top: (2, ItemIndex(5)), key: Some(key(13)), by: "third_m", label: "lbl_third" }, alloc);
+            written.push(Written { top: (0, ItemIndex(2)), key: Some(key(14)), by: "m0_early", label: "lbl_0_2" }, alloc);
         }
         let row = MemberRow {
             uncovered: 0,
@@ -808,8 +809,8 @@ mod tests {
         let idx = row.written_index(g);
         for file in 0..4u32 {
             let brute_file: Scratch<'_, Written<'_>> = { let alloc = g;
-                let mut v = Scratch::new();
-                v.extend_from_iter(row.written_in(file).copied());
+                let mut v = Scratch::new(alloc);
+                v.extend_from_iter(row.written_in(file).copied(), alloc);
                 v
             };
             let indexed_file = idx.for_file(file);
@@ -821,13 +822,13 @@ mod tests {
                 assert_eq!(indexed_by, brute_by, "first `by` mismatch at ({file}, {entry})");
 
                 let brute_all: Scratch<'_, Written<'_>> = { let alloc = g;
-                    let mut v = Scratch::new();
-                    v.extend_from_iter(brute_file.iter().filter(|w| w.top == top).copied());
+                    let mut v = Scratch::new(alloc);
+                    v.extend_from_iter(brute_file.iter().filter(|w| w.top == top).copied(), alloc);
                     v
                 };
                 let indexed_all: Scratch<'_, Written<'_>> = { let alloc = g;
-                    let mut v = Scratch::new();
-                    v.extend_from_iter(indexed_entries.iter().map(|e| e.3));
+                    let mut v = Scratch::new(alloc);
+                    v.extend_from_iter(indexed_entries.iter().map(|e| e.3), alloc);
                     v
                 };
                 assert_eq!(indexed_all.as_slice(), brute_all.as_slice(), "entries order/content mismatch at ({file}, {entry})");

@@ -83,12 +83,12 @@ pub fn expand_json_spec_args(
         }
     };
     let slices = { let alloc = cx.frame().arena().alloc();
-        let mut slices = guarded::Scratch::with_capacity(argv_owned.len());
+        let mut slices = guarded::Scratch::with_capacity(argv_owned.len(), alloc);
         for word in argv_owned.iter() {
             if word.as_str().contains('\0') {
                 return Err(JsonSpecError::Usage("inline JSON arguments cannot contain NUL bytes"));
             }
-            slices.push(word.as_str());
+            slices.push(word.as_str(), alloc);
         }
         slices
     };
@@ -126,7 +126,7 @@ pub fn emit_json_spec_fix_box(
     let alloc = heap.alloc();
     let mut rendered = guarded::guard(blaze_own::cap::String::new(), alloc);
     let headline = blaze_own::text::format(cx.frame(), core::format_args!("invalid `{sub}` JSON spec: {detail}"));
-    { message(&mut rendered.0, blaze_report::Severity::Error, headline.as_str(), &[], caps); }
+    { message(&mut rendered.0, blaze_report::Severity::Error, headline.as_str(), &[], caps, alloc); }
     let options = [
         FixOption {
             label: "Pass a valid JSON spec",
