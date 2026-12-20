@@ -99,9 +99,10 @@ impl<'a> IgnoreStack<'a> {
                     self.folders.0.insert_shift(
                         at,
                         IgnoreFile {
-                            base_dir: guard(String::from_str(base_dir), alloc),
+                            base_dir: guard(String::from_str(base_dir, alloc), alloc),
                             rules,
                         },
+                        alloc,
                     );
                 }
             }
@@ -114,7 +115,7 @@ impl<'a> IgnoreStack<'a> {
         plant: impl Planted<GitStatusPlant>,
         alloc: Alloc<'a>,
     ) -> Scratch<'a, IgnoreRule<'a>> {
-        let mut out = Scratch::new();
+        let mut out = Scratch::new(alloc);
         for line in crate::metadata_lines(bytes) {
             if line.len() > self.remaining_bytes {
                 self.rules_capped = true;
@@ -127,7 +128,7 @@ impl<'a> IgnoreStack<'a> {
                     break;
                 }
                 self.total_rules += 1;
-                out.push(rule);
+                out.push(rule, alloc);
             }
         }
         out
@@ -225,8 +226,8 @@ fn parse_rule_line<'a>(
     }
 
     let literal = !stripped.iter().any(|&b| matches!(b, b'*' | b'?' | b'[' | b'\\'));
-    let mut pattern = Scratch::with_capacity(stripped.len());
-    pattern.extend_from_slice(stripped);
+    let mut pattern = Scratch::with_capacity(stripped.len(), alloc);
+    pattern.extend_from_slice(stripped, alloc);
     Some(IgnoreRule {
         negated,
         only_dir,

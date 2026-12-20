@@ -188,12 +188,12 @@ fn build_bgit_image<'a, S: RepoStore<'a> + ?Sized>(
     compression: SlabCompression,
     alloc: Alloc<'a>,
 ) -> Result<InfectedImage<'a>, GitError> {
-    let mut oids = Scratch::new();
+    let mut oids = Scratch::new(alloc);
     store.list_oids_into(&mut oids, alloc)?;
     oids.sort_unstable();
 
     let mut slab = SlabWriter::new(0, compression, alloc)?;
-    let mut obj_buf = Scratch::new();
+    let mut obj_buf = Scratch::new(alloc);
     for oid in oids.iter() {
         let kind = store.read_object_into(oid, &mut obj_buf, alloc)?.ok_or(GitError {
             file: GitFile::Infect,
@@ -207,19 +207,19 @@ fn build_bgit_image<'a, S: RepoStore<'a> + ?Sized>(
     let stored_slab_bytes = slab.stored_bytes_total();
     let (slab_bytes, entries) = slab.into_parts();
 
-    let mut index_bytes = Scratch::new();
+    let mut index_bytes = Scratch::new(alloc);
     let unique_objects_out = encode_slab_index(&entries, &mut index_bytes)?;
 
     let head = store.read_head(alloc)?;
-    let mut refs = Scratch::new();
+    let mut refs = Scratch::new(alloc);
     store.list_refs_into("", &mut refs, alloc)?;
     let refs_out = crate::narrow(refs.len(), GitError {
         file: GitFile::RefTable, at: 0, kind: ErrorKind::BudgetExceeded,
     })?;
-    let mut reftable_bytes = Scratch::new();
+    let mut reftable_bytes = Scratch::new(alloc);
     encode_reftable(head.as_ref(), refs.as_slice(), &mut reftable_bytes)?;
 
-    let mut commit_graph_bytes = Scratch::new();
+    let mut commit_graph_bytes = Scratch::new(alloc);
     let commits_in_graph = build_commit_graph_from_store(store, &mut commit_graph_bytes)?;
 
     Ok(InfectedImage {
@@ -266,15 +266,15 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
     pack_opts: PackWriteOpts,
     alloc: Alloc<'a>,
 ) -> Result<DisinfectedGit<'a>, GitError> {
-    let mut oids = Scratch::new();
+    let mut oids = Scratch::new(alloc);
     store.list_oids_into(&mut oids, alloc)?;
     oids.sort_unstable();
 
-    let mut pack_bytes = Scratch::new();
+    let mut pack_bytes = Scratch::new(alloc);
     let written = write_pack_from_store_planted(
         store, oids.as_slice(), pack_opts, alloc, &mut pack_bytes, blaze_own::planted::NoPlant,
     )?;
-    let mut idx_bytes = Scratch::new();
+    let mut idx_bytes = Scratch::new(alloc);
     write_pack_index_v2(&pack_bytes, &written, &mut idx_bytes)?;
 
     let mut head = guard(String::new(), alloc);
@@ -283,23 +283,23 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
             if !valid_ref_name(sym.as_bytes()) {
                 return Err(GitError { file: GitFile::Head, at: 0, kind: ErrorKind::Malformed });
             }
-            head.0.push_str("ref: ");
-            head.0.push_str(sym.as_str());
-            head.0.push('\n');
+            head.0.push_str("ref: ", alloc);
+            head.0.push_str(sym.as_str(), alloc);
+            head.0.push('\n', alloc);
         }
         Some(RefTarget::Direct(oid)) => {
-            head.0.push_str(crate::ShortOid::from_oid(oid, 40).as_str());
-            head.0.push('\n');
+            head.0.push_str(crate::ShortOid::from_oid(oid, 40).as_str(), alloc);
+            head.0.push('\n', alloc);
         }
         None => {
-            head.0.push_str("ref: refs/heads/main\n");
+            head.0.push_str("ref: refs/heads/main\n", alloc);
         }
     }
 
-    let mut refs = Scratch::new();
+    let mut refs = Scratch::new(alloc);
     store.list_refs_into("", &mut refs, alloc)?;
     let mut packed = guard(String::new(), alloc);
-    packed.0.push_str("# pack-refs with: peeled fully-peeled sorted \n");
+    packed.0.push_str("# pack-refs with: peeled fully-peeled sorted \n", alloc);
     for r in refs.iter() {
         if !valid_ref_name(r.name.as_bytes()) {
             return Err(GitError { file: GitFile::PackedRefs, at: 0, kind: ErrorKind::Malformed });
@@ -314,21 +314,21 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
             }
         };
         if let Some(oid) = oid {
-            packed.0.push_str(crate::ShortOid::from_oid(oid, 40).as_str());
-            packed.0.push(' ');
-            packed.0.push_str(r.name.as_str());
-            packed.0.push('\n');
+            packed.0.push_str(crate::ShortOid::from_oid(oid, 40).as_str(), alloc);
+            packed.0.push(' ', alloc);
+            packed.0.push_str(r.name.as_str(), alloc);
+            packed.0.push('\n', alloc);
             if let Some(peeled) = r.peeled {
-                packed.0.push('^');
-                packed.0.push_str(crate::ShortOid::from_oid(peeled, 40).as_str());
-                packed.0.push('\n');
+                packed.0.push('^', alloc);
+                packed.0.push_str(crate::ShortOid::from_oid(peeled, 40).as_str(), alloc);
+                packed.0.push('\n', alloc);
             }
         } else {
             return Err(GitError { file: GitFile::Ref, at: 0, kind: ErrorKind::Missing });
         }
     }
 
-    let mut commit_graph_bytes = Scratch::new();
+    let mut commit_graph_bytes = Scratch::new(alloc);
     build_commit_graph_from_store(store, &mut commit_graph_bytes)?;
 
     Ok(DisinfectedGit {

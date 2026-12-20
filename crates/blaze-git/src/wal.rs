@@ -98,7 +98,7 @@ pub struct EncodedRecordV2 {
 
 /// Writes the 16-byte `BGOB` v2 file header into `out`.
 pub fn write_slab_v2_header(out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), GitError> {
-    out.try_extend_from_slice(&slab_header(2))
+    out.try_extend_from_slice(&slab_header(2), alloc)
         .map_err(|why| GitError::allocation(GitFile::Slab, out.len(), why))
 }
 
@@ -165,7 +165,7 @@ pub fn read_record_v2_planted<'b, P: Planted<GitEnginePlant>>(
     read_record(bytes, offset, max_bytes, file_tag, skip_crc_plant, plant, |decoded| {
         {
             out.clear();
-            out.extend_from_slice(decoded);
+            out.extend_from_slice(decoded, alloc);
         }
     },
     alloc)
@@ -206,9 +206,9 @@ pub struct SlabV2Writer<'a> {
 impl<'a> SlabV2Writer<'a> {
     pub fn new(slab_id: u16, compression: SlabCompression, alloc: Alloc<'a>) -> Result<SlabV2Writer<'a>, GitError>
 {
-        let mut buf = Scratch::new();
+        let mut buf = Scratch::new(alloc);
         write_slab_v2_header(&mut buf, alloc)?;
-        Ok(SlabV2Writer { slab_id, compression, buf, entries: Scratch::new() })
+        Ok(SlabV2Writer { slab_id, compression, buf, entries: Scratch::new(alloc) })
     }
 
     pub fn append(
@@ -221,7 +221,7 @@ impl<'a> SlabV2Writer<'a> {
             return Err(GitError { file: GitFile::Slab, at: crate::offset(self.buf.len()), kind: ErrorKind::BudgetExceeded });
         }
         { let alloc = self.buf.alloc();
-            self.entries.try_reserve(1)
+            self.entries.try_reserve(1, alloc)
                 .map_err(|why| GitError::allocation(GitFile::SlabIndex, self.entries.len(), why))?;
             let rec =
                 encode_record_v2(id, kind, body, self.compression, GitFile::Slab, &mut self.buf, alloc)?;
@@ -231,7 +231,7 @@ impl<'a> SlabV2Writer<'a> {
                 offset: rec.offset,
                 raw_len: rec.raw_len,
             };
-            self.entries.push(entry);
+            self.entries.push(entry, alloc);
             Ok(entry)
         }
     }
@@ -270,11 +270,11 @@ impl<'a> SlabV2Writer<'a> {
         }
         let entry = DualIndexEntry { id, slab_id: self.slab_id, offset, raw_len };
         { let alloc = self.buf.alloc();
-            self.entries.try_reserve(1)
+            self.entries.try_reserve(1, alloc)
                 .map_err(|why| GitError::allocation(GitFile::SlabIndex, self.entries.len(), why))?;
-            self.buf.try_extend_from_slice(record_bytes_aligned)
+            self.buf.try_extend_from_slice(record_bytes_aligned, alloc)
                 .map_err(|why| GitError::allocation(GitFile::Slab, self.buf.len(), why))?;
-            self.entries.push(entry);
+            self.entries.push(entry, alloc);
         }
         Ok(entry)
     }
@@ -379,7 +379,8 @@ impl<'b> SlabV2Reader<'b> {
                 slab_id,
                 offset: crate::offset(pos),
                 raw_len: rec.raw_len,
-            });
+            },
+            alloc);
             pos = rec.next_offset;
         }
         Ok(())
@@ -435,11 +436,11 @@ pub fn encode_dual_index(
     if entries.len() > MAX_ROWS {
         return Err(GitError { file: GitFile::SlabIndex, at: 8, kind: ErrorKind::BudgetExceeded });
     }
-    let mut by_b3 = Scratch::with_capacity(entries.len());
-    by_b3.extend_from_slice(entries);
+    let mut by_b3 = Scratch::with_capacity(entries.len(), alloc);
+    by_b3.extend_from_slice(entries, alloc);
     by_b3.sort_unstable_by(|a, b| a.id.b3.cmp(&b.id.b3));
 
-    let mut unique: Scratch<'_, DualIndexEntry> = Scratch::with_capacity(by_b3.len());
+    let mut unique: Scratch<'_, DualIndexEntry> = Scratch::with_capacity(by_b3.len(), alloc);
     for e in by_b3.iter().copied() {
         if crate::index32(e.raw_len) > MAX_OBJECT_BYTES {
             return Err(GitError { file: GitFile::SlabIndex, at: e.offset, kind: ErrorKind::BudgetExceeded });
@@ -455,7 +456,7 @@ pub fn encode_dual_index(
                 continue;
             }
         }
-        unique.push(e);
+        unique.push(e, alloc);
     }
 
     let count: u32 = crate::narrow(unique.len(), GitError {
@@ -466,9 +467,9 @@ pub fn encode_dual_index(
     let n = unique.len();
 
     // Sort row indices by SHA-1 for the second fanout + binary-search table.
-    let mut sha1_order = Scratch::with_capacity(n);
+    let mut sha1_order = Scratch::with_capacity(n, alloc);
     for i in 0..count {
-        sha1_order.push(i);
+        sha1_order.push(i, alloc);
     }
     let sha1 = |i: u32| unique.get(crate::index32(i)).map(|entry| &entry.id.sha1);
     sha1_order.sort_unstable_by(|&a, &b| sha1(a).cmp(&sha1(b)));
@@ -482,13 +483,13 @@ pub fn encode_dual_index(
         .and_then(|len| len.checked_add(BGIX_V2_HEADER_LEN + 2 * BGIX_V2_FANOUT_LEN + 4))
         .filter(|&len| len <= (usize::MAX >> 1))
         .ok_or(GitError { file: GitFile::SlabIndex, at: 8, kind: ErrorKind::BudgetExceeded })?;
-    out.reserve(total_bytes.min(64 << 20));
+    out.reserve(total_bytes.min(64 << 20), alloc);
 
     // Header (16B).
-    out.extend_from_slice(BGIX_MAGIC);
-    out.extend_from_slice(&2u32.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(BGIX_MAGIC, alloc);
+    out.extend_from_slice(&2u32.to_le_bytes(), alloc);
+    out.extend_from_slice(&count.to_le_bytes(), alloc);
+    out.extend_from_slice(&0u32.to_le_bytes(), alloc);
 
     // 1. B3Id 256-entry BE fanout + sorted keys + row indices (identity `0..N` since rows are B3-sorted!).
     let mut running = 0u32;
@@ -501,13 +502,13 @@ pub fn encode_dual_index(
             running += 1;
             let _ = keys.next();
         }
-        out.extend_from_slice(&running.to_be_bytes());
+        out.extend_from_slice(&running.to_be_bytes(), alloc);
     }
     for e in unique.iter() {
-        out.extend_from_slice(&e.id.b3.0);
+        out.extend_from_slice(&e.id.b3.0, alloc);
     }
     for row_idx in 0..count {
-        out.extend_from_slice(&row_idx.to_le_bytes());
+        out.extend_from_slice(&row_idx.to_le_bytes(), alloc);
     }
 
     // 2. SHA-1 256-entry BE fanout + sorted keys + row indices.
@@ -523,26 +524,26 @@ pub fn encode_dual_index(
             running_s += 1;
             let _ = indices.next();
         }
-        out.extend_from_slice(&running_s.to_be_bytes());
+        out.extend_from_slice(&running_s.to_be_bytes(), alloc);
     }
     for &row_idx in sha1_order.iter() {
-        out.extend_from_slice(&sha1(row_idx).ok_or(malformed)?.0);
+        out.extend_from_slice(&sha1(row_idx).ok_or(malformed)?.0, alloc);
     }
     for &row_idx in sha1_order.iter() {
-        out.extend_from_slice(&row_idx.to_le_bytes());
+        out.extend_from_slice(&row_idx.to_le_bytes(), alloc);
     }
 
     // 3. Dense 64-byte rows table: b3[32] | sha1[20] | packed_loc(u64 LE) | raw_len(u32 LE).
     for e in unique.iter() {
-        out.extend_from_slice(&e.id.b3.0);
-        out.extend_from_slice(&e.id.sha1.0);
+        out.extend_from_slice(&e.id.b3.0, alloc);
+        out.extend_from_slice(&e.id.sha1.0, alloc);
         let packed = (u64::from(e.slab_id) << 48) | e.offset;
-        out.extend_from_slice(&packed.to_le_bytes());
-        out.extend_from_slice(&e.raw_len.to_le_bytes());
+        out.extend_from_slice(&packed.to_le_bytes(), alloc);
+        out.extend_from_slice(&e.raw_len.to_le_bytes(), alloc);
     }
 
     let trailer = crc32(out);
-    out.extend_from_slice(&trailer.to_le_bytes());
+    out.extend_from_slice(&trailer.to_le_bytes(), alloc);
     Ok(count)
 }
 
@@ -731,7 +732,7 @@ impl<'b> DualIndex<'b> {
 /// Writes the 16-byte `BGWL` v1 WAL header into `out`.
 pub fn write_wal_header(base_index_crc: u32, out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
     { let alloc = out.alloc();
-        out.try_extend_from_slice(&wal_header(base_index_crc))
+        out.try_extend_from_slice(&wal_header(base_index_crc), alloc)
             .map_err(|why| GitError::allocation(GitFile::Wal, out.len(), why))
     }
 }
@@ -901,7 +902,8 @@ impl<'b> WalReader<'b> {
                 offset: crate::offset(pos),
                 raw_len: rec.raw_len,
                 record_len,
-            });
+            },
+            alloc);
             pos = rec.next_offset;
         }
         // The driver builds both lookup maps from this sequence. Neither key may
@@ -909,9 +911,9 @@ impl<'b> WalReader<'b> {
         let entries = out.get(start..).ok_or(GitError {
             file: GitFile::Wal, at: crate::offset(pos), kind: ErrorKind::Malformed,
         })?;
-        let mut order = Scratch::with_capacity(entries.len());
+        let mut order = Scratch::with_capacity(entries.len(), alloc);
         for entry in entries {
-            order.push(entry);
+            order.push(entry, alloc);
         }
         for by_b3 in [true, false] {
             order.sort_unstable_by(|a, b| {
@@ -965,15 +967,15 @@ fn compact_wal<'a>(
     new_slab_id: u16,
     alloc: Alloc<'a>,
 ) -> Result<CompactedWal<'a>, GitError> {
-    let mut wal_entries = Scratch::new();
+    let mut wal_entries = Scratch::new(alloc);
     wal.scan_records_planted(&mut wal_entries, NoPlant, alloc)?;
 
-    let mut slab_writer = SlabV2Writer::new(new_slab_id, SlabCompression::RawOnly)?;
-    let mut all_entries = Scratch::new();
+    let mut slab_writer = SlabV2Writer::new(new_slab_id, SlabCompression::RawOnly, alloc)?;
+    let mut all_entries = Scratch::new(alloc);
 
     if let Some(idx) = existing_index {
         let max_hint = (64 << 20) / core::mem::size_of::<DualIndexEntry>();
-        all_entries.reserve(crate::index32(idx.len()).saturating_add(wal_entries.len()).min(MAX_ROWS).min(max_hint));
+        all_entries.reserve(crate::index32(idx.len()).saturating_add(wal_entries.len()).min(MAX_ROWS).min(max_hint), alloc);
         for i in 0..idx.len() {
             let row = idx.row(i);
             // Replacing an indexed slab would strand its objects at the old offsets.
@@ -990,7 +992,8 @@ fn compact_wal<'a>(
                 slab_id: row.slab_id,
                 offset: row.offset,
                 raw_len: row.raw_len,
-            });
+            },
+            alloc);
         }
     }
 
@@ -1010,17 +1013,17 @@ fn compact_wal<'a>(
         let end = start.checked_add(crate::index32(e.record_len)).ok_or(malformed)?;
         let record = wal_bytes.get(start..end).ok_or(malformed)?;
         let idx_entry = slab_writer.append_verified(e.id, e.raw_len, record)?;
-        all_entries.push(idx_entry);
+        all_entries.push(idx_entry, alloc);
     }
 
     let objects_compacted: u32 = crate::narrow(slab_writer.entries().len(), GitError {
         file: GitFile::Wal, at: wal.valid_len(), kind: ErrorKind::BudgetExceeded,
     })?;
     let (slab_bytes, _) = slab_writer.into_parts();
-    let mut index_bytes = Scratch::new();
+    let mut index_bytes = Scratch::new(alloc);
     let total_indexed = encode_dual_index(&all_entries, &mut index_bytes, alloc)?;
     let new_index_crc = u32_le(&index_bytes, index_bytes.len() - 4);
-    let mut fresh_wal_bytes = Scratch::new();
+    let mut fresh_wal_bytes = Scratch::new(alloc);
     write_wal_header(new_index_crc, &mut fresh_wal_bytes)?;
 
     Ok(CompactedWal {
@@ -1101,7 +1104,7 @@ impl<'a> WorkspaceSuperblock<'a> {
 
     /// Encodes this superblock with its trailing CRC-32 into `out` (cleared first).
     pub fn encode(&self, out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
-        { let alloc = out.alloc(); self.encode_into(out) }
+        { let alloc = out.alloc(); self.encode_into(out, alloc) }
     }
 
     fn encode_into(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), GitError> {
@@ -1119,24 +1122,24 @@ impl<'a> WorkspaceSuperblock<'a> {
         };
         validate_workspace(self.wal_valid_len, self.head_ref.as_str(), flags)?;
         out.clear();
-        out.reserve(BGWS_FIXED_LEN + ref_bytes.len() + 4);
-        out.extend_from_slice(BGWS_MAGIC);
-        out.extend_from_slice(&1u32.to_le_bytes());
-        out.extend_from_slice(&self.generation.to_le_bytes());
-        out.extend_from_slice(&self.wal_valid_len.to_le_bytes());
-        out.extend_from_slice(&self.head_commit.b3.0);
-        out.extend_from_slice(&self.head_commit.sha1.0);
-        out.extend_from_slice(&self.head_tree.b3.0);
-        out.extend_from_slice(&self.head_tree.sha1.0);
-        out.extend_from_slice(&self.index_tree.b3.0);
-        out.extend_from_slice(&self.index_tree.sha1.0);
-        out.extend_from_slice(&self.work_tree.b3.0);
-        out.extend_from_slice(&self.work_tree.sha1.0);
-        out.extend_from_slice(&ref_len.to_le_bytes());
-        out.extend_from_slice(&flags.to_le_bytes());
-        out.extend_from_slice(ref_bytes);
+        out.reserve(BGWS_FIXED_LEN + ref_bytes.len() + 4, alloc);
+        out.extend_from_slice(BGWS_MAGIC, alloc);
+        out.extend_from_slice(&1u32.to_le_bytes(), alloc);
+        out.extend_from_slice(&self.generation.to_le_bytes(), alloc);
+        out.extend_from_slice(&self.wal_valid_len.to_le_bytes(), alloc);
+        out.extend_from_slice(&self.head_commit.b3.0, alloc);
+        out.extend_from_slice(&self.head_commit.sha1.0, alloc);
+        out.extend_from_slice(&self.head_tree.b3.0, alloc);
+        out.extend_from_slice(&self.head_tree.sha1.0, alloc);
+        out.extend_from_slice(&self.index_tree.b3.0, alloc);
+        out.extend_from_slice(&self.index_tree.sha1.0, alloc);
+        out.extend_from_slice(&self.work_tree.b3.0, alloc);
+        out.extend_from_slice(&self.work_tree.sha1.0, alloc);
+        out.extend_from_slice(&ref_len.to_le_bytes(), alloc);
+        out.extend_from_slice(&flags.to_le_bytes(), alloc);
+        out.extend_from_slice(ref_bytes, alloc);
         let crc = crc32(out);
-        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&crc.to_le_bytes(), alloc);
         Ok(())
     }
 

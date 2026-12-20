@@ -230,11 +230,11 @@ impl<'a> DiffDir<'a> {
         let name = core::str::from_utf8(name).map_err(|e| GitError {
             file: GitFile::TreeObject(self.tree_oid), at: crate::offset(e.valid_up_to()), kind: ErrorKind::Malformed,
         })?;
-        let mut path = guard(String::from_str(self.prefix.0.as_str()), alloc);
+        let mut path = guard(String::from_str(self.prefix.0.as_str(), alloc), alloc);
         if !path.0.is_empty() {
-            path.0.push('/');
+            path.0.push('/', alloc);
         }
-        path.0.push_str(name);
+        path.0.push_str(name, alloc);
         Ok(path)
     }
 }
@@ -264,7 +264,7 @@ impl<'a> StagedDiff<'a> {
         plant: impl Planted<GitStatusPlant>,
     ) -> StagedDiff<'a> {
         {
-            Self::start_inner(head_tree, index, detail, limits, plant)
+            Self::start_inner(head_tree, index, detail, limits, plant, alloc)
         }
     }
 
@@ -306,7 +306,8 @@ impl<'a> StagedDiff<'a> {
             index_start: 0,
             index_end: index.entries.len(),
             depth: 0,
-        });
+        },
+        alloc);
         diff
     }
 
@@ -336,9 +337,9 @@ impl<'a> StagedDiff<'a> {
         for item in self.queue.0.iter() {
             if !cached(&item.tree_oid) && !seen.contains(&item.tree_oid) {
                 let file = GitFile::TreeObject(item.tree_oid);
-                out.try_reserve(1).map_err(|why| GitError::allocation(file, out.len(), why))?;
-                seen.try_insert(item.tree_oid).map_err(|err| GitError::allocation(file, out.len(), err.why))?;
-                out.push(item.tree_oid);
+                out.try_reserve(1, alloc).map_err(|why| GitError::allocation(file, out.len(), why))?;
+                seen.try_insert(item.tree_oid, alloc).map_err(|err| GitError::allocation(file, out.len(), err.why))?;
+                out.push(item.tree_oid, alloc);
             }
         }
         Ok(())
@@ -352,7 +353,7 @@ impl<'a> StagedDiff<'a> {
         resolve_tree: impl FnMut(Oid) -> Option<&'t [u8]>,
     ) -> Result<(), GitError> {
         { let alloc = self.queue.1;
-            self.step_inner(index, resolve_tree)
+            self.step_inner(index, resolve_tree, alloc)
         }
     }
 
@@ -541,7 +542,7 @@ impl<'a> StagedDiff<'a> {
             return;
         }
         if let Ok(s) = core::str::from_utf8(path) {
-            self.staged_entries.0.push((guard(String::from_str(s), alloc), status));
+            self.staged_entries.0.push((guard(String::from_str(s, alloc), alloc), status), alloc);
         }
     }
 
@@ -566,7 +567,7 @@ impl<'a> StagedDiff<'a> {
                 }
                 self.counts.deleted = self.counts.deleted.saturating_add(1);
                 if self.detail == Detail::Full && !full.0.is_empty() {
-                    self.staged_entries.0.push((full, FileStatus::Deleted));
+                    self.staged_entries.0.push((full, FileStatus::Deleted), alloc);
                 }
             } else {
                 self.counts.deleted = self.counts.deleted.saturating_add(1);
@@ -615,7 +616,8 @@ impl<'a> StagedDiff<'a> {
             index_start,
             index_end,
             depth: parent.depth + 1,
-        });
+        },
+        alloc);
         Ok(())
     }
 }
@@ -752,19 +754,19 @@ impl<'a> AheadBehindWalker<'a> {
     }
 
     fn new_inner(head: Oid, upstream: Oid, limits: Limits, alloc: Alloc<'a>) -> Self {
-        let mut colors = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default()), alloc);
-        let info_cache = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default()), alloc);
+        let mut colors = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default(), alloc), alloc);
+        let info_cache = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default(), alloc), alloc);
         let heap = guard(Heap4::new(), alloc);
-        let pending_lookup = Scratch::new();
-        let mut pending_push = Scratch::new();
+        let pending_lookup = Scratch::new(alloc);
+        let mut pending_push = Scratch::new(alloc);
 
         let done = if head == upstream {
             Some(Divergence::Equal)
         } else {
-            colors.0.insert(head, COLOR_HEAD);
-            colors.0.insert(upstream, COLOR_UPSTREAM);
-            pending_push.push((head, COLOR_HEAD));
-            pending_push.push((upstream, COLOR_UPSTREAM));
+            colors.0.insert(head, COLOR_HEAD, alloc);
+            colors.0.insert(upstream, COLOR_UPSTREAM, alloc);
+            pending_push.push((head, COLOR_HEAD), alloc);
+            pending_push.push((upstream, COLOR_UPSTREAM), alloc);
             None
         };
 
@@ -791,7 +793,7 @@ impl<'a> AheadBehindWalker<'a> {
     pub fn supply_commit(&mut self, oid: Oid, info: CommitInfo) {
         { let alloc = self.info_cache.1;
             if self.colors.0.get(&oid).is_some() {
-                self.info_cache.0.insert(oid, info);
+                self.info_cache.0.insert(oid, info, alloc);
             }
         }
     }
@@ -819,7 +821,7 @@ impl<'a> AheadBehindWalker<'a> {
 
         // First flush any `pending_push` whose CommitInfo is now available.
         self.pending_lookup.clear();
-        let mut still_waiting = Scratch::new();
+        let mut still_waiting = Scratch::new(alloc);
         let mut i = 0;
         while let Some(&(oid, color)) = self.pending_push.get(i) {
             i += 1;
@@ -828,16 +830,17 @@ impl<'a> AheadBehindWalker<'a> {
                     generation: info.generation,
                     commit_time: info.commit_time,
                     oid,
-                });
+                },
+                alloc);
                 let cur = self.colors.0.get(&oid).copied().unwrap_or(0);
                 if (cur & COLOR_MASK) != COLOR_COMMON && (cur & IN_HEAP_NON_COMMON) == 0 {
-                    self.colors.0.insert(oid, cur | IN_HEAP_NON_COMMON);
+                    self.colors.0.insert(oid, cur | IN_HEAP_NON_COMMON, alloc);
                     self.non_common_in_heap += 1;
                 }
             } else {
-                still_waiting.push((oid, color));
+                still_waiting.push((oid, color), alloc);
                 // Filtering a distinct batch preserves first-seen order and uniqueness.
-                self.pending_lookup.push(oid);
+                self.pending_lookup.push(oid, alloc);
             }
         }
         self.pending_push = still_waiting;
@@ -856,15 +859,15 @@ impl<'a> AheadBehindWalker<'a> {
             let raw_flags = self.colors.0.get(&item.oid).copied().unwrap_or(0);
             let my_color = raw_flags & COLOR_MASK;
             if raw_flags & IN_HEAP_NON_COMMON != 0 {
-                self.colors.0.insert(item.oid, my_color);
+                self.colors.0.insert(item.oid, my_color, alloc);
                 self.non_common_in_heap -= 1;
             }
             self.explored += 1;
 
             let Some(info) = self.lookup_info(item.oid, graph, alloc) else {
                 // Re-queue to fetch info.
-                self.pending_push.push((item.oid, my_color));
-                self.pending_lookup.push(item.oid);
+                self.pending_push.push((item.oid, my_color), alloc);
+                self.pending_lookup.push(item.oid, alloc);
                 return WalkStep::NeedCommits;
             };
 
@@ -892,22 +895,23 @@ impl<'a> AheadBehindWalker<'a> {
                 } else if prev_flags & IN_HEAP_NON_COMMON != 0 {
                     next_flags |= IN_HEAP_NON_COMMON;
                 }
-                self.colors.0.insert(parent, next_flags);
+                self.colors.0.insert(parent, next_flags, alloc);
                 if let Some(p_info) = self.lookup_info(parent, graph, alloc) {
                     self.heap.0.push(QueueItem {
                         generation: p_info.generation,
                         commit_time: p_info.commit_time,
                         oid: parent,
-                    });
+                    },
+                    alloc);
                     if next_color != COLOR_COMMON && (next_flags & IN_HEAP_NON_COMMON) == 0 {
-                        self.colors.0.insert(parent, next_flags | IN_HEAP_NON_COMMON);
+                        self.colors.0.insert(parent, next_flags | IN_HEAP_NON_COMMON, alloc);
                         self.non_common_in_heap += 1;
                     }
                 } else {
-                    self.pending_push.push((parent, next_color));
+                    self.pending_push.push((parent, next_color), alloc);
                     // Each batch comes from one commit. A repeated parent already
                     // has my_color and skips this branch at the color comparison.
-                    self.pending_lookup.push(parent);
+                    self.pending_lookup.push(parent, alloc);
                     need_fetch = true;
                 }
             }
@@ -933,7 +937,7 @@ impl<'a> AheadBehindWalker<'a> {
         }
         if let Some(g) = graph {
             if let Some(info) = CommitInfo::from_graph(g, &oid) {
-                self.info_cache.0.insert(oid, info);
+                self.info_cache.0.insert(oid, info, alloc);
                 return Some(info);
             }
         }
