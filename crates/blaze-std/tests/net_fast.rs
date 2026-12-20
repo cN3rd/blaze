@@ -11,6 +11,8 @@
 
 pub use bstd::hw;
 pub use bstd::net::fast::*;
+// `fast_tests.rs` names `crate::int`, which is `bstd::int` in bstd itself.
+use bstd::int;
 
 #[path = "../src/net/fast_tests.rs"]
 mod fast_tests;

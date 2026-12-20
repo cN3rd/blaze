@@ -4,7 +4,7 @@
 //! own item's hashes (and its ancestors' whole hashes), and text inserted at the top moves
 //! nothing but the items' places, with the control its oracle must catch.
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_api, default_field_values, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
 mod support;

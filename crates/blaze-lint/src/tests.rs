@@ -6124,7 +6124,9 @@ fn edition_fixes_compose_across_signatures_and_calls() {
     assert!(remaining.contains(&(Rule::GlobImport.name(), "bstd::prelude::*")));
     assert!(remaining.contains(&(Rule::ReversedSyntaxSugar.name(), "f\"ok\"")));
     assert!(remaining.contains(&(Rule::UncheckedIntArith.name(), "len + 1")));
-    { fixed.free(alloc); }
+    // `remaining` borrows `fixed`; end it before `fixed` is freed.
+    drop(remaining);
+    fixed.free(alloc);
 }
 
 #[test]

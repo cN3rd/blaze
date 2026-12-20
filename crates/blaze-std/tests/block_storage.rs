@@ -5,6 +5,8 @@
 #![register_tool(blaze)]
 
 pub use bstd::block::*;
+// `storage_tests.rs` names `crate::int`, which is `bstd::int` in bstd itself.
+use bstd::int;
 
 #[path = "../src/block/storage_tests.rs"]
 mod storage_tests;
