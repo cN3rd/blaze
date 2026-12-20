@@ -751,7 +751,7 @@ mod split_cold_variant {
                 for (reg, value) in [(enc_x64::RAX, tag), (enc_x64::RDX, lo)].into_iter().take(lanes) {
                     { let alloc = test_alloc();
                         let mut expected = crate::scratch_vec(cap::Vec::new(), alloc);
-                        enc_x64::mov_imm64(&mut expected.0, reg, value, alloc);
+                        enc_x64::mov_imm64(&mut (&mut expected.0, alloc), reg, value);
                         assert!(emitted.code.windows(expected.len()).any(|w| w == expected.as_slice()));
                     }
                 }

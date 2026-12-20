@@ -76,10 +76,10 @@ fn signature(sig: Sig<'_>) -> Result<(X64Abi, bool), Bail> {
 // passed in a stack slot, holds a zero-extended bit pattern.
 fn receive(code: &mut cap::Vec<u8>, ty: Ty, reg: XReg, dst: i32, alloc: Alloc<'_>) {
     if matches!(ty, Ty::F32 | Ty::F64) {
-        x64::mov_xmm_to_gpr(code, ty == Ty::F64, R10, reg, alloc);
+        x64::mov_xmm_to_gpr(&mut (&mut *code, alloc), ty == Ty::F64, R10, reg);
         x64::store_disp(&mut (&mut *code, alloc), 8, R10, RBP, dst);
     } else {
-        X64EmitCtx::narrow_x64(code, reg, ty.bits(64), alloc);
+        X64EmitCtx::narrow_x64(&mut (&mut *code, alloc), reg, ty.bits(64), alloc);
         x64::store_disp(&mut (&mut *code, alloc), 8, reg, RBP, dst);
     }
 }
@@ -87,7 +87,7 @@ fn receive(code: &mut cap::Vec<u8>, ty: Ty, reg: XReg, dst: i32, alloc: Alloc<'_
 fn send_gpr(code: &mut cap::Vec<u8>, p: &ParamRec, reg: XReg, src: i32, alloc: Alloc<'_>) {
     x64::load_disp(&mut (&mut *code, alloc), 8, reg, RBP, src);
     if Ext::from_byte(p.ext) == Some(Ext::Sext) && Ty(p.ty).bits(64) < 64 {
-        X64EmitCtx::extend_x64(code, reg, reg, Ty(p.ty).bits(64), true, alloc);
+        X64EmitCtx::extend_x64(&mut (&mut *code, alloc), reg, reg, Ty(p.ty).bits(64), true, alloc);
     }
 }
 
@@ -116,7 +116,7 @@ fn arguments(
             }
             X64ArgLoc::Xmm(r) => {
                 if outgoing.is_some() {
-                    x64::load_fp_disp(code, ty == Ty::F64, r, RBP, slot, alloc);
+                    x64::load_fp_disp(&mut (&mut *code, alloc), ty == Ty::F64, r, RBP, slot);
                 } else {
                     receive(code, ty, r, slot, alloc);
                 }
@@ -131,7 +131,7 @@ fn arguments(
                     x64::store_disp(&mut (&mut *code, alloc), 8, R10, RSP, disp);
                 } else {
                     x64::load_disp(&mut (&mut *code, alloc), 8, R10, RBP, disp);
-                    X64EmitCtx::narrow_x64(code, R10, ty.bits(64), alloc);
+                    X64EmitCtx::narrow_x64(&mut (&mut *code, alloc), R10, ty.bits(64), alloc);
                     x64::store_disp(&mut (&mut *code, alloc), 8, R10, RBP, slot);
                 }
             }
@@ -180,7 +180,7 @@ fn results(
             x64::load_disp(&mut (&mut *code, alloc), 8, R10, RBP, flag);
         } else {
             // Narrowing the success value can clobber CF.
-            x64::setcc_zext(code, Cc::B, R10, alloc);
+            x64::setcc_zext(&mut (&mut *code, alloc), Cc::B, R10);
             x64::store_disp(&mut (&mut *code, alloc), 8, R10, RBP, flag);
             if let Some(p) = ok {
                 receive(code, Ty(p.ty), RAX, first, alloc);
@@ -213,7 +213,7 @@ fn results(
         if !returning {
             receive(code, ty, reg, slot, alloc);
         } else if float {
-            x64::load_fp_disp(code, ty == Ty::F64, reg, RBP, slot, alloc);
+            x64::load_fp_disp(&mut (&mut *code, alloc), ty == Ty::F64, reg, RBP, slot);
         } else {
             send_gpr(code, p, reg, slot, alloc);
         }
@@ -399,7 +399,7 @@ fn emit_body<'a>(
                 if matches!(op, Op::Iconst | Op::IconstWide) {
                     let (lo, hi) = crate::opt::misel::extract_const_i128(&view, i).ok_or(Bail::Unsupported(op))?;
                     for (word, disp) in [(lo, dst), (hi, high_home(&view, dst))] {
-                        x64::mov_imm64(&mut code.0, R10, word, alloc);
+                        x64::mov_imm64(&mut (&mut code.0, alloc), R10, word);
                         x64::store_disp(&mut (&mut code.0, alloc), 8, R10, RBP, disp);
                     }
                     continue;
@@ -459,7 +459,7 @@ fn emit_body<'a>(
                         key |= u64::from(*view.extra.get(pos + 1).ok_or(Bail::Abi)?) << 32;
                     }
                     pos += words;
-                    x64::mov_imm64(&mut code.0, R11, key, alloc);
+                    x64::mov_imm64(&mut (&mut code.0, alloc), R11, key);
                     x64::alu_rr(&mut (&mut code.0, alloc), true, 0x39, RAX, R11);
                     let miss = x64::jcc_rel32(&mut (&mut code.0, alloc), Cc::Ne);
                     edge(&mut code.0, view, pos, &mut patches.0, &mut outgoing, None, alloc)?;
@@ -485,11 +485,11 @@ fn emit_body<'a>(
                 }
                 x64::pop_r64(&mut (&mut code.0, alloc), RBP);
                 if entry_carry {
-                    x64::shift_ri(&mut code.0, false, 5, R10, 1, alloc);
+                    x64::shift_ri(&mut (&mut code.0, alloc), false, 5, R10, 1);
                 }
                 x64::ret(&mut (&mut code.0, alloc));
             } else if op == Op::Unreachable {
-                emit_x64_intrinsic_trap(&mut code.0, &mut out, Some(offsets.get(to_idx(b)).ok_or(Bail::Abi)?.1), alloc).map_err(Bail::Error)?;
+                emit_x64_intrinsic_trap(&mut (&mut code.0, alloc), &mut out, Some(offsets.get(to_idx(b)).ok_or(Bail::Abi)?.1), alloc).map_err(Bail::Error)?;
             } else if op == Op::Trap {
                 x64::ud2(&mut (&mut code.0, alloc));
             } else {
@@ -550,7 +550,7 @@ fn scalar<'a>(
     };
     let sign_extend = |code: &mut cap::Vec<u8>, reg: XReg, n: u32| {
         if n < 64 {
-            X64EmitCtx::extend_x64(code, reg, reg, n, true, alloc);
+            X64EmitCtx::extend_x64(&mut (&mut *code, alloc), reg, reg, n, true, alloc);
         }
     };
     let alu = |code: &mut cap::Vec<u8>, opcode: u8| -> Result<(), Bail> {
@@ -566,29 +566,29 @@ fn scalar<'a>(
             // operand across the word before applying the register shift.
             x64::alu_ri(&mut (&mut *code, alloc), false, 4, RCX, i32::from(width) - 1);
             if matches!(op, Op::Rotl | Op::Rotr) {
-                x64::mov_imm64(code, R11, u64::MAX / ((1u64 << bits) - 1), alloc);
-                x64::imul_rr(code, false, R10, R11, alloc);
+                x64::mov_imm64(&mut (&mut *code, alloc), R11, u64::MAX / ((1u64 << bits) - 1));
+                x64::imul_rr(&mut (&mut *code, alloc), false, R10, R11);
             } else if op == Op::Ashr {
                 sign_extend(code, R10, bits);
             }
         }
-        x64::shift_cl(code, wide, ext, R10, alloc);
+        x64::shift_cl(&mut (&mut *code, alloc), wide, ext, R10);
         Ok(())
     };
     let fp_binary = |code: &mut cap::Vec<u8>, opcode: u8| -> Result<(), Bail> {
-        x64::load_fp_disp(code, wide, 0, RBP, home(arg(0)?), alloc);
-        x64::load_fp_disp(code, wide, 1, RBP, home(arg(1)?), alloc);
-        x64::fp_bin(code, wide, opcode, 0, 1, alloc);
-        x64::mov_xmm_to_gpr(code, wide, R10, 0, alloc);
+        x64::load_fp_disp(&mut (&mut *code, alloc), wide, 0, RBP, home(arg(0)?));
+        x64::load_fp_disp(&mut (&mut *code, alloc), wide, 1, RBP, home(arg(1)?));
+        x64::fp_bin(&mut (&mut *code, alloc), wide, opcode, 0, 1);
+        x64::mov_xmm_to_gpr(&mut (&mut *code, alloc), wide, R10, 0);
         Ok(())
     };
     match op.legal_op() {
-        LegalOp::Null | LegalOp::Uninit => x64::mov_imm64(code, R10, 0, alloc),
+        LegalOp::Null | LegalOp::Uninit => x64::mov_imm64(&mut (&mut *code, alloc), R10, 0),
         LegalOp::Iconst | LegalOp::IconstWide => {
-            x64::mov_imm64(code, R10, extract_const_u64(&view, i).ok_or(Bail::Unsupported(op))?, alloc);
+            x64::mov_imm64(&mut (&mut *code, alloc), R10, extract_const_u64(&view, i).ok_or(Bail::Unsupported(op))?);
         }
-        LegalOp::Fconst => x64::mov_imm64(code, R10, u64::from(data), alloc),
-        LegalOp::FconstWide => x64::mov_imm64(code, R10, u64::from(arg(0)?) | (u64::from(arg(1)?) << 32), alloc),
+        LegalOp::Fconst => x64::mov_imm64(&mut (&mut *code, alloc), R10, u64::from(data)),
+        LegalOp::FconstWide => x64::mov_imm64(&mut (&mut *code, alloc), R10, u64::from(arg(0)?) | (u64::from(arg(1)?) << 32)),
         LegalOp::Freeze | LegalOp::PtrAddr | LegalOp::Expose | LegalOp::FromExposed => get(code, R10, data),
         LegalOp::PtrWithAddr => get(code, R10, arg(1)?),
         LegalOp::Load => {
@@ -596,7 +596,7 @@ fn scalar<'a>(
             get(code, R11, arg(0)?);
             x64::load_disp(&mut (&mut *code, alloc), bytes, R10, R11, arg(1)?.cast_signed());
             if ty == Ty::I1 {
-                X64EmitCtx::narrow_x64(code, R10, 1, alloc);
+                X64EmitCtx::narrow_x64(&mut (&mut *code, alloc), R10, 1, alloc);
             }
         }
         LegalOp::Store => {
@@ -614,9 +614,9 @@ fn scalar<'a>(
             }
             binary(code)?;
             if op == Op::Memset {
-                x64::movzx_b(code, RAX, R11, alloc);
-                x64::mov_imm64(code, R11, 0x0101_0101_0101_0101, alloc);
-                x64::imul_rr(code, true, RAX, R11, alloc);
+                x64::movzx_b(&mut (&mut *code, alloc), RAX, R11);
+                x64::mov_imm64(&mut (&mut *code, alloc), R11, 0x0101_0101_0101_0101);
+                x64::imul_rr(&mut (&mut *code, alloc), true, RAX, R11);
             }
             let len = len.truncate_to::<i32>();
             let mut off = 0i32;
@@ -644,15 +644,15 @@ fn scalar<'a>(
         LegalOp::Xor => alu(code, 0x31)?,
         LegalOp::Neg => {
             get(code, R10, data);
-            x64::neg_r(code, wide, R10, alloc);
+            x64::neg_r(&mut (&mut *code, alloc), wide, R10);
         }
         LegalOp::Not => {
             get(code, R10, data);
-            x64::not_r(code, wide, R10, alloc);
+            x64::not_r(&mut (&mut *code, alloc), wide, R10);
         }
         LegalOp::Mul => {
             binary(code)?;
-            x64::imul_rr(code, wide, R10, R11, alloc);
+            x64::imul_rr(&mut (&mut *code, alloc), wide, R10, R11);
         }
         LegalOp::Umulhi | LegalOp::Smulhi => {
             let signed = op == Op::Smulhi;
@@ -660,9 +660,9 @@ fn scalar<'a>(
             get(code, R11, arg(1)?);
             if wide {
                 if signed {
-                    x64::imul_1op_r64(code, R11, alloc);
+                    x64::imul_1op_r64(&mut (&mut *code, alloc), R11);
                 } else {
-                    x64::mul_r64(code, R11, alloc);
+                    x64::mul_r64(&mut (&mut *code, alloc), R11);
                 }
                 x64::mov_rr(&mut (&mut *code, alloc), true, R10, RDX);
             } else {
@@ -670,8 +670,8 @@ fn scalar<'a>(
                     sign_extend(code, RAX, bits);
                     sign_extend(code, R11, bits);
                 }
-                x64::imul_rr(code, true, RAX, R11, alloc);
-                x64::shift_ri(code, true, 5, RAX, width, alloc);
+                x64::imul_rr(&mut (&mut *code, alloc), true, RAX, R11);
+                x64::shift_ri(&mut (&mut *code, alloc), true, 5, RAX, width);
                 x64::mov_rr(&mut (&mut *code, alloc), false, R10, RAX);
             }
         }
@@ -689,7 +689,7 @@ fn scalar<'a>(
                 (false, false) => Cc::B,
             };
             x64::alu_rr(&mut (&mut *code, alloc), wide, 0x39, R10, R11);
-            x64::cmovcc(code, wide, replace, R10, R11, alloc);
+            x64::cmovcc(&mut (&mut *code, alloc), wide, replace, R10, R11);
         }
         LegalOp::UaddSat | LegalOp::UsubSat | LegalOp::SaddSat | LegalOp::SsubSat => {
             binary(code)?;
@@ -698,22 +698,22 @@ fn scalar<'a>(
             // Align the high bit so OF/CF describe overflow at the LIR width.
             let shift = 64 - width;
             if !wide {
-                x64::shift_ri(code, true, 4, R10, shift, alloc);
-                x64::shift_ri(code, true, 4, R11, shift, alloc);
+                x64::shift_ri(&mut (&mut *code, alloc), true, 4, R10, shift);
+                x64::shift_ri(&mut (&mut *code, alloc), true, 4, R11, shift);
             }
             if signed {
                 // Overflow saturates toward the sign of the first operand.
                 x64::mov_rr(&mut (&mut *code, alloc), true, RAX, R10);
-                x64::shift_ri(code, true, 7, RAX, 63, alloc);
-                x64::mov_imm64(code, RDX, i64::MAX.cast_unsigned(), alloc);
+                x64::shift_ri(&mut (&mut *code, alloc), true, 7, RAX, 63);
+                x64::mov_imm64(&mut (&mut *code, alloc), RDX, i64::MAX.cast_unsigned());
                 x64::alu_rr(&mut (&mut *code, alloc), true, 0x31, RAX, RDX);
             } else {
-                x64::mov_imm64(code, RAX, if add { u64::MAX } else { 0 }, alloc);
+                x64::mov_imm64(&mut (&mut *code, alloc), RAX, if add { u64::MAX } else { 0 });
             }
             x64::alu_rr(&mut (&mut *code, alloc), true, if add { 0x01 } else { 0x29 }, R10, R11);
-            x64::cmovcc(code, true, if signed { Cc::O } else { Cc::B }, R10, RAX, alloc);
+            x64::cmovcc(&mut (&mut *code, alloc), true, if signed { Cc::O } else { Cc::B }, R10, RAX);
             if !wide {
-                x64::shift_ri(code, true, 5, R10, shift, alloc);
+                x64::shift_ri(&mut (&mut *code, alloc), true, 5, R10, shift);
             }
         }
         LegalOp::Udiv | LegalOp::Sdiv | LegalOp::Urem | LegalOp::Srem => {
@@ -739,13 +739,13 @@ fn scalar<'a>(
                 sign_extend(code, R11, n);
             }
             x64::alu_rr(&mut (&mut *code, alloc), true, 0x39, R10, R11);
-            x64::setcc_zext(code, cc_of(cond), R10, alloc);
+            x64::setcc_zext(&mut (&mut *code, alloc), cc_of(cond), R10);
         }
         LegalOp::Fcmp => {
             let cond = FloatCond::from_word(arg(0)?).ok_or(Bail::Unsupported(op))?;
             let double = ty_of(arg(1)?)? == Ty::F64;
-            x64::load_fp_disp(code, double, 0, RBP, home(arg(1)?), alloc);
-            x64::load_fp_disp(code, double, 1, RBP, home(arg(2)?), alloc);
+            x64::load_fp_disp(&mut (&mut *code, alloc), double, 0, RBP, home(arg(1)?));
+            x64::load_fp_disp(&mut (&mut *code, alloc), double, 1, RBP, home(arg(2)?));
             emit_scalar_fcmp(code, double, cond, R10, 0, 1, alloc);
         }
         LegalOp::Select => {
@@ -753,7 +753,7 @@ fn scalar<'a>(
             get(code, R11, arg(1)?);
             get(code, R10, arg(2)?);
             x64::test_rr(&mut (&mut *code, alloc), false, RAX, RAX);
-            x64::cmovcc(code, wide, Cc::Ne, R10, R11, alloc);
+            x64::cmovcc(&mut (&mut *code, alloc), wide, Cc::Ne, R10, R11);
         }
         LegalOp::Clz | LegalOp::Ctz | LegalOp::Popcnt => {
             let v3 = features & Machine::X64_LEVEL == Machine::X64_LEVEL;
@@ -775,19 +775,19 @@ fn scalar<'a>(
                     (0x3333_3333_3333_3333, 2),
                     (0x0f0f_0f0f_0f0f_0f0f, 4),
                 ] {
-                    x64::mov_imm64(code, RAX, mask, alloc);
+                    x64::mov_imm64(&mut (&mut *code, alloc), RAX, mask);
                     x64::mov_rr(&mut (&mut *code, alloc), true, R11, R10);
-                    x64::shift_ri(code, true, 5, R11, n, alloc);
+                    x64::shift_ri(&mut (&mut *code, alloc), true, 5, R11, n);
                     x64::alu_rr(&mut (&mut *code, alloc), true, 0x21, R11, RAX);
                     x64::alu_rr(&mut (&mut *code, alloc), true, 0x21, R10, RAX);
-                    x64::shift_ri(code, true, 4, R10, n, alloc);
+                    x64::shift_ri(&mut (&mut *code, alloc), true, 4, R10, n);
                     x64::alu_rr(&mut (&mut *code, alloc), true, 0x09, R10, R11);
                 }
             }
             if bits > 8 || op == Op::Bitrev {
-                x64::bswap(code, true, R10, alloc);
+                x64::bswap(&mut (&mut *code, alloc), true, R10);
                 if bits < 64 {
-                    x64::shift_ri(code, true, 5, R10, 64 - width, alloc);
+                    x64::shift_ri(&mut (&mut *code, alloc), true, 5, R10, 64 - width);
                 }
             }
         }
@@ -796,52 +796,52 @@ fn scalar<'a>(
         LegalOp::Fmul => fp_binary(code, 0x59)?,
         LegalOp::Fdiv => fp_binary(code, 0x5e)?,
         LegalOp::FminNum | LegalOp::FmaxNum | LegalOp::Fminimum | LegalOp::Fmaximum => {
-            x64::load_fp_disp(code, wide, 0, RBP, home(arg(0)?), alloc);
-            x64::load_fp_disp(code, wide, 1, RBP, home(arg(1)?), alloc);
+            x64::load_fp_disp(&mut (&mut *code, alloc), wide, 0, RBP, home(arg(0)?));
+            x64::load_fp_disp(&mut (&mut *code, alloc), wide, 1, RBP, home(arg(1)?));
             emit_scalar_minmax(code, op, wide, 0, 0, 1, alloc).map_err(Bail::Error)?;
-            x64::mov_xmm_to_gpr(code, wide, R10, 0, alloc);
+            x64::mov_xmm_to_gpr(&mut (&mut *code, alloc), wide, R10, 0);
         }
         LegalOp::Fma | LegalOp::Fmuladd => {
-            x64::load_fp_disp(code, wide, 0, RBP, home(arg(0)?), alloc);
-            x64::load_fp_disp(code, wide, 1, RBP, home(arg(1)?), alloc);
-            x64::load_fp_disp(code, wide, 2, RBP, home(arg(2)?), alloc);
+            x64::load_fp_disp(&mut (&mut *code, alloc), wide, 0, RBP, home(arg(0)?));
+            x64::load_fp_disp(&mut (&mut *code, alloc), wide, 1, RBP, home(arg(1)?));
+            x64::load_fp_disp(&mut (&mut *code, alloc), wide, 2, RBP, home(arg(2)?));
             if features & Machine::FMA != 0 {
-                x64::fma3_vfmadd213(code, wide, false, 0, 1, 2, alloc);
+                x64::fma3_vfmadd213(&mut (&mut *code, alloc), wide, false, 0, 1, 2);
             } else if op == Op::Fmuladd {
-                x64::fp_bin(code, wide, 0x59, 0, 1, alloc);
-                x64::fp_bin(code, wide, 0x58, 0, 2, alloc);
+                x64::fp_bin(&mut (&mut *code, alloc), wide, 0x59, 0, 1);
+                x64::fp_bin(&mut (&mut *code, alloc), wide, 0x58, 0, 2);
             } else {
                 return Err(Bail::Unsupported(op));
             }
-            x64::mov_xmm_to_gpr(code, wide, R10, 0, alloc);
+            x64::mov_xmm_to_gpr(&mut (&mut *code, alloc), wide, R10, 0);
         }
         LegalOp::Fneg | LegalOp::Fabs => {
             get(code, R10, data);
             let sign = 1u64 << (bits - 1);
             if op == Op::Fneg {
-                x64::mov_imm64(code, R11, sign, alloc);
+                x64::mov_imm64(&mut (&mut *code, alloc), R11, sign);
                 x64::alu_rr(&mut (&mut *code, alloc), wide, 0x31, R10, R11);
             } else {
-                x64::mov_imm64(code, R11, sign - 1, alloc);
+                x64::mov_imm64(&mut (&mut *code, alloc), R11, sign - 1);
                 x64::alu_rr(&mut (&mut *code, alloc), wide, 0x21, R10, R11);
             }
         }
         LegalOp::Fcopysign => {
             binary(code)?;
             x64::alu_rr(&mut (&mut *code, alloc), wide, 0x31, R11, R10);
-            x64::mov_imm64(code, RAX, 1u64 << (bits - 1), alloc);
+            x64::mov_imm64(&mut (&mut *code, alloc), RAX, 1u64 << (bits - 1));
             x64::alu_rr(&mut (&mut *code, alloc), wide, 0x21, R11, RAX);
             x64::alu_rr(&mut (&mut *code, alloc), wide, 0x31, R10, R11);
         }
         LegalOp::Sqrt | LegalOp::Floor | LegalOp::Ceil | LegalOp::Ftrunc | LegalOp::Nearest | LegalOp::Fround => {
-            x64::load_fp_disp(code, wide, 0, RBP, home(data), alloc);
+            x64::load_fp_disp(&mut (&mut *code, alloc), wide, 0, RBP, home(data));
             if op == Op::Sqrt {
-                x64::sqrts(code, wide, 0, 0, alloc);
+                x64::sqrts(&mut (&mut *code, alloc), wide, 0, 0);
             } else {
                 let has_sse41 = features & (Machine::AVX2 | Machine::AVX512) != 0;
                 emit_scalar_round(code, op, wide, has_sse41, 0, 0, [1, 2], alloc).map_err(Bail::Error)?;
             }
-            x64::mov_xmm_to_gpr(code, wide, R10, 0, alloc);
+            x64::mov_xmm_to_gpr(&mut (&mut *code, alloc), wide, R10, 0);
         }
         LegalOp::Conversion(conversion) => {
             let src = ty_of(data)?;
@@ -866,26 +866,26 @@ fn scalar<'a>(
                     if signed {
                         sign_extend(code, R10, src.bits(64));
                     } else {
-                        X64EmitCtx::narrow_x64(code, R10, src.bits(64), alloc);
+                        X64EmitCtx::narrow_x64(&mut (&mut *code, alloc), R10, src.bits(64), alloc);
                     }
                     if ty == Ty::I128 {
                         if signed {
                             x64::mov_rr(&mut (&mut *code, alloc), true, R11, R10);
-                            x64::shift_ri(code, true, 7, R11, 63, alloc);
+                            x64::shift_ri(&mut (&mut *code, alloc), true, 7, R11, 63);
                         } else {
-                            x64::mov_imm64(code, R11, 0, alloc);
+                            x64::mov_imm64(&mut (&mut *code, alloc), R11, 0);
                         }
                         x64::store_disp(&mut (&mut *code, alloc), 8, R11, RBP, hi);
                     }
                 }
                 ConversionOp::Fpext | ConversionOp::Fptrunc => {
-                    x64::load_fp_disp(code, !wide, 0, RBP, home(data), alloc);
+                    x64::load_fp_disp(&mut (&mut *code, alloc), !wide, 0, RBP, home(data));
                     if wide {
-                        x64::cvtss2sd(code, 0, 0, alloc);
+                        x64::cvtss2sd(&mut (&mut *code, alloc), 0, 0);
                     } else {
-                        x64::cvtsd2ss(code, 0, 0, alloc);
+                        x64::cvtsd2ss(&mut (&mut *code, alloc), 0, 0);
                     }
-                    x64::mov_xmm_to_gpr(code, wide, R10, 0, alloc);
+                    x64::mov_xmm_to_gpr(&mut (&mut *code, alloc), wide, R10, 0);
                 }
                 ConversionOp::SitoFp | ConversionOp::UitoFp => {
                     let signed = conversion == ConversionOp::SitoFp;
@@ -903,12 +903,12 @@ fn scalar<'a>(
                         // after loading the home, including MOV r10d,r10d for u32.
                         emit_int_to_fp(code, wide, signed, src.bits(64), 0, R10, alloc).map_err(Bail::Error)?;
                     }
-                    x64::mov_xmm_to_gpr(code, wide, R10, 0, alloc);
+                    x64::mov_xmm_to_gpr(&mut (&mut *code, alloc), wide, R10, 0);
                 }
                 ConversionOp::FptoSi | ConversionOp::FptoUi => {
                     let double = src == Ty::F64;
                     let signed = conversion == ConversionOp::FptoSi;
-                    x64::load_fp_disp(code, double, 0, RBP, home(data), alloc);
+                    x64::load_fp_disp(&mut (&mut *code, alloc), double, 0, RBP, home(data));
                     if ty == Ty::I128 {
                         if abi != X64Abi::SysV64 {
                             return Err(Bail::Abi);
@@ -942,7 +942,7 @@ fn scalar<'a>(
         | LegalOp::TailCall | LegalOp::TailCallIndirect | LegalOp::AsmBr | LegalOp::NonCpu(_) | LegalOp::DynAlloca | LegalOp::StackSave | LegalOp::StackRestore => return Err(Bail::Unsupported(op)),
     }
     if ty.is_int() && bits < 64 && !matches!(op, Op::Icmp | Op::Fcmp | Op::Load | Op::Select | Op::FptoUi | Op::FptoSi) {
-        X64EmitCtx::narrow_x64(code, R10, bits, alloc);
+        X64EmitCtx::narrow_x64(&mut (&mut *code, alloc), R10, bits, alloc);
     }
     x64::store_disp(&mut (&mut *code, alloc), 8, R10, RBP, home(u32_of(i)));
     Ok(())
