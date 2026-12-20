@@ -2592,13 +2592,13 @@ mod tests {
         let x = PlaceKey::Local(PatId(1));
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
         let cond = {
-            arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT })
+            arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT }, alloc)
         }?;
         let events = every_failure(&TestHeap, |failing| {
             let erased = blaze_own::Erased::new(failing);
             let alloc = erased.handle();
             let mut env = NarrowEnv::new_in(alloc);
-            let domain = { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }?;
+            let domain = { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT], alloc) }?;
             env.register_place(x, PlaceEligibility::ImmutableLocal, domain)?;
             env.enter_if_then(&arena, cond)?;
             env.finish_if_no_else(true)?;
@@ -2619,12 +2619,12 @@ mod tests {
         env.register_place(
             x,
             PlaceEligibility::ImmutableLocal,
-            { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }.map_err(table_alloc)?,
+            { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT], alloc) }.map_err(table_alloc)?,
         ).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_timeout = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT }) }?;
-        let c_not_found = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: NOT_FOUND }) }?;
+        let c_timeout = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT }, alloc) }?;
+        let c_not_found = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: NOT_FOUND }, alloc) }?;
 
         // `if x is Timeout { return retry(); }`
         env.enter_if_then(&arena, c_timeout).map_err(table_alloc)?;
@@ -2651,14 +2651,14 @@ mod tests {
         env.register_place(
             x,
             PlaceEligibility::ImmutableLocal,
-            { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }.map_err(table_alloc)?,
+            { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT], alloc) }.map_err(table_alloc)?,
         ).map_err(table_alloc)?;
 
         // `if x is Timeout || x is NotFound { return; }`
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_t = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT }) }?;
-        let c_nf = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: NOT_FOUND }) }?;
-        let c_or = { arena.value_mut().push(CondNode::Or(c_t, c_nf)) }?;
+        let c_t = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT }, alloc) }?;
+        let c_nf = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: NOT_FOUND }, alloc) }?;
+        let c_or = { arena.value_mut().push(CondNode::Or(c_t, c_nf), alloc) }?;
 
         env.enter_if_then(&arena, c_or).map_err(table_alloc)?;
         assert!(matches!(env.lookup(x), Some(NarrowFact::UnionResidual(m)) if m.as_slice() == [NOT_FOUND, TIMEOUT]));
@@ -2688,7 +2688,7 @@ mod tests {
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
         // `if opt is None { return; }` -> opt is statically `User` after!
-        let c_none = { arena.value_mut().push(CondNode::IsNone { place: opt }) }?;
+        let c_none = { arena.value_mut().push(CondNode::IsNone { place: opt }, alloc) }?;
         env.enter_if_then(&arena, c_none).map_err(table_alloc)?;
         assert_eq!(env.lookup(opt), Some(&NarrowFact::OptionNone { option_ty: OPT_USER }));
         env.finish_if_no_else(true).map_err(table_alloc)?;
@@ -2699,8 +2699,8 @@ mod tests {
         assert_eq!(env.active_narrowed_ty(opt, OPT_USER), USER);
 
         // `if !(res is Err) { /* Ok(User) */ } else { /* Err(ERR_TY) */ }`
-        let c_err = { arena.value_mut().push(CondNode::IsErr { place: res }) }?;
-        let c_not_err = { arena.value_mut().push(CondNode::Not(c_err)) }?;
+        let c_err = { arena.value_mut().push(CondNode::IsErr { place: res }, alloc) }?;
+        let c_not_err = { arena.value_mut().push(CondNode::Not(c_err), alloc) }?;
         env.enter_if_then(&arena, c_not_err).map_err(table_alloc)?;
         assert_eq!(
             env.lookup(res),
@@ -2727,9 +2727,9 @@ mod tests {
             PlaceEligibility::ImmutableLocal,
             PlaceDomain::Option { option_ty: OPT_USER, inner_ty: USER },
         ).map_err(table_alloc)?;
-        let c_some = { arena.value_mut().push(CondNode::IsSome { place: opt2 }) }?;
-        let c_unk = { arena.value_mut().push(CondNode::Unknown) }?;
-        let c_and = { arena.value_mut().push(CondNode::And(c_some, c_unk)) }?;
+        let c_some = { arena.value_mut().push(CondNode::IsSome { place: opt2 }, alloc) }?;
+        let c_unk = { arena.value_mut().push(CondNode::Unknown, alloc) }?;
+        let c_and = { arena.value_mut().push(CondNode::And(c_some, c_unk), alloc) }?;
         env.enter_if_then(&arena, c_and).map_err(table_alloc)?;
         assert_eq!(env.active_narrowed_ty(opt2, OPT_USER), USER);
         env.switch_to_else(false);
@@ -2758,8 +2758,8 @@ mod tests {
         ).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_none_x = { arena.value_mut().push(CondNode::IsNone { place: x }) }?;
-        let c_none_f = { arena.value_mut().push(CondNode::IsNone { place: x_field }) }?;
+        let c_none_x = { arena.value_mut().push(CondNode::IsNone { place: x }, alloc) }?;
+        let c_none_f = { arena.value_mut().push(CondNode::IsNone { place: x_field }, alloc) }?;
 
         // Narrow both `x` and `x.data` via guard clauses.
         env.enter_if_then(&arena, c_none_x).map_err(table_alloc)?;
@@ -2799,7 +2799,7 @@ mod tests {
             PlaceEligibility::InteriorMutable(InteriorMutKind::Cell),
             PlaceDomain::Option { option_ty: OPT_USER, inner_ty: USER },
         ).map_err(table_alloc)?;
-        let c_cell_some = { arena.value_mut().push(CondNode::IsSome { place: cell_place }) }?;
+        let c_cell_some = { arena.value_mut().push(CondNode::IsSome { place: cell_place }, alloc) }?;
         env.enter_if_then(&arena, c_cell_some).map_err(table_alloc)?;
         assert_eq!(env.lookup(cell_place), None);
         env.finish_if_no_else(false).map_err(table_alloc)?;
@@ -2818,12 +2818,12 @@ mod tests {
         env.register_place(
             x,
             PlaceEligibility::UnmutatedOwnedLocal,
-            { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }.map_err(table_alloc)?,
+            { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT], alloc) }.map_err(table_alloc)?,
         ).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_unk = { arena.value_mut().push(CondNode::Unknown) }?;
-        let c_user = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: USER }) }?;
+        let c_unk = { arena.value_mut().push(CondNode::Unknown, alloc) }?;
+        let c_user = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: USER }, alloc) }?;
 
         // Outer `if flag { if x is User { ... } } else { /* no narrowing */ }`
         env.enter_if_then(&arena, c_unk).map_err(table_alloc)?;
@@ -2876,11 +2876,13 @@ mod tests {
         let c_get = { arena.value_mut().push(CondNode::EqLiteral {
             place: method,
             atom: LiteralAtom::Str("GET"),
-        }) }?;
+        },
+        alloc) }?;
         let c_post = { arena.value_mut().push(CondNode::EqLiteral {
             place: method,
             atom: LiteralAtom::Str("POST"),
-        }) }?;
+        },
+        alloc) }?;
 
         // `if method == "GET" { return; }`
         env.enter_if_then(&arena, c_get).map_err(table_alloc)?;
@@ -2908,7 +2910,7 @@ mod tests {
         );
 
         // Incompatible `IsType` predicate on a `LiteralUnion` place MUST be refused!
-        let c_bad = { arena.value_mut().push(CondNode::IsType { place: method, target_ty: USER }) }?;
+        let c_bad = { arena.value_mut().push(CondNode::IsType { place: method, target_ty: USER }, alloc) }?;
         env.enter_if_then(&arena, c_bad).map_err(table_alloc)?;
         env.finish_if_no_else(false).map_err(table_alloc)?;
         assert!(env.refusals().contains(&(method, NarrowRefusal::IncompatibleNarrowing)));
@@ -2923,7 +2925,7 @@ mod tests {
         env.register_place(x, PlaceEligibility::ImmutableLocal,
             PlaceDomain::Option { option_ty: OPT_USER, inner_ty: USER }).map_err(table_alloc)?;
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let cond = { arena.value_mut().push(CondNode::IsSome { place: x }) }?;
+        let cond = { arena.value_mut().push(CondNode::IsSome { place: x }, alloc) }?;
         env.enter_if_then(&arena, cond).map_err(table_alloc)?;
         env.switch_to_else(false);
         assert!(env.lookup(x).is_some());
@@ -2955,8 +2957,8 @@ mod tests {
             env.register_place(place, PlaceEligibility::ImmutableLocal,
                 PlaceDomain::Option { option_ty: OPT_USER, inner_ty: USER }).map_err(table_alloc)?;
         }
-        let some = { arena.value_mut().push(CondNode::IsSome { place: x }) }?;
-        let none = { arena.value_mut().push(CondNode::IsNone { place: field }) }?;
+        let some = { arena.value_mut().push(CondNode::IsSome { place: x }, alloc) }?;
+        let none = { arena.value_mut().push(CondNode::IsNone { place: field }, alloc) }?;
         env.enter_if_then(&arena, some).map_err(table_alloc)?;
         env.enter_loop().map_err(table_alloc)?;
         env.enter_block().map_err(table_alloc)?;
@@ -3014,7 +3016,7 @@ mod tests {
         assert!(matches!(&*domain, PlaceDomain::Other(_)));
         let field = PlaceKey::Field { root: x, field: Name::of("data") };
         m.smartcast_env.register_place(field, PlaceEligibility::UnmutatedOwnedLocal,
-            { PlaceDomain::union([USER, TIMEOUT]) }.map_err(table_alloc)?).map_err(table_alloc)?;
+            { PlaceDomain::union([USER, TIMEOUT], alloc) }.map_err(table_alloc)?).map_err(table_alloc)?;
         for target in [indirect, deep] {
             assert_eq!(m.smartcast_env.try_narrow_place(field, NarrowFact::Exact(USER)), Ok(()));
             m.smartcast_on_assign(target)?;
@@ -3200,9 +3202,9 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut env = NarrowEnv::new_in(alloc);
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let mut root = { arena.value_mut().push(CondNode::Unknown) }?;
+        let mut root = { arena.value_mut().push(CondNode::Unknown, alloc) }?;
         for _ in 0..20 {
-            root = { arena.value_mut().push(CondNode::Or(root, root)) }?;
+            root = { arena.value_mut().push(CondNode::Or(root, root), alloc) }?;
         }
         let base = NarrowMap::new_in(alloc);
         let mut fuel = 24;
@@ -3232,9 +3234,9 @@ mod tests {
         ).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_x_some = { arena.value_mut().push(CondNode::IsSome { place: mut_x }) }?;
-        let c_x_none = { arena.value_mut().push(CondNode::IsNone { place: mut_x }) }?;
-        let c_y_none = { arena.value_mut().push(CondNode::IsNone { place: imm_y }) }?;
+        let c_x_some = { arena.value_mut().push(CondNode::IsSome { place: mut_x }, alloc) }?;
+        let c_x_none = { arena.value_mut().push(CondNode::IsNone { place: mut_x }, alloc) }?;
+        let c_y_none = { arena.value_mut().push(CondNode::IsNone { place: imm_y }, alloc) }?;
 
         // `if x.is_some() && { x = None; true } { ... }`: mutation inside `cond` strips `x` from `then`!
         env.begin_cond().map_err(table_alloc)?;
@@ -3277,14 +3279,14 @@ mod tests {
         let mut env = NarrowEnv::new_in(alloc);
         let p2 = PlaceKey::Local(PatId(52));
         let p1 = PlaceKey::Local(PatId(51));
-        env.register_place(p2, PlaceEligibility::ImmutableLocal, { PlaceDomain::union([d, b, c, a]) }.map_err(table_alloc)?).map_err(table_alloc)?;
-        env.register_place(p1, PlaceEligibility::ImmutableLocal, { PlaceDomain::union([c, a, b]) }.map_err(table_alloc)?).map_err(table_alloc)?;
+        env.register_place(p2, PlaceEligibility::ImmutableLocal, { PlaceDomain::union([d, b, c, a], alloc) }.map_err(table_alloc)?).map_err(table_alloc)?;
+        env.register_place(p1, PlaceEligibility::ImmutableLocal, { PlaceDomain::union([c, a, b], alloc) }.map_err(table_alloc)?).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_p1_a = { arena.value_mut().push(CondNode::IsType { place: p1, target_ty: a }) }?;
-        let c_p2_b = { arena.value_mut().push(CondNode::IsType { place: p2, target_ty: b }) }?;
-        let c_p2_c = { arena.value_mut().push(CondNode::IsType { place: p2, target_ty: c }) }?;
-        let c_not_a = { arena.value_mut().push(CondNode::Not(c_p1_a)) }?;
+        let c_p1_a = { arena.value_mut().push(CondNode::IsType { place: p1, target_ty: a }, alloc) }?;
+        let c_p2_b = { arena.value_mut().push(CondNode::IsType { place: p2, target_ty: b }, alloc) }?;
+        let c_p2_c = { arena.value_mut().push(CondNode::IsType { place: p2, target_ty: c }, alloc) }?;
+        let c_not_a = { arena.value_mut().push(CondNode::Not(c_p1_a), alloc) }?;
 
         // Out-of-order narrowing and branch join on sorted `NarrowMap` & `UnionResidual`.
         env.enter_if_then(&arena, c_not_a).map_err(table_alloc)?;
@@ -3297,7 +3299,7 @@ mod tests {
         assert_eq!(env.lookup(p1), None);
 
         // `if p2 is b || p2 is c { ... }`: join produces sorted `[b, c]`, complement produces `[a, d]`.
-        let c_b_or_c = { arena.value_mut().push(CondNode::Or(c_p2_b, c_p2_c)) }?;
+        let c_b_or_c = { arena.value_mut().push(CondNode::Or(c_p2_b, c_p2_c), alloc) }?;
         env.enter_if_then(&arena, c_b_or_c).map_err(table_alloc)?;
         assert!(matches!(
             env.lookup(p2),

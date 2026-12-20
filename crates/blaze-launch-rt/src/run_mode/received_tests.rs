@@ -43,10 +43,11 @@ impl RecordSource for OneFile {
 
 /// Record `n`'s bytes: distinct per `n`, of a length that takes several parts of `part`.
 fn record<'a>(n: u8, len: usize, alloc: Alloc<'a>) -> Guarded<'a, cap::Vec<u8>> {
-    let mut bytes = guard(cap::Vec::with_capacity(len), alloc);
+    let mut bytes = guard(cap::Vec::with_capacity(len, alloc), alloc);
     bytes.get_mut().0.extend_from_iter((0..len).map(|i| {
         blaze_own::blaze_int::Cast::<usize, u8>::truncate(i).wrapping_mul(31).wrapping_add(n)
-    }));
+    }),
+    alloc);
     bytes
 }
 
@@ -79,9 +80,9 @@ fn n_records_are_held_as_their_ids_name_with_no_file() {
     let mut received = Received::new(alloc());
     let allocator = alloc();
     let records = { let alloc = allocator;
-        let mut records = guard(cap::Vec::with_capacity(12), allocator);
+        let mut records = guard(cap::Vec::with_capacity(12, alloc), allocator);
         for n in 0..12u8 {
-            records.get_mut().0.push(record(n, 100 + 37 * usize::from(n)));
+            records.get_mut().0.push(record(n, 100 + 37 * usize::from(n), alloc), alloc);
         }
         records
     };
@@ -108,7 +109,7 @@ fn n_records_are_held_as_their_ids_name_with_no_file() {
 /// no output.
 #[test]
 fn each_breach_is_refused_by_name() {
-    let good = { let alloc = alloc(); record(1, 300) };
+    let good = { let alloc = alloc(); record(1, 300, alloc) };
     let good = good.as_slice();
     let id = id_of(&good);
 
@@ -166,7 +167,7 @@ fn each_breach_is_refused_by_name() {
 /// with no output.
 #[test]
 fn a_run_reads_its_records_one_way() {
-    let bytes = { let alloc = alloc(); record(3, 90) };
+    let bytes = { let alloc = alloc(); record(3, 90, alloc) };
     let file = OneFile { id: id_of(bytes.as_slice()), bytes };
     let bytes = file.bytes.as_slice();
     let mut received = Received::new(alloc());
@@ -184,7 +185,7 @@ fn a_run_reads_its_records_one_way() {
 #[test]
 fn the_wire_refuses_a_record_cut_short_and_takes_a_whole_one() {
     let part = usize::try_from(BYTES_PART_MOST).expect("part length");
-    let bytes = { let alloc = alloc(); record(7, 2 * part + 5) };
+    let bytes = { let alloc = alloc(); record(7, 2 * part + 5, alloc) };
     let bytes = bytes.as_slice();
     let id = id_of(&bytes);
     let total = crate::wide(bytes.len());

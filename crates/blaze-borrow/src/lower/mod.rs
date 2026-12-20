@@ -13426,7 +13426,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
                 rows.drop_with(cap)
             });
             let push = |this: &Self, work: &mut cap::Vec<(PatId, Coverage)>, p, state| {
-                let result = { let alloc = cap; work.try_push((p, state)) };
+                let result = { let alloc = cap; work.try_push((p, state), alloc) };
                 result.map_err(|err| Refusal::failure(
                     this.body.owner, this.pat_range(p), LowerCause::UnionTags { source: source.ty, cause: err.why },
                 ))

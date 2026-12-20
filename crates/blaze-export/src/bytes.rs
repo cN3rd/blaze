@@ -178,19 +178,19 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut bytes = Vec::new();
-            bytes.push(1);
+            bytes.push(1, alloc);
             for align in [0, 3] {
-                assert_eq!(pad(&mut bytes, align, None, Some), Err(None));
+                assert_eq!(pad(&mut bytes, align, None, Some, alloc), Err(None));
                 assert_eq!(bytes.as_slice(), &[1]);
             }
             assert!(matches!(
-                pad(&mut bytes, 1usize << (usize::BITS - 1), None, Some),
+                pad(&mut bytes, 1usize << (usize::BITS - 1), None, Some, alloc),
                 Err(Some(blaze_own::AllocFailure::CapacityOverflow { .. }))
             ));
             assert_eq!(bytes.as_slice(), &[1]);
-            assert_eq!(pad(&mut bytes, 4, None, Some), Ok(()));
+            assert_eq!(pad(&mut bytes, 4, None, Some, alloc), Ok(()));
             assert_eq!(bytes.as_slice(), &[1, 0, 0, 0]);
-            bytes.free();
+            bytes.free(alloc);
         }
     }
 }

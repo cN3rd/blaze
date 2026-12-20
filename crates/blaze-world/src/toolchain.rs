@@ -306,26 +306,26 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
             bytes: Vec::new(),
         };
         let OpenRows { all, keep_unit, todo, at, crates, cfg_target, raw_deps, features, cfg, deps, state, path, bytes, .. } = &mut rows;
-        all.extend_from_iter(view.units(triple).ok_or(WorldError::NoTarget { triple })?);
-        keep_unit.reserve_exact(all.len());
-        keep_unit.resize(all.len(), false);
+        all.extend_from_iter(view.units(triple).ok_or(WorldError::NoTarget { triple })?, alloc);
+        keep_unit.reserve_exact(all.len(), alloc);
+        keep_unit.resize(all.len(), false, alloc);
         // core and alloc; std for the program's own need. Every other toolchain crate comes in
         // by an edge: a row's deps hold the sysroot crates its root names (the cutter's
         // implied edges), so std is opened iff a crate of the closure names it.
-        todo.extend_from_iter([sys.core.0, sys.alloc.0]);
+        todo.extend_from_iter([sys.core.0, sys.alloc.0], alloc);
         if needs.std {
-            todo.push(sys.std.0);
+            todo.push(sys.std.0, alloc);
         }
         if needs.bstd {
-            todo.push(sys.bstd.0);
+            todo.push(sys.bstd.0, alloc);
         }
         if needs.proc_macro {
-            todo.push(sys.proc_macro.0);
+            todo.push(sys.proc_macro.0, alloc);
         }
         if needs.test {
             let test = blaze_toolchain::test_unit(&view, triple, false)
                 .ok_or(WorldError::NoToolchainCrate { role: "test" })?;
-            todo.push(test.0);
+            todo.push(test.0, alloc);
         }
         while let Some(index) = todo.pop() {
             let u = crate::index(index);
@@ -341,20 +341,21 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                         .deps()
                         .filter(|(dep_name, _)| !drop_bt_deps || !STD_BACKTRACE_DEPS.contains(dep_name))
                         .map(|(_, d)| d),
+                        alloc,
                 );
             }
         }
-        at.reserve_exact(all.len());
-        at.resize(all.len(), usize::MAX);
+        at.reserve_exact(all.len(), alloc);
+        at.resize(all.len(), usize::MAX, alloc);
         let mut tc = Toolchain { crates: &[], packs: Vec::new(), pack_alloc: alloc };
         for (name, value) in view.cfg(triple).ok_or(WorldError::NoTarget { triple })? {
-            cfg_target.push((&*bump.alloc_str(name), value.map(|v| &*bump.alloc_str(v))));
+            cfg_target.push((&*bump.alloc_str(name), value.map(|v| &*bump.alloc_str(v))), alloc);
         }
         // First the rows, then their dependencies by index among the kept.
         // Reuse the buffers across rows. Only the populated slices live in the toolchain.
-        let mut base = GuardedString::with_capacity(16);
+        let mut base = GuardedString::with_capacity(16, alloc);
         let cfg_capacity = cfg_target.len().checked_add(PROFILE.len() + 1).ok_or_else(too_large)?;
-        cfg.reserve_exact(cfg_capacity);
+        cfg.reserve_exact(cfg_capacity, alloc);
         for (u, ((row, &keep), slot)) in all.iter().zip(keep_unit.iter()).zip(at.as_mut_slice().iter_mut()).enumerate() {
             let proc_macro = row.kind == UnitKind::ProcMacro;
             if !keep || !(proc_macro || (row.kind == UnitKind::Lib && !row.for_host)) {
@@ -370,7 +371,7 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
             let pack_idx = if load_packs {
                 let pack = blaze_toolchain::shelf::open_pack(shelf, id, &krate).map_err(WorldError::Toolchain)?;
                 let idx = tc.packs.len();
-                tc.packs.push(pack);
+                tc.packs.push(pack, alloc);
                 idx
             } else {
                 usize::MAX
@@ -388,23 +389,24 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
             let pack_root = if dir.is_empty() || matches!(row.root.strip_prefix(dir), Some(rest) if rest.starts_with('/')) {
                 row.root
             } else {
-                relative = join(dir, row.root);
+                relative = join(dir, row.root, alloc);
                 relative.as_str()
             };
-            let root = join(&base, pack_root);
+            let root = join(&base, pack_root, alloc);
             let strip_bt = !std_backtrace && krate.role == Role::Std;
             features.clear();
             features.extend_from_iter(
                 row.features()
                     .filter(|f| !strip_bt || !STD_BACKTRACE_FEATURES.contains(f))
                     .map(|f| &*bump.alloc_str(f)),
+                    alloc,
             );
             features.as_mut_slice().sort_unstable();
             features.dedup();
             cfg.clear();
-            cfg.extend_from_slice(cfg_target.as_slice());
-            cfg.extend_from_slice(PROFILE);
-            cfg.extend_from_iter(features.iter().map(|f| ("feature", Some(*f))));
+            cfg.extend_from_slice(cfg_target.as_slice(), alloc);
+            cfg.extend_from_slice(PROFILE, alloc);
+            cfg.extend_from_iter(features.iter().map(|f| ("feature", Some(*f))), alloc);
             let script: &[&str] = if krate.role == Role::Std {
                 std_script_cfg(triple)?
             } else if krate.role == Role::Library && krate.lib == "test" {
@@ -413,7 +415,7 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
             } else {
                 &[]
             };
-            cfg.extend_from_iter(script.iter().map(|atom| (*atom, None)));
+            cfg.extend_from_iter(script.iter().map(|atom| (*atom, None)), alloc);
             let mut key = toolchain_unit_hasher(&krate.pack, row.kind, krate.edition, features.iter().copied());
             key.part(triple.as_bytes())
                 .part(krate.name.as_bytes())
@@ -431,9 +433,10 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                     row.deps()
                         .filter(|(n, _)| !strip_bt || !STD_BACKTRACE_DEPS.contains(n))
                         .map(|(n, d)| (&*bump.alloc_str(n), crate::index(d))),
+                        alloc,
                 );
             }
-            raw_deps.push(bump.alloc_slice_copy(deps.as_slice()));
+            raw_deps.push(bump.alloc_slice_copy(deps.as_slice()), alloc);
             *slot = index;
             crates.push(ToolchainCrate {
                 name,
@@ -454,7 +457,8 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                 pack_digest: krate.pack,
                 pack_kind: blaze_toolchain::record::source_pack_kind(krate.pack_kind)
                     .ok_or(WorldError::ToolchainCrateNotOpened { krate: name })?,
-            });
+            },
+            alloc);
         }
         for (c, deps) in crates.iter().zip(raw_deps.as_mut_slice().iter_mut()) {
             for dep in deps.iter_mut() {
@@ -467,8 +471,8 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
         // Close each unit's own key over its dependencies by extern name and key.
         // A suspended frame remembers the next edge. Even a reverse-ordered chain
         // visits each dependency once, and only an edge into this path is a cycle.
-        state.reserve_exact(crates.len());
-        state.resize(crates.len(), Visit::New);
+        state.reserve_exact(crates.len(), alloc);
+        state.resize(crates.len(), Visit::New, alloc);
         let missing_row = || crate::manifest_error(id, location, RecordRefused::Form { why: "missing kept toolchain dependency row" });
         for root in 0..crates.len() {
             let visit = state.get_mut_at(root).ok_or_else(missing_row)?;
@@ -476,16 +480,16 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                 continue;
             }
             *visit = Visit::Active;
-            path.push((root, 0usize));
+            path.push((root, 0usize), alloc);
             while let Some((c, edge)) = path.pop() {
                 let deps = raw_deps.get_mut_at(c).ok_or_else(missing_row)?;
                 if let Some(&(_, d)) = deps.get(edge) {
-                    path.push((c, edge.checked_add(1).ok_or_else(too_large)?));
+                    path.push((c, edge.checked_add(1).ok_or_else(too_large)?), alloc);
                     let visit = state.get_mut_at(d).ok_or_else(missing_row)?;
                     match *visit {
                         Visit::New => {
                             *visit = Visit::Active;
-                            path.push((d, 0));
+                            path.push((d, 0), alloc);
                         }
                         Visit::Active => return Err(WorldError::ToolchainCycle { krate: crates.get(d).ok_or_else(missing_row)?.name }),
                         Visit::Keyed => {}
@@ -496,11 +500,11 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                 // edges have the same extern name but different targets.
                 deps.sort_unstable_by_key(|&(name, d)| (name, crates.get(d).map(ToolchainCrate::global_shard_seed)));
                 bytes.clear();
-                bytes.extend_from_slice(&crates.get(c).ok_or_else(missing_row)?.key.0.0);
+                bytes.extend_from_slice(&crates.get(c).ok_or_else(missing_row)?.key.0.0, alloc);
                 for &(name, d) in deps.iter() {
-                    bytes.extend_from_slice(&u64::try_from(name.len()).map_err(|_| too_large())?.to_le_bytes());
-                    bytes.extend_from_slice(name.as_bytes());
-                    bytes.extend_from_slice(&crates.get(d).ok_or_else(missing_row)?.global_shard_seed().0);
+                    bytes.extend_from_slice(&u64::try_from(name.len()).map_err(|_| too_large())?.to_le_bytes(), alloc);
+                    bytes.extend_from_slice(name.as_bytes(), alloc);
+                    bytes.extend_from_slice(&crates.get(d).ok_or_else(missing_row)?.global_shard_seed().0, alloc);
                 }
                 crates.get_mut_at(c).ok_or_else(missing_row)?.key = CrateItemKey(ContentId::of("blaze toolchain crate 3", bytes.as_slice()));
                 *state.get_mut_at(c).ok_or_else(missing_row)? = Visit::Keyed;

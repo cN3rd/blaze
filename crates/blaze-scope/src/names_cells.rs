@@ -3068,8 +3068,9 @@ mod interface_tests {
                 ns,
                 name,
                 binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-            }));
-            sb.globs.extend_from_slice(globs);
+            }),
+            alloc);
+            sb.globs.extend_from_slice(globs, alloc);
         }
         sb.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         sb.globs.sort_unstable();
@@ -3187,7 +3188,8 @@ mod interface_tests {
                 site: blaze_surface::UseSite { expansion: None, index: 0 },
                 def,
                 vis: parent,
-            });
+            },
+            alloc);
         }
         let bytes = anon.0.write(alloc).map_err(NamesRecordError::Write)?;
         let c = read_scope(module, &bytes, bump)?;
@@ -3239,12 +3241,14 @@ mod interface_tests {
                 ns: Namespace::Values,
                 name: "alpha",
                 binding: Binding { def: fn_a, vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-            });
+            },
+            alloc);
             sb_refused.0.errors.push(blaze_surface::ScopeError::Refused {
                 call: key("mac_call"),
                 name: "my_mac",
                 why: RefusedWhy::Expansion,
-            });
+            },
+            alloc);
         }
         let s_refused = sb_refused.0.write(alloc).map_err(NamesRecordError::Write)?;
 

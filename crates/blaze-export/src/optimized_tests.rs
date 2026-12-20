@@ -77,13 +77,13 @@ fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)]) -> Result
     {
         for &(at, target) in sites {
             let index = e.target(target);
-            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
+            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
+            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
         }
         for &(at, name) in outside {
             let index = e.outside(name);
-            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
+            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
+            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
         }
     }
     sealed(e)
@@ -99,7 +99,7 @@ fn sealed(e: Emitted<'static>) -> Result<RecordBytes<'static>, FormError> {
 fn code_of(e: &mut Emitted<'_>, code: &[u32]) {
     { let alloc = e.allocator();
         for &inst in code {
-            e.code.extend_from_slice(&inst.to_le_bytes());
+            e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
         }
     }
 }
@@ -134,10 +134,10 @@ fn records_prog<'r>(
 /// Exports `bzcode10` records both sequentially and in parallel, checking byte-for-byte determinism.
 fn export_seq_and_par(named: &[(&str, &[u8])], data: &[Data<'_>], platform: Platform) -> crate::TestResult<(TestBytes, TestBytes)> {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut v2s = LinearGuard::new(CapVec::new(), move |v: CapVec<RecordFunction<'_>>| { v.free() });
+    let mut v2s = LinearGuard::new(CapVec::new(), move |v: CapVec<RecordFunction<'_>>| { v.free(alloc) });
     {
         for &(name, bytes) in named {
-            v2s.push(RecordFunction { symbol: sym(name), record: read(bytes)?, tier: Tier::Fast });
+            v2s.push(RecordFunction { symbol: sym(name), record: read(bytes)?, tier: Tier::Fast }, alloc);
         }
     }
     let program = records_prog("tiny", &v2s, data, Entry::CMain { main: sym("main") }, Panic::Unwind, None, None);
@@ -193,12 +193,12 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     let mut m = Emitted::new_in(alloc);
     code_of(&mut m, &[STP, MOV_FP, BL_0, BL_0, LDP, RET]);
     {
-        m.targets.push(func("second"));
-        m.targets.push(Target { space: Space::Outside, symbol: sym("exit") });
-        m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 });
-        m.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Branch26, target: 1, addend: 0 });
-        m.text.extend_from_slice(b"exit");
-        m.names.push((sym("exit"), 0, 4));
+        m.targets.push(func("second"), alloc);
+        m.targets.push(Target { space: Space::Outside, symbol: sym("exit") }, alloc);
+        m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 }, alloc);
+        m.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Branch26, target: 1, addend: 0 }, alloc);
+        m.text.extend_from_slice(b"exit", alloc);
+        m.names.push((sym("exit"), 0, 4), alloc);
     }
     let main = sealed(m)?;
     let mut s = Emitted::new_in(alloc);
@@ -208,7 +208,7 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
         Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) },
         Member { symbol: sym("second"), record: read(second.as_slice())?, tier: Some(Tier::Optimized) },
     ];
-    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free() });
+    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free(alloc) });
     let home = |name: &str| laid.placed.iter().find(|p| p.symbol == sym(name)).map(|p| p.at).ok_or("missing placed function");
     let (mh, sh) = (home("main")?, home("second")?);
     let at = |pc: u64| read32(&laid.text, pc - laid.text_at);
@@ -249,17 +249,17 @@ fn polls_are_removed_and_their_page_is_not_bound() -> crate::TestResult {
     let mut m = Emitted::new_in(alloc);
     code_of(&mut m, &[MOV_W0_42, ADRP_X16, LDR_XZR_X16, RET]);
     {
-        m.targets.push(Target { space: Space::Outside, symbol: sym("blaze_poll_page") });
-        m.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::Page21, target: 0, addend: 0 });
-        m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::PageOff12 { scale: 3 }, target: 0, addend: 0 });
-        m.loops.push(LoopHeader { at: 0, first: 0, count: 0 });
-        m.polls.push(Poll { at: 4, header: 0 });
-        m.text.extend_from_slice(b"blaze_poll_page");
-        m.names.push((sym("blaze_poll_page"), 0, 15));
+        m.targets.push(Target { space: Space::Outside, symbol: sym("blaze_poll_page") }, alloc);
+        m.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::Page21, target: 0, addend: 0 }, alloc);
+        m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::PageOff12 { scale: 3 }, target: 0, addend: 0 }, alloc);
+        m.loops.push(LoopHeader { at: 0, first: 0, count: 0 }, alloc);
+        m.polls.push(Poll { at: 4, header: 0 }, alloc);
+        m.text.extend_from_slice(b"blaze_poll_page", alloc);
+        m.names.push((sym("blaze_poll_page"), 0, 15), alloc);
     }
     let main = sealed(m)?;
     let members = [Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) }];
-    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free() });
+    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free(alloc) });
     let at = |pc: u64| read32(&laid.text, pc - laid.text_at);
     assert_eq!((at(laid.entry + 4), at(laid.entry + 8)), (NOP, NOP));
     assert_eq!(laid.imports.len(), 0);
@@ -279,15 +279,15 @@ fn optimized_equals_export_with_rust_tls() -> crate::TestResult {
     let main_v2 = {
         let mut e = Emitted::new_in(alloc);
         code_of(&mut e, &[ADRP_X0, LDR_X0, ADRP_X0, LDR_X0, ADRP_X0, LDR_X0, MOV_W0_42, RET]);
-        e.relro.resize(8, 0);
+        e.relro.resize(8, 0, alloc);
         let i_desc = e.target(desc_target);
         let i_init = e.target(tls_init);
         let i_zero = e.target(tls_zero);
         for (at, target) in [(0u32, i_desc), (8, i_init), (16, i_zero)] {
-            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
+            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
         }
-        e.words.push(blaze_code::record::Word { at: 0, target: i_init, addend: 3 });
+        e.words.push(blaze_code::record::Word { at: 0, target: i_init, addend: 3 }, alloc);
         sealed(e)?
     };
     let ender_v2 = rec(&[RET], &[], &[])?;
@@ -353,7 +353,7 @@ fn pgo_c3_hot_chain_clustering_and_tail_call_branch26() -> crate::TestResult {
     ];
     let hot = [sym("hot_a"), sym("hot_b"), sym("hot_c")];
     let profile = Profile { digest: [0x5A; 32], hot: &hot };
-    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), Some(profile), macho::plan(), 0, alloc)?, move |v| { v.free() });
+    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), Some(profile), macho::plan(), 0, alloc)?, move |v| { v.free(alloc) });
     // C3 clusters hot_a and hot_c before hot_b and both cold functions.
     let [a, c, b, cold1, cold2] = laid.placed.as_slice() else { return Err("expected five placements".into()) };
     assert_eq!((a.symbol, c.symbol, b.symbol), (sym("hot_a"), sym("hot_c"), sym("hot_b")));
@@ -436,32 +436,33 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
             0xE8, 0, 0, 0, 0, // 22: call exit (Pc32 disp at 23 -> PLT stub)
             0x5D, // 27: pop rbp
             0xC3, // 28: ret
-        ]);
-        m.targets.push(func("helper"));
-        m.targets.push(func("tail_fn"));
-        m.targets.push(st);
-        m.targets.push(ext_exit);
-        m.relocs.push(Reloc { at: 5, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 });
-        m.relocs.push(Reloc { at: 11, in_relro: false, kind: RelocKind::GotPc32, target: 1, addend: -4 });
-        m.relocs.push(Reloc { at: 18, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 });
-        m.relocs.push(Reloc { at: 23, in_relro: false, kind: RelocKind::Pc32, target: 3, addend: -4 });
-        m.text.extend_from_slice(b"exit");
-        m.names.push((sym("exit"), 0, 4));
+        ],
+        alloc);
+        m.targets.push(func("helper"), alloc);
+        m.targets.push(func("tail_fn"), alloc);
+        m.targets.push(st, alloc);
+        m.targets.push(ext_exit, alloc);
+        m.relocs.push(Reloc { at: 5, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 }, alloc);
+        m.relocs.push(Reloc { at: 11, in_relro: false, kind: RelocKind::GotPc32, target: 1, addend: -4 }, alloc);
+        m.relocs.push(Reloc { at: 18, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 }, alloc);
+        m.relocs.push(Reloc { at: 23, in_relro: false, kind: RelocKind::Pc32, target: 3, addend: -4 }, alloc);
+        m.text.extend_from_slice(b"exit", alloc);
+        m.names.push((sym("exit"), 0, 4), alloc);
     }
     let main_rec = sealed(m)?;
 
     let mut h = Emitted::new_in(alloc);
     {
         h.is_x86_64 = true;
-        h.code.extend_from_slice(&[0xB8, 42, 0, 0, 0, 0xC3]); // mov eax, 42; ret
+        h.code.extend_from_slice(&[0xB8, 42, 0, 0, 0, 0xC3], alloc); // mov eax, 42; ret
     }
     let helper_rec = sealed(h)?;
 
     let mut tf = Emitted::new_in(alloc);
     {
-        tf.code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]); // jmp [rip + helper@GOTPCREL] -> relax 90 E9
-        tf.targets.push(func("helper"));
-        tf.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: 0, addend: -4 });
+        tf.code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0], alloc); // jmp [rip + helper@GOTPCREL] -> relax 90 E9
+        tf.targets.push(func("helper"), alloc);
+        tf.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: 0, addend: -4 }, alloc);
     }
     let tail_rec = sealed(tf)?;
 
@@ -482,7 +483,7 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
         Member { symbol: sym("helper"), record: read(helper_rec.as_slice())?, tier: Some(Tier::Optimized) },
         Member { symbol: sym("tail_fn"), record: read(tail_rec.as_slice())?, tier: Some(Tier::Optimized) },
     ];
-    let laid = LinearGuard::new(lay_out(&members, &data, sym("main"), None, elf::plan_x86_64(), 0, alloc)?, move |v| { v.free() });
+    let laid = LinearGuard::new(lay_out(&members, &data, sym("main"), None, elf::plan_x86_64(), 0, alloc)?, move |v| { v.free(alloc) });
     let home = |name: &str| laid.placed.iter().find(|p| p.symbol == sym(name)).map(|p| p.at).ok_or("missing placed function");
     let (mh, hh, th) = (home("main")?, home("helper")?, home("tail_fn")?);
     let ans_at = laid.data_home(st).ok_or("missing static data")?;
@@ -541,13 +542,13 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     let mut ls = Emitted::new_in(alloc);
     {
         ls.is_x86_64 = true;
-        ls.code.extend_from_slice(&[0x31, 0xC0, 0xC3]);
+        ls.code.extend_from_slice(&[0x31, 0xC0, 0xC3], alloc);
     }
     let ls_rec = sealed(ls)?;
     let mut ender = Emitted::new_in(alloc);
     {
         ender.is_x86_64 = true;
-        ender.code.extend_from_slice(&[0xC3]);
+        ender.code.extend_from_slice(&[0xC3], alloc);
     }
     let ender_rec = sealed(ender)?;
     let tls_fs = [
@@ -588,7 +589,7 @@ fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
     let mut m = Emitted::new_in(alloc);
     {
         m.is_x86_64 = true;
-        m.code.extend_from_slice(&[0x31, 0xC0, 0xC3]); // xor eax, eax; ret
+        m.code.extend_from_slice(&[0x31, 0xC0, 0xC3], alloc); // xor eax, eax; ret
     }
     let main_rec = sealed(m)?;
     let fs = [RecordFunction { symbol: sym("main"), record: read(main_rec.as_slice())?, tier: Tier::Optimized }];
@@ -618,7 +619,7 @@ fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
     );
 
     // Control 3: Corrupted PT_INTERP path (swap `/lib64/ld-linux-x86-64.so.2` -> `/lib/ld-linux-aarch64.so.1`).
-    let mut bad_interp = guard_bytes({ CapVec::from_slice(&clean) });
+    let mut bad_interp = guard_bytes({ CapVec::from_slice(&clean, alloc) });
     let needle = b"/lib64/ld-linux-x86-64.so.2";
     let at = bad_interp.windows(needle.len()).position(|w| w == needle).ok_or("missing interpreter in clean x86-64 ELF")?;
     bad_interp[at..at + 6].copy_from_slice(b"/lib32");
@@ -667,7 +668,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
     let d_off = usize::try_from(data_at - page)?;
     let img = {
         let mut bytes = CapVec::new();
-        bytes.resize(bytes_len, 0u8);
+        bytes.resize(bytes_len, 0u8, alloc);
         bytes[d_off..d_off + 48].copy_from_slice(&desc.to_bytes());
 
         let mut regions = CapVec::new();
@@ -685,18 +686,18 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
             Placed { region: Region::ThreadZero, at: tdata_at + 8, len: 0, align_log2: 3 },
             Placed { region: Region::Zero, at: init_end, len: 0, align_log2: 0 },
         ] {
-            regions.push(r);
+            regions.push(r, alloc);
         }
         let mut imports = CapVec::new();
-        imports.push(NativeImport { name: b"puts", weak: false });
+        imports.push(NativeImport { name: b"puts", weak: false }, alloc);
         let mut exports = CapVec::new();
-        exports.push((b"__blaze_native_v1".as_slice(), data_at));
+        exports.push((b"__blaze_native_v1".as_slice(), data_at), alloc);
         let mut fixups = CapVec::new();
-        fixups.push(NativeFixup { at: got_at, to: NativeFixTo::Rebase { address, high8: 0 } });
-        fixups.push(NativeFixup { at: got_at + 8, to: NativeFixTo::Import { index: 0, addend: 0 } });
-        fixups.push(NativeFixup { at: data_at + 0x30, to: NativeFixTo::Import { index: 0, addend: 4 } });
+        fixups.push(NativeFixup { at: got_at, to: NativeFixTo::Rebase { address, high8: 0 } }, alloc);
+        fixups.push(NativeFixup { at: got_at + 8, to: NativeFixTo::Import { index: 0, addend: 0 } }, alloc);
+        fixups.push(NativeFixup { at: data_at + 0x30, to: NativeFixTo::Import { index: 0, addend: 4 } }, alloc);
         let mut tls = CapVec::new();
-        tls.push(TlsReloc::TpRel { got_at: got_at + 16, offset: 0 });
+        tls.push(TlsReloc::TpRel { got_at: got_at + 16, offset: 0 }, alloc);
 
         Image {
             platform: NativePlatform::LinuxX86_64,
@@ -719,7 +720,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
     };
 
     let mut so = guard_bytes(CapVec::new());
-    let written = { native_so::write(&img, "libx64test.so", &mut so) };
+    let written = { native_so::write(&img, "libx64test.so", &mut so, alloc) };
     img.drop_with(alloc);
     assert_eq!(written, Ok(()));
     assert_eq!(u16::from_le_bytes([so[18], so[19]]), elf::EM_X86_64, "native .so must stamp EM_X86_64");
@@ -735,7 +736,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
     // Verify `.rela.dyn` contains x86-64 relocation codes (RELATIVE=8, GLOB_DAT=6, 64=1, TPOFF64=18).
     let shoff = usize::try_from(u64::from_le_bytes(so[40..48].try_into()?))?;
     let shnum = usize::from(u16::from_le_bytes([so[60], so[61]]));
-    let mut rel_types = LinearGuard::new(CapVec::new(), move |v: CapVec<u64>| { v.free() });
+    let mut rel_types = LinearGuard::new(CapVec::new(), move |v: CapVec<u64>| { v.free(alloc) });
     for s in 0..shnum {
         let h = shoff + s * 64;
         let kind = u32::from_le_bytes(so[h + 4..h + 8].try_into()?);
@@ -747,7 +748,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
             while cur < off + sz {
                 let info = u64::from_le_bytes(so[cur + 8..cur + 16].try_into()?);
                 {
-                    rel_types.push(info & 0xFFFF_FFFF);
+                    rel_types.push(info & 0xFFFF_FFFF, alloc);
                 }
                 cur += 24;
             }
@@ -768,7 +769,8 @@ fn icf_branches(code: &[u32], sites: &[(u32, Target)]) -> Result<RecordBytes<'st
             let target = emitted.target(target);
             emitted.relocs.push(Reloc {
                 at, in_relro: false, kind: RelocKind::Branch26, target, addend: 0,
-            });
+            },
+            alloc);
         }
     }
     sealed(emitted)
@@ -781,7 +783,8 @@ fn icf_thunk(code: &[u32], target: Target) -> Result<RecordBytes<'static>, FormE
     { let alloc = emitted.allocator();
         emitted.relocs.push(Reloc {
             at: 0, in_relro: false, kind: RelocKind::Page21, target, addend: 0,
-        });
+        },
+        alloc);
     }
     sealed(emitted)
 }
@@ -860,14 +863,14 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         {
             let dedup = LinearGuard::new(
                 icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[], alloc).map_err(ExportError::from)?,
-                move |v| { v.free() },
+                move |v| { v.free(alloc) },
             );
             let plan = LinearGuard::new(
                 icf::fold_records_fixed_point_par(
                     &members, &order, &by_symbol, &data, &by_target, Some(&dedup), &[], false, &runner, NoPlant,
                     alloc,
                 )?,
-                move |v| { v.free() },
+                move |v| { v.free(alloc) },
             );
             assert_eq!(icf::verify_icf_soundness(
                 &members, &order, &by_symbol, &data, &by_target, Some(&dedup), plan.rep.as_slice(),
@@ -883,7 +886,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
 
             let pinned_dedup = LinearGuard::new(
                 icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[r_b.symbol], alloc).map_err(ExportError::from)?,
-                move |v| { v.free() },
+                move |v| { v.free(alloc) },
             );
             assert_ne!(pinned_dedup.rep[0], pinned_dedup.rep[1]);
             let pinned_plan = LinearGuard::new(
@@ -892,7 +895,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
                     &[sym("leaf_b")], false, &runner, NoPlant,
                     alloc,
                 )?,
-                move |v| { v.free() },
+                move |v| { v.free(alloc) },
             );
             assert_eq!(pinned_plan.rep[2], 2);
             assert_ne!(pinned_plan.rep[1], pinned_plan.rep[2]);
@@ -903,14 +906,14 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
                     &members, &[5, 6], &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner, NoPlant,
                     alloc,
                 )?,
-                move |v| { v.free() },
+                move |v| { v.free(alloc) },
             );
             assert_eq!(recursive_only.rep.as_slice(), &[0, 0]);
             assert_eq!(recursive_only.stats.icf_rounds, 1);
 
             let laid = LinearGuard::new(
                 lay_out(&members, &data, sym("main"), None, macho::plan(), 0, alloc)?,
-                move |v| { v.free() },
+                move |v| { v.free(alloc) },
             );
             let data_at = |target| laid.placed_data.iter().find(|p| p.target == target).map(|p| p.at).ok_or("missing placed data");
             let folded_data = data_at(r_a)?;
@@ -979,7 +982,7 @@ fn the_oracle_catches_merge_non_identical_icf() {
                     &members, &order, &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner, NoPlant,
                     alloc,
                 )?,
-                move |v| { v.free() },
+                move |v| { v.free(alloc) },
             );
             let verify = |plan: &icf::IcfPlan| {
                 icf::verify_icf_soundness(
@@ -995,7 +998,7 @@ fn the_oracle_catches_merge_non_identical_icf() {
                     Plant::MergeNonIdenticalIcf,
                     alloc,
                 )?,
-                move |v| { v.free() },
+                move |v| { v.free(alloc) },
             );
             assert_eq!(planted.rep.as_slice(), &[0, 0, 2, 3]);
             assert_eq!(verify(&planted), Err(icf::VerifyError::InvalidFold { canonical: 0, member: 1 }));

@@ -1409,7 +1409,7 @@ pub mod test_reads {
             // Release the temporary table of borrows before mutating recorder state.
             let class = {
                 let mut refs = keep(Vec::new());
-                refs.try_extend_from_iter(self.bins.iter().map(|(stub, name)| (stub.as_str(), name.as_str())))?;
+                refs.try_extend_from_iter(self.bins.iter().map(|(stub, name)| (stub.as_str(), name.as_str())), alloc)?;
                 classify_checkout_op(&op, refs.as_slice())
             };
             Ok(match class {
@@ -1424,8 +1424,9 @@ pub mod test_reads {
                         } else {
                             self.reads.try_push(RecordedRead {
                                 kind: spec.kind,
-                                name: keep(String::try_from_str(spec.name)?),
-                            }).map_err(|failure| failure.why)?;
+                                name: keep(String::try_from_str(spec.name, alloc)?),
+                            },
+                            alloc).map_err(|failure| failure.why)?;
                         }
                     }
                     Allowed::Go
@@ -1437,7 +1438,7 @@ pub mod test_reads {
                 }
                 CheckoutClass::Refused { refusal, what } => {
                     if self.refused.is_none() {
-                        self.refused = Some((refusal, keep(String::try_from_str(what)?)));
+                        self.refused = Some((refusal, keep(String::try_from_str(what, alloc)?)));
                     }
                     Allowed::Stop
                 }
@@ -1496,14 +1497,14 @@ pub mod test_reads {
     /// Installs the per-process sandboxed test read recorder for the current test run.
     pub fn install_test_recorder(checkout_root: &str, temp_dir: &str, bins: &[(&str, &str)]) -> Result<(), AllocFailure> {
         let rec = { let alloc = PROCESS_ALLOC.handle();
-            let mut owned_bins = keep(Vec::try_with_capacity(bins.len())?);
+            let mut owned_bins = keep(Vec::try_with_capacity(bins.len(), alloc)?);
             for &(stub, name) in bins {
-                let pair = (keep(String::try_from_str(stub)?), keep(String::try_from_str(name)?));
-                owned_bins.try_push(pair).map_err(|failure| failure.why)?;
+                let pair = (keep(String::try_from_str(stub, alloc)?), keep(String::try_from_str(name, alloc)?));
+                owned_bins.try_push(pair, alloc).map_err(|failure| failure.why)?;
             }
             TestRecorder {
-                checkout_root: keep(String::try_from_str(checkout_root)?),
-                temp_dir: keep(String::try_from_str(temp_dir)?),
+                checkout_root: keep(String::try_from_str(checkout_root, alloc)?),
+                temp_dir: keep(String::try_from_str(temp_dir, alloc)?),
                 bins: owned_bins,
                 reads: keep(Vec::new()),
                 allocation_failure: None,
@@ -1626,7 +1627,7 @@ pub mod test_reads {
         let norm_erased = Erased::new(&norm_inline);
         let alloc = norm_erased.handle();
         {
-            let mut norm = match String::try_with_capacity(8194) {
+            let mut norm = match String::try_with_capacity(8194, alloc) {
                 Ok(text) => crate::guarded::guard(text, alloc),
                 Err(error) => {
                     rec.record_failure(error);
@@ -1639,6 +1640,7 @@ pub mod test_reads {
                 rec.checkout_root.as_str(),
                 rec.temp_dir.as_str(),
                 &mut norm.get_mut().0,
+                alloc,
             );
             let op = make_op(resolved);
             // These wrappers forward to libc. Only a seeded provider can
@@ -1855,7 +1857,7 @@ pub mod test_reads {
                         rec.mark_not_kept(NotKept::Descriptor);
                     } else {
                         { let alloc = PROCESS_ALLOC.handle();
-                            if let Err(failure) = rec.open_dirs.try_insert(ptr_id) {
+                            if let Err(failure) = rec.open_dirs.try_insert(ptr_id, alloc) {
                                 rec.record_failure(failure.why);
                             }
                         }
@@ -1897,7 +1899,7 @@ pub mod test_reads {
             let mut guard = RECORDER.lock();
             if let Some(rec) = guard.as_mut() {
                 { let alloc = PROCESS_ALLOC.handle();
-                    rec.open_dirs.remove(&dirp.addr());
+                    rec.open_dirs.remove(&dirp.addr(), alloc);
                 }
             }
         }

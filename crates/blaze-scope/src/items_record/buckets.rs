@@ -759,7 +759,7 @@ mod tests {
         out.resize(base_len, 0);
         let out_ptr = out.as_ptr();
         let out_cap = out.capacity();
-        ({ append(&mut out, &filings) }).expect("append buckets");
+        ({ append(&mut out, &filings, alloc) }).expect("append buckets");
         assert_eq!(out.as_ptr(), out_ptr, "out must not reallocate for distinct bucket keys");
         assert_eq!(out.capacity(), out_cap, "out capacity must stay unchanged");
         assert!(out.len() <= base_len + bound, "encoded bytes must fit within encoded_len_bound");

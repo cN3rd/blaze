@@ -96,10 +96,10 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
             (Region::Zero, 0x3_0090, 16, 3),
         ];
         for (region, at, len, align_log2) in rows {
-            regions.push(Placed { region, at, len, align_log2 });
+            regions.push(Placed { region, at, len, align_log2 }, alloc);
         }
         let mut bytes = cap::Vec::new();
-        bytes.resize(offset(0x3_0088 - START), 0);
+        bytes.resize(offset(0x3_0088 - START), 0, alloc);
         put32(&mut bytes, 0x1_0000, RET);
         put32(&mut bytes, 0x1_0004, RET);
         // The descriptor (BNL2, blaze-native descriptor.rs): tag, words, inits, pointers, word_at,
@@ -122,30 +122,30 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
         put64(&mut bytes, 0x3_0050, 0xDEAD);
         put64(&mut bytes, 0x3_0060, 0xBEEF);
         let mut fixups = cap::Vec::new();
-        fixups.push(Fixup { at: 0x2_0000, to: FixTo::Import { index: 0, addend: 0 } });
-        fixups.push(Fixup { at: 0x3_0050, to: FixTo::rebase(0x1_0000) });
-        fixups.push(Fixup { at: 0x3_0058, to: FixTo::Import { index: 1, addend: 8 } });
-        fixups.push(Fixup { at: 0x3_0060, to: FixTo::Word { index: 0 } });
-        fixups.push(Fixup { at: 0x3_0070, to: FixTo::rebase(0x1_0004) });
+        fixups.push(Fixup { at: 0x2_0000, to: FixTo::Import { index: 0, addend: 0 } }, alloc);
+        fixups.push(Fixup { at: 0x3_0050, to: FixTo::rebase(0x1_0000) }, alloc);
+        fixups.push(Fixup { at: 0x3_0058, to: FixTo::Import { index: 1, addend: 8 } }, alloc);
+        fixups.push(Fixup { at: 0x3_0060, to: FixTo::Word { index: 0 } }, alloc);
+        fixups.push(Fixup { at: 0x3_0070, to: FixTo::rebase(0x1_0004) }, alloc);
         let mut tls = cap::Vec::new();
         if tp_rel {
-            tls.push(TlsReloc::TpRel { got_at: 0x2_0008, offset: 0 });
+            tls.push(TlsReloc::TpRel { got_at: 0x2_0008, offset: 0 }, alloc);
         }
-        tls.push(TlsReloc::Desc { got_at: 0x2_0010, offset: 8 });
+        tls.push(TlsReloc::Desc { got_at: 0x2_0010, offset: 8 }, alloc);
         let mut imports = cap::Vec::new();
-        imports.push(Import { name: b"puts", weak: false });
-        imports.push(Import { name: b"weak_hook", weak: true });
+        imports.push(Import { name: b"puts", weak: false }, alloc);
+        imports.push(Import { name: b"weak_hook", weak: true }, alloc);
         let mut exports = cap::Vec::new();
-        exports.push((b"__blaze_native_v1".as_slice(), 0x3_0000));
-        exports.push((b"c_entry".as_slice(), 0x1_0000));
-        exports.push((b"c_entry2".as_slice(), 0x1_0004));
-        exports.push((b"c_tls".as_slice(), 0x3_0080));
+        exports.push((b"__blaze_native_v1".as_slice(), 0x3_0000), alloc);
+        exports.push((b"c_entry".as_slice(), 0x1_0000), alloc);
+        exports.push((b"c_entry2".as_slice(), 0x1_0004), alloc);
+        exports.push((b"c_tls".as_slice(), 0x3_0080), alloc);
         let mut words = cap::Vec::new();
-        words.push(b"rust_six".as_slice());
+        words.push(b"rust_six".as_slice(), alloc);
         let mut libraries = cap::Vec::new();
         for name in ["c", "m", "pthread"] {
             match source(Platform::LinuxArm64, Library { kind: LibraryKind::Dylib, name }) {
-                Ok(Source::Linked(linked)) => libraries.push(linked),
+                Ok(Source::Linked(linked)) => libraries.push(linked, alloc),
                 Ok(Source::Stub(_)) => panic!("unexpected SDK stub for Linux library `{name}`"),
                 Err(error) => panic!("resolve Linux library `{name}`: {error:?}"),
             }
@@ -181,10 +181,10 @@ type Phdr = (u32, u32, u64, u64, u64, u64);
 fn phdrs(file: &[u8], alloc: Alloc<'_>) -> cap::Vec<Phdr> {
     let phoff = offset(u64_at(file, 32));
     let phnum = usize::from(u16_at(file, 56));
-    let mut out = cap::Vec::with_capacity(phnum);
+    let mut out = cap::Vec::with_capacity(phnum, alloc);
     for k in 0..phnum {
         let p = phoff + 56 * k;
-        out.push((u32_at(file, p), u32_at(file, p + 4), u64_at(file, p + 8), u64_at(file, p + 16), u64_at(file, p + 32), u64_at(file, p + 40)));
+        out.push((u32_at(file, p), u32_at(file, p + 4), u64_at(file, p + 8), u64_at(file, p + 16), u64_at(file, p + 32), u64_at(file, p + 40)), alloc);
     }
     out
 }
@@ -207,7 +207,7 @@ fn dynamic(file: &[u8], ph: &[Phdr], alloc: Alloc<'_>) -> cap::Vec<(u64, u64)> {
         if tag == 0 {
             return out;
         }
-        out.push((tag, val));
+        out.push((tag, val), alloc);
         at += 16;
     }
 }
@@ -219,7 +219,7 @@ fn tag(dynamic: &[(u64, u64)], t: u64) -> u64 {
 
 fn written(image: &Image<'static>) -> common::TestBytes {
     let mut out = guard_bytes(cap::Vec::new());
-    assert_eq!({ let alloc = alloc(); write(image, SONAME, &mut out) }, Ok(()));
+    assert_eq!({ let alloc = alloc(); write(image, SONAME, &mut out, alloc) }, Ok(()));
     out
 }
 
@@ -274,7 +274,7 @@ fn so_shape() {
     assert_eq!((u16_at(&file, 16), u16_at(&file, 18)), (3, 183), "ET_DYN for EM_AARCH64");
     {
         let ph = phdrs(&file, alloc);
-        let d = dynamic(&file, &ph);
+        let d = dynamic(&file, &ph, alloc);
         let strtab = offset_of(&ph, tag(&d, DT_STRTAB));
         let needed = d.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
         assert!(needed.eq([&b"libc.so.6"[..], &b"libm.so.6"[..]]));
@@ -320,8 +320,8 @@ fn so_shape() {
             n,
             tag(&d, DT_RELACOUNT)
         );
-        d.free();
-        ph.free();
+        d.free(alloc);
+        ph.free(alloc);
     }
 }
 
@@ -334,10 +334,10 @@ fn static_tls_flag_follows_tp_rel() {
         let file = written(&image(tp_rel));
         { let alloc = alloc();
             let ph = phdrs(&file, alloc);
-            let entries = dynamic(&file, &ph);
+            let entries = dynamic(&file, &ph, alloc);
             let flags = tag(&entries, DT_FLAGS);
-            entries.free();
-            ph.free();
+            entries.free(alloc);
+            ph.free(alloc);
             flags
         }
     };
@@ -364,8 +364,8 @@ fn mac_image_and_empty_soname_refused() {
     let mut mac = image(false);
     mac.platform = Platform::MacosArm64;
     let mut out = guard_bytes(cap::Vec::new());
-    assert_eq!({ let alloc = alloc(); write(&mac, SONAME, &mut out) }, Err(SoError::NotLinux));
-    assert_eq!({ let alloc = alloc(); write(&image(false), "", &mut out) }, Err(SoError::Soname { len: 0 }));
+    assert_eq!({ let alloc = alloc(); write(&mac, SONAME, &mut out, alloc) }, Err(SoError::NotLinux));
+    assert_eq!({ let alloc = alloc(); write(&image(false), "", &mut out, alloc) }, Err(SoError::Soname { len: 0 }));
     println!("native_so: NotLinux, Soname {{ len: 0 }}");
 }
 
@@ -380,12 +380,12 @@ fn bare_linux_so_links_libm_for_rtld_local_dlsym() -> TestResult<()> {
     let file = written(&img);
     { let alloc = alloc();
         let ph = phdrs(&file, alloc);
-        let entries = dynamic(&file, &ph);
+        let entries = dynamic(&file, &ph, alloc);
         let strtab = offset_of(&ph, tag(&entries, DT_STRTAB));
         let needed = entries.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
         assert!(needed.eq([&b"libc.so.6"[..], &b"libm.so.6"[..]]));
-        entries.free();
-        ph.free();
+        entries.free(alloc);
+        ph.free(alloc);
     }
 
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]

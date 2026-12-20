@@ -52,13 +52,13 @@ pub fn pinned_table<'a, 's>(triple: &str, shipped: impl Iterator<Item = &'s str>
             let mut known = crate::Scoped::new(Vec::new(), alloc);
             for row in TEMPO {
                 if row.needs.iter().all(|needed| shipped.clone().any(|name| name == *needed)) {
-                    known.push(*row);
+                    known.push(*row, alloc);
                 }
             }
             blaze_build_script::probe::pinned_rows(triple, &known, alloc)
         };
         let ships = ships_rows(triple, shipped, alloc);
-        let mut rows = GuardedVec::with_capacity(pinned.len() + ships.len());
+        let mut rows = GuardedVec::with_capacity(pinned.len() + ships.len(), alloc);
         rows.extend_from_slice(&pinned);
         rows.extend_from_slice(&ships);
         rows
@@ -188,7 +188,7 @@ pub(crate) fn scan_phases<'w, 'a>(
 ) -> Result<crate::Scoped<'a, PhaseListing<'w, 'a>>, FeatureTableError<'w, 'a, Infallible>> {
     let texts = ShelfTexts::new(&world.texts);
     let mut features = LibFeatures::new(LibFeaturesOpts { alloc });
-    let mut out = crate::Scoped::new({ Vec::with_capacity(phases.len()) }, alloc);
+    let mut out = crate::Scoped::new({ Vec::with_capacity(phases.len(), alloc) }, alloc);
     let mut atoms = crate::Scoped::new(Vec::new(), alloc);
     for phase in phases {
         for &at in phase.crates.iter() {
@@ -203,8 +203,8 @@ pub(crate) fn scan_phases<'w, 'a>(
             }
             atoms.clear();
             {
-                atoms.extend_from_slice(krate.input.cfg);
-                atoms.extend_from_iter(krate.input.features.iter().map(|feature| ("feature", Some(*feature))));
+                atoms.extend_from_slice(krate.input.cfg, alloc);
+                atoms.extend_from_iter(krate.input.features.iter().map(|feature| ("feature", Some(*feature))), alloc);
             }
             let cfg = blaze_scope::task::Cfg::from_atoms(&atoms, alloc);
             let scan = features.scan(&texts, at, krate.input.root, &cfg);
@@ -220,7 +220,7 @@ pub(crate) fn scan_phases<'w, 'a>(
             declared: GuardedVec::from_slice_in(&listed.declared, alloc),
             mentioned: GuardedVec::from_slice_in(&listed.mentioned, alloc),
         };
-        { out.push(listing); }
+        { out.push(listing, alloc); }
     }
     Ok(out)
 }
@@ -231,7 +231,7 @@ fn rows_of<'a>(key: ContentId, triple: &str, listed: &[PhaseListing<'_, '_>], al
         count.checked_add(phase.declared.len())?.checked_add(phase.mentioned.len())
     }).ok_or(FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;
     core::alloc::Layout::array::<Row>(count).map_err(|_| FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;
-    let mut rows = GuardedVec::with_capacity(count);
+    let mut rows = GuardedVec::with_capacity(count, alloc);
     for phase in listed {
         rows.extend_from_slice(&feature_rows(triple, phase.needs, &phase.declared, &phase.mentioned, alloc));
     }

@@ -3517,7 +3517,7 @@ mod tests {
                 let mut changed = LinearGuard::new(ComptimeTypeTable::new(),
                     move |table: ComptimeTypeTable| table.drop_with(alloc));
                 let changed_def = ComptimeTypeDef::Struct(SynthStructDef { repr: SynthRepr::C, fields: &fields });
-                changed.intern(key, changed_def)?;
+                changed.intern(key, changed_def, alloc)?;
                 let edited = crate::tests::nominal_world(item, ComptimeAlias { table: &changed, ..alias }, alloc);
                 assert_eq!(crate::replay(&edited, &view, &kept, alloc), Ok(crate::Replay::Moved(Question::TypeAlias(item))));
                 let plain = crate::tests::nominal_world(item, ComptimeAlias { extensions: Extensions::NONE, ..alias }, alloc);
@@ -3688,7 +3688,7 @@ mod tests {
             }];
             let en = ComptimeTypeDef::Enum(SynthEnumDef { repr: SynthRepr::U8, variants: &variants });
             assert_eq!(resolver.nominal_types().digest(enum_id), Some(en.canonicalize(keys)?));
-            let again = resolver.eval_key_of("User", ext)?;
+            let again = resolver.eval_key_of("User", ext, alloc)?;
             assert_eq!(resolver.lower_comptime_type(again.ty, args, edition, ext, alloc), Ok((enum_id, true)));
         }
         Ok(())
@@ -4084,7 +4084,7 @@ mod tests {
                 move |r: ComptimeTypeResolver| r.drop_with(alloc),
             );
             let u64_ty = resolver.arena.prim(PrimType::U64, alloc)?;
-            let str_ty = resolver.arena.string()?;
+            let str_ty = resolver.arena.string(alloc)?;
             let bool_ty = resolver.arena.prim(PrimType::Bool, alloc)?;
             let opt_str_ty = resolver.arena.option_of(str_ty, alloc)?;
 
@@ -4305,7 +4305,7 @@ mod tests {
                 ComptimeTypeResolver::with_builtins(alloc)?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc),
             );
-            let str_owned = resolver.arena.string()?;
+            let str_owned = resolver.arena.string(alloc)?;
             let u16_ty = resolver.arena.prim(PrimType::U16, alloc)?;
             let u32_ty = resolver.arena.prim(PrimType::U32, alloc)?;
             let u64_ty = resolver.arena.prim(PrimType::U64, alloc)?;
@@ -4392,16 +4392,16 @@ mod tests {
             assert_eq!(a_entry.repr, StructRepr::Wire);
             let rel_str = resolver
                 .arena
-                .named(TypeKey::of_named("bstd::archive::RelStr"), "RelStr")?;
+                .named(TypeKey::of_named("bstd::archive::RelStr"), "RelStr", alloc)?;
             let le_u16 = resolver
                 .arena
-                .named(TypeKey::of_named("bstd::archive::LeU16"), "LeU16")?;
+                .named(TypeKey::of_named("bstd::archive::LeU16"), "LeU16", alloc)?;
             let le_u32 = resolver
                 .arena
-                .named(TypeKey::of_named("bstd::archive::LeU32"), "LeU32")?;
+                .named(TypeKey::of_named("bstd::archive::LeU32"), "LeU32", alloc)?;
             let le_u64 = resolver
                 .arena
-                .named(TypeKey::of_named("bstd::archive::LeU64"), "LeU64")?;
+                .named(TypeKey::of_named("bstd::archive::LeU64"), "LeU64", alloc)?;
             let rel_slice_u32 = resolver
                 .arena
                 .generic_app(TypeKey::of_named("bstd::archive::RelSlice"), "RelSlice", &[le_u32], alloc)?;

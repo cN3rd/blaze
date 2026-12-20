@@ -368,7 +368,7 @@ fn attribute_value_host_keeps_the_edition_through_script_outputs() {
             use blaze_own::Alloc;
             let out = Outputs::new_in("/out", Alloc::global());
             let mut bytes = crate::guarded::guard(blaze_own::cap::Vec::new(), Alloc::global());
-            { let alloc = Alloc::global(); out.encode(&mut bytes.0); }
+            { let alloc = Alloc::global(); out.encode(&mut bytes.0, alloc); }
             let data = super::SyncFrame::leaked().alloc_slice_copy(bytes.0.as_slice());
             CrateInput { script: Some(OutputsRef::open(data).expect("script outputs")), ..krate }
         };

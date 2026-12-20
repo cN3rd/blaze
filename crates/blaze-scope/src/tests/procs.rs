@@ -28,7 +28,7 @@ use crate::task::{ProcExport, Serial};
 pub(super) fn transparent_output<'a>(text: &str, reads: Reads<'a>, alloc: Alloc<'a>) -> Produced<'a> {
     let tokens = lex(text, Edition::E2021, alloc).expect("proc macro fixture output must lex");
     { let alloc = tokens.allocator();
-        let mut origins = blaze_expand::GuardedVec::empty();
+        let mut origins = blaze_expand::GuardedVec::empty(alloc);
         for _ in tokens.tokens() {
             origins.push(TokenOrigin::Made(Transparency::Transparent));
         }
@@ -36,8 +36,8 @@ pub(super) fn transparent_output<'a>(text: &str, reads: Reads<'a>, alloc: Alloc<
             tokens,
             origins,
             reads,
-            diagnostics: blaze_expand::GuardedVec::empty(),
-            text: blaze_expand::GuardedVec::empty(),
+            diagnostics: blaze_expand::GuardedVec::empty(alloc),
+            text: blaze_expand::GuardedVec::empty(alloc),
         }
     }
 }

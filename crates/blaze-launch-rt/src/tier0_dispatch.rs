@@ -333,8 +333,8 @@ pub struct Tier0DispatchRuntime<'a> {
 impl Drop for Tier0DispatchRuntime<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc.local();
-            self.slot_words.clear_and_free();
-            self.slot_meta.clear_and_free();
+            self.slot_words.clear_and_free(alloc);
+            self.slot_meta.clear_and_free(alloc);
         }
     }
 }
@@ -381,13 +381,13 @@ impl<'a> Tier0DispatchRuntime<'a> {
             metrics: DispatchMetrics::new(),
         };
         { let alloc = alloc.local();
-            runtime.slot_words.try_reserve_exact(slot_count)
+            runtime.slot_words.try_reserve_exact(slot_count, alloc)
                 .map_err(|_| DispatchInitError::Allocation { what: "dispatch words", slots: slot_count })?;
-            runtime.slot_meta.try_reserve_exact(slot_count)
+            runtime.slot_meta.try_reserve_exact(slot_count, alloc)
                 .map_err(|_| DispatchInitError::Allocation { what: "promotion metadata", slots: slot_count })?;
             for _ in 0..slot_count {
-                runtime.slot_words.push(AtomicUsize::new(0));
-                runtime.slot_meta.push(SlotPromoteMeta::cold());
+                runtime.slot_words.push(AtomicUsize::new(0), alloc);
+                runtime.slot_meta.push(SlotPromoteMeta::cold(), alloc);
             }
         }
         Ok(runtime)

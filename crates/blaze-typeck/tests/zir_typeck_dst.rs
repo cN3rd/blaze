@@ -393,7 +393,7 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut file_text = FixedString::<4096>::new();
     write!(file_text, "{SUPPORT}{source}").unwrap();
-    let eager = { ZirFile::parse(&file_text) }.map_err(|_| Failure::Parse("eager file"))?;
+    let eager = { ZirFile::parse(&file_text, alloc) }.map_err(|_| Failure::Parse("eager file"))?;
     let eager = guarded(eager, alloc);
     let lazy = { lower_file(file_text.as_bytes(), blaze_zir::Edition::CURRENT, Extensions::NONE, alloc) }
         .map_err(|_| Failure::Parse("outlined file"))?;
@@ -418,7 +418,7 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
         observed.exprs = observed.exprs.split_last().ok_or(Failure::Structure("plant expression"))?.1;
     }
     if plant.has(Plant::SwapBinding) && domain == Domain::Pattern {
-        pats = guarded({ blaze_own::cap::Vec::from_slice(observed.pats) }, alloc);
+        pats = guarded({ blaze_own::cap::Vec::from_slice(observed.pats, alloc) }, alloc);
         let mut binds = pats.iter_mut().filter_map(|pat| match pat {
             Pat::Bind { name, .. } => Some(name),
             Pat::Missing | Pat::Wild | Pat::Tuple { .. } | Pat::Ref { .. } | Pat::Lit(_)
@@ -435,7 +435,7 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
         observed.params = observed.params.split_last().ok_or(Failure::Structure("plant using parameter"))?.1;
     }
     if plant.has(Plant::MoveSpan) {
-        ranges = guarded({ blaze_own::cap::Vec::from_slice(observed.expr_ranges) }, alloc);
+        ranges = guarded({ blaze_own::cap::Vec::from_slice(observed.expr_ranges, alloc) }, alloc);
         ranges[observed.root.ix()].start += 1;
         observed.expr_ranges = &ranges;
     }

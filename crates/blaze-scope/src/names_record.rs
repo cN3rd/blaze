@@ -313,7 +313,7 @@ fn write_planted<'a>(
     *done = true;
     let bytes = scope.write(alloc)?;
     let view = ScopeView::read(&bytes).expect("freshly encoded scope");
-    let mut changed = guard(ScopeBuilder::from(&view), alloc);
+    let mut changed = guard(ScopeBuilder::from(&view, alloc), alloc);
     match plant {
         Plant::DropEntry => {
             changed.0.bindings.remove_shift(0);

@@ -321,7 +321,7 @@ pub fn check_union_match_arms<'a>(
     let scratch = cx.tys.allocator();
 
     let mut raw_arms = crate::scratch_vec::<MatchArm>(scratch);
-    ({ let alloc = scratch; raw_arms.try_extend_from_iter(arms.iter().map(|input| input.arm)) })
+    ({ let alloc = scratch; raw_arms.try_extend_from_iter(arms.iter().map(|input| input.arm), alloc) })
         .map_err(|cause| UnionTryError::Allocation(cause.into()))?;
     let exhaustiveness = check_match_exhaustiveness(cx, scrutinee, &raw_arms, alloc)?;
 
@@ -353,7 +353,7 @@ pub fn check_union_match_arms<'a>(
             bound_ty,
             remaining_after: remaining.snapshot(scrutinee, alloc),
         };
-        arm_decisions.try_push(decision)
+        arm_decisions.try_push(decision, alloc)
             .map_err(|r| UnionTryError::Allocation(r.why.into()))?;
     }
 

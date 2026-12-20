@@ -58,14 +58,14 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     for at in 0..functions {
         let low = 0x10_0000 + at * 0x1000;
         let len = 16 + 4 * tape.below(64, "length");
-        ranges.get_mut().0.push(Range { low, high: low + len, symbol: symbol(at) });
+        ranges.get_mut().0.push(Range { low, high: low + len, symbol: symbol(at) }, alloc);
     }
-    let mut given = guard(cap::Vec::with_capacity(ranges.as_slice().len()), alloc);
+    let mut given = guard(cap::Vec::with_capacity(ranges.as_slice().len(), alloc), alloc);
     // Given in an order the tape chooses: `from_ranges` sorts.
     let mut left = guard(ranges.get().0.clone_in(alloc), alloc);
     while !left.as_slice().is_empty() {
         let pick = tape.index(left.as_slice().len(), "range order");
-        given.get_mut().0.push(left.get_mut().0.remove_swap(pick));
+        given.get_mut().0.push(left.get_mut().0.remove_swap(pick), alloc);
     }
     let placed = Placed::from_ranges(given.as_mut_slice()).map_err(|error| Broke::Harness(format!("{error}")))?;
     let ranges = ranges.as_slice();
@@ -73,7 +73,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let mut expected = Expected::default();
     for _ in 0..tape.range(1..40, "entries") {
         if tape.one_in(10, "outside placed code") {
-            entries.get_mut().0.push(SampleEntry { pc: 0x8000, lr: 0, fp: 0, frame_ret: 0, word: 0, thread: 0 });
+            entries.get_mut().0.push(SampleEntry { pc: 0x8000, lr: 0, fp: 0, frame_ret: 0, word: 0, thread: 0 }, alloc);
             expected.summary.outside += 1;
             continue;
         }
@@ -106,12 +106,12 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             // At a `ret`: the epilogue loaded the caller's x29; the link register is the return.
             _ => (leaf.low + 4 * tape.range(2..words, "ret word"), into_caller, grand, RET),
         };
-        entries.get_mut().0.push(SampleEntry { pc, lr, fp: 0x7000_0000, frame_ret, word, thread: 1 });
+        entries.get_mut().0.push(SampleEntry { pc, lr, fp: 0x7000_0000, frame_ret, word, thread: 1 }, alloc);
         expected.summary.attributed += 1;
         let rows = &mut expected.rows.get_mut().0;
         match rows.get_mut(&leaf.symbol) {
             Some(count) => *count += 1,
-            None => { rows.insert(leaf.symbol, 1); }
+            None => { rows.insert(leaf.symbol, 1, alloc); }
         }
         let at_lr = pc - leaf.low < 8 || word == RET;
         let ret = if at_lr { lr } else { frame_ret };
@@ -123,7 +123,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             let pair = (caller.symbol, leaf.symbol);
             match edges.get_mut(&pair) {
                 Some(count) => *count += 1,
-                None => { edges.insert(pair, 1); }
+                None => { edges.insert(pair, 1, alloc); }
             }
         }
     }
@@ -131,7 +131,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         attribute_with(entries.as_slice(), &placed, alloc, plant).map_err(|error| Broke::Harness(format!("{error}")))?;
     let mut rows = guard(cap::BTreeMap::new(), alloc);
     for row in profile.rows.iter() {
-        rows.get_mut().0.insert(row.symbol, row.samples);
+        rows.get_mut().0.insert(row.symbol, row.samples, alloc);
     }
     if rows.get().0 != expected.rows.get().0 {
         let wanted = &expected.rows.get().0;
@@ -141,7 +141,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     }
     let mut edges = guard(cap::BTreeMap::new(), alloc);
     for edge in profile.edges.iter() {
-        edges.get_mut().0.insert((edge.caller, edge.callee), edge.samples);
+        edges.get_mut().0.insert((edge.caller, edge.callee), edge.samples, alloc);
     }
     if edges.get().0 != expected.edges.get().0 {
         let wanted = &expected.edges.get().0;

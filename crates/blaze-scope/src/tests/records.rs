@@ -58,7 +58,7 @@ fn every_resolved_scope_round_trips_through_its_record() {
             mem.insert(Fact::ModuleScope, &bytes).unwrap_or_else(|e| panic!("fixture {i}: {module:x}: {e}"));
             let view = mem.scope(module).unwrap_or_else(|e| panic!("fixture {i}: {module:x}: {e}"));
             let alloc = Alloc::global();
-            let decoded = { crate::guarded::guard(ScopeBuilder::from(&view), alloc) };
+            let decoded = { crate::guarded::guard(ScopeBuilder::from(&view, alloc), alloc) };
             let back = &decoded.0;
             assert!(&resolved.scope.0 == back, "fixture {i}: module {module:x}:\n made: {:?}\n read: {back:?}", resolved.scope.0);
             // The same scope written again is the same bytes.
@@ -118,7 +118,7 @@ fn a_record_missing_a_declaration_is_seen() {
     let omitted = cut.uses.pop().expect("bar import");
     assert_eq!(cut.uses.len(), 1);
     let bytes = cut.write(k.root, &w.modules[&k.root], Alloc::global()).unwrap_or_else(|e| panic!("{e}"));
-    { let alloc = Alloc::global(); cut.uses.push(omitted); }
+    { let alloc = Alloc::global(); cut.uses.push(omitted, alloc); }
     mem.insert(Fact::ModuleDecls, &bytes).unwrap_or_else(|e| panic!("{e}"));
     let mem: &'static MemSurface<'static> = Box::leak(Box::new(mem));
     let facts = RecordFacts::new_in(mem, Alloc::global());

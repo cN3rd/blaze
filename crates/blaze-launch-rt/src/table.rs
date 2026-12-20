@@ -77,7 +77,7 @@ pub struct SharedBuffer<T>(blaze_own::LinearGuard<Storage<'static, T>, for<'a> f
 impl<T> SharedBuffer<T> {
     pub(crate) fn new(alloc: SharedAlloc<'static>) -> Self {
         fn release<T>(#[blaze::consumes] (items, alloc): Storage<'_, T>) {
-            { let alloc = alloc.local(); items.free() };
+            { let alloc = alloc.local(); items.free(alloc) };
         }
         let cleanup: for<'a> fn(Storage<'a, T>) = release::<T>;
         Self(blaze_own::LinearGuard::new((blaze_own::cap::Vec::new(), alloc), cleanup))
@@ -278,7 +278,7 @@ impl Shared {
     #[cfg(unix)]
     pub(crate) fn add_bundle_cold(&mut self, slot: Slot, symbol: [u8; 32]) -> Result<(), RunModeError> {
         let cold = self.bundle_cold.as_mut().ok_or(RunModeError::BootImage { why: "missing bundle resolver context" })?;
-        ({ let alloc = cold.alloc(); cold.get_mut().try_push((slot, symbol)) })
+        ({ let alloc = cold.alloc(); cold.get_mut().try_push((slot, symbol), alloc) })
             .map_err(|failure| RunModeError::BootImage {
                 why: match failure.why {
                     blaze_own::AllocFailure::CapacityOverflow { .. } => "bundle cold symbol table capacity overflow",
@@ -843,7 +843,7 @@ impl Mutator {
         // alloc: the frames found in the area, handed to the control thread; few, and only
         // while a batch waits.
         let mut frames = SharedBuffer::new(self.birth.shared.report_alloc);
-        let complete = { let alloc = frames.alloc(); walk(&self.birth.shared.area, frames.get_mut()) };
+        let complete = { let alloc = frames.alloc(); walk(&self.birth.shared.area, frames.get_mut(), alloc) };
         if complete && frames.as_slice().is_empty() {
             self.clear.set(Some(epoch));
         }
@@ -1010,7 +1010,7 @@ pub(crate) fn walk(area: &Range<usize>, frames: &mut blaze_own::cap::Vec<Frame>,
                     return false;
                 };
                 // Losing even one frame must keep the batch pinned.
-                if frames.try_push(Frame { at, kind: FrameKind::Return }).is_err() {
+                if frames.try_push(Frame { at, kind: FrameKind::Return }, alloc).is_err() {
                     return false;
                 }
             }
@@ -1174,7 +1174,7 @@ pub(crate) unsafe extern "C" fn resolve(stub: usize, context: *const c_void) -> 
                 let epoch = shared.epoch();
                 // alloc: the frames found in the area; few, and only while a batch waits.
                 let mut frames = SharedBuffer::new(shared.report_alloc);
-                let complete = { let alloc = frames.alloc(); walk(&shared.area, frames.get_mut()) };
+                let complete = { let alloc = frames.alloc(); walk(&shared.area, frames.get_mut(), alloc) };
                 shared.send(Event::Thread(Told::Report { thread, epoch, frames, complete }));
             }
             core::ptr::with_exposed_provenance(word)

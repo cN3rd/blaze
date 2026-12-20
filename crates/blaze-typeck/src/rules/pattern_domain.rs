@@ -1634,6 +1634,7 @@ mod tests {
                 "*",
                 &["1xx", "2xx", "3xx", "4xx"],
                 ext,
+                alloc,
             )
         };
         let Ok(miss) = result else { panic!("expected legal patterns") };
@@ -1646,6 +1647,7 @@ mod tests {
                 "*",
                 &["1xx", "2xx", "3xx", "4xx|5xx", "5xx"],
                 ext,
+                alloc,
             )
         };
         let Ok(full) = result else { panic!("expected legal patterns") };

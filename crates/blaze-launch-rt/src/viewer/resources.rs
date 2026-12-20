@@ -207,46 +207,46 @@ impl<'a> Resources<'a> {
     /// `socket` listed, if under [`MOST_SOCKETS`].
     pub fn push_socket(&mut self, socket: Socket) {
         if self.wants_socket() {
-            { let alloc = self.alloc; self.sockets.get_mut().0.push(socket); }
+            { let alloc = self.alloc; self.sockets.get_mut().0.push(socket, alloc); }
         }
     }
 
     /// `path` listed, if non-empty and under [`MOST_FILES`].
     pub fn push_file(&mut self, path: &[u8]) {
         if self.wants_file() && !path.is_empty() {
-            { let alloc = self.alloc; self.files.get_mut().0.push(guard(Vec::from_slice(path), self.alloc)); }
+            { let alloc = self.alloc; self.files.get_mut().0.push(guard(Vec::from_slice(path, alloc), self.alloc), alloc); }
         }
     }
 
     /// The answer, appended to `out`.
     pub fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
-        write_fmt(out, format_args!(r#"{{"pid":{},"fd_count":{},"sockets":["#, self.pid, self.fd_count));
+        write_fmt(out, format_args!(r#"{{"pid":{},"fd_count":{},"sockets":["#, self.pid, self.fd_count), alloc);
         for (at, socket) in self.sockets.as_slice().iter().enumerate() {
             if at > 0 {
-                out.push(',');
+                out.push(',', alloc);
             }
-            out.push_str(r#"{"proto":""#);
-            out.push_str(socket.proto.name());
-            out.push_str(r#"","local":""#);
+            out.push_str(r#"{"proto":""#, alloc);
+            out.push_str(socket.proto.name(), alloc);
+            out.push_str(r#"","local":""#, alloc);
             write_end(out, socket.local, alloc);
-            out.push_str(r#"","remote":""#);
+            out.push_str(r#"","remote":""#, alloc);
             if !socket.remote.is_unset() {
                 write_end(out, socket.remote, alloc);
             }
-            out.push_str(r#"","state":""#);
-            out.push_str(socket.state_name());
-            write_fmt(out, format_args!(r#"","port":{}}}"#, socket.local.port));
+            out.push_str(r#"","state":""#, alloc);
+            out.push_str(socket.state_name(), alloc);
+            write_fmt(out, format_args!(r#"","port":{}}}"#, socket.local.port), alloc);
         }
-        out.push_str(r#"],"files":["#);
+        out.push_str(r#"],"files":["#, alloc);
         for (at, file) in self.files.as_slice().iter().enumerate() {
             if at > 0 {
-                out.push(',');
+                out.push(',', alloc);
             }
-            out.push('"');
+            out.push('"', alloc);
             push_json_bytes(out, file.as_slice(), alloc);
-            out.push('"');
+            out.push('"', alloc);
         }
-        out.push_str("]}");
+        out.push_str("]}", alloc);
     }
 
     /// One `/proc/<pid>/fd/<n>` link's target counted (Linux): a socket listed from
@@ -275,27 +275,27 @@ impl<'a> Resources<'a> {
 /// brackets.
 fn write_end(out: &mut String, end: End, alloc: Alloc<'_>) {
     if end.ip.is_unspecified() {
-        out.push('*');
+        out.push('*', alloc);
     } else {
         match end.ip {
             Ip::V4(bytes) => write_v4(out, bytes, alloc),
             Ip::V6(bytes) => {
-                out.push('[');
+                out.push('[', alloc);
                 write_v6(out, bytes, alloc);
-                out.push(']');
+                out.push(']', alloc);
             }
         }
     }
-    out.push(':');
+    out.push(':', alloc);
     if end.port == 0 {
-        out.push('*');
+        out.push('*', alloc);
     } else {
-        write_fmt(out, format_args!("{}", end.port));
+        write_fmt(out, format_args!("{}", end.port), alloc);
     }
 }
 
 fn write_v4(out: &mut String, [a, b, c, d]: [u8; 4], alloc: Alloc<'_>) {
-    write_fmt(out, format_args!("{a}.{b}.{c}.{d}"));
+    write_fmt(out, format_args!("{a}.{b}.{c}.{d}"), alloc);
 }
 
 /// A v6 address as BSD's `inet_ntop` writes it (RFC 5952): lowercase hex words, the longest
@@ -324,12 +324,12 @@ fn write_v6(out: &mut String, bytes: [u8; 16], alloc: Alloc<'_>) {
     for (at, word) in words.iter().enumerate() {
         if best_len > 0 && at >= best_at && at < best_at + best_len {
             if at == best_at {
-                out.push(':');
+                out.push(':', alloc);
             }
             continue;
         }
         if at != 0 {
-            out.push(':');
+            out.push(':', alloc);
         }
         if at == 6 && mapped {
             if let [.., a, b, c, d] = bytes {
@@ -337,10 +337,10 @@ fn write_v6(out: &mut String, bytes: [u8; 16], alloc: Alloc<'_>) {
             }
             return;
         }
-        write_fmt(out, format_args!("{word:x}"));
+        write_fmt(out, format_args!("{word:x}"), alloc);
     }
     if best_len > 0 && best_at + best_len == words.len() {
-        out.push(':');
+        out.push(':', alloc);
     }
 }
 
@@ -349,15 +349,15 @@ fn write_v6(out: &mut String, bytes: [u8; 16], alloc: Alloc<'_>) {
 pub fn push_json_text(out: &mut String, text: &str, alloc: Alloc<'_>) {
     for ch in text.chars() {
         match ch {
-            '"' => out.push_str(r#"\""#),
-            '\\' => out.push_str(r"\\"),
-            '\n' => out.push_str(r"\n"),
-            '\r' => out.push_str(r"\r"),
-            '\t' => out.push_str(r"\t"),
+            '"' => out.push_str(r#"\""#, alloc),
+            '\\' => out.push_str(r"\\", alloc),
+            '\n' => out.push_str(r"\n", alloc),
+            '\r' => out.push_str(r"\r", alloc),
+            '\t' => out.push_str(r"\t", alloc),
             ch if u32::from(ch) < 0x20 => {
-                write_fmt(out, format_args!("\\u{:04x}", u32::from(ch)));
+                write_fmt(out, format_args!("\\u{:04x}", u32::from(ch)), alloc);
             }
-            ch => out.push(ch),
+            ch => out.push(ch, alloc),
         }
     }
 }
@@ -368,7 +368,7 @@ pub fn push_json_bytes(out: &mut String, bytes: &[u8], alloc: Alloc<'_>) {
     for chunk in bytes.utf8_chunks() {
         push_json_text(out, chunk.valid(), alloc);
         if !chunk.invalid().is_empty() {
-            out.push('\u{FFFD}');
+            out.push('\u{FFFD}', alloc);
         }
     }
 }
@@ -411,11 +411,11 @@ impl ResourcesError {
 
     /// `{"error":{"call":"..","pid":P,"errno":E,"name":".."}}`, appended to `out`.
     pub fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
-        out.push_str(r#"{"error":{"call":""#);
+        out.push_str(r#"{"error":{"call":""#, alloc);
         push_json_text(out, self.call, alloc);
-        write_fmt(out, format_args!(r#"","pid":{},"errno":{},"name":""#, self.pid, self.errno));
+        write_fmt(out, format_args!(r#"","pid":{},"errno":{},"name":""#, self.pid, self.errno), alloc);
         push_json_text(out, self.name, alloc);
-        out.push_str(r#""}}"#);
+        out.push_str(r#""}}"#, alloc);
     }
 }
 
@@ -507,7 +507,7 @@ pub fn proc_net_sockets(
             Proto::Tcp => Some(TcpState::from_linux(state).ok_or(bad("st"))?),
             Proto::Udp => None,
         };
-        into.push((inode, Socket { proto, local, remote, state }));
+        into.push((inode, Socket { proto, local, remote, state }), alloc);
     }
     Ok(())
 }

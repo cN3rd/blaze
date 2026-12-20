@@ -171,9 +171,9 @@ pub fn find(spans: &[Span], pc: u64) -> Option<Span> {
 pub fn insert(spans: &mut cap::Vec<Span>, span: Span, alloc: Alloc<'_>) -> Result<(), RegError> {
     let at = insertion_at(spans.as_slice(), spans.capacity(), span)?;
     if at == spans.len() {
-        spans.push(span);
+        spans.push(span, alloc);
     } else {
-        spans.insert_shift(at, span);
+        spans.insert_shift(at, span, alloc);
     }
     Ok(())
 }
@@ -282,8 +282,8 @@ impl Registry {
         let shared = alloc;
         let local = alloc.local();
         { let alloc = local;
-        let first = guard(cap::Vec::try_with_capacity(cap).map_err(|_| RegError::Alloc { cap })?, local);
-        let second = guard(cap::Vec::try_with_capacity(cap).map_err(|_| RegError::Alloc { cap })?, local);
+        let first = guard(cap::Vec::try_with_capacity(cap, alloc).map_err(|_| RegError::Alloc { cap })?, local);
+        let second = guard(cap::Vec::try_with_capacity(cap, alloc).map_err(|_| RegError::Alloc { cap })?, local);
         let (first, _) = first.dismiss();
         let (second, _) = second.dismiss();
         Ok(Registry {
@@ -355,7 +355,7 @@ impl RunRegistry {
         #[cfg(target_os = "macos")]
         macos::install()?;
         let made = Registry::new_in(cap, alloc)?;
-        let registry = { let alloc = alloc.local(); cap::Box::try_new(made) }
+        let registry = { let alloc = alloc.local(); cap::Box::try_new(made, alloc) }
             .map_err(|_| RegError::Alloc { cap })?;
         let run = Arc::new(Self { registry: LinearGuard::new(registry, release) });
         #[cfg(any(target_os = "macos", test))]
@@ -454,7 +454,7 @@ impl<'r> Writer<'r> {
             // last edit, and that edit succeeded on `live`, so replaying it here cannot be
             // refused; a refusal means the two sides drifted apart, a registry bug.
             SpareState::Behind(PendingEdit::Add(span)) => {
-                insert(next, span)?;
+                insert(next, span, alloc)?;
             }
             SpareState::Behind(PendingEdit::Remove(prev_lo)) => {
                 remove(next, prev_lo)?;
@@ -474,7 +474,7 @@ impl<'r> Writer<'r> {
 
     /// Internal table-only add (without calling OS unwinder registration).
     fn add_table(&mut self, span: Span) -> Result<(), RegError> {
-        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans, alloc| { insert(spans, span) })
+        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans, alloc| { insert(spans, span, alloc) })
     }
 
     /// Internal table-only remove (without calling OS unwinder deregistration).

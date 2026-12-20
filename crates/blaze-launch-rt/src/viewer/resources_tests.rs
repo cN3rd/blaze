@@ -23,10 +23,10 @@ fn push_old_lsof_record<'t>(
             state
         };
         if sockets.len() < 48 {
-            sockets.push((if proto.is_empty() { "TCP" } else { proto }, local, remote, st, port));
+            sockets.push((if proto.is_empty() { "TCP" } else { proto }, local, remote, st, port), alloc);
         }
     } else if (ty == "REG" || ty == "VREG") && !name.is_empty() && files.len() < 24 {
-        files.push(name);
+        files.push(name, alloc);
     }
 }
 
@@ -73,28 +73,28 @@ fn old_lsof_json<'a>(pid: u32, text: &str, alloc: Alloc<'a>) -> Guarded<'a, Stri
         write_fmt(&mut out.get_mut().0, format_args!(r#"{{"pid":{pid},"fd_count":{fd_count},"sockets":["#), alloc);
         for (i, (proto, local, remote, state, port)) in sockets.as_slice().iter().enumerate() {
             if i > 0 {
-                out.get_mut().0.push(',');
+                out.get_mut().0.push(',', alloc);
             }
-            out.get_mut().0.push_str(r#"{"proto":""#);
+            out.get_mut().0.push_str(r#"{"proto":""#, alloc);
             push_json_text(&mut out.get_mut().0, proto, alloc);
-            out.get_mut().0.push_str(r#"","local":""#);
+            out.get_mut().0.push_str(r#"","local":""#, alloc);
             push_json_text(&mut out.get_mut().0, local, alloc);
-            out.get_mut().0.push_str(r#"","remote":""#);
+            out.get_mut().0.push_str(r#"","remote":""#, alloc);
             push_json_text(&mut out.get_mut().0, remote, alloc);
-            out.get_mut().0.push_str(r#"","state":""#);
+            out.get_mut().0.push_str(r#"","state":""#, alloc);
             push_json_text(&mut out.get_mut().0, state, alloc);
             write_fmt(&mut out.get_mut().0, format_args!(r#"","port":{port}}}"#), alloc);
         }
-        out.get_mut().0.push_str(r#"],"files":["#);
+        out.get_mut().0.push_str(r#"],"files":["#, alloc);
         for (i, f) in files.as_slice().iter().enumerate() {
             if i > 0 {
-                out.get_mut().0.push(',');
+                out.get_mut().0.push(',', alloc);
             }
-            out.get_mut().0.push('"');
+            out.get_mut().0.push('"', alloc);
             push_json_text(&mut out.get_mut().0, f, alloc);
-            out.get_mut().0.push('"');
+            out.get_mut().0.push('"', alloc);
         }
-        out.get_mut().0.push_str("]}");
+        out.get_mut().0.push_str("]}", alloc);
         out
     }
 }
@@ -253,7 +253,7 @@ fn the_linux_tables_are_read_by_inode_in_descriptor_order() {
         let mut wanted = guard(Vec::<u64>::new(), alloc);
         for link in links {
             if let FdLink::Socket(inode) = fd_link(link) {
-                wanted.get_mut().0.push(inode);
+                wanted.get_mut().0.push(inode, alloc);
             }
         }
         wanted.as_mut_slice().sort_unstable();

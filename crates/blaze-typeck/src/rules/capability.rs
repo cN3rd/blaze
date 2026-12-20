@@ -2476,8 +2476,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut fields = crate::scratch_vec(alloc);
         {
-            fields.resize(MAX_WALK_STEPS - 1, fx.u8());
-            fields.push(Fx::adt(&mut fx, cap, &[]));
+            fields.resize(MAX_WALK_STEPS - 1, fx.u8(), alloc);
+            fields.push(Fx::adt(&mut fx, cap, &[]), alloc);
         }
         let tuple = fx.tuple(&fields);
         let root = fx.strukt("State", 0, &[("data", tuple)]);

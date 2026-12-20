@@ -64,26 +64,26 @@ fn make_tail_call(platform: Platform, target: Symbol, value: u8, nops: usize) ->
     { let alloc = rec.allocator();
         let (at, kind, addend) = if platform.is_x86_64() {
             for _ in 0..nops {
-                rec.code.push(0x90);
+                rec.code.push(0x90, alloc);
             }
-            rec.code.push(0xB8); // mov eax, imm32
-            rec.code.extend_from_slice(&u32::from(value).to_le_bytes());
-            rec.code.push(0xE9); // jmp rel32
+            rec.code.push(0xB8, alloc); // mov eax, imm32
+            rec.code.extend_from_slice(&u32::from(value).to_le_bytes(), alloc);
+            rec.code.push(0xE9, alloc); // jmp rel32
             let at = u32::try_from(rec.code.len())?;
-            rec.code.extend_from_slice(&[0; 4]);
+            rec.code.extend_from_slice(&[0; 4], alloc);
             (at, RelocKind::Pc32, -4)
         } else {
             for _ in 0..nops {
-                rec.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes());
+                rec.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc);
             }
             let mov = 0x5280_0000u32 | (u32::from(value) << 5);
-            rec.code.extend_from_slice(&mov.to_le_bytes());
+            rec.code.extend_from_slice(&mov.to_le_bytes(), alloc);
             let at = u32::try_from(rec.code.len())?;
-            rec.code.extend_from_slice(&0x1400_0000u32.to_le_bytes()); // b target
+            rec.code.extend_from_slice(&0x1400_0000u32.to_le_bytes(), alloc); // b target
             (at, RelocKind::Branch26, 0)
         };
         let target_idx = rec.target(Target { space: Space::Func, symbol: target });
-        rec.relocs.push(Reloc { at, in_relro: false, kind, target: target_idx, addend });
+        rec.relocs.push(Reloc { at, in_relro: false, kind, target: target_idx, addend }, alloc);
         encode_rec(platform, rec)
     }
 }
@@ -92,11 +92,11 @@ fn make_leaf(platform: Platform, add: u8) -> TestResult<RecordBytes<'static>> {
     let mut rec = Emitted::new_in(alloc());
     { let alloc = rec.allocator();
         if platform.is_x86_64() {
-            rec.code.extend_from_slice(&[0x83, 0xC0, add, 0xC3]); // add eax, imm8; ret
+            rec.code.extend_from_slice(&[0x83, 0xC0, add, 0xC3], alloc); // add eax, imm8; ret
         } else {
             let inst = 0x1100_0000u32 | (u32::from(add) << 10); // add w0, w0, #imm12
-            rec.code.extend_from_slice(&inst.to_le_bytes());
-            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
+            rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
         }
         encode_rec(platform, rec)
     }
@@ -178,7 +178,7 @@ fn abi_hash_round_trip_and_strict_in_place_refusal() -> TestResult<()> {
 
         let explicit_abi = [0xA5; 32];
         assert!(slots.set_slot_abi_hash(helper, explicit_abi));
-        let encoded = guard_bytes({ let alloc = alloc(); slots.encode()? });
+        let encoded = guard_bytes({ let alloc = alloc(); slots.encode(alloc)? });
         let decoded = SlotTable::decode(encoded.as_slice(), alloc())?;
         assert_eq!(decoded.slot_of(helper).ok_or("missing slot")?.abi_hash, explicit_abi);
 
@@ -551,7 +551,7 @@ fn run_overlay_crash_dst(
         ..IncrementalLayoutConfig::PADDED
     };
     let (mut disk_image, mut disk_slots) = link_three(platform, symbols, config).map_err(DstViolation::Fixture)?;
-    let mut disk_slots_bytes = guard_bytes({ let alloc = alloc(); disk_slots.encode()? });
+    let mut disk_slots_bytes = guard_bytes({ let alloc = alloc(); disk_slots.encode(alloc)? });
     let mut next_val: u8 = 2;
 
     let steps = tape.int_in::<usize>(2..=5, "steps");
@@ -586,7 +586,7 @@ fn run_overlay_crash_dst(
                     if !plant.has(OverlayPlant::SkipInProgressSeal) {
                         in_prog.set_commit_state(PatchCommitState::InProgress);
                     }
-                    let sealed_sidecar = guard_bytes({ let alloc = alloc(); in_prog.encode()? });
+                    let sealed_sidecar = guard_bytes({ let alloc = alloc(); in_prog.encode(alloc)? });
                     let mut torn_image = disk_image.clone();
                     if let Some(first_span) = batch.spans().first() {
                         let off = usize::try_from(first_span.file_offset)?;
@@ -624,7 +624,7 @@ fn run_overlay_crash_dst(
                     apply_patch_batch_to_slice(&mut disk_image, &batch)?;
                     batch.updated_slots.set_commit_state(PatchCommitState::Clean);
                     disk_slots = batch.updated_slots;
-                    disk_slots_bytes = guard_bytes({ let alloc = alloc(); disk_slots.encode()? });
+                    disk_slots_bytes = guard_bytes({ let alloc = alloc(); disk_slots.encode(alloc)? });
                 }
             }
             // 1: Corrupt or torn BZOV01 file must always be refused.

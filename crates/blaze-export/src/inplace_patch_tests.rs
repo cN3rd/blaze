@@ -25,7 +25,7 @@ fn alloc() -> Alloc<'static> {
 }
 
 fn snapshot(bytes: &[u8]) -> TestBytes {
-    guard_bytes({ let alloc = alloc(); CapVec::from_slice(bytes) })
+    guard_bytes({ let alloc = alloc(); CapVec::from_slice(bytes, alloc) })
 }
 
 fn symbols() -> [Symbol; 3] {
@@ -45,15 +45,15 @@ fn function(platform: Platform, nops: usize, callee: Option<Symbol>) -> TestResu
     { let alloc = alloc();
         for _ in 0..nops {
             if x86 {
-                body.code.push(0x90);
+                body.code.push(0x90, alloc);
             } else {
-                body.code.extend_from_slice(&0xd503_201fu32.to_le_bytes());
+                body.code.extend_from_slice(&0xd503_201fu32.to_le_bytes(), alloc);
             }
         }
         if let Some(symbol) = callee {
             let target = body.target(Target { space: Space::Func, symbol });
             if x86 {
-                body.code.push(0xe9);
+                body.code.push(0xe9, alloc);
             }
             let at = u32::try_from(body.code.len())?;
             let (kind, word, addend) = if x86 {
@@ -61,12 +61,12 @@ fn function(platform: Platform, nops: usize, callee: Option<Symbol>) -> TestResu
             } else {
                 (RelocKind::Branch26, 0x1400_0000u32, 0)
             };
-            body.code.extend_from_slice(&word.to_le_bytes());
-            body.relocs.push(Reloc { at, kind, target, in_relro: false, addend });
+            body.code.extend_from_slice(&word.to_le_bytes(), alloc);
+            body.relocs.push(Reloc { at, kind, target, in_relro: false, addend }, alloc);
         } else if x86 {
-            body.code.push(0xc3);
+            body.code.push(0xc3, alloc);
         } else {
-            body.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
+            body.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
         }
     }
     finish(platform, body)
@@ -207,8 +207,8 @@ fn strong_alignment_and_weak_import_contract_survive_export() -> TestResult {
         body.code_align = 6;
         let target = if weak { body.weak_outside("optional_fn") } else { body.outside("optional_fn") };
         { let alloc = alloc();
-            body.code.extend_from_slice(&0x1400_0000u32.to_le_bytes());
-            body.relocs.push(Reloc { at: 0, kind: RelocKind::Branch26, in_relro: false, target, addend: 0 });
+            body.code.extend_from_slice(&0x1400_0000u32.to_le_bytes(), alloc);
+            body.relocs.push(Reloc { at: 0, kind: RelocKind::Branch26, in_relro: false, target, addend: 0 }, alloc);
         }
         finish(MAC, body)
     };
@@ -245,7 +245,7 @@ fn directory_round_trips_and_matches_parallel_export() -> TestResult {
     assert_eq!(signature.signature_offset + signature.signature_len, crate::par::usize_to_u64(image.len()));
     assert_eq!(signature.code_limit, signature.signature_offset);
     assert_spans(&dir);
-    let encoded = guard_bytes({ let alloc = alloc(); table.encode()? });
+    let encoded = guard_bytes({ let alloc = alloc(); table.encode(alloc)? });
     let restored = SlotTable::decode(&encoded, alloc())?;
     assert!(dir.iter().eq(SlotDirectory::new(&restored)?.iter()));
     let mut other = guard_bytes(CapVec::new());
@@ -302,14 +302,14 @@ fn same_page_edits_share_one_hash_and_update_sparse_metadata() -> TestResult {
     assert_eq!(tail_target(MAC, &image, a)?, dir.lookup(leaf).ok_or("missing slot")?.vaddr);
     check::macho(&image)?;
     // A stale last update must leave the first slot and generation untouched.
-    let mut stale = SlotTable::decode(&guard_bytes({ let alloc = alloc(); table.encode()? }), alloc())?;
+    let mut stale = SlotTable::decode(&guard_bytes({ let alloc = alloc(); table.encode(alloc)? }), alloc())?;
     let last = Symbol(ops.slot_updates().last().ok_or("missing patch operation")?.symbol_hash);
     let mut abi = stale.slot_of(last).ok_or("missing slot")?.abi_hash;
     abi[0] ^= 1;
     assert!(stale.set_slot_abi_hash(last, abi));
-    let before = guard_bytes({ let alloc = alloc(); stale.encode()? });
+    let before = guard_bytes({ let alloc = alloc(); stale.encode(alloc)? });
     assert_eq!(ops.apply_slot_updates(&mut stale), Err(RelinkRequired::ImageMismatch));
-    assert_eq!(guard_bytes({ let alloc = alloc(); stale.encode()? }).as_slice(), before.as_slice());
+    assert_eq!(guard_bytes({ let alloc = alloc(); stale.encode(alloc)? }).as_slice(), before.as_slice());
     ops.apply_slot_updates(&mut table)?;
     assert_eq!(table.generation(), generation + 1);
     assert!(ops.apply_slot_updates(&mut table).is_err());
@@ -318,7 +318,7 @@ fn same_page_edits_share_one_hash_and_update_sparse_metadata() -> TestResult {
     assert_spans(&dir);
     let shrunk = dir.lookup(middle).ok_or("missing slot")?;
     assert_eq!((shrunk.code_len, shrunk.reloc_span.count), (4, 0));
-    let encoded = guard_bytes({ let alloc = alloc(); table.encode()? });
+    let encoded = guard_bytes({ let alloc = alloc(); table.encode(alloc)? });
     let restored = SlotTable::decode(&encoded, alloc())?;
     assert!(dir.iter().eq(SlotDirectory::new(&restored)?.iter()));
     traps(MAC, &image, shrunk)?;
@@ -495,15 +495,15 @@ fn invalid_edits_and_missing_imports_are_refused_by_name() -> TestResult {
     let empty = finish(MAC, Emitted::new_in(alloc()))?;
     assert_eq!(refuse(&[edit(middle, empty.as_slice())?])?, RelinkRequired::InvalidPatchOp);
     let mut unaligned = Emitted::new_in(alloc());
-    { let alloc = alloc(); unaligned.code.push(0); }
+    { let alloc = alloc(); unaligned.code.push(0, alloc); }
     let odd = finish(MAC, unaligned)?;
     assert!(matches!(refuse(&[edit(middle, odd.as_slice())?])?, RelinkRequired::UnalignedCode { symbol, len: 1 } if symbol == middle));
     for (kind, word) in [(RelocKind::Branch26, 0x1400_0000u32), (RelocKind::GotPage21, 0x9000_0010)] {
         let mut import = Emitted::new_in(alloc());
         let target = import.outside("new_external");
         { let alloc = alloc();
-            import.code.extend_from_slice(&word.to_le_bytes());
-            import.relocs.push(Reloc { at: 0, in_relro: false, kind, target, addend: 0 });
+            import.code.extend_from_slice(&word.to_le_bytes(), alloc);
+            import.relocs.push(Reloc { at: 0, in_relro: false, kind, target, addend: 0 }, alloc);
         }
         let bytes = finish(MAC, import)?;
         let reason = refuse(&[edit(middle, bytes.as_slice())?])?;
@@ -525,7 +525,7 @@ fn x86_pc32_overflow_requires_a_longer_reach() -> TestResult {
     let [_, middle, _] = symbols();
     let mut body = Emitted::new_in(alloc());
     { let alloc = alloc();
-        body.code.extend_from_slice(&[0xe9, 0, 0, 0, 0]);
+        body.code.extend_from_slice(&[0xe9, 0, 0, 0, 0], alloc);
         body.relocs.push(Reloc {
             at: 1,
             kind: RelocKind::Pc32,
@@ -533,7 +533,8 @@ fn x86_pc32_overflow_requires_a_longer_reach() -> TestResult {
             in_relro: false,
             // The field starts at byte 1, so its displacement is exactly 2^31.
             addend: (1i64 << 31) + 1,
-        });
+        },
+        alloc);
     }
     let bytes = finish(platform, body)?;
     assert!(matches!(
@@ -554,13 +555,13 @@ fn edits_cannot_change_unwind_relro_data_tls_or_interior_references() -> TestRes
             .err().ok_or("incompatible body was accepted")?)
     };
     let mut frame = Emitted::new_in(alloc());
-    { let alloc = alloc(); frame.code.extend_from_slice(&[0; 16]); }
+    { let alloc = alloc(); frame.code.extend_from_slice(&[0; 16], alloc); }
     frame.unwind_frame = Some(blaze_code::unwind::Frame::PLAIN);
     assert_eq!(refuse(frame)?, RelinkRequired::UnwindChanged { symbol: middle });
     let mut relro = Emitted::new_in(alloc());
     { let alloc = alloc();
-        relro.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
-        relro.relro.extend_from_slice(&[0; 8]);
+        relro.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
+        relro.relro.extend_from_slice(&[0; 8], alloc);
     }
     assert_eq!(refuse(relro)?, RelinkRequired::RelroNotSupported { symbol: middle });
     for (space, kind, addend, reason) in [
@@ -571,8 +572,8 @@ fn edits_cannot_change_unwind_relro_data_tls_or_interior_references() -> TestRes
         let mut body = Emitted::new_in(alloc());
         let target = body.target(Target { space, symbol: leaf });
         { let alloc = alloc();
-            body.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-            body.relocs.push(Reloc { at: 0, in_relro: false, kind, target, addend });
+            body.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+            body.relocs.push(Reloc { at: 0, in_relro: false, kind, target, addend }, alloc);
         }
         assert_eq!(refuse(body)?, reason);
     }
@@ -593,7 +594,7 @@ fn folded_body_cannot_be_patched_through_either_symbol() -> TestResult {
     let dir = SlotDirectory::new(&table)?;
     assert_eq!(dir.lookup(middle).ok_or("missing slot")?.file_offset, dir.lookup(leaf).ok_or("missing slot")?.file_offset);
     let mut body = Emitted::new_in(alloc());
-    { let alloc = alloc(); body.code.extend_from_slice(&ARM_TRAP); }
+    { let alloc = alloc(); body.code.extend_from_slice(&ARM_TRAP, alloc); }
     let replacement = finish(MAC, body)?;
     for symbol in [middle, leaf] {
         assert_eq!(

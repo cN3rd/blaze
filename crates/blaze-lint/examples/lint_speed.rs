@@ -66,7 +66,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, src: Dir<ReadOnl
     };
     let file = Scope::file(TestBits::NONE, false, false);
     let mut found = Findings::new_in(alloc);
-    let mut scopes = LinearGuard::new(Vec::new(), move |scopes: Vec<Scope>| { scopes.free() });
+    let mut scopes = LinearGuard::new(Vec::new(), move |scopes: Vec<Scope>| { scopes.free(alloc) });
 
     // Bounded: `times` turns.
     let start = clock.now();

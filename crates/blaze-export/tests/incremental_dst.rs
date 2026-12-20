@@ -72,15 +72,15 @@ fn record(platform: Platform, value: u8, min_len: usize) -> Result<RecordBytes<'
     let mut emitted = Emitted::new_in(alloc());
     { let alloc = emitted.allocator();
         if platform.is_x86_64() {
-            emitted.code.extend_from_slice(&[0xB8, value, 0, 0, 0]); // mov eax, imm32
-            emitted.code.resize(min_len.saturating_sub(1).max(5), 0x90);
-            emitted.code.push(0xC3);
+            emitted.code.extend_from_slice(&[0xB8, value, 0, 0, 0], alloc); // mov eax, imm32
+            emitted.code.resize(min_len.saturating_sub(1).max(5), 0x90, alloc);
+            emitted.code.push(0xC3, alloc);
         } else {
-            emitted.code.extend_from_slice(&(0x5280_0000u32 | (u32::from(value) << 5)).to_le_bytes());
+            emitted.code.extend_from_slice(&(0x5280_0000u32 | (u32::from(value) << 5)).to_le_bytes(), alloc);
             while emitted.code.len() + 4 < min_len {
-                emitted.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes());
+                emitted.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc);
             }
-            emitted.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
+            emitted.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
         }
     }
     declare(&mut emitted, &BasicDeclares)?;
@@ -161,7 +161,7 @@ struct Files {
 }
 
 fn encode_slots(slots: &SlotTable<'_>) -> Result<Vec<u8>, Violation> {
-    Ok(guard_bytes({ let alloc = alloc(); slots.encode()? }).as_slice().to_vec())
+    Ok(guard_bytes({ let alloc = alloc(); slots.encode(alloc)? }).as_slice().to_vec())
 }
 
 impl Files {

@@ -6864,7 +6864,7 @@ mod bolt_tests {
     ) -> TestResult<(&'static str, RecordBytes<'a>)> {
         let mut r = Emitted::new_in(alloc);
         let push_inst = |record: &mut Emitted<'_>, inst: u32| {
-            { record.code.extend_from_slice(&inst.to_le_bytes()); }
+            { record.code.extend_from_slice(&inst.to_le_bytes(), alloc); }
         };
         push_inst(&mut r, STP_FP_LR);
         push_inst(&mut r, MOV_FP_SP);
@@ -6875,16 +6875,16 @@ mod bolt_tests {
             push_inst(&mut r, LDR_X16);
             push_inst(&mut r, BLR_X16);
             let target = r.target(func(callee));
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
         }
         for &loaded in loads {
             let at = u32::try_from(r.code.len())?;
             push_inst(&mut r, ADRP_X0);
             push_inst(&mut r, LDR_X0);
             let target = r.target(func(loaded));
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
         }
         let epilogue_bytes = if trap_stub { 4 } else { 8 };
         while r.code.len() + epilogue_bytes < target_bytes {
@@ -6897,10 +6897,10 @@ mod bolt_tests {
             push_inst(&mut r, RET);
         }
         if !relro_refs.is_empty() {
-            r.relro.resize(relro_refs.len() * 8, 0);
+            r.relro.resize(relro_refs.len() * 8, 0, alloc);
             for (k, &name) in relro_refs.iter().enumerate() {
                 let target = r.target(func(name));
-                r.words.push(Word { at: u32::try_from(k * 8)?, target, addend: 0 });
+                r.words.push(Word { at: u32::try_from(k * 8)?, target, addend: 0 }, alloc);
             }
         }
         declare(&mut r, &BasicDeclares)?;
@@ -6976,21 +6976,21 @@ mod bolt_tests {
     fn naive_dfs_pages(members: &[Member<'_>], entry: Symbol, hot_syms: &[Symbol], text_at: u64, alloc: Alloc<'_>) -> TestResult<usize> {
         let n = members.len();
         let find = |s: Symbol| members.iter().position(|m| m.symbol == s);
-        let mut visited = LinearGuard::new(super::CapVec::from_elem(false, n), move |v| v.drop_with(alloc));
-        let mut order = LinearGuard::new(super::CapVec::with_capacity(n), move |v| v.drop_with(alloc));
+        let mut visited = LinearGuard::new(super::CapVec::from_elem(false, n, alloc), move |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(super::CapVec::with_capacity(n, alloc), move |v| v.drop_with(alloc));
         let mut stack = LinearGuard::new(super::CapVec::new(), move |v| v.drop_with(alloc));
         let entry_idx = find(entry).ok_or("missing entry")?;
         for root in core::iter::once(entry_idx).chain(0..n) {
             if visited[root] {
                 continue;
             }
-            stack.push(root);
+            stack.push(root, alloc);
             while let Some(i) = stack.pop() {
                 if visited[i] {
                     continue;
                 }
                 visited[i] = true;
-                order.push(i);
+                order.push(i, alloc);
                 let r = members[i].record;
                 for w in (0..r.words()).rev() {
                     let word = r.word(w);
@@ -6998,7 +6998,7 @@ mod bolt_tests {
                         let t = r.target(usize::try_from(word.target)?);
                         if t.space == Space::Func {
                             if let Some(j) = find(t.symbol).filter(|&j| !visited[j]) {
-                                stack.push(j);
+                                stack.push(j, alloc);
                             }
                         }
                     }
@@ -7007,7 +7007,7 @@ mod bolt_tests {
                     let reloc = r.reloc(k);
                     if let Some(t) = super::named(&r, reloc.target).filter(|t| t.space == Space::Func) {
                         if let Some(j) = find(t.symbol).filter(|&j| !visited[j]) {
-                            stack.push(j);
+                            stack.push(j, alloc);
                         }
                     }
                 }
@@ -7023,7 +7023,7 @@ mod bolt_tests {
             if hot_syms.contains(&members[i].symbol) {
                 for pg in (start / APPLE_PAGE_BYTES)..=(end / APPLE_PAGE_BYTES) {
                     if !pages.contains(&pg) {
-                        pages.push(pg);
+                        pages.push(pg, alloc);
                     }
                 }
             }
@@ -7039,13 +7039,13 @@ mod bolt_tests {
                 let end = p.at + p.len.saturating_sub(1);
                 for pg in (p.at / APPLE_PAGE_BYTES)..=(end / APPLE_PAGE_BYTES) {
                     if !pages.contains(&pg) {
-                        pages.push(pg);
+                        pages.push(pg, alloc);
                     }
                 }
             }
         }
         let count = pages.len();
-        pages.free();
+        pages.free(alloc);
         count
     }
 
@@ -7076,7 +7076,7 @@ mod bolt_tests {
             assert_eq!(placed.symbol, symbol);
         }
         assert_eq!(laid.entry, laid.placed[19].at);
-        { laid.free(); }
+        { laid.free(alloc); }
         Ok(())
     }
 
@@ -7088,8 +7088,8 @@ mod bolt_tests {
         let hot = [sym("hot_loop"), sym("hot_a"), sym("hot_loop"), sym("missing")];
         let profile = Profile { digest: [0x37; 32], hot: &hot };
         for plan in [macho::plan(), elf::plan()] {
-            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { { v.free(); } });
-            let again = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { { v.free(); } });
+            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { { v.free(alloc); } });
+            let again = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { { v.free(alloc); } });
             assert_eq!(laid.placed.as_slice(), again.placed.as_slice());
             assert_eq!(laid.text.as_slice(), again.text.as_slice());
             assert_eq!(laid.placed.len(), members.len());
@@ -7147,9 +7147,9 @@ mod bolt_tests {
             let m0 = members_of(&graph, &id_perm)?;
             let m1 = members_of(&graph, &rev_perm)?;
             let m2 = members_of(&graph, &rot_perm)?;
-            let l0 = LinearGuard::new(lay_out(&m0, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(); } });
-            let l1 = LinearGuard::new(lay_out(&m1, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(); } });
-            let l2 = LinearGuard::new(lay_out(&m2, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(); } });
+            let l0 = LinearGuard::new(lay_out(&m0, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(alloc); } });
+            let l1 = LinearGuard::new(lay_out(&m1, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(alloc); } });
+            let l2 = LinearGuard::new(lay_out(&m2, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(alloc); } });
             assert_eq!(l0.placed.as_slice(), l1.placed.as_slice(), "reversed input permutation must yield identical placement");
             assert_eq!(l0.placed.as_slice(), l2.placed.as_slice(), "rotated input permutation must yield identical placement");
             assert_eq!(l0.text.as_slice(), l1.text.as_slice(), "reversed input permutation must yield identical text bytes");
@@ -7190,7 +7190,7 @@ mod bolt_tests {
 
         let profile = Profile { digest: [0x99; 32], hot: &hot_syms };
         for prof in [None, Some(profile)] {
-            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { { v.free(); } });
+            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { { v.free(alloc); } });
             assert_eq!(laid.placed.len(), 20);
             let packed_pages = { hot_pages_of(&laid.placed, &hot_syms, alloc) };
             assert_eq!(packed_pages, 1, "BOLT 16KB packing must fit all 6 hot functions onto 1 single 16KB page");
@@ -7234,7 +7234,7 @@ mod bolt_tests {
 
         for plan in [macho::plan(), elf::plan()] {
             for prof in [None, Some(profile)] {
-                let laid_seq = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { { v.free(); } });
+                let laid_seq = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { { v.free(alloc); } });
                 let mut times = crate::par::ExportLinkTimes::default();
                 let runner = crate::tests::ThreadExportRunner::new_forced(4);
                 let laid_par = {
@@ -7263,7 +7263,7 @@ mod bolt_tests {
                 assert_eq!(laid_seq.data_at, laid_par.data_at);
                 assert_eq!(laid_seq.end, laid_par.end);
                 {
-                    laid_par.free();
+                    laid_par.free(alloc);
                 }
             }
         }

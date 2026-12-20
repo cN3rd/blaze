@@ -1239,6 +1239,7 @@ fn zir_defaults_check_the_input_type_instead_of_the_return_type() -> Result<(), 
         check_zir_param_defaults_with_reads(
             &sig.view(), owner, edition, &fx, &mut Literals, &mut NoModule, &mut tys, &mut Literals,
             |slot, reads| recorded = Some((slot, reads)),
+            alloc,
         )
     }.map_err(|_| "check default with named call")?;
     let flags = LinearGuard::new(flags, |v| v.drop_with(alloc));

@@ -10080,7 +10080,7 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
             for write_inner in [true, false] {
                 for reverse in [true, false] {
                     // Cold caches and a separate coordinator frame for every schedule.
-                    let shared = { let alloc = h_alloc; guard(blaze_own::cap::Box::new(SharedBump::new(512 << 20, Tag::Nameres).expect("shared arena")), h_alloc) };
+                    let shared = { let alloc = h_alloc; guard(blaze_own::cap::Box::new(SharedBump::new(512 << 20, Tag::Nameres).expect("shared arena"), alloc), h_alloc) };
                     let parallel_bump = Bump::of(&*shared.0);
                     let frame = Frame::new(Tag::Nameres).expect("parallel frame");
                     let erased = Erased::new(&frame);
@@ -10179,8 +10179,8 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
         // One parallel solve of the crate with an arena of `reserve` bytes: the solve's items
         // record, or (it panicked: the arena refused) the arena root's own refusal.
         let solve = |reserve: usize| -> Result<GuardedVec<'_, u8>, blaze_mem::MemError> {
-            let prepares_box = { let alloc = h_alloc; guard(blaze_own::cap::Box::new(SharedBump::new(512 << 20, Tag::Nameres).expect("shared arena")), h_alloc) };
-            let arena_box = { let alloc = h_alloc; guard(blaze_own::cap::Box::new(SharedBump::new(reserve, Tag::Nameres).expect("shared arena")), h_alloc) };
+            let prepares_box = { let alloc = h_alloc; guard(blaze_own::cap::Box::new(SharedBump::new(512 << 20, Tag::Nameres).expect("shared arena"), alloc), h_alloc) };
+            let arena_box = { let alloc = h_alloc; guard(blaze_own::cap::Box::new(SharedBump::new(reserve, Tag::Nameres).expect("shared arena"), alloc), h_alloc) };
             let par_frame = Frame::new(Tag::Nameres).expect("par frame");
             let par_erased = Erased::new(&par_frame);
             let par_local = par_erased.bump();

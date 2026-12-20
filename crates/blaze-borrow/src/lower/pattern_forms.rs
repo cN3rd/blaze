@@ -143,7 +143,7 @@ impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'
                     && self.binding_ty(q)?.ty == self.pattern_type(q)?;
                 if outside.is_some() {
                     if let Some(&first) = firsts.get(&name) {
-                        out.push((q, first, steps));
+                        out.push((q, first, steps), alloc);
                     } else {
                         firsts.insert(name, q);
                     }

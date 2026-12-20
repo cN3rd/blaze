@@ -4896,7 +4896,7 @@ extern "system" { pub fn host_call(); }
         for text in [chars, deep.as_str(), "{ #![blaze::sans_io] }", "{ #![bad[ } { #![blaze::sans_io] }"] {
             {
                 let mut intervals = guard(blaze_own::cap::Vec::new(), alloc);
-                let index = SansIoFileIndex::new(text, &mut intervals.0);
+                let index = SansIoFileIndex::new(text, &mut intervals.0, alloc);
                 for offset in 0..=text.len() + 1 {
                     assert_eq!(
                         index.contains(intervals.0.as_slice(), offset),

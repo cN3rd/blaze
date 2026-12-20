@@ -117,7 +117,7 @@ impl<T> core::ops::DerefMut for Scoped<'_, T> {
 
 impl<T> Drop for Scoped<'_, T> {
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(alloc); }
     }
 }
 
@@ -526,7 +526,7 @@ pub struct Texts<'w> {
 
 impl Drop for Texts<'_> {
     fn drop(&mut self) {
-        { let alloc = self.bump.alloc(); self.envs.clear_and_free(); }
+        { let alloc = self.bump.alloc(); self.envs.clear_and_free(alloc); }
     }
 }
 
@@ -620,8 +620,8 @@ impl<'w> ModuleFiles<'w> {
     fn add(&mut self, entry: &str, path: &str) -> Result<(), Unread<'w>> {
         if path != entry && path.ends_with(".rs") {
             { let alloc = self.bump.alloc();
-                let name: &'w str = self.bump.alloc_str(&join("src", path));
-                self.files.try_push(name).map_err(|_| Unread {
+                let name: &'w str = self.bump.alloc_str(&join("src", path, alloc));
+                self.files.try_push(name, alloc).map_err(|_| Unread {
                     path: name, why: &"module inventory allocation refused",
                 })?;
             }
@@ -825,7 +825,7 @@ impl fmt::Display for WorldError<'_> {
 
 /// `a` then `b`, joined by one `/` (none when either is empty).
 fn join<'w>(a: &str, b: &str, alloc: Alloc<'w>) -> GuardedString<'w> {
-    let mut out = GuardedString::with_capacity(a.len() + b.len() + 1);
+    let mut out = GuardedString::with_capacity(a.len() + b.len() + 1, alloc);
     out.push_str(a);
     if !a.is_empty() && !b.is_empty() && !a.ends_with('/') {
         out.push_str("/");
@@ -892,7 +892,7 @@ fn correct_pack<'w>(
             why: "source correction predicate count overflow",
         })?;
         {
-            corrected.push((tree, bump.alloc_str(&path_of(file)), bump.alloc_str(fixed.text.as_str())));
+            corrected.push((tree, bump.alloc_str(&path_of(file)), bump.alloc_str(fixed.text.as_str())), alloc);
         }
     }
     used.push(Corrected {

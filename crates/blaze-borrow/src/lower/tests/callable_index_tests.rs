@@ -347,8 +347,8 @@ fn omitted_parameters_keep_the_supplied_reference_in_its_formal_slot() {
         let result = if named {
             let slot = ArgSlotMapping { source_index: 0, param_index: 1, expr, labeled: true };
             let mut binding = CallArgBinding { call, plan: ArgBindingPlan {
-                source_order: crate::must_ok({ let alloc = heap; cap::Vec::try_from_slice(&[slot]) }, "source"),
-                param_to_source: crate::must_ok({ let alloc = heap; cap::Vec::try_from_slice(&[usize::MAX, 0]) }, "inverse"),
+                source_order: crate::must_ok({ let alloc = heap; cap::Vec::try_from_slice(&[slot], alloc) }, "source"),
+                param_to_source: crate::must_ok({ let alloc = heap; cap::Vec::try_from_slice(&[usize::MAX, 0], alloc) }, "inverse"),
             } };
             let lower = |binding: &CallArgBinding, args: &[CallArgSpec]| crate::lower::lower_with_arg_specs(
                 &body, &ck, &facts, core::slice::from_ref(binding), args, heap,

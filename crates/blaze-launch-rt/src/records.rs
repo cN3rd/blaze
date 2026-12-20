@@ -196,7 +196,7 @@ impl Loaded {
         }
         let mut refs = refs.iter();
         // alloc: one function's places, for the length of its placement
-        let mut bounds = guard(cap::Vec::try_with_capacity(record.places.len())
+        let mut bounds = guard(cap::Vec::try_with_capacity(record.places.len(), alloc)
             .map_err(|why| format!("places of `{}`: {why}", record.name))?, alloc);
         for named in record.places.iter() {
             // The count was checked above: each numbered place has its number.
@@ -254,7 +254,8 @@ impl Loaded {
                     }
                 },
                 Named::Weak(name) => Bound::At(Loaded::outside(externs, name).unwrap_or(0)),
-            });
+            },
+            alloc);
         }
         Ok(bounds)
     }
@@ -269,12 +270,12 @@ impl Loaded {
         alloc: Alloc<'a>,
     ) -> Result<Guarded<'a, cap::Vec<u64>>, String> {
         // alloc: one record's data addresses, for the length of its placement
-        let mut addresses = guard(cap::Vec::try_with_capacity(record.data.len())
+        let mut addresses = guard(cap::Vec::try_with_capacity(record.data.len(), alloc)
             .map_err(|why| format!("data addresses of `{}`: {why}", record.name))?, alloc);
         let scratch_alloc = scratch.alloc();
         for datum in record.data.iter() {
             if let Some(address) = placed.get(&datum.id) {
-                addresses.get_mut().0.push(*address);
+                addresses.get_mut().0.push(*address, alloc);
                 continue;
             }
             place::place_datum(&datum, bounds, addresses.as_slice(), &mut (scratch.get_mut(), scratch_alloc))
@@ -284,7 +285,7 @@ impl Loaded {
                 .and_then(|address| data.fill(address, scratch.as_slice()).map(|()| address))
                 .map_err(|why| format!("a datum of `{}`: {why}", record.name))?;
             placed.insert(datum.id, wide(address));
-            addresses.get_mut().0.push(wide(address));
+            addresses.get_mut().0.push(wide(address), alloc);
         }
         Ok(addresses)
     }
@@ -650,7 +651,7 @@ impl Records for Loaded {
         }
         // alloc (each list below): once a process, for the length of this call
         let mut outside = {
-            guard(cap::Vec::try_with_capacity(image.outside.len())
+            guard(cap::Vec::try_with_capacity(image.outside.len(), alloc)
                 .map_err(|why| format!("image outside symbols: {why}"))?, alloc)
         };
         for (name, weak) in &image.outside {
@@ -664,16 +665,16 @@ impl Records for Loaded {
                     ));
                 }
             };
-            { outside.get_mut().0.push(address); }
+            { outside.get_mut().0.push(address, alloc); }
         }
         #[cfg(not(target_arch = "aarch64"))]
         if !image.tls.is_empty() {
             return Err("the image has thread-local statics, and the launcher has none on this instruction set yet".to_owned()); // alloc: an error
         }
         let (mut vars, mut args) = {
-            let vars = guard(cap::Vec::<*const tls::Var>::try_with_capacity(image.tls.len())
+            let vars = guard(cap::Vec::<*const tls::Var>::try_with_capacity(image.tls.len(), alloc)
                 .map_err(|why| format!("image TLS descriptors: {why}"))?, alloc);
-            let args = guard(cap::Vec::try_with_capacity(image.tls.len())
+            let args = guard(cap::Vec::try_with_capacity(image.tls.len(), alloc)
                 .map_err(|why| format!("image TLS arguments: {why}"))?, alloc);
             (vars, args)
         };
@@ -697,8 +698,8 @@ impl Records for Loaded {
             let var = Box::into_raw(Box::new(tls::Var { index: *thread_locals, size, align, init, init_len }));
             *thread_locals += 1;
             {
-                vars.get_mut().0.push(var.cast_const());
-                args.get_mut().0.push(wide(var.expose_provenance()));
+                vars.get_mut().0.push(var.cast_const(), alloc);
+                args.get_mut().0.push(wide(var.expose_provenance()), alloc);
             }
         }
         let vars = vars.as_slice();

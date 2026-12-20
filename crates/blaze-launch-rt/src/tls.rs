@@ -45,7 +45,7 @@ struct Table {
 
 impl Drop for Table {
     fn drop(&mut self) {
-        { let alloc = crate::PROCESS_ALLOC.handle(); self.copies.clear_and_free(); }
+        { let alloc = crate::PROCESS_ALLOC.handle(); self.copies.clear_and_free(alloc); }
     }
 }
 
@@ -128,7 +128,7 @@ unsafe extern "C" fn get(var: *const Var) -> *mut u8 {
         };
         let none = (core::ptr::null(), core::ptr::null_mut(), core::alloc::Layout::new::<u8>());
         { let alloc = crate::PROCESS_ALLOC.handle();
-            if table.copies.try_resize(len, none).is_err() {
+            if table.copies.try_resize(len, none, alloc).is_err() {
                 stop("cannot grow thread-local table");
             }
         }

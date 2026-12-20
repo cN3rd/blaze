@@ -1709,7 +1709,7 @@ mod extent_tests {
         let count = 6 * page / ARCH_STUB;
         let slots = HEADER_LEN + area + data;
         let mut bytes = { let alloc = blaze_own::testing::heap().alloc();
-            GuardedVec::from_elem(0u8, slots + count * SLOT_ROW_LEN)
+            GuardedVec::from_elem(0u8, slots + count * SLOT_ROW_LEN, alloc)
         };
         for (off, word) in [
             (36, g.page_size), (40, g.area_start),

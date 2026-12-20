@@ -207,14 +207,16 @@ fn sealed_positions_reuse_storage_and_resolve_each_adjacent_site_once() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut record = Emitted::new_in(alloc);
     {
-        record.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0, 0, 0, 0, 0xc3]);
-        record.relro.resize(8, 0);
+        record.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0, 0, 0, 0, 0xc3], alloc);
+        record.relro.resize(8, 0, alloc);
         record.position_slots.push(PositionRow {
             part: PositionPart::Code, at: 4, item: 17, site: 3, field: PositionField::Line,
-        });
+        },
+        alloc);
         record.position_slots.push(PositionRow {
             part: PositionPart::Relro, at: 0, item: 17, site: 3, field: PositionField::Col,
-        });
+        },
+        alloc);
     }
     let Ok(sealed) = seal_x86_64(record) else {
         panic!("failed to seal x86-64 test record");
@@ -1490,13 +1492,13 @@ fn combined_vec<T>(a: usize, b: usize, what: &'static str, alloc: Alloc<'_>) -> 
 fn combined_vec_rejects_count_and_allocation_overflow() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let count = combined_vec::<u8>(usize::MAX, 1, "count").map(move |v| v.drop_with(alloc));
+        let count = combined_vec::<u8>(usize::MAX, 1, "count", alloc).map(move |v| v.drop_with(alloc));
         assert!(matches!(count, Err(ExportError::TooLarge { .. })));
-        let layout = combined_vec::<Symbol>(usize::MAX / 2, 0, "layout").map(move |v| v.drop_with(alloc));
+        let layout = combined_vec::<Symbol>(usize::MAX / 2, 0, "layout", alloc).map(move |v| v.drop_with(alloc));
         assert!(matches!(layout, Err(ExportError::Allocation {
             cause: blaze_own::AllocFailure::CapacityOverflow { .. }, ..
         })));
-        let Ok(storage) = combined_vec::<Symbol>(1, 2, "layout") else {
+        let Ok(storage) = combined_vec::<Symbol>(1, 2, "layout", alloc) else {
             panic!("failed to allocate space for three symbols");
         };
         let symbols = LinearGuard::new(storage, move |v| v.drop_with(alloc));

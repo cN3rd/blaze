@@ -560,7 +560,7 @@ pub(crate) fn install_global(base: NonNull<u8>, bytes: usize) -> Result<(), Tele
     // only after clear_global has drained readers and dropped the descriptors.
     let ring = std::sync::Arc::new(unsafe { Telemetry::attach(base, bytes) }?);
     let raw = std::sync::Arc::as_ptr(&ring).cast_mut();
-    { let alloc = blaze_own::testing::heap().alloc(); owners.push(ring); }
+    { let alloc = blaze_own::testing::heap().alloc(); owners.push(ring, alloc); }
     ACTIVE_RING.store(raw, Ordering::SeqCst);
     Ok(())
 }
@@ -576,7 +576,7 @@ pub fn clear_global() {
         core::hint::spin_loop();
     }
     #[cfg(test)]
-    { let alloc = blaze_own::testing::heap().alloc(); owners.clear_and_free(); }
+    { let alloc = blaze_own::testing::heap().alloc(); owners.clear_and_free(alloc); }
 }
 
 #[cfg(test)]

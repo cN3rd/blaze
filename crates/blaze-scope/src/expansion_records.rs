@@ -1170,7 +1170,7 @@ mod tests {
                 if flag == FLAG_RAW {
                     ExpansionRecord::write_raw(text, column, &mut encoded.0, alloc)
                 } else {
-                    ExpansionRecord::write(text, column, &mut encoded.0)
+                    ExpansionRecord::write(text, column, &mut encoded.0, alloc)
                 }
             }).expect("encode");
             let bytes = encoded.0.as_slice();
@@ -1275,7 +1275,7 @@ mod tests {
                 assert_eq!(call.key, alone, "call {at}: {} B of text, {} B of column", call.text.len(), call.column.len());
                 assert_eq!(call.key, ContentId::of_domain(&DEDUP, &raw.0), "call {at}: the raw record's dedup digest");
                 let mut encoded = guard(Vec::new(), alloc);
-                ({ ExpansionRecord::write(call.text, call.column, &mut encoded.0) }).expect("drawn records fit a u32");
+                ({ ExpansionRecord::write(call.text, call.column, &mut encoded.0, alloc) }).expect("drawn records fit a u32");
                 let reopened = ExpansionRecord::open_in(&encoded.0, blaze_own::testing::bump()).expect("encoded record round-trips");
                 assert_eq!(reopened.text, call.text, "call {at}: round-trip text");
                 assert_eq!(reopened.column, call.column, "call {at}: round-trip column");

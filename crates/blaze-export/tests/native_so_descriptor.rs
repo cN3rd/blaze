@@ -61,10 +61,10 @@ fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
             (Region::Zero, 0x2_0058, 0, 3),
         ];
         for (region, at, len, align_log2) in rows {
-            regions.push(Placed { region, at, len, align_log2 });
+            regions.push(Placed { region, at, len, align_log2 }, alloc);
         }
         let mut bytes = cap::Vec::new();
-        bytes.resize(offset(0x2_0058 - START), 0);
+        bytes.resize(offset(0x2_0058 - START), 0, alloc);
         put32(&mut bytes, 0x1_0000, RET);
         let d = offset(DATA - START);
         bytes[d..d + 48].copy_from_slice(&descriptor.to_bytes());
@@ -75,10 +75,10 @@ fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
         let n = offset(0x2_0040 - START);
         bytes[n..n + 5].copy_from_slice(b"abcde");
         let mut exports = cap::Vec::new();
-        exports.push((b"__blaze_native_v1".as_slice(), DATA));
+        exports.push((b"__blaze_native_v1".as_slice(), DATA), alloc);
         let mut words = cap::Vec::new();
-        words.push(b"ab".as_slice());
-        words.push(b"cde".as_slice());
+        words.push(b"ab".as_slice(), alloc);
+        words.push(b"cde".as_slice(), alloc);
         guard(Image {
             platform: Platform::LinuxArm64,
             regions,
@@ -122,7 +122,7 @@ fn descriptor_round_trips_through_w5() -> TestResult<()> {
     };
     let img = image(&want);
     let mut so = guard_bytes(cap::Vec::new());
-    ({ let alloc = alloc(); write(&img, SONAME, &mut so) }).map_err(|error| format!("{error:?}"))?;
+    ({ let alloc = alloc(); write(&img, SONAME, &mut so, alloc) }).map_err(|error| format!("{error:?}"))?;
 
     let (got, names) = descriptor::read(&so, Platform::LinuxArm64).map_err(|error| format!("{error:?}"))?;
     assert_eq!(got, want);
@@ -143,13 +143,13 @@ fn descriptor_round_trips_through_w5() -> TestResult<()> {
         .find(|&s| u32_at(&so, s + 4) == 1 && u64_at(&so, s + 16) == DATA)
         .ok_or("W5 writes a PROGBITS section at Data's address")?;
     { let alloc = alloc();
-        let mut cut = cap::Vec::from_slice(&so);
+        let mut cut = cap::Vec::from_slice(&so, alloc);
         cut[data + 32..data + 40].copy_from_slice(&40u64.to_le_bytes());
         assert_eq!(
             descriptor::read(&cut, Platform::LinuxArm64).map(|(d, _)| d),
             Err(DescriptorError::Truncated { what: "the descriptor (`.data` shorter than 48 bytes)", at: DATA })
         );
-        cut.free();
+        cut.free(alloc);
     }
 
     // Control 2: the file ends where its section headers start.

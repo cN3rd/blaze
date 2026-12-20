@@ -644,7 +644,7 @@ fn compact_keeps_shared_runtime_nodes_and_rebuilds_lists_in_source_order() {
     };
     let alloc = blaze_own::testing::heap().alloc();
     body.types = body.types.with_hazards(&hazards, None);
-    let (result, ids) = { crate::tests::success(compact(&body, None)) };
+    let (result, ids) = { crate::tests::success(compact(&body, None, alloc)) };
     let copy = crate::tests::success(blaze_own::CloneIn::try_clone_in(&result, alloc));
     let v = copy.view(crate::PTys::EMPTY);
     assert_eq!(v.block_hazards(v.root), Some(blaze_zir::UnsafeHazards::Invalid));
@@ -679,7 +679,7 @@ fn compact_remaps_integer_patterns_separately_from_expressions() {
     let root = b.match_(input, &[(kept, value)]);
     let body = b.view(ItemKey(2), root);
     let alloc = blaze_own::testing::heap().alloc();
-    let (result, _) = { success(compact(&body, None)) };
+    let (result, _) = { success(compact(&body, None, alloc)) };
     let view = result.view(body.types);
     assert_eq!(view.source_pats, &[kept]);
     assert_eq!(view.call_arg_int(input), Some(42));
@@ -707,7 +707,7 @@ fn compact_rejects_expression_key_after_integer_patterns() {
         ..b.view(ItemKey(2), root)
     };
     let alloc = blaze_own::testing::heap().alloc();
-    let result = { compact(&body, None) };
+    let result = { compact(&body, None, alloc) };
     assert!(matches!(result, Err(CheckError::Malformed(Malformed::ExecProjection { owner: ItemKey(2) }))));
 }
 
@@ -732,7 +732,7 @@ fn compact_rewrites_nested_patterns_arms_and_captured_locals() {
     let root = b.block(&[skip], Some(f));
     let body = BodyView { ghost_lets: &[skip], ..b.view(ItemKey(2), root) };
     let alloc = blaze_own::testing::heap().alloc();
-    let (result, _) = { crate::tests::success(compact(&body, None)) };
+    let (result, _) = { crate::tests::success(compact(&body, None, alloc)) };
     let v = result.view(body.types);
     assert_eq!(v.source_pats, &[p, x, arm]);
     assert_eq!(v.pat_lists, &[PatId(0)]);
@@ -770,8 +770,9 @@ fn wired_inline_for_block_retains_its_unlinked_placeholders() {
     let (result, _) = {
         original.value_mut().inline_fors.push(InlineForSite {
             expr: site, pat, iter, body: template, kind: InlineForKind::Zip { lhs, rhs },
-        });
-        crate::tests::success(compact(&body, Some(&original)))
+        },
+        alloc);
+        crate::tests::success(compact(&body, Some(&original), alloc))
     };
     assert_eq!(result.source_exprs.as_slice(), &[lhs, rhs, iter, template, site, root]);
     assert_eq!(result.source_pats.as_slice(), &[pat]);

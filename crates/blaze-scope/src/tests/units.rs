@@ -132,7 +132,7 @@ fn unit(package: u32, name: &str, kind: UnitKind<'static>, for_host: bool, deps:
 }
 
 fn graph(units: Vec<Unit<'static>>) -> UnitGraph<'static> {
-    let units = { let alloc = a(); Scratch::from_iter(units) };
+    let units = { let alloc = a(); Scratch::from_iter(units, alloc) };
     UnitGraph { units, resolver: Resolver::V3, meta: scratch(a()), left_out: scratch(a()) }
 }
 

@@ -171,7 +171,7 @@ mod tests {
             let Ok(Ok(())) = result else {
                 panic!("signature validation failed in memory sink: {result:?}");
             };
-            bytes.free();
+            bytes.free(alloc);
         }
     }
 

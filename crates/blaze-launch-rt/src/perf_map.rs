@@ -513,7 +513,7 @@ pub fn build_gdb_jit_elf_object(
             frames: &[],
         };
     }
-    jit_debug::object(codes, arch, &SymbolOnlyLines)
+    jit_debug::object(codes, arch, &SymbolOnlyLines, alloc)
 }
 
 /// Builds an in-memory ELF64 symbol object for a sorted slice of [`PerfMapEntry`] items and
@@ -528,7 +528,7 @@ pub fn register_gdb_jit_batch<'j>(
 ) -> Result<Registered<'j>, JitError> {
     {
         let elf = build_gdb_jit_elf_object(entries, arch, alloc)?;
-        jit.register(elf)
+        jit.register(elf, alloc)
     }
 }
 

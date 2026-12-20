@@ -209,9 +209,9 @@ mod linux {
 
         /// The descriptors to poll for reads: the inotify descriptor, then each pidfd.
         pub fn poll_fds(&self, into: &mut Vec<PollFd>, alloc: Alloc<'_>) {
-            into.push(pollin(self.inotify.fd()));
+            into.push(pollin(self.inotify.fd()), alloc);
             for (_, pidfd) in self.exits.iter().flatten() {
-                into.push(pollin(pidfd.fd()));
+                into.push(pollin(pidfd.fd()), alloc);
             }
         }
 
@@ -254,7 +254,7 @@ mod linux {
                 if got != 0 {
                     let batch = bytes.get(..got).ok_or_else(|| refused("inotify read length", Errno::Inval))?;
                     let lost_dir = InotifyEvents::new(batch).any(|event| event.mask.bits() & gone != 0);
-                    seen.push(if lost_dir { Seen::DirGone } else { Seen::DirChanged });
+                    seen.push(if lost_dir { Seen::DirGone } else { Seen::DirChanged }, alloc);
                 }
             }
             // A pidfd polls readable once its process has exited: reported, and closed. The
@@ -263,7 +263,7 @@ mod linux {
             for slot in self.exits.iter_mut().filter(|slot| slot.is_some()) {
                 if ready.next().is_some_and(|fd| fd.found() != PollEvents::NONE) {
                     if let Some((pid, _closed)) = slot.take() {
-                        seen.push(Seen::Exited(pid));
+                        seen.push(Seen::Exited(pid), alloc);
                     }
                 }
             }

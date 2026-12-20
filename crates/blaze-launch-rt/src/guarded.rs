@@ -41,7 +41,7 @@ impl core::fmt::Display for Guarded<'_, blaze_own::cap::String> {
 impl<T> Extend<T> for Guarded<'_, blaze_own::cap::Vec<T>> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         let (items, alloc) = self.get_mut();
-        { let alloc = *alloc; items.extend_from_iter(iter); }
+        { let alloc = *alloc; items.extend_from_iter(iter, alloc); }
     }
 }
 
@@ -81,7 +81,7 @@ pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Argu
 
     impl core::fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
-            { let alloc = self.alloc; self.text.push_str(text); }
+            { let alloc = self.alloc; self.text.push_str(text, alloc); }
             Ok(())
         }
     }
@@ -89,7 +89,7 @@ pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Argu
     // Writer never refuses a string. Surface a broken Display implementation
     // in the diagnostic itself instead of unwinding the viewer.
     if core::fmt::write(&mut Writer { text, alloc }, args).is_err() {
-        text.push_str("<formatting failed>");
+        text.push_str("<formatting failed>", alloc);
     }
 }
 

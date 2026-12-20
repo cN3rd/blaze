@@ -395,14 +395,14 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
     u32_of(n, "row count")?;
     // Row `r` is the world's crate `r`; the by-key table lists the rows sorted by key.
     let mut tables = Tables {
-        alloc, order: Vec::with_capacity(n), heap: Vec::new(), rows: Vec::new(), deps: Vec::new(),
+        alloc, order: Vec::with_capacity(n, alloc), heap: Vec::new(), rows: Vec::new(), deps: Vec::new(),
         trees: Vec::new(), corrected: Vec::new(), by_key: Vec::new(), found: Vec::new(),
         modules: Vec::new(), module_index: Vec::new(), runs: Vec::new(), producers: Vec::new(), macros: Vec::new(),
     };
     let Tables {
         order, heap, rows, deps, trees, corrected, by_key, found, modules, module_index, runs, producers, macros, ..
     } = &mut tables;
-    order.extend_from_iter(0..n);
+    order.extend_from_iter(0..n, alloc);
     let key = |&at: &usize| crates.get(at).map(|c| c.input.key.0.0);
     order.sort_unstable_by_key(key);
     for (&a, &b) in order.iter().zip(order.iter().skip(1)) {
@@ -418,21 +418,21 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
     let table_bytes = |count: usize, width: usize| {
         count.checked_mul(width).filter(|&n| isize::try_from(n).is_ok()).ok_or(ListError::TooLarge { what: "table size" })
     };
-    rows.reserve_exact(table_bytes(n, ROW)?);
+    rows.reserve_exact(table_bytes(n, ROW)?, alloc);
     let mut d = 0usize;
     for (at, c) in crates.iter().enumerate() {
-        rows.extend_from_slice(&c.input.key.0.0);
-        rows.extend_from_slice(&text(c.input.name, heap)?);
-        rows.extend_from_slice(&text(c.input.root, heap)?);
-        rows.extend_from_slice(&text(c.input.shown_from, heap)?);
-        rows.extend_from_slice(&u32_of(d, "dependency count")?.to_le_bytes());
-        rows.extend_from_slice(&u32_of(c.input.deps.len(), "dependency count")?.to_le_bytes());
+        rows.extend_from_slice(&c.input.key.0.0, alloc);
+        rows.extend_from_slice(&text(c.input.name, heap, alloc)?, alloc);
+        rows.extend_from_slice(&text(c.input.root, heap, alloc)?, alloc);
+        rows.extend_from_slice(&text(c.input.shown_from, heap, alloc)?, alloc);
+        rows.extend_from_slice(&u32_of(d, "dependency count")?.to_le_bytes(), alloc);
+        rows.extend_from_slice(&u32_of(c.input.deps.len(), "dependency count")?.to_le_bytes(), alloc);
         for (name, dep) in c.input.deps.iter() {
-            deps.extend_from_slice(&text(name, heap)?);
-            deps.extend_from_slice(&row_of(*dep, "a dependency names no crate")?.to_le_bytes());
+            deps.extend_from_slice(&text(name, heap, alloc)?, alloc);
+            deps.extend_from_slice(&row_of(*dep, "a dependency names no crate")?.to_le_bytes(), alloc);
             d += 1;
         }
-        rows.push(side_byte(c.side));
+        rows.push(side_byte(c.side), alloc);
         let mut flags = 0;
         if c.proc_macro {
             flags |= PROC_MACRO;
@@ -452,36 +452,36 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
         if facts.public(at) {
             flags |= PUBLIC;
         }
-        rows.push(flags);
+        rows.push(flags, alloc);
         match facts.script(at) {
             Some([kind, subject @ ..]) => {
                 // A kind byte of 0 would read as "no script": the name's kind is never 0 here.
                 if kind == 0 {
                     return Err(ListError::Form { what: "a script part's kind byte is 0", at: rows.len() });
                 }
-                rows.push(kind);
-                rows.push(0);
-                rows.extend_from_slice(&subject);
+                rows.push(kind, alloc);
+                rows.push(0, alloc);
+                rows.extend_from_slice(&subject, alloc);
             }
             None => {
-                rows.extend_from_slice(&[0; 34]);
+                rows.extend_from_slice(&[0; 34], alloc);
             }
         }
         // The environment's facts, as the world made it (its `CrateEnv`, never joined with a
         // script's record: that is read by each reader as its own input).
         let env = world.texts.crate_env(at).ok_or(ListError::NoEnv { at })?.facts();
         let mut env_flags = 0;
-        rows.extend_from_slice(&text(env.crate_name, heap)?);
+        rows.extend_from_slice(&text(env.crate_name, heap, alloc)?, alloc);
         let (package, version) = (c.package, c.version);
         if env.package.is_some() {
             env_flags |= ENV_PACKAGE;
         }
-        rows.extend_from_slice(&text(package, heap)?);
-        rows.extend_from_slice(&text(version, heap)?);
+        rows.extend_from_slice(&text(package, heap, alloc)?, alloc);
+        rows.extend_from_slice(&text(version, heap, alloc)?, alloc);
         if env.bin.is_some() {
             env_flags |= ENV_BIN;
         }
-        rows.extend_from_slice(&text(env.bin.unwrap_or(""), heap)?);
+        rows.extend_from_slice(&text(env.bin.unwrap_or(""), heap, alloc)?, alloc);
         let dir = match env.seen {
             SeenRoot::Package => "",
             SeenRoot::Git { dir } => {
@@ -493,7 +493,7 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
                 dir
             }
         };
-        rows.extend_from_slice(&text(dir, heap)?);
+        rows.extend_from_slice(&text(dir, heap, alloc)?, alloc);
         if env.build_script {
             env_flags |= ENV_BUILD_SCRIPT;
         }
@@ -503,37 +503,37 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
         if env.meta.is_some() {
             env_flags |= ENV_META;
         }
-        rows.extend_from_slice(&[env_flags, 0, 0, 0]);
+        rows.extend_from_slice(&[env_flags, 0, 0, 0], alloc);
         for value in env.meta.unwrap_or_default().values() {
-            rows.extend_from_slice(&text(value, heap)?);
+            rows.extend_from_slice(&text(value, heap, alloc)?, alloc);
         }
-        rows.extend_from_slice(&text(env.bin_exes.joined(), heap)?);
+        rows.extend_from_slice(&text(env.bin_exes.joined(), heap, alloc)?, alloc);
     }
     // The trees past the checkout, in the world's order (tree `k` is pack `k - 1`).
     let (packs, origins) = (world.texts.packs(), world.texts.origins());
     if packs.len() != origins.len() {
         return Err(ListError::Origins { packs: packs.len(), origins: origins.len() });
     }
-    trees.reserve_exact(table_bytes(packs.len(), TREE)?);
+    trees.reserve_exact(table_bytes(packs.len(), TREE)?, alloc);
     for (pack, origin) in packs.iter().zip(origins.iter()) {
         let (kind, name) = match origin {
             PackOrigin::Shelf { digest } => (SHELF, *digest),
             PackOrigin::Source { key } => (SOURCE, key.0),
         };
-        trees.extend_from_slice(&[kind, pack_kind_byte(pack.kind()), 0, 0]);
-        trees.extend_from_slice(&name);
-        trees.extend_from_slice(&pack.tree().0);
+        trees.extend_from_slice(&[kind, pack_kind_byte(pack.kind()), 0, 0], alloc);
+        trees.extend_from_slice(&name, alloc);
+        trees.extend_from_slice(&pack.tree().0, alloc);
     }
     let corrected_files = world.texts.corrected();
-    corrected.reserve_exact(table_bytes(corrected_files.len(), CORRECTED)?);
+    corrected.reserve_exact(table_bytes(corrected_files.len(), CORRECTED)?, alloc);
     for (tree, path, text_of) in corrected_files.iter() {
-        corrected.extend_from_slice(&tree.to_le_bytes());
-        corrected.extend_from_slice(&text(path, heap)?);
-        corrected.extend_from_slice(&text(text_of, heap)?);
+        corrected.extend_from_slice(&tree.to_le_bytes(), alloc);
+        corrected.extend_from_slice(&text(path, heap, alloc)?, alloc);
+        corrected.extend_from_slice(&text(text_of, heap, alloc)?, alloc);
     }
-    by_key.reserve_exact(table_bytes(n, 4)?);
+    by_key.reserve_exact(table_bytes(n, 4)?, alloc);
     for at in order.iter() {
-        by_key.extend_from_slice(&u32_of(*at, "by-key row")?.to_le_bytes());
+        by_key.extend_from_slice(&u32_of(*at, "by-key row")?.to_le_bytes(), alloc);
     }
     // The modules, by (subject, row): a module two crates' packages share is two entries.
     for at in 0..n {
@@ -541,20 +541,20 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
             if module.ran_as == 0 {
                 return Err(ListError::Form { what: "a module's placement byte is 0", at });
             }
-            found.push((at, module));
+            found.push((at, module), alloc);
         }
     }
     found.sort_unstable_by(|a, b| (a.1.subject, a.0).cmp(&(b.1.subject, b.0)));
-    modules.reserve_exact(table_bytes(found.len(), MODULE)?);
+    modules.reserve_exact(table_bytes(found.len(), MODULE)?, alloc);
     if !found.is_empty() {
-        module_index.extend_from_iter((0..n).map(|_| NONE));
+        module_index.extend_from_iter((0..n).map(|_| NONE), alloc);
     }
     for (e, (at, module)) in found.iter().enumerate() {
         *module_index.get_mut(*at).ok_or(ListError::Form { what: "a module names no row", at: *at })? = u32_of(e, "module index")?;
-        modules.extend_from_slice(&u32_of(*at, "module row")?.to_le_bytes());
-        modules.extend_from_slice(&[module.ran_as, 0, 0, 0]);
-        modules.extend_from_slice(&module.subject);
-        modules.extend_from_slice(&text(module.root, heap)?);
+        modules.extend_from_slice(&u32_of(*at, "module row")?.to_le_bytes(), alloc);
+        modules.extend_from_slice(&[module.ran_as, 0, 0, 0], alloc);
+        modules.extend_from_slice(&module.subject, alloc);
+        modules.extend_from_slice(&text(module.root, heap, alloc)?, alloc);
     }
     let mut last: Option<[u8; 32]> = None;
     let mut bad: Result<(), ListError> = Ok(());
@@ -568,15 +568,15 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
         }
         last = Some(run.subject);
         let one = (|| -> Result<(), ListError> {
-            runs.extend_from_slice(&run.subject);
-            runs.extend_from_slice(&run.unit.to_le_bytes());
-            runs.extend_from_slice(&[side_byte(run.side), 0, 0, 0]);
-            runs.extend_from_slice(&text(run.name, heap)?);
-            runs.extend_from_slice(&text(run.version, heap)?);
-            runs.extend_from_slice(&u32_of(producers.len() / SUBJECT, "producer count")?.to_le_bytes());
-            runs.extend_from_slice(&u32_of(run.producers.len(), "producer count")?.to_le_bytes());
+            runs.extend_from_slice(&run.subject, alloc);
+            runs.extend_from_slice(&run.unit.to_le_bytes(), alloc);
+            runs.extend_from_slice(&[side_byte(run.side), 0, 0, 0], alloc);
+            runs.extend_from_slice(&text(run.name, heap, alloc)?, alloc);
+            runs.extend_from_slice(&text(run.version, heap, alloc)?, alloc);
+            runs.extend_from_slice(&u32_of(producers.len() / SUBJECT, "producer count")?.to_le_bytes(), alloc);
+            runs.extend_from_slice(&u32_of(run.producers.len(), "producer count")?.to_le_bytes(), alloc);
             for producer in run.producers.iter() {
-                producers.extend_from_slice(producer);
+                producers.extend_from_slice(producer, alloc);
             }
             Ok(())
         })();
@@ -588,7 +588,7 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
     facts.macros(&mut |subject| {
         unsorted |= last.map_or(false, |last| last >= subject);
         last = Some(subject);
-        macros.extend_from_slice(&subject);
+        macros.extend_from_slice(&subject, alloc);
     });
     if unsorted {
         return Err(ListError::Form { what: "the macros are not strictly by subject", at: 0 });
@@ -599,7 +599,7 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
     ];
     let total = sizes.into_iter().try_fold(HEADER_LEN, usize::checked_add)
         .filter(|&n| isize::try_from(n).is_ok()).ok_or(ListError::TooLarge { what: "record size" })?;
-    let mut out = GuardedVec::with_capacity(total);
+    let mut out = GuardedVec::with_capacity(total, alloc);
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&[0, 0]);
@@ -663,7 +663,7 @@ fn text(s: &str, heap: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<[u8; 8], ListEr
     let len = u32_of(s.len(), "string length")?;
     let end = off.checked_add(len).ok_or(ListError::TooLarge { what: "string heap" })?;
     isize::try_from(end).map_err(|_| ListError::TooLarge { what: "string heap" })?;
-    heap.extend_from_slice(s.as_bytes());
+    heap.extend_from_slice(s.as_bytes(), alloc);
     Ok((u64::from(off) | (u64::from(len) << 32)).to_le_bytes())
 }
 

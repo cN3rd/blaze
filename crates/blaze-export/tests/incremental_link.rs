@@ -57,30 +57,30 @@ fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> T
     { let alloc = record.allocator();
         let (at, kind, addend) = if platform.is_x86_64() {
             for _ in 0..nops {
-                record.code.push(0x90);
+                record.code.push(0x90, alloc);
             }
             if let Some(value) = value {
-                record.code.push(0xB8); // mov eax, imm32
-                record.code.extend_from_slice(&u32::from(value).to_le_bytes());
+                record.code.push(0xB8, alloc); // mov eax, imm32
+                record.code.extend_from_slice(&u32::from(value).to_le_bytes(), alloc);
             }
-            record.code.push(0xE9); // jmp rel32
+            record.code.push(0xE9, alloc); // jmp rel32
             let at = u32::try_from(record.code.len())?;
-            record.code.extend_from_slice(&[0; 4]);
+            record.code.extend_from_slice(&[0; 4], alloc);
             (at, RelocKind::Pc32, -4)
         } else {
             for _ in 0..nops {
-                record.code.extend_from_slice(&ARM_NOP.to_le_bytes());
+                record.code.extend_from_slice(&ARM_NOP.to_le_bytes(), alloc);
             }
             if let Some(value) = value {
                 let mov = 0x5280_0000 | (u32::from(value) << 5); // mov w0, imm16
-                record.code.extend_from_slice(&mov.to_le_bytes());
+                record.code.extend_from_slice(&mov.to_le_bytes(), alloc);
             }
             let at = u32::try_from(record.code.len())?;
-            record.code.extend_from_slice(&ARM_BRANCH.to_le_bytes());
+            record.code.extend_from_slice(&ARM_BRANCH.to_le_bytes(), alloc);
             (at, RelocKind::Branch26, 0)
         };
         let target = record.target(Target { space: Space::Func, symbol: target });
-        record.relocs.push(Reloc { at, in_relro: false, kind, target, addend });
+        record.relocs.push(Reloc { at, in_relro: false, kind, target, addend }, alloc);
         encode_record(platform, record)
     }
 }
@@ -89,10 +89,10 @@ fn leaf(platform: Platform) -> TestResult<RecordBytes<'static>> {
     let mut record = Emitted::new_in(alloc());
     { let alloc = record.allocator();
         if platform.is_x86_64() {
-            record.code.extend_from_slice(&[0x83, 0xC0, 0x01, 0xC3]); // add eax, 1; ret
+            record.code.extend_from_slice(&[0x83, 0xC0, 0x01, 0xC3], alloc); // add eax, 1; ret
         } else {
-            record.code.extend_from_slice(&0x1100_0400u32.to_le_bytes()); // add w0, w0, #1
-            record.code.extend_from_slice(&ARM_RET.to_le_bytes());
+            record.code.extend_from_slice(&0x1100_0400u32.to_le_bytes(), alloc); // add w0, w0, #1
+            record.code.extend_from_slice(&ARM_RET.to_le_bytes(), alloc);
         }
         encode_record(platform, record)
     }
@@ -387,7 +387,7 @@ fn incremental_refuses_invalid_baselines_and_exhausted_arena() -> TestResult<()>
         slots.set_file_stamp(FileStamp {
             dev: 1, ino: 2, len: slots.image_len(), mtime: -3, mtime_nsec: 4, ctime: 5, ctime_nsec: 6,
         });
-        let mut encoded = guard_bytes({ let alloc = alloc(); slots.encode()? });
+        let mut encoded = guard_bytes({ let alloc = alloc(); slots.encode(alloc)? });
         let restored = SlotTable::decode(&encoded, alloc())?;
         assert_eq!(restored, slots);
         assert!(matches!(plan(&image, &restored)?, IncrementalPatchResult::RequiresFullLink(_)));

@@ -465,37 +465,37 @@ mod tests {
         alloc: Alloc<'a>,
     ) -> TestResult<RecordBytes<'a>> {
         let mut r = Emitted::new_in(alloc);
-        r.code.extend_from_slice(&STP.to_le_bytes());
-        r.code.extend_from_slice(&MOV_FP.to_le_bytes());
+        r.code.extend_from_slice(&STP.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&MOV_FP.to_le_bytes(), alloc);
         if let Some(target_sym) = callee {
             let at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&ADRP_X16.to_le_bytes());
-            r.code.extend_from_slice(&LDR_X16.to_le_bytes());
-            r.code.extend_from_slice(&BLR_X16.to_le_bytes());
+            r.code.extend_from_slice(&ADRP_X16.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&LDR_X16.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&BLR_X16.to_le_bytes(), alloc);
             let t = r.target(Target { space: Space::Func, symbol: target_sym });
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 });
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
         } else if let Some(cname) = outside {
             let at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&ADRP_X16.to_le_bytes());
-            r.code.extend_from_slice(&LDR_X16.to_le_bytes());
-            r.code.extend_from_slice(&BLR_X16.to_le_bytes());
+            r.code.extend_from_slice(&ADRP_X16.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&LDR_X16.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&BLR_X16.to_le_bytes(), alloc);
             let t = r.outside(cname);
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 });
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
         } else if let Some(ro_sym) = rodata {
             let at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&ADRP_X0.to_le_bytes());
-            r.code.extend_from_slice(&ADD_X0_X0.to_le_bytes());
+            r.code.extend_from_slice(&ADRP_X0.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&ADD_X0_X0.to_le_bytes(), alloc);
             let t = r.target(Target { space: Space::Static, symbol: ro_sym });
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::Page21, target: t, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: t, addend: 0 });
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::Page21, target: t, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: t, addend: 0 }, alloc);
         } else {
             let mov_imm = 0x5280_0000u32 | (u32::from(imm) << 5);
-            r.code.extend_from_slice(&mov_imm.to_le_bytes());
+            r.code.extend_from_slice(&mov_imm.to_le_bytes(), alloc);
         }
-        r.code.extend_from_slice(&LDP.to_le_bytes());
-        r.code.extend_from_slice(&RET.to_le_bytes());
+        r.code.extend_from_slice(&LDP.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&RET.to_le_bytes(), alloc);
         declare(&mut r, &FlatTestDeclares)?;
         let sealed = seal(r)?;
         Ok(encoded(&sealed, alloc))
@@ -508,23 +508,23 @@ mod tests {
         alloc: Alloc<'a>,
     ) -> TestResult<RecordBytes<'a>> {
         let mut r = Emitted::new_in(alloc);
-        r.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5]); // push rbp; mov rbp, rsp
+        r.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5], alloc); // push rbp; mov rbp, rsp
         if let Some(target_sym) = callee {
             let call_at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&[0xE8, 0, 0, 0, 0]); // call rel32
+            r.code.extend_from_slice(&[0xE8, 0, 0, 0, 0], alloc); // call rel32
             let t = r.target(Target { space: Space::Func, symbol: target_sym });
-            r.relocs.push(Reloc { at: call_at + 1, in_relro: false, kind: RelocKind::Pc32, target: t, addend: -4 });
+            r.relocs.push(Reloc { at: call_at + 1, in_relro: false, kind: RelocKind::Pc32, target: t, addend: -4 }, alloc);
         }
         if let Some(ro_sym) = rodata {
             let lea_at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&[0x48, 0x8D, 0x05, 0, 0, 0, 0]); // lea rax, [rip + disp32]
+            r.code.extend_from_slice(&[0x48, 0x8D, 0x05, 0, 0, 0, 0], alloc); // lea rax, [rip + disp32]
             let t = r.target(Target { space: Space::Static, symbol: ro_sym });
-            r.relocs.push(Reloc { at: lea_at + 3, in_relro: false, kind: RelocKind::Pc32, target: t, addend: -4 });
+            r.relocs.push(Reloc { at: lea_at + 3, in_relro: false, kind: RelocKind::Pc32, target: t, addend: -4 }, alloc);
         } else {
-            r.code.push(0xB8); // mov eax, imm32
-            r.code.extend_from_slice(&imm.to_le_bytes());
+            r.code.push(0xB8, alloc); // mov eax, imm32
+            r.code.extend_from_slice(&imm.to_le_bytes(), alloc);
         }
-        r.code.extend_from_slice(&[0x5D, 0xC3]); // pop rbp; ret
+        r.code.extend_from_slice(&[0x5D, 0xC3], alloc); // pop rbp; ret
         declare(&mut r, &FlatTestDeclares)?;
         let sealed = seal_x86_64(r)?;
         Ok(encoded(&sealed, alloc))
@@ -544,10 +544,10 @@ mod tests {
             let b_h3 = seal_a64_fn(33, None, None, None, alloc)?;
 
             let fns = [
-                RecordFunction { symbol: s_h2, record: read_record(b_h2.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_h3, record: read_record(b_h3.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_h1, record: read_record(b_h1.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_h2, record: read_record(b_h2.as_slice())?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice())?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_h3, record: read_record(b_h3.as_slice())?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_h1, record: read_record(b_h1.as_slice())?, tier: crate::input::Tier::Optimized },
             ];
 
             let order_a = [s_entry, s_h1, s_h2, s_h3];
@@ -595,7 +595,7 @@ mod tests {
             let b_entry = seal_a64_fn(0, None, None, Some(s_ro), alloc)?;
             let fns = [RecordFunction {
                 symbol: s_entry,
-                record: read_record(b_entry.as_slice(), alloc)?,
+                record: read_record(b_entry.as_slice())?,
                 tier: crate::input::Tier::Optimized,
             }];
             let rodata = [Data {
@@ -643,9 +643,9 @@ mod tests {
             let b_other = seal_x64_fn(99, None, None, alloc)?;
 
             let fns_a = [
-                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_callee, record: read_record(b_callee.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_other, record: read_record(b_other.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice())?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_callee, record: read_record(b_callee.as_slice())?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_other, record: read_record(b_other.as_slice())?, tier: crate::input::Tier::Optimized },
             ];
             let fns_rev = [fns_a[2], fns_a[1], fns_a[0]];
             let rodata = [Data {
@@ -717,9 +717,9 @@ mod tests {
             let b_h1 = seal_a64_fn(2, None, None, None, alloc)?;
             let b_h2 = seal_a64_fn(3, None, None, None, alloc)?;
             let fns = [
-                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_h1, record: read_record(b_h1.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
-                RecordFunction { symbol: s_h2, record: read_record(b_h2.as_slice(), alloc)?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice())?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_h1, record: read_record(b_h1.as_slice())?, tier: crate::input::Tier::Optimized },
+                RecordFunction { symbol: s_h2, record: read_record(b_h2.as_slice())?, tier: crate::input::Tier::Optimized },
             ];
 
             let noisy_order = [s_unknown_a, s_h2, s_h2, s_unknown_b, s_entry, s_h2];
@@ -742,9 +742,9 @@ mod tests {
         {
             let s_ext = test_sym(10);
             let b_ext = seal_a64_fn(0, None, Some("puts"), None, alloc)?;
-            let fns_ext = [RecordFunction { symbol: s_ext, record: read_record(b_ext.as_slice(), alloc)?, tier: crate::input::Tier::Optimized }];
+            let fns_ext = [RecordFunction { symbol: s_ext, record: read_record(b_ext.as_slice())?, tier: crate::input::Tier::Optimized }];
             let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            out.extend_from_slice(b"sentinel");
+            out.extend_from_slice(b"sentinel", alloc);
 
             assert!(matches!(
                 export_flat_pic(&fns_ext, &[], test_sym(0x99), FlatPicArch::LinuxAarch64, None, &mut out, alloc),
@@ -767,7 +767,7 @@ mod tests {
 
             let s_ok = test_sym(11);
             let b_ok = seal_a64_fn(7, None, None, None, alloc)?;
-            let fns_ok = [RecordFunction { symbol: s_ok, record: read_record(b_ok.as_slice(), alloc)?, tier: crate::input::Tier::Optimized }];
+            let fns_ok = [RecordFunction { symbol: s_ok, record: read_record(b_ok.as_slice())?, tier: crate::input::Tier::Optimized }];
 
             let wr_data = [Data {
                 target: Target { space: Space::Static, symbol: test_sym(99) },
@@ -827,7 +827,7 @@ mod tests {
             ));
 
             let b_x64 = seal_x64_fn(5, None, None, alloc)?;
-            let fns_x64 = [RecordFunction { symbol: s_ok, record: read_record(b_x64.as_slice(), alloc)?, tier: crate::input::Tier::Optimized }];
+            let fns_x64 = [RecordFunction { symbol: s_ok, record: read_record(b_x64.as_slice())?, tier: crate::input::Tier::Optimized }];
             assert!(matches!(
                 export_flat_pic(&fns_x64, &[], s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
                 Err(FlatPicError::ArchMismatch { symbol }) if symbol == s_ok,

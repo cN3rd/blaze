@@ -22,8 +22,8 @@ impl Ring for Queue {
         let took = usize::try_from(self.waiting).unwrap_or(usize::MAX).min(most);
         for at in 0..took {
             let number = self.pushed - self.waiting + u64::try_from(at).unwrap_or(0);
-            into.extend_from_slice(&number.to_le_bytes());
-            into.resize(into.len() + EVENT_BYTES - 8, 0);
+            into.extend_from_slice(&number.to_le_bytes(), alloc);
+            into.resize(into.len() + EVENT_BYTES - 8, 0, alloc);
         }
         self.waiting -= u64::try_from(took).unwrap_or(0);
         took
@@ -98,7 +98,7 @@ fn a_viewer_arms_the_timer_and_is_sent_the_snapshots() {
         let mut texts = crate::guarded::guard(Vec::new(), alloc);
         for action in asked.as_slice().iter() {
             if let Action::SendText { to: ConnId(1), text } = action {
-                texts.get_mut().0.push(text.as_str());
+                texts.get_mut().0.push(text.as_str(), alloc);
             }
         }
         assert_eq!(
@@ -311,7 +311,7 @@ fn history(tape: &Tape) {
                 0 => {
                     next_conn += 1;
                     pump.viewer_joined(ConnId(next_conn));
-                    conns.get_mut().0.push(ConnId(next_conn));
+                    conns.get_mut().0.push(ConnId(next_conn), alloc);
                 }
                 1 => {
                     if !conns.as_slice().is_empty() {

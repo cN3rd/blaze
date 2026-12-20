@@ -408,7 +408,7 @@ mod tests {
         let alloc = Alloc::global();
         let mut original = guard(Vec::new(), alloc);
         {
-            original.0.push(Counted(0, &drops));
+            original.0.push(Counted(0, &drops), alloc);
         }
         let values = GuardedVec::from_guard(original);
         assert_eq!(drops.get(), 0);
@@ -418,7 +418,7 @@ mod tests {
 
         let mut direct = guard(Vec::new(), alloc);
         {
-            direct.0.push(Counted(1, &drops));
+            direct.0.push(Counted(1, &drops), alloc);
         }
         drop(direct);
         assert_eq!(drops.get(), 2);

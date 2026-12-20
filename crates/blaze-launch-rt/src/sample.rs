@@ -60,12 +60,12 @@ fn slots<'a, T>(
     }
     let cleanup: for<'b> fn((Vec<T>, SharedAlloc<'b>)) = release::<T>;
     { let alloc = shared.local();
-        let values = Vec::try_with_capacity(blaze_own::blaze_int::idx(count))
+        let values = Vec::try_with_capacity(blaze_own::blaze_int::idx(count), alloc)
             .map_err(|_| SampleError::Alloc { what, count: u64::from(count) })?;
         let mut slots = LinearGuard::new((values, shared), cleanup);
         for _ in 0..count {
             // Reserved exactly count entries before the first fallible initializer.
-            slots.0.push(init()?);
+            slots.0.push(init()?, alloc);
         }
         Ok(slots)
     }

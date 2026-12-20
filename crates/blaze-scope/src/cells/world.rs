@@ -136,7 +136,7 @@ pub(crate) fn solve_world<F: ScopeFacts<Name = N>>(
         let ix = c.write_index(alloc).map_err(|module| format!("module {module:?}: textual cut too large"))?;
         let keys: Vec<ItemKey> = c.modules.iter().filter(|m| !m.foreign && !m.unread && m.text != FragId::MAX).map(|m| m.key).collect();
         for k in keys {
-            let Some((scope, unknown)) = ({ c.scope(&ix, k) }) else { continue };
+            let Some((scope, unknown)) = ({ c.scope(&ix, k, alloc) }) else { continue };
             if unknown > 0 {
                 return Err(format!("module {k:x}: {unknown} imports or calls the cell core left unknown"));
             }

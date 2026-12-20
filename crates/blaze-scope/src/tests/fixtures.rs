@@ -245,7 +245,7 @@ pub(crate) fn macro_export() -> (World, Export) {
     let inner = w.module(dep_root, "inner", V::Priv);
     let exp = w.rules(inner, "exp");
     { let alloc = blaze_own::Alloc::global();
-        w.cr(dep_root).macro_exports.push(("exp", exp, crate::MacroShapes::FN_LIKE));
+        w.cr(dep_root).macro_exports.push(("exp", exp, crate::MacroShapes::FN_LIKE), alloc);
     }
     let root = w.root(1, Edition::E2021);
     w.dep(root, "dep", dep_root);

@@ -487,10 +487,10 @@ mod tests {
         let text = Segment { name: "__TEXT", vmaddr: 0, vm_size: 0x8000, file: 0, file_size: 0x8000, prot: 5, flags: 0 };
         let section = Section { name: "__text", seg: "__TEXT", addr: 0x4000, size: 4, offset: 0x4000, align: 2, flags: 0, reserved1: 0 };
         cmds.segment(text, [section, Section { name: "__const", addr: 0x4004, offset: 0x4004, ..section }], alloc);
-        cmds.push(Command::Dylib { cmd: macho::LC_LOAD_DYLIB, name: install, timestamp: 2, current: 1 << 16, compat: 1 << 16 });
-        cmds.push(Command::Uuid);
-        cmds.push(Command::Dylinker { name: "/usr/lib/dyld" });
-        cmds.push(Command::LinkeditData { cmd: macho::LC_CODE_SIGNATURE, off: 0x8000, size: 0x100 });
+        cmds.push(Command::Dylib { cmd: macho::LC_LOAD_DYLIB, name: install, timestamp: 2, current: 1 << 16, compat: 1 << 16 }, alloc);
+        cmds.push(Command::Uuid, alloc);
+        cmds.push(Command::Dylinker { name: "/usr/lib/dyld" }, alloc);
+        cmds.push(Command::LinkeditData { cmd: macho::LC_CODE_SIGNATURE, off: 0x8000, size: 0x100 }, alloc);
         cmds
     }
 
@@ -499,12 +499,12 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             for name in ["", "lib\0other"] {
-                let cmds = list(name);
+                let cmds = list(name, alloc);
                 let mut out = Vec::new();
-                assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000),
+                assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000, alloc),
                     Err(CommandsError::Field { .. })));
-                out.free();
-                cmds.free();
+                out.free(alloc);
+                cmds.free(alloc);
             }
         }
     }
@@ -514,16 +514,16 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             for (addr, align) in [(0x4000, 2), (0x4004, 3), (0x4004, 64)] {
-                let mut cmds = list("/usr/lib/libSystem.B.dylib");
+                let mut cmds = list("/usr/lib/libSystem.B.dylib", alloc);
                 let second = &mut cmds.sections[1];
                 second.addr = addr;
                 second.offset = addr;
                 second.align = align;
                 let mut out = Vec::new();
-                assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000),
+                assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000, alloc),
                     Err(CommandsError::Field { .. })));
-                out.free();
-                cmds.free();
+                out.free(alloc);
+                cmds.free(alloc);
             }
         }
     }
@@ -538,10 +538,10 @@ mod tests {
             let Ok(install) = core::str::from_utf8(&repeated) else {
                 panic!("expected a UTF-8 install name");
             };
-            let cmds = list(install);
+            let cmds = list(install, alloc);
             let need = HEADER + cmds.size();
             let mut out = Vec::new();
-            let Ok(written) = cmds.write(&mut out, Header { filetype: 6, flags: 0 }, need) else {
+            let Ok(written) = cmds.write(&mut out, Header { filetype: 6, flags: 0 }, need, alloc) else {
                 panic!("expected commands to fit in {need} bytes");
             };
             assert_eq!(usize_to_u64(out.len()), need, "the bytes are the list's size");
@@ -561,18 +561,18 @@ mod tests {
             assert_eq!(out[name_at + 300], 0, "the install name is NUL-terminated");
             // Twin: one byte less room is refused, naming both sizes.
             let mut short = Vec::new();
-            assert_eq!(cmds.write(&mut short, Header { filetype: 6, flags: 0 }, need - 1), Err(CommandsError::Room { need, room: need - 1 }));
+            assert_eq!(cmds.write(&mut short, Header { filetype: 6, flags: 0 }, need - 1, alloc), Err(CommandsError::Room { need, room: need - 1 }));
             // Control: a 17-byte segment name is no segname, refused by its field.
             let mut long = Commands::new();
             long.segment(Segment { name: "__SEVENTEEN_BYTES", vmaddr: 0, vm_size: 0, file: 0, file_size: 0, prot: 0, flags: 0 }, [], alloc);
-            long.push(Command::Uuid);
+            long.push(Command::Uuid, alloc);
             let mut bad = Vec::new();
-            assert_eq!(long.write(&mut bad, Header { filetype: 6, flags: 0 }, 0x4000), Err(CommandsError::Field { what: "segment_command_64.segname", value: 17 }));
-            bad.free();
-            long.free();
-            short.free();
-            out.free();
-            cmds.free();
+            assert_eq!(long.write(&mut bad, Header { filetype: 6, flags: 0 }, 0x4000, alloc), Err(CommandsError::Field { what: "segment_command_64.segname", value: 17 }));
+            bad.free(alloc);
+            long.free(alloc);
+            short.free(alloc);
+            out.free(alloc);
+            cmds.free(alloc);
         }
         Ok(())
     }
@@ -594,11 +594,11 @@ mod tests {
             let Ok(name) = core::str::from_utf8(&repeated) else {
                 panic!("expected a UTF-8 install name");
             };
-            let install = blaze_own::cap::String::from_str(name);
+            let install = blaze_own::cap::String::from_str(name, alloc);
             let with = macho::command_room(Some(core::slice::from_ref(&install)));
             let extra = if cfg!(feature = "native") { segment_size(2) + segment_size(8) } else { 0 };
             assert_eq!(with - none, extra + 24 + 304);
-            install.free();
+            install.free(alloc);
         }
     }
 }

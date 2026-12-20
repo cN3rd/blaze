@@ -1053,7 +1053,7 @@ fn dyn_walks_bound_wide_lists_before_enqueue_and_reject_partial_inference() -> R
     assert!(matches!(m.ty_reaches_dyn(b), Ok(true)));
     assert!(matches!(m.has_unresolved_to_dyn(a, b), Ok(true)));
     assert!(matches!(m.unsize_pair(a, b), Err(Stop::Error(CheckError::Limit(Limit::Steps)))));
-    { m.deferred.value_mut().dyn_unsizes.push((a, b)); }
+    { m.deferred.value_mut().dyn_unsizes.push((a, b), alloc); }
     assert!(!m.resolve_dyn_metadata_unsized()?);
 
     let var = m.fresh()?;
@@ -1065,11 +1065,11 @@ fn dyn_walks_bound_wide_lists_before_enqueue_and_reject_partial_inference() -> R
     let args = m.mk_list(&[var])?;
     let goal = Goal::Projection { trait_: pointee, name: Name::of("Metadata"), args, term };
     m.ty.register(Obligation { goal, cause: Cause::Body })?;
-    { m.deferred.value_mut().dyn_unsizes.push((var, object)); }
+    { m.deferred.value_mut().dyn_unsizes.push((var, object), alloc); }
     assert!(matches!(m.resolve_dyn_metadata_unsized(), Err(Stop::Error(CheckError::Limit(Limit::Steps)))));
     assert!(m.is_ty_var(var));
     m.deferred.value_mut().dyn_unsizes.clear();
-    { m.deferred.value_mut().dyn_unsizes.push((var, object)); }
+    { m.deferred.value_mut().dyn_unsizes.push((var, object), alloc); }
     assert!(m.resolve_dyn_metadata_unsized()?);
     assert_eq!(m.ty.shallow_resolve(var), object);
     Ok(())

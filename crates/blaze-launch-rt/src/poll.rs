@@ -677,7 +677,7 @@ impl OsrRegistry {
         if code_base == 0 || code_len == 0 || record_bytes.is_empty() {
             return false;
         }
-        let verified = match read_record(record_bytes, alloc) {
+        let verified = match read_record(record_bytes) {
             Ok(view) if crate::wide(view.code().len()) == code_len => Some(view.verified_bytes()),
             Ok(_) => return false,
             Err(_) if ptr::eq(self, &GLOBAL_OSR_REGISTRY) => return false,
@@ -877,12 +877,12 @@ mod osr_registry_tests {
             let mut e = Emitted::new_in(alloc);
             {
                 e.is_x86_64 = x64;
-                e.code.extend_from_slice(&[0u8; 32]);
+                e.code.extend_from_slice(&[0u8; 32], alloc);
                 e.frame = 32;
                 e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
-                e.live.push(Live { value: 1, place });
-                e.loops.push(LoopHeader { at: 0, first: 0, count: 1 });
-                e.polls.push(Poll { at: 8, header: 0 });
+                e.live.push(Live { value: 1, place }, alloc);
+                e.loops.push(LoopHeader { at: 0, first: 0, count: 1 }, alloc);
+                e.polls.push(Poll { at: 8, header: 0 }, alloc);
             }
             let sealed = seal(e).expect("structurally valid record");
             let bytes = encoded(&sealed, alloc);
@@ -908,12 +908,12 @@ mod osr_registry_tests {
         ] {
             let mut e = Emitted::new_in(alloc);
             {
-                e.code.extend_from_slice(&[0u8; 32]);
+                e.code.extend_from_slice(&[0u8; 32], alloc);
                 e.frame = 32;
                 e.unwind_frame = Some(Frame { x_pairs: 0, d_pairs });
-                e.live.push(Live { value: 1, place: Place::Reg(live) });
-                e.loops.push(LoopHeader { at: 0, first: 0, count: 1 });
-                e.polls.push(Poll { at: 8, header: 0 });
+                e.live.push(Live { value: 1, place: Place::Reg(live) }, alloc);
+                e.loops.push(LoopHeader { at: 0, first: 0, count: 1 }, alloc);
+                e.polls.push(Poll { at: 8, header: 0 }, alloc);
             }
             let sealed = seal(e).expect("seal fast record");
             let bytes = encoded(&sealed, alloc);
@@ -943,14 +943,14 @@ mod osr_registry_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut e = Emitted::new_in(alloc);
         {
-            e.code.extend_from_slice(&[0u8; 32]);
+            e.code.extend_from_slice(&[0u8; 32], alloc);
             e.frame = FRAME;
             e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
-            e.live.push(Live { value: 1, place: Place::Reg(Reg(19)) });
-            e.live.push(Live { value: 2, place: Place::Cell { sp_offset: 16 } });
-            e.live.push(Live { value: 10, place: Place::Slot { sp_offset: 32 } });
-            e.loops.push(LoopHeader { at: 0, first: 0, count: 3 });
-            e.polls.push(Poll { at: 8, header: 0 });
+            e.live.push(Live { value: 1, place: Place::Reg(Reg(19)) }, alloc);
+            e.live.push(Live { value: 2, place: Place::Cell { sp_offset: 16 } }, alloc);
+            e.live.push(Live { value: 10, place: Place::Slot { sp_offset: 32 } }, alloc);
+            e.loops.push(LoopHeader { at: 0, first: 0, count: 3 }, alloc);
+            e.polls.push(Poll { at: 8, header: 0 }, alloc);
         }
         let sealed = seal(e).expect("seal fast record");
         let buf = encoded(&sealed, alloc);

@@ -131,7 +131,7 @@ pub(crate) fn verify_icf_soundness(
 ) -> Result<(), VerifyError> {
     let records = Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
     { let alloc = blaze_own::testing::heap().alloc();
-        crate::icf_core::verify(&records, rep)
+        crate::icf_core::verify(&records, rep, alloc)
     }
 }
 
@@ -178,28 +178,30 @@ mod tests {
     ) -> TestResult<usize> {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut bytes = LinearGuard::new(CapVec::with_capacity(count), move |v| v.drop_with(alloc));
+            let mut bytes = LinearGuard::new(CapVec::with_capacity(count, alloc), move |v| v.drop_with(alloc));
             for p in 0..count {
                 let mut emitted = Emitted::new_in(alloc);
                 for q in calls(p).into_iter().flatten() {
                     let at = u32::try_from(emitted.code.len())?;
-                    emitted.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
+                    emitted.code.extend_from_slice(&0x9400_0000u32.to_le_bytes(), alloc);
                     let target = emitted.target(Target { space: Space::Func, symbol: symbol(q)? });
                     emitted.relocs.push(Reloc {
                         at, in_relro: false, kind: RelocKind::Branch26, target, addend: 0,
-                    });
+                    },
+                    alloc);
                 }
-                emitted.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
+                emitted.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
                 declare(&mut emitted, &Functions)?;
-                bytes.push(encoded(&seal(emitted)?, alloc));
+                bytes.push(encoded(&seal(emitted)?, alloc), alloc);
             }
-            let mut members = LinearGuard::new(CapVec::with_capacity(count), move |v| v.drop_with(alloc));
-            let mut by_symbol = LinearGuard::new(CapVec::with_capacity(count), move |v| v.drop_with(alloc));
+            let mut members = LinearGuard::new(CapVec::with_capacity(count, alloc), move |v| v.drop_with(alloc));
+            let mut by_symbol = LinearGuard::new(CapVec::with_capacity(count, alloc), move |v| v.drop_with(alloc));
             for (p, record) in bytes.iter().enumerate() {
                 members.push(Member {
                     symbol: symbol(p)?, record: read(record.as_slice())?, tier: None,
-                });
-                by_symbol.push(u32::try_from(p)?);
+                },
+                alloc);
+                by_symbol.push(u32::try_from(p)?, alloc);
             }
             // Big-endian symbols stay sorted by member number for every layout.
             let by_symbol = by_symbol.as_slice();
@@ -210,7 +212,7 @@ mod tests {
             let mut work = RefinementWork::default();
             let plan = LinearGuard::new(
                 fold_records(&records, &[], false, &Jobs(&SequentialExportRunner), true, &mut work, alloc)?,
-                move |v| { v.free() },
+                move |v| { v.free(alloc) },
             );
             assert_eq!(verify_icf_soundness(
                 records.source.members, records.order, records.by_symbol, &[], &[], None, plan.rep.as_slice(),

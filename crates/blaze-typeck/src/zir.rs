@@ -4146,18 +4146,18 @@ mod record_ops_tests {
         for (nested, leaves, complete) in [(0, 64, true), (0, 65, false), (16, 15, true), (16, 16, false)] {
             let mut src = cap::String::new();
             {
-                src.push_str("type A = (");
+                src.push_str("type A = (", alloc);
                 for _ in 0..nested {
-                    src.push_str("(");
+                    src.push_str("(", alloc);
                     for _ in 0..30 {
-                        src.push_str("u8,");
+                        src.push_str("u8,", alloc);
                     }
-                    src.push_str("),");
+                    src.push_str("),", alloc);
                 }
                 for _ in 0..leaves {
-                    src.push_str("u8,");
+                    src.push_str("u8,", alloc);
                 }
-                src.push_str(");");
+                src.push_str(");", alloc);
             }
             let result = alias_regions(src.as_str(), &mut [Name(0); 1]);
             src.drop_with(alloc);
@@ -4191,7 +4191,7 @@ mod record_ops_tests {
         }
 
         fn define_alias(&mut self, name: &str, ty: PTy) {
-            { let alloc = self.alloc; self.aliases.push((Name::of(name), ty)); }
+            { let alloc = self.alloc; self.aliases.push((Name::of(name), ty), alloc); }
         }
 
         fn lower_alias_sig(&mut self, src: &str, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
@@ -4217,7 +4217,7 @@ mod record_ops_tests {
                 TypeRef::Union(members) => {
                     let ids = view.ids(members)?;
                     { let alloc = self.alloc;
-                        let mut out = scratch_vec::<PTy>(ids.len());
+                        let mut out = scratch_vec::<PTy>(ids.len(), alloc);
                         for &id in ids {
                             out.push(self.ty(view, TypeId(id), tys)?);
                         }
@@ -4263,8 +4263,8 @@ mod record_ops_tests {
             if !self.field_names.iter().any(|(nm, _, _)| *nm == name) {
                 { let alloc = self.alloc;
                     let start = self.text.len();
-                    self.text.push_str(text);
-                    self.field_names.push((name, start, self.text.len()));
+                    self.text.push_str(text, alloc);
+                    self.field_names.push((name, start, self.text.len()), alloc);
                 }
             }
         }

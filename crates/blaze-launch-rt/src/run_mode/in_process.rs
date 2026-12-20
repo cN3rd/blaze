@@ -439,13 +439,13 @@ pub(super) fn build_guest_args(guest_args: &[&str]) -> Result<(c_int, *const *co
         return Err(RunModeError::BootImage { why: "guest argument contains a NUL byte" });
     }
     let alloc = super::PROCESS_ALLOC.handle();
-    let mut args = guard({ cap::Vec::with_capacity(guest_args.len() + 1) }, alloc);
+    let mut args = guard({ cap::Vec::with_capacity(guest_args.len() + 1, alloc) }, alloc);
     for arg in guest_args {
         let cstr = CString::new(arg.as_bytes())
             .map_err(|_| RunModeError::BootImage { why: "guest argument contains a NUL byte" })?;
-        { args.get_mut().0.push(cstr.into_raw().cast_const()); }
+        { args.get_mut().0.push(cstr.into_raw().cast_const(), alloc); }
     }
-    { args.get_mut().0.push(core::ptr::null()); }
+    { args.get_mut().0.push(core::ptr::null(), alloc); }
     let (args, _) = args.dismiss();
     let (argv, _, _) = args.into_raw_parts();
     Ok((argc, argv.as_ptr().cast_const()))

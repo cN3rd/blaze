@@ -3634,14 +3634,14 @@ mod tests {
         use super::{ActiveRegion, ActiveRegions, LexicalRegionId, PatId};
 
         let alloc = blaze_own::testing::heap().alloc();
-        let mut regions = crate::zir::Guarded::new({ ActiveRegions::new(1) }?, alloc);
+        let mut regions = crate::zir::Guarded::new({ ActiveRegions::new(1, alloc) }?, alloc);
         let name = Name::of("arena");
         let outer = ActiveRegion { name, id: LexicalRegionId::new(1), pat: PatId(0), is_caller: false };
-        ({ regions.value_mut().push(outer) })?;
+        ({ regions.value_mut().push(outer, alloc) })?;
         let mark = regions.stack.len();
         let inner = ActiveRegion { name, id: LexicalRegionId::new(2), pat: PatId(1), is_caller: false };
-        ({ regions.value_mut().push(inner) })?;
-        ({ regions.value_mut().push(ActiveRegion { name: Name::of("alias"), is_caller: true, ..outer }) })?;
+        ({ regions.value_mut().push(inner, alloc) })?;
+        ({ regions.value_mut().push(ActiveRegion { name: Name::of("alias"), is_caller: true, ..outer }, alloc) })?;
         assert_eq!(regions.named(name).map(|r| r.id), Some(inner.id));
         assert!(regions.by_pat(outer.pat).is_some_and(|r| r.is_caller));
         assert_eq!(regions.local(outer.pat).map(|r| r.id), Some(outer.id));
