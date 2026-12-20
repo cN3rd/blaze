@@ -183,11 +183,11 @@ pub fn score_path_against_query(rel_path: &str, query: &Query<'_>, allow_fuzzy: 
             has_term_simd(rel_bytes, term, case_sensitive)
         } else if case_sensitive {
             let raw_b = term.bytes_raw();
-            raw_b.get(term.anchor_idx).is_some_and(|&b| blaze_memchr::memchr(b, rel_bytes).is_some())
+            raw_b.get(term.anchor_idx).is_some_and(|&b| memchr::memchr(b, rel_bytes).is_some())
         } else if term.anchor_lo == term.anchor_hi {
-            blaze_memchr::memchr(term.anchor_lo, rel_bytes).is_some()
+            memchr::memchr(term.anchor_lo, rel_bytes).is_some()
         } else {
-            blaze_memchr::memchr2(term.anchor_lo, term.anchor_hi, rel_bytes).is_some()
+            memchr::memchr2(term.anchor_lo, term.anchor_hi, rel_bytes).is_some()
         };
         if hit {
             candidate_term_mask |= 1u64 << ti;

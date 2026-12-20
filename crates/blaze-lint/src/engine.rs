@@ -7,7 +7,7 @@
 //! the rule says how (docs/plan/design/lints-stage.md lists them all).
 
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-use blaze_memchr::{memchr, memrchr};
+use memchr::{memchr, memrchr};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_zir::{Edition, RangeU32, SyntaxKind, ZirView, word_kind};

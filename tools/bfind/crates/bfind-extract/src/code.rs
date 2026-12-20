@@ -12,7 +12,7 @@
 //! - Shell (`.sh`, `.zsh`, `.bash`)
 
 use blaze_int::Int;
-use blaze_memchr::{memchr, memchr_iter, memchr2, memchr3, memmem};
+use memchr::{memchr, memchr_iter, memchr2, memchr3, memmem};
 use blaze_own::cap::Vec;
 use blaze_own::{DropWith, LinearGuard, SharedAlloc, String as OwnString};
 

@@ -16,7 +16,7 @@ doctest = false
 [dependencies]
 # Decode Rust string literals in #[path] and include! with the expansion parser.
 blaze-expand = { path = "../blaze-expand", default-features = false }
-blaze-memchr.workspace = true
+memchr.workspace = true
 blaze-own.workspace = true
 
 [dev-dependencies]

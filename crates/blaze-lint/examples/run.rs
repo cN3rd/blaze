@@ -477,7 +477,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
             for finding in &found.list[range] {
                 let start = base.checked_add(finding.range.start).ok_or_else(|| Error::new("run: finding offset overflow"))?;
                 let prefix = file.text.as_bytes().get(..usize::try_from(start)?).ok_or_else(|| Error::new("run: finding outside file"))?;
-                let line = blaze_memchr::memchr_iter(b'\n', prefix).count();
+                let line = memchr::memchr_iter(b'\n', prefix).count();
                 let rule = finding.rule();
                 let key = (rule.id(), rule.name(), finding.template.kind());
                 let distinct = usize::from(seen_lines.insert((key, line), alloc));

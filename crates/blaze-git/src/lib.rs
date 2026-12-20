@@ -167,7 +167,7 @@ fn metadata_lines(mut bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
         if bytes.is_empty() {
             return None;
         }
-        let end = blaze_memchr::memchr(b'\n', bytes).unwrap_or(bytes.len());
+        let end = memchr::memchr(b'\n', bytes).unwrap_or(bytes.len());
         let line = bytes.get(..end)?;
         let rest = bytes.get(end..)?;
         bytes = rest.strip_prefix(b"\n").unwrap_or(rest);

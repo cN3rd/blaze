@@ -94,6 +94,7 @@ blaze-h2 = { workspace = true, optional = true }
 blaze-int.workspace = true
 blaze-math.workspace = true
 blaze-memchr.workspace = true
+memchr.workspace = true
 blaze-search = { workspace = true, optional = true }
 blaze-semver.workspace = true
 blaze-sort.workspace = true

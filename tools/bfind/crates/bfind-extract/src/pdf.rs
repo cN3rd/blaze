@@ -5,7 +5,7 @@
 
 use blaze_deflate::{Limits as DeflateLimits, MAX_RATIO, unzlib_prefix};
 use blaze_int::Int;
-use blaze_memchr::{memchr2, memmem};
+use memchr::{memchr2, memmem};
 use blaze_own::cap::BrandedVec;
 use blaze_own::{BrandedAlloc, FixedVec, LinearGuard, SharedAlloc, String as OwnString, Vec as OwnVec};
 

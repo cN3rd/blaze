@@ -133,7 +133,7 @@ unsafe fn lanes<T: PlainKey, U: Copy>(
 
 #[inline]
 fn find_u8(hay: &[u8], needle: u8) -> Option<usize> {
-    blaze_memchr::memchr(needle, hay)
+    memchr::memchr(needle, hay)
 }
 
 /// The vector search over lanes of one width: four vectors (64 bytes) a step while they last,

@@ -264,12 +264,12 @@ pub struct Vector;
 impl Jump for Vector {
     #[inline]
     fn byte(needle: u8, hay: &[u8]) -> Option<usize> {
-        blaze_memchr::memchr(needle, hay)
+        memchr::memchr(needle, hay)
     }
 
     #[inline]
     fn either(a: u8, b: u8, hay: &[u8]) -> Option<usize> {
-        blaze_memchr::memchr2(a, b, hay)
+        memchr::memchr2(a, b, hay)
     }
 }
 

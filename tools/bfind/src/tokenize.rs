@@ -239,9 +239,9 @@ pub(crate) fn find_literal_anchored(
         while from <= last {
             let rest = haystack.get(from..=last)?;
             let offset = if lo == hi {
-                blaze_memchr::memchr(lo, rest)?
+                memchr::memchr(lo, rest)?
             } else {
-                blaze_memchr::memchr2(lo, hi, rest)?
+                memchr::memchr2(lo, hi, rest)?
             };
             let pos = from.checked_add(offset)?;
             let start = pos.checked_sub(anchor)?;
@@ -419,9 +419,9 @@ pub fn find_token_sequence_span_from(
     while search_from <= max_anchor_pos {
         let slice = haystack.get(search_from..=max_anchor_pos)?;
         let rel = if same_case {
-            blaze_memchr::memchr(anchor_lo, slice)
+            memchr::memchr(anchor_lo, slice)
         } else {
-            blaze_memchr::memchr2(anchor_lo, anchor_hi, slice)
+            memchr::memchr2(anchor_lo, anchor_hi, slice)
         };
         let rel_pos = rel?;
         let anchor_pos = search_from.checked_add(rel_pos)?;

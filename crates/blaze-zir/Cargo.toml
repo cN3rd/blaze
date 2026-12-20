@@ -26,6 +26,7 @@ blaze-ids = { path = "../blaze-ids", default-features = false }
 blaze-leb128.workspace = true
 blaze-lex.workspace = true
 blaze-memchr.workspace = true
+memchr.workspace = true
 blaze-own.workspace = true
 blaze-surface.workspace = true
 blaze-tokens.workspace = true

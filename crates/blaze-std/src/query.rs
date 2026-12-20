@@ -17,7 +17,7 @@
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_memchr::memmem;
+use memchr::memmem;
 use blaze_own::{AllocFailure, String, Vec};
 
 const MAX_BOUNDARY_LEN: usize = 70;

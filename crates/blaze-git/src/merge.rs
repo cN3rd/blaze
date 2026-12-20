@@ -18,7 +18,7 @@ use core::cmp::Reverse;
 
 use blaze_git_fetch::{Kind as ObjectKind, Oid, store::Commit};
 use blaze_hash::{BuildKeyHasher, cap::{Map, Set}};
-use blaze_memchr::memchr;
+use memchr::memchr;
 use blaze_own::{
     Alloc,
     cap::{Heap4, String as CapString, Vec as CapVec},

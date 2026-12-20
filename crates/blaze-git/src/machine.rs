@@ -13,7 +13,7 @@ use blaze_git_fetch::{
     store::{self, Base, Idx},
 };
 use blaze_hash::{BuildKeyHasher, cap::{Map, Set}};
-use blaze_memchr::memchr;
+use memchr::memchr;
 use blaze_own::{Alloc, Vec as StoreVec, cap, planted::Planted};
 
 use crate::{

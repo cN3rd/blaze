@@ -14,7 +14,7 @@
 use blaze_base64::{DecodeError, OutputTooSmall, STANDARD};
 use blaze_ed25519::Refused;
 use blaze_ed25519::sha512::Sha512;
-use blaze_memchr::memchr;
+use memchr::memchr;
 use blaze_own::cap::{String, Vec};
 use blaze_own::Alloc;
 
