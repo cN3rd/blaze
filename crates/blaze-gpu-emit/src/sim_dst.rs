@@ -354,10 +354,11 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
                 })
             ));
             let gpu_lir = lower_func_to_lir(&module, &verified, portable, &counting, alloc)
-                .map_err(|err| oracle_error(err, alloc))?;
+                // `LowerLirError` has no `Debug` (its `AirGpuTy` payload has none); name the variant.
+                .map_err(|err| oracle_error(core::mem::discriminant(&err), alloc))?;
             let _verified = blaze_lir::verify_in(gpu_lir.view(), &counting).map_err(|err| oracle_error(err, alloc))?;
             let cpu_lir = lower_func_to_lir(&module, &verified, cpu, &counting, alloc)
-                .map_err(|err| oracle_error(err, alloc))?;
+                .map_err(|err| oracle_error(core::mem::discriminant(&err), alloc))?;
             let _verified = blaze_lir::verify_in(cpu_lir.view(), &counting).map_err(|err| oracle_error(err, alloc))?;
             let result = run_in(
                 cpu_lir.view(),

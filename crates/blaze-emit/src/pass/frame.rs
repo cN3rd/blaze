@@ -835,16 +835,16 @@ impl<'a> SlotFlow<'a> {
                     *set = SlotSet::Unknown;
                 }
             }
-            { work.0.push(i, alloc); }
+            work.0.push(i, alloc);
         }
         // At most four insertions and one transition to Unknown per node.
-        while let Some(src) = ({ work.0.pop() }) {
+        while let Some(src) = { work.0.pop() } {
             let set = *self.sets.as_slice().get(src).ok_or("slot source index")?;
             let mut link = *head.as_slice().get(src).ok_or("slot source index")?;
             while link != NONE {
                 let &(next, dst) = self.copies.as_slice().get(idx(link)).ok_or("slot copy index")?;
                 if self.sets.as_mut_slice().get_mut(idx(dst)).ok_or("slot destination index")?.merge(set, pinned) {
-                    with alloc = alloc { work.0.push(idx(dst)); }
+                    work.0.push(idx(dst), alloc);
                 }
                 link = next;
             }

@@ -3439,27 +3439,25 @@ mod tests {
                 return Err(Failure::ExpectedBool { index: 0 });
             };
             let instance = TypeKey(comptime_call_key(arena, function, args)?.comptime_args_digest);
-            with alloc = alloc {
-                if make_struct {
-                    let ComptimeTypeArg::Type(ty) = arg(1)? else {
-                        return Err(Failure::ExpectedType { index: 1 });
-                    };
-                    let fields = [FieldDesc::pub_field("active", ty)];
-                    let base = arena.struct_from(instance, &[ty], StructDesc::rust(&fields), alloc)?;
-                    Ok(synthesize_partial(arena, base, alloc)?)
-                } else {
-                    let ComptimeTypeArg::Str(name) = arg(1)? else {
-                        return Err(Failure::ExpectedString { index: 1 });
-                    };
-                    let ComptimeTypeArg::Int(value) = arg(2)? else {
-                        return Err(Failure::ExpectedInteger { index: 2 });
-                    };
-                    let Ok(disc) = u16::try_from(value) else {
-                        return Err(Failure::InvalidDiscriminant { index: 2, value });
-                    };
-                    let variants = [EnumVariantDesc::unit(name, disc)];
-                    Ok(arena.enum_from(instance, &[], EnumDesc::with_repr("Choice", EnumRepr::U16, &variants))?)
-                }
+            if make_struct {
+                let ComptimeTypeArg::Type(ty) = arg(1)? else {
+                    return Err(Failure::ExpectedType { index: 1 });
+                };
+                let fields = [FieldDesc::pub_field("active", ty)];
+                let base = arena.struct_from(instance, &[ty], StructDesc::rust(&fields), alloc)?;
+                Ok(synthesize_partial(arena, base, alloc)?)
+            } else {
+                let ComptimeTypeArg::Str(name) = arg(1)? else {
+                    return Err(Failure::ExpectedString { index: 1 });
+                };
+                let ComptimeTypeArg::Int(value) = arg(2)? else {
+                    return Err(Failure::ExpectedInteger { index: 2 });
+                };
+                let Ok(disc) = u16::try_from(value) else {
+                    return Err(Failure::InvalidDiscriminant { index: 2, value });
+                };
+                let variants = [EnumVariantDesc::unit(name, disc)];
+                Ok(arena.enum_from(instance, &[], EnumDesc::with_repr("Choice", EnumRepr::U16, &variants), alloc)?)
             }
         }
     }
@@ -3559,8 +3557,7 @@ mod tests {
             assert!(!hit);
             assert_eq!(r.eval_comptime_def_call(function, &[], data, edition, extensions, alloc), Ok((id, digest, true)));
         }
-        Ok(()),
-        alloc
+        Ok(())
     }
 
     #[test]

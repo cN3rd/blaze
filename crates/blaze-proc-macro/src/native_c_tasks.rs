@@ -1158,11 +1158,11 @@ impl TreeRunner for ShelfTree<'_> {
         }
         let mut laid = c_tasks::laid_state(outputs, job.state, alloc).map_err(|why| fail(&["its OUT_DIR state: ", &why.to_string()]))?;
         laid.sort_unstable_by(|a, b| a.0.cmp(b.0));
-        {
-            lay_tree(&laid, out, alloc).map_err(|words| Refused { words: GuardedString::from_str_in(words.0.as_str(), alloc) })?;
-        }
+        lay_tree(&laid, out, alloc).map_err(|words| Refused { words: GuardedString::from_str_in(words.0.as_str(), alloc) })?;
 
         // 2. Each guest folder and its host folder, the longest guest first.
+        // Declared before `shown`, which may borrow from it, so it is dropped after `shown`.
+        let external_cfg_dir_owned;
         let (pairs, shown) = {
             let mut pairs = Scratch::new(alloc);
             pairs.push((self.roots.out, out), alloc);
@@ -1217,7 +1217,7 @@ impl TreeRunner for ShelfTree<'_> {
             .map_err(|e| fail(&["the tree's work folder: ", crate::record::home_why_str(&e.why)]))?;
         let mut external_cfg_guard = crate::native_unit::RunWorkGuard::with_world(setting.fs_root, work_root, alloc);
         let needs_clang_cfg = matches!(setting.sysroot, Sysroot::LinuxHost | Sysroot::Pinned { .. });
-        let external_cfg_dir = if needs_clang_cfg
+        external_cfg_dir_owned = if needs_clang_cfg
             && folder.bytes().any(|b| b.is_ascii_whitespace())
         {
             let work_digest = blaze_sha256::digest(setting.work.as_bytes());
@@ -1233,7 +1233,7 @@ impl TreeRunner for ShelfTree<'_> {
         } else {
             None
         };
-        let external_cfg_dir = external_cfg_dir.as_ref().map(|dir| dir.0.as_str());
+        let external_cfg_dir = external_cfg_dir_owned.as_ref().map(|dir| dir.0.as_str());
         let linux_cfg_stage_dir = external_cfg_dir.unwrap_or(folder);
         let ld_lld_path = if setting.sysroot == Sysroot::LinuxHost {
             let shelf_ld = { joined(&[shelf, "/bin/ld.lld"], alloc) };

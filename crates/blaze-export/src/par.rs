@@ -51,7 +51,9 @@ pub trait BulkSliceWriter: Sync {
 
 /// Provides zero-filled staging storage and publishes it only after successful emission.
 pub trait SliceOutputSink {
-    type Writer<'w>: BulkSliceWriter<Error = Self::Error> where Self: 'w;
+    // No `where Self: 'w`: with it, `emit`'s higher-ranked `&Self::Writer<'_>` would demand
+    // `Self: 'static`. Writers borrow at most the sink's own covariant lifetime.
+    type Writer<'w>: BulkSliceWriter<Error = Self::Error>;
     type Error: Send;
 
     fn write_slices<R>(
@@ -131,7 +133,7 @@ impl<'a, 'b> MemSliceSink<'a, 'b> {
 }
 
 impl SliceOutputSink for MemSliceSink<'_, '_> {
-    type Writer<'w> = MemSliceWriter<'w> where Self: 'w;
+    type Writer<'w> = MemSliceWriter<'w>;
     type Error = SliceOutOfBounds;
 
     fn write_slices<R>(
@@ -139,27 +141,27 @@ impl SliceOutputSink for MemSliceSink<'_, '_> {
         len: usize,
         emit: impl FnOnce(&Self::Writer<'_>) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        { let alloc = self.alloc;
-            let mut cells = match Vec::try_with_capacity(len, alloc) {
+        {
+            let mut cells = match Vec::try_with_capacity(len, self.alloc) {
                 Ok(cells) => cells,
                 Err(cause) => return Ok(Err(ExportError::Allocation { what: "image staging", cause })),
             };
             for _ in 0..len {
-                cells.push(AtomicU8::new(0), alloc);
+                cells.push(AtomicU8::new(0), self.alloc);
             }
             let result = emit(&MemSliceWriter(cells.as_slice()));
             if result.is_ok() {
                 let additional = len.saturating_sub(self.bytes.len());
-                if let Err(cause) = self.bytes.try_reserve_exact(additional, alloc) {
-                    cells.free(alloc);
+                if let Err(cause) = self.bytes.try_reserve_exact(additional, self.alloc) {
+                    cells.free(self.alloc);
                     return Ok(Err(ExportError::Allocation { what: "published image", cause }));
                 }
                 self.bytes.clear();
                 for cell in cells.iter_mut() {
-                    self.bytes.push(*cell.get_mut(), alloc);
+                    self.bytes.push(*cell.get_mut(), self.alloc);
                 }
             }
-            cells.free(alloc);
+            cells.free(self.alloc);
             Ok(result)
         }
     }

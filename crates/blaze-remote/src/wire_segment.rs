@@ -1219,6 +1219,7 @@ pub(crate) mod tests {
                 assert_eq!(decoded.as_slice(), raw.as_slice());
                 let verified = decode_wire_segment_verified(wire.as_slice(), crate::wide(raw.len()), alloc).expect("verify temperature");
                 assert_eq!(verified.described(), described);
+                drop(verified);
 
                 wire.as_mut_slice()[64] = 3;
                 assert!(matches!(decode_wire_segment(wire.as_slice(), SEGMENT_MOST, &mut decoded, alloc), Err(WireSegmentError::Malformed { what: "unknown segment temperature", at: 64 })));

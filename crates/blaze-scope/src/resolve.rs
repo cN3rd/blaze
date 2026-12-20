@@ -1999,17 +1999,15 @@ pub(crate) struct AlignedBuf<'a> {
 
 impl<'a> AlignedBuf<'a> {
     pub(crate) fn copy_from(bytes: &[u8], alloc: Alloc<'a>) -> AlignedBuf<'a> {
-        {
-            Self::copy_in(bytes, alloc)
-        }
+        Self::copy_in(bytes, alloc)
     }
 
     fn copy_in(bytes: &[u8], alloc: Alloc<'a>) -> Self {
         const ALIGN: usize = blaze_format::ALIGN;
-        let mut buf = guard(Vec::with_capacity(bytes.len() + ALIGN, alloc), alloc);
+        let mut buf = guard(Vec::<u8>::with_capacity(bytes.len() + ALIGN, alloc), alloc);
         let pad = buf.0.as_ptr().align_offset(ALIGN).min(ALIGN);
-        buf.0.resize(pad, 0);
-        buf.0.extend_from_slice(bytes);
+        buf.0.resize(pad, 0, alloc);
+        buf.0.extend_from_slice(bytes, alloc);
         AlignedBuf { bytes: buf, pad }
     }
 

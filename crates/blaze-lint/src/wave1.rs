@@ -1057,9 +1057,10 @@ enum Compare {
     Ne,
 }
 
-use Compare::{Eq, Ge, Gt, Le, Lt, Ne};
-
+// Imported per function, not at module level: a module-level `use Compare::Eq` sits in a
+// resolution cycle with `Compare`'s own `#[derive(Eq)]` under rustc.
 fn comparison(v: Tokens<'_>, start: usize) -> Option<(Compare, usize)> {
+    use Compare::{Eq, Ge, Gt, Le, Lt, Ne};
     let eq = v.pair(start, v.at(start), "=");
     let op = match (v.at(start), eq) {
         ("<", false) => Lt,
@@ -1091,6 +1092,7 @@ fn comparisons(v: Tokens<'_>, i: usize) -> Option<(usize, Compare, usize, Compar
 }
 
 fn double_comparison(v: Tokens<'_>, i: usize) -> Option<Span> {
+    use Compare::{Eq, Ge, Gt, Le, Lt, Ne};
     let (left, a, rhs, b, end) = comparisons(v, i)?;
     if !v.is(i + 2, v.at(left)) || !v.is(end, v.at(rhs)) {
         return None;
@@ -1104,6 +1106,7 @@ fn double_comparison(v: Tokens<'_>, i: usize) -> Option<Span> {
 }
 
 fn range_comparison(check: Check, v: Tokens<'_>, i: usize) -> Option<Span> {
+    use Compare::{Eq, Ge, Gt, Le, Lt, Ne};
     let (left, a, rhs, b, end) = comparisons(v, i)?;
     if !v.is(i, "&") {
         return None;
