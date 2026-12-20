@@ -21,6 +21,8 @@
 //! the steps after it run only where they still mean something; nothing is retried.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 /// What the usage error prints.
 const DOC: &str = r#"smoke: a built blaze doing its job on hello-world, as the quote a merge to main carries (rule proof-before-merge).

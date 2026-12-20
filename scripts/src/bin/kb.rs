@@ -15,6 +15,8 @@
 //!     blaze run -q -p scripts --bin kb -- selftest
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 const DOC: &str = r#"scripts/src/bin/kb.rs: code-anchored knowledge base CLI over agents/kb/*.jsonl.
 

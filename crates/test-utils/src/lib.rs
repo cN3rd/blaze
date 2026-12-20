@@ -12,6 +12,8 @@
 //! until a test is handed bstd's capabilities (std.md, row S5b).
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 pub mod bench_fixture;
 mod diff;

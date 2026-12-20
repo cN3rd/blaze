@@ -1,7 +1,7 @@
 //! `blaze-prove`: standalone sibling binary for `blaze prove` and `blaze check --verify`,
 //! transparently dispatched by lean core `blaze` via `tool_dispatch.rs`.
 
-#![feature(allocator_api, register_tool)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

@@ -32,6 +32,8 @@
 //! owner's home, as tests/command_rungs.rs does).
 
 #![cfg(target_os = "macos")]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 pub mod support;
 

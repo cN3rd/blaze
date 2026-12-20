@@ -1,6 +1,6 @@
 //! Causal and planted-control checks through source lowering and persisted item records.
 
-#![feature(register_tool)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
 mod support;

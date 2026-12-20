@@ -20,6 +20,8 @@
 //! words (its path, line, column and what), not tomllib's.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 /// What the usage error prints: harness/v2/changed.py's docstring, with this script's commands.
 const DOC: &str = r#"changed: the packages a change touches and the packages that depend on them, in the order

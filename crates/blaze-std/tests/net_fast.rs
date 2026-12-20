@@ -6,6 +6,8 @@
 //! `blaze-text` unit tests.
 
 #![cfg(feature = "testing")]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 pub use bstd::hw;
 pub use bstd::net::fast::*;

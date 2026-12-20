@@ -31,6 +31,8 @@
 //! (Use `-- --test-threads=1` to enforce strict Rung 0 -> 1 -> 2 -> 3 execution order.)
 
 #![cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]
 pub mod assertions;

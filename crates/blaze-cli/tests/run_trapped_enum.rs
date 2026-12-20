@@ -4,6 +4,9 @@
 //! walk.rs `subject_of`; the registers from the child's handler, run_mode/fault_report.rs
 //! `thread_state`).
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 pub mod support;
 
 use std::path::Path;

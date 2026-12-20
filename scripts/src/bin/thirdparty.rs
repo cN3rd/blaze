@@ -17,6 +17,8 @@
 //! Cargo.lock with blaze-toml (through blaze-script's `toml`), the workspace's own reader.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 /// What the usage error prints.
 const DOC: &str = r#"thirdparty: the third-party packages each workspace crate depends on only go down, to none (docs/plan/design/bottom.md, "Also decided on 2026-11-15").

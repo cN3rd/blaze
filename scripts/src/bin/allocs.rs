@@ -23,6 +23,8 @@
 //! and declare `using alloc: Alloc<'_>` on functions that allocate. The caller supplies the grant.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 /// What the usage error prints.
 const DOC: &str = r#"allocs: what is left of the global heap in each crate only goes down (AGENTS.md bump-allocate).

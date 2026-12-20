@@ -8,7 +8,7 @@
 //! - Only single-line compact JSON-RPC 2.0 replies are written to `stdout`.
 //! - Input frames are strictly bounded to [`blaze_mcp::MAX_MESSAGE_BYTES`] (4 MiB, Rule 18).
 
-#![feature(allocator_api, register_tool)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

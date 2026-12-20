@@ -17,7 +17,8 @@
 //! and one location each, and the time.
 
 #![forbid(unsafe_code)]
-#![feature(allocator_api, macro_attr)]
+#![feature(allocator_api, macro_attr, register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use core::time::Duration;
 

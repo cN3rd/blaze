@@ -5,6 +5,8 @@
 //! driver would.
 
 #![cfg(unix)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::collections::BTreeSet;
 use std::io;

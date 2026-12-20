@@ -1,5 +1,8 @@
 //! Exercise direct and forwarded argv with the standalone inspect binary.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 const INSPECT_SAMPLE: &str = "#![blaze::records]
 #![blaze::error_unions]
 #![feature(no_core, lang_items)]

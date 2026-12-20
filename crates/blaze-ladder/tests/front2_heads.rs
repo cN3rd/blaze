@@ -27,6 +27,9 @@
 //! `FRONT2_HEADS_OUT` (a file the report is also written to). It needs the installed toolchain
 //! under `$HOME/.blaze/toolchain`, as tests/front2_main.rs does.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::{must_ok, must_some};

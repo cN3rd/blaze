@@ -22,6 +22,8 @@
 //! Run with `examplerun.sh blaze-ladder census <dirs>`.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

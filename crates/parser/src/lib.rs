@@ -5,7 +5,7 @@
 
 #![deny(unsafe_code)]
 // `#[expect(blaze::..)]` names blaze's own lints; inert under rustc.
-#![feature(register_tool)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
 extern crate rustc_lexer;

@@ -1,5 +1,8 @@
 //! Consolidated consts, macros, token marks, formatting, and defaults integration tests.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "../proc_macro_fixture/mod.rs"]
 mod proc_macro_fixture;
 

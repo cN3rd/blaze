@@ -1,3 +1,6 @@
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 mod tests {
     use blaze_surface::PathKind;
 

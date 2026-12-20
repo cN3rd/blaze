@@ -17,6 +17,8 @@
 //! its last block, so mixed lengths cost little.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use blaze_int::Int;
 use core::hint::black_box;

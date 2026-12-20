@@ -8,6 +8,9 @@
 //! that conversion. Under Miri only the paper's 12 run (minutes); the whole file, Wycheproof's
 //! 210 with them, is hours there and is left to the native run.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 use blaze_ed25519::{Refused, verify};
 
 const PUBLISHED: &str = include_str!("data/published.txt");

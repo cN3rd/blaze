@@ -11,7 +11,7 @@
 //!   section 3).
 
 // `min_specialization`: implementing `blaze_hash::PlainKey`, a specialization trait, needs it.
-#![feature(allocator_api, allocator_ext, min_specialization, portable_simd, register_tool)]
+#![feature(allocator_api, allocator_ext, min_specialization, portable_simd, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![deny(unsafe_code)]
 

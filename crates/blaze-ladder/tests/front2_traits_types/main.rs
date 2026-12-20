@@ -1,6 +1,7 @@
 //! Consolidated traits, impls, bounds, projections, GATs, aliases, and typing integration tests.
 
-#![feature(variant_count)]
+#![feature(variant_count, register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 mod front2_adt_paths;
 mod front2_alias_opaques;

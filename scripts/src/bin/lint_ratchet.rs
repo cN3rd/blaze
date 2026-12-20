@@ -23,6 +23,8 @@
 //!     blaze run -q -p scripts --bin lint_ratchet -- selftest
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 const DOC: &str = r#"lint_ratchet: unified per-crate ratchet runner over `crates/blaze-lint` rules & scanners.
 

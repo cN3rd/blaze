@@ -18,6 +18,9 @@
 //! Prints `bstd rt: solved .. over records ..` and the `std` bindings each side holds.
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::{must_ok, must_some};

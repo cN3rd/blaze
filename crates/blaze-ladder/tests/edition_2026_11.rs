@@ -1,6 +1,9 @@
 //! Edition policy from the manifest spelling through scope, front2 and native execution.
 //! Keep the no-core inputs identical across editions, including the exported C entry.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "support/assertions.rs"]
 pub mod assertions;
 #[path = "edition_2026_11/nominal.rs"]

@@ -16,6 +16,8 @@
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "linux", target_arch = "aarch64"),
 ))]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};

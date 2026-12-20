@@ -13,8 +13,9 @@
 //! which keeps every other byte and follows the array's own layout (where cargo's toml_edit,
 //! pushing and then sorting, can leave a sorted one-line array's spaces out of place).
 
-#![feature(allocator_api)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
 #![forbid(unsafe_code)]
+#![register_tool(blaze)]
 
 use core::fmt;
 use std::alloc::Global;

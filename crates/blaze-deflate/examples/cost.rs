@@ -6,6 +6,8 @@
 //! `cargo +nightly-2026-10-27 run --release -p blaze-deflate --example cost [megabytes]`
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use core::hint::black_box;
 // The edge left on std: bstd's facade depends on blaze-deflate, so an example on bstd would

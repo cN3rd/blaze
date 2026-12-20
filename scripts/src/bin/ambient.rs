@@ -21,6 +21,8 @@
 //! (AGENTS.md one-concept-one-home). A manifest is read by the small TOML reader here.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 /// What the usage error prints.
 const DOC: &str = r#"ambient: what each crate takes from `std` and `alloc`, and from their collections, only goes down (docs/plan/design/bottom.md; AGENTS.md nothing-ambient, rule 75).

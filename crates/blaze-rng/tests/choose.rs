@@ -1,3 +1,6 @@
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 use blaze_rng::SplitMix64;
 
 #[test]

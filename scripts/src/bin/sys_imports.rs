@@ -17,6 +17,8 @@
 //! too. It builds nothing: the caller builds blaze-sys for the target and names the rlib.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 /// What the usage error prints.
 const DOC: &str = r#"sys_imports: blaze-sys references no C-library symbol on Linux; on macOS it imports only the libSystem symbols its list names (D180, the no-C-library decision of 2026-11-20).

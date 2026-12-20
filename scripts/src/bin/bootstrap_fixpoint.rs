@@ -9,6 +9,8 @@
 //! Inside work, use the default receipt name or a file under receipts/.
 //! HC13 passes a .blzpgo profile to both bundle builds and records its digest.
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::{
     ffi::OsStr,

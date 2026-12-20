@@ -6,6 +6,8 @@
 //! `cargo run --release -p blaze-ids --example cost`
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::{hint::black_box, time::Instant};
 

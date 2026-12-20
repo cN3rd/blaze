@@ -5,6 +5,9 @@
 //! changes to `library/std` are resolved, type-checked, borrow-checked, and JIT-executed
 //! without needing to recut or publish a toolchain shelf.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::{must_ok, must_some};

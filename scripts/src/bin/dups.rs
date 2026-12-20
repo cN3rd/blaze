@@ -16,6 +16,8 @@
 //!     blaze run -q -p scripts --bin dups -- selftest
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 const DOC: &str = r#"dups: workspace duplication & closed-vocabulary drift checker (`blaze-lint::dup`).
 

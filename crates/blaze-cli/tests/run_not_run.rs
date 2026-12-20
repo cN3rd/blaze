@@ -20,6 +20,9 @@
 //!
 //! Expected (filter run_not_run): "test blaze-cli: exit 0; 1 passed, 0 failed".
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 pub mod support;
 
 use std::process::Command;

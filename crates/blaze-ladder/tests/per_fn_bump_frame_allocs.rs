@@ -2,6 +2,9 @@
 //! allocations through a per-worker resettable `blaze_mem::Frame` instead of `Global` heap
 //! `malloc`/`free` (Rule 11 / Rule 16 / Rule 61).
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::{must_ok, must_some};

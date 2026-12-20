@@ -7,6 +7,9 @@
 //! dcb91ea8accc77e6d6e632af7cdc1a99a9f3ae78cf648da595c7d064db32f624). No digest here was
 //! written by hand.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 use blaze_int::Int;
 
 const VECTORS: &str = include_str!("test_vectors.json");

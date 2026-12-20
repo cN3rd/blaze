@@ -1,6 +1,6 @@
 //! Exercises cold slice emission and incremental patching against a two-file crash model.
 
-#![feature(register_tool)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
 mod common;

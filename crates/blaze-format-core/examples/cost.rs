@@ -20,6 +20,8 @@
 //!   (`from_`, `try_`, `into_`), at 16, 128 and 2048 bindings.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::cmp::Ordering;
 use std::hint::black_box;

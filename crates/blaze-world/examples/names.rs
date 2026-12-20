@@ -13,6 +13,9 @@
 //! crates are resolved one after another); the unresolved by cause with a count and one place
 //! each; the time of each stage; the lines read; the peak footprint.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[cfg(not(all(target_pointer_width = "64", any(target_os = "macos", target_os = "linux"))))]
 fn main() -> Result<(), &'static str> {
     Err("names requires 64-bit macOS or Linux for proc macros and footprint measurements")

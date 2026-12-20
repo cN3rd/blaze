@@ -1,6 +1,6 @@
 //! Standalone entry for `blaze top`.
 
-#![feature(allocator_api, register_tool)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 //! library_archive: archive `library/` as a deterministic `.tar.xz`, check/update `library/DIGEST`,
 //! and generate release `SHA256SUMS` + `B3SUMS` (pure Rust replacement for `harness/library.py`

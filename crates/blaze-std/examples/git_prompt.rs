@@ -2,8 +2,9 @@
 //!
 //! Run the `git_prompt` example with the `git` feature from a Git repository root.
 
-#![feature(macro_attr)]
+#![feature(macro_attr, register_tool, custom_inner_attributes)]
 #![forbid(unsafe_code)]
+#![register_tool(blaze)]
 
 use core::fmt::Write as _;
 use core::time::Duration;

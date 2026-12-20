@@ -13,7 +13,8 @@
 //! - the graph's closure, `depends_on` and `dependents` equal a naive traversal.
 
 #![no_std]
-#![feature(allocator_api)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 extern crate alloc;
 

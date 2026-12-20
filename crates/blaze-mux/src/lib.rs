@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 //! Dispatch to known executables installed beside the mux. Only the first argument
 //! selects the route. The sibling receives the entire original argument slice.

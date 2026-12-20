@@ -12,6 +12,9 @@
 //! assertions are evaluated. Each has a deadline ([`COMPILE_MOST`]); one that passes it is killed
 //! and failed, naming its file.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "../../blaze-cli/tests/support/mod.rs"]
 mod support;
 

@@ -6,6 +6,8 @@
 //! its arguments; it never runs the machine's tool. Shipped beside `blaze`; `blaze` copies it into
 //! its native work folder at the command's start (`blaze_proc_macro::native_facts::place_shim`).
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 fn main() {
     // The program's entry: the one place this process's heap is taken (D102).

@@ -12,6 +12,8 @@
 //! Each number is the best of seven timed runs of about 20 ms each, hot in cache.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use core::hint::black_box;
 // The clock is std's: bstd's facade depends on blaze-ed25519 (`bstd::crypto::ed25519`), so an

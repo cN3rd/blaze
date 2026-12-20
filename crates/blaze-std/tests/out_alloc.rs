@@ -3,6 +3,8 @@
 //! count is read, so a zero is never a missing counter).
 
 #![cfg(feature = "batteries")]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use bstd::{
     entry::{MAIN_BUDGET, MAIN_SCRATCH},

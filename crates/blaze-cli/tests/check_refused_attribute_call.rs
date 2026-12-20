@@ -16,6 +16,9 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (linked into a fresh home).
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 pub mod support;
 
 use std::path::Path;

@@ -12,6 +12,8 @@
 //! below refuses any script, Python, bun or cargo check added beside the list in blaze.yaml.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 /// What the usage error prints.
 const DOC: &str = r#"gate: runs tools/gate.txt, the one list of the tree's checks.

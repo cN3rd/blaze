@@ -13,6 +13,8 @@
 //! while macOS `sample` writes this process's call tree to FILE.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 #[path = "rules_compare/compare.rs"]
 mod compare;

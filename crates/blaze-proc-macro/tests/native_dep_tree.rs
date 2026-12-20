@@ -22,6 +22,9 @@
 //! /target/debug/build/lz4-sys-0123456789abcdef/out/include; the virtual path passed through:
 //! 'lz4.h' file not found".
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 use std::{path::Path, sync::Arc, time::Duration};
 
 use blaze_build_script::{

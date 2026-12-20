@@ -18,7 +18,8 @@
 //!    `T: Measurable + Bonus` share 1× witness bodies natively; editing `score` to introduce
 //!    reflection invalidates cached trampolines via `ReadKind::PolyBodyText`.
 
-#![feature(allocator_ext)]
+#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::collections::HashMap;
 

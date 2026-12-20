@@ -14,6 +14,9 @@
 //! counts in a [`Ledger`] the test makes. The fixtures themselves are read into std's vectors:
 //! this is a test crate of its own, with std.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 use blaze_cas::plain::{ENTRY, FOOTER, HEADER, Namespace};
 use blaze_ed25519::Refused as Ed;
 use blaze_ids::ContentId;

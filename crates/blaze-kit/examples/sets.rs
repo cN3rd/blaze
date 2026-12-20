@@ -9,6 +9,8 @@
 
 #![forbid(unsafe_code)]
 #![expect(clippy::print_stdout, reason = "an example prints its measurements")]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 mod bench;
 

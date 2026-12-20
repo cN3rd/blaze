@@ -1,6 +1,9 @@
 //! RFC 8032 section 7.1 known-answer Ed25519 test vectors plus deterministic mutation testing
 //! via `blaze-sim` (pure Rust, zero `ring` dependency, runs under Miri too).
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 use blaze_ed25519::verify;
 use blaze_int::Cast;
 use blaze_sim::{Config, Tape};

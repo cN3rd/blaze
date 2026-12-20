@@ -24,6 +24,8 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 
 // The crate's own collections: `LintOptions`'s flags (options.rs), left for phase 2 of the

@@ -1,5 +1,8 @@
 //! Consolidated blocks, scopes, locals, modules, visibility, and path integration tests.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "../support/assertions.rs"]
 mod assertions;
 #[path = "../proc_macro_fixture/mod.rs"]

@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use blaze_machine::{
     CancelAction, DriveError, DriveOpts, DurableCodec, DurableError, DurableHandlerError,

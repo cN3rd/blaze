@@ -7,6 +7,8 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 extern crate alloc;
 

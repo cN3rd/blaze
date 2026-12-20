@@ -6,7 +6,8 @@
 //! `cargo run --release -p blaze-solve --features testing --example cost`
 
 #![forbid(unsafe_code)]
-#![feature(allocator_api)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::hint::black_box;
 use std::time::Instant;

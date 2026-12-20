@@ -24,7 +24,8 @@
 //! base case, shows the matcher reads that shape. NOT RUN by the writer (a write-only lane,
 //! uncompiled).
 
-#![feature(allocator_api)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 extern crate alloc;
 

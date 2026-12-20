@@ -6,6 +6,8 @@
 //! check on aarch64-apple-darwin with no features.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::{path::Path, sync::Arc, time::Instant};
 

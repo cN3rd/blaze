@@ -1,5 +1,8 @@
 //! Consolidated rung, `front_equal`, and toolchain-store integration tests for `blaze-ladder`.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "../rungs/mod.rs"]
 pub mod rungs;
 #[path = "../toolchain_store/mod.rs"]

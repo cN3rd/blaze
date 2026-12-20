@@ -43,7 +43,7 @@
 //! that [`blaze_format::Writer`] returns for the caller's allocator.
 
 #![cfg_attr(not(test), no_std)]
-#![feature(allocator_api, register_tool)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 

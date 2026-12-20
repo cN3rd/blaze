@@ -5,7 +5,8 @@
 //! `read <Cargo.lock> <store folder> [whole=<crate name>]`
 
 #![forbid(unsafe_code)]
-#![feature(allocator_api)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::time::Instant;
 

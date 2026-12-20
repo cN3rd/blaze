@@ -18,7 +18,7 @@
 //!     blaze run -q -p scripts --bin superopt -- '{"command": "run", "seed_bank": true, "fuel": 2000, "seed": 42}'
 //!     blaze run -q -p scripts --bin superopt -- selftest
 
-#![feature(register_tool)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

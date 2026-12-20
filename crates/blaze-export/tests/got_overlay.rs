@@ -5,7 +5,7 @@
 //!   64-bit veneer synthesis for far W^X slabs, and compact `--release` refusal.
 //! - Crash / torn-write fault-injection DST with planted-bug controls (`blaze-sim`).
 
-#![feature(register_tool)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
 mod common;

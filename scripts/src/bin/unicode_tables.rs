@@ -5,6 +5,8 @@
 //!     blaze run -q -p scripts --bin unicode_tables -- selftest
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 #[path = "thirdparty/atomic.rs"]
 mod atomic;

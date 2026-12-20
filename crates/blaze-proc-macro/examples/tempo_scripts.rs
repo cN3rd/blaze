@@ -26,6 +26,8 @@
 //! without it such a script is refused by name.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use std::collections::BTreeMap;
 use std::io::Read;

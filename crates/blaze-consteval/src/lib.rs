@@ -20,8 +20,9 @@
 //! - the code builder and the statics' data: [`value_of`] (a const, a static, an inline const).
 
 #![no_std]
-#![feature(allocator_api)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
 #![forbid(unsafe_code)]
+#![register_tool(blaze)]
 
 extern crate alloc;
 

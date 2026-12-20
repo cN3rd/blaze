@@ -2,6 +2,8 @@
 //! spin on and through a channel one of them sleeps on: what handing work from one core to
 //! another costs. `cargo run --release -p blaze-core --example pingpong -- A B [ROUNDS]`
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};

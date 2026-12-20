@@ -3,8 +3,9 @@
 //! file descriptor 3 (`blaze run` writes it, or `3< spec.json` by hand), it prints the
 //! folder's `hello.txt`.
 
-#![feature(macro_attr)]
+#![feature(macro_attr, register_tool, custom_inner_attributes)]
 #![forbid(unsafe_code)]
+#![register_tool(blaze)]
 
 use bstd::{
     Cx,

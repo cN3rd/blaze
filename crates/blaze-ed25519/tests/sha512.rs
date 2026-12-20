@@ -6,6 +6,9 @@
 //! The expected digests were checked in the session that wrote them against the system's
 //! `shasum -a 512` on the same inputs.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 use blaze_ed25519::sha512::{self, IV, IV_384, K, Sha384, Sha512};
 use blaze_int::Cast;
 use blaze_sim::Config;

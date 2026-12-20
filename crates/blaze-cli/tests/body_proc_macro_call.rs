@@ -22,6 +22,9 @@
 //! Control: with job_texts.rs's `proc_macro_key` answering `None` again (the trait's default), it
 //! fails with "the body call was looked up as a source definition (NoDefinition)".
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 pub mod support;
 
 use std::fs::File;

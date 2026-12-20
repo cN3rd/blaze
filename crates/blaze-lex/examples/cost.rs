@@ -12,6 +12,9 @@
 //! - The lexer: a token every 4 to 5 bytes, each a dispatch on its first byte, a run by
 //!   `trailing_ones` and its kind and length: about 12 cycles a token, 3 a byte, 1 GB/s.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 use core::hint::black_box;
 use core::sync::atomic::{AtomicUsize, Ordering};
 // The rest is std's, the program's edge: bstd's facade depends on blaze-lex (through

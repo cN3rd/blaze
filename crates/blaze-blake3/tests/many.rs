@@ -10,6 +10,9 @@
 //! `test batcher_is_one_shot_whatever_the_flush_points ... ok`,
 //! `test a_count_mismatch_is_a_typed_error ... ok`.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 use blaze_blake3::{CountMismatch, Many, Mode, many_checked};
 use blaze_sim::{Config, Tape};
 

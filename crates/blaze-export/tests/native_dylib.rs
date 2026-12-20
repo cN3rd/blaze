@@ -15,7 +15,7 @@
 //!
 //! Without the piece: "unresolved import `blaze_export::native_dylib`".
 
-#![feature(register_tool)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
 mod common;

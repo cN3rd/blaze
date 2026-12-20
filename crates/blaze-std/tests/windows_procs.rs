@@ -7,6 +7,8 @@
 //! without compiling `bstd --lib`'s reflection-only `blaze-text` unit tests.
 
 #![no_std]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use bstd::io::{Io, Limits, SimWorld};
 

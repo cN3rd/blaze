@@ -21,8 +21,9 @@
 //! `ContentId`'s shape, not `ContentId`: blaze-ids depends on this crate, so as a
 //! dev-dependency it would bring a second copy whose `PlainKey` is another trait.
 
-#![feature(min_specialization)]
+#![feature(min_specialization, register_tool, custom_inner_attributes)]
 #![expect(clippy::print_stdout, reason = "an example prints its measurements")]
+#![register_tool(blaze)]
 
 use core::hash::BuildHasher;
 use std::{

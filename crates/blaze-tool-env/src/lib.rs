@@ -7,7 +7,7 @@
 //! All pure decision logic, lockfile verification, `direnv` delta computation, shell escaping,
 //! freshness checks, and `blazeOS` generation transitions live in `crates/blaze-env` (Rule 14).
 
-#![feature(allocator_api, register_tool)]
+#![feature(allocator_api, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

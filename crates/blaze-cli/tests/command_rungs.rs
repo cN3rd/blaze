@@ -51,6 +51,8 @@
 //! A clean check exits 0. An incomplete check is a refusal.
 
 #![cfg(unix)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 pub mod support;
 
