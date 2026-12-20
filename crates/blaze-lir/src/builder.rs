@@ -1495,7 +1495,6 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
         write: impl FnOnce(&mut Words<'_>),
     ) -> Value {
         let value = Value(self.sink.value_count());
-        let held_alloc = self.tables;
         if value.0 == NONE {
             self.fail(BuildError::Full { table: "instructions" });
             return value;
@@ -1518,7 +1517,8 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
         } else if !self.params_open {
             self.fail(BuildError::LateParam { block: Block(self.current) });
         }
-        let owner = Erased::new(held_alloc.allocator());
+        // A cloned handle (same allocator) keeps `self` free for `self.fail` below.
+        let owner = Erased::new(self.tables.allocator().clone());
         let mut words = Words::new_in(owner.handle());
         write(&mut words);
         if let Some(error) = words.error {

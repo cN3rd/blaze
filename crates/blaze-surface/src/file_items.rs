@@ -1303,7 +1303,7 @@ impl<'a> FileItemsView<'a> {
     }
 
     /// Every entry, in the file's order: an entry comes before the entries written inside it.
-    pub fn items(&self) -> impl ExactSizeIterator<Item = FileItem<'a>> + 'a {
+    pub fn items(&self) -> impl ExactSizeIterator<Item = FileItem<'a>> + use<'a> {
         let view = *self;
         (0..self.items.len()).map(move |at| view.entry(at))
     }
@@ -1326,7 +1326,7 @@ impl<'a> FileItemsView<'a> {
     }
 
     /// The attributes and doc comments of `item`. An invalid span yields no attributes.
-    pub fn attrs(&self, item: &Item) -> impl ExactSizeIterator<Item = Attr> + 'a {
+    pub fn attrs(&self, item: &Item) -> impl ExactSizeIterator<Item = Attr> + use<'a> {
         self.span(item.attrs).iter().map(attr_of)
     }
 
@@ -1341,7 +1341,7 @@ impl<'a> FileItemsView<'a> {
     }
 
     /// The file's own inner attributes and doc comments (`#![..]`, `//!`).
-    pub fn file_attrs(&self) -> impl ExactSizeIterator<Item = Attr> + 'a {
+    pub fn file_attrs(&self) -> impl ExactSizeIterator<Item = Attr> + use<'a> {
         self.span(self.file_attrs).iter().map(attr_of)
     }
 
@@ -1367,7 +1367,7 @@ impl<'a> FileItemsView<'a> {
     }
 
     /// The syntax errors: the parser's, in the order it found them, then the lexer's.
-    pub fn errors(&self) -> impl ExactSizeIterator<Item = SyntaxError> + 'a {
+    pub fn errors(&self) -> impl ExactSizeIterator<Item = SyntaxError> + use<'a> {
         let errors: &'a [ErrorRow] = self.errors;
         errors.iter().map(error_of)
     }
