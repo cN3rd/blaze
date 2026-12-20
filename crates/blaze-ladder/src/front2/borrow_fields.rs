@@ -50,7 +50,7 @@ use crate::front2::types::{HeadsArity, Why};
 use crate::guarded::{Covariant, dedup_sorted};
 
 /// A field with no row in `at` (its regions not known).
-pub const NO_ROW: (u32, u32) = (u32::MAX, 0);
+pub(crate) const NO_ROW: (u32, u32) = (u32::MAX, 0);
 
 /// The most nodes one field's type may have walked (rule 18): past it, no row.
 const MOST_NODES: u32 = 4096;
@@ -296,7 +296,7 @@ fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F,
 /// selection's `Copy` answer: only a YES is read. A head or fact that could not be read is the
 /// error, never "no row" (that asked every argument to be `Copy` on no answer, refusing a valid
 /// copy as a move).
-pub fn copy_args_of<'n, 'a, S: NamesSource<'n>>(
+pub(super) fn copy_args_of<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     langs: super::BorrowLangs,
     adt: tc::ItemKey,

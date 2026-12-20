@@ -41,25 +41,25 @@ use crate::ty::{TyView, TypeCtx};
 use crate::world::{AdtKind, World};
 
 /// Maximum nested branch depth allowed in one definite-init flow check (Rule 18).
-pub const MAX_FLOW_DEPTH: usize = 64;
+pub(crate) const MAX_FLOW_DEPTH: usize = 64;
 
 /// Maximum total flow steps evaluated in one definite-init check (Rule 18).
-pub const MAX_FLOW_STEPS: usize = 16_384;
+pub(crate) const MAX_FLOW_STEPS: usize = 16_384;
 
 /// Maximum number of `&out` parameters checked in a single function signature (Rule 18).
-pub const MAX_OUT_PARAMS: usize = 256;
+pub(crate) const MAX_OUT_PARAMS: usize = 256;
 
 /// Numeric identifier for one `&out` parameter in a function body.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct OutParamId(pub u32);
+pub(crate) struct OutParamId(pub u32);
 
 /// Index into `blocks: &[OutFlowBlock<'_>]`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct OutBlockId(pub u32);
+pub(crate) struct OutBlockId(pub u32);
 
 /// Descriptor of one `&out T` or `&out [T]` parameter tracked by [`check_out_ref_flow`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct OutParam {
+pub(crate) struct OutParam {
     /// Stable parameter handle referenced by [`OutFlowOp`]s.
     pub id: OutParamId,
     /// Parameter name for diagnostics.
@@ -70,7 +70,7 @@ pub struct OutParam {
 
 /// One control-flow or state-transition operation over `&out` parameters.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum OutFlowOp {
+pub(crate) enum OutFlowOp {
     /// Writes a full value to `&out T` or fills all of `&out [T]` (`Uninit`/`MovedOut` -> `Init`).
     WriteFull { expr: ExprId, param: OutParamId },
     /// Surface-language `*dst = val` assignment: raw init-write when `Uninit`/`MovedOut`, or
@@ -126,13 +126,13 @@ pub enum OutFlowOp {
 
 /// One basic block of sequential [`OutFlowOp`]s.
 #[derive(Clone, Copy, Debug)]
-pub struct OutFlowBlock<'b> {
+pub(crate) struct OutFlowBlock<'b> {
     pub ops: &'b [OutFlowOp],
 }
 
 /// Complete flow-checking input for one function body.
 #[derive(Clone, Copy, Debug)]
-pub struct OutFlowBody<'b> {
+pub(crate) struct OutFlowBody<'b> {
     /// `&out` parameters declared by the function.
     pub params: &'b [OutParam],
     /// Pool of structured blocks referenced by [`OutBlockId`].
@@ -145,7 +145,7 @@ pub struct OutFlowBody<'b> {
 
 /// One recorded unwind cleanup obligation for a specific `(expr, param)` site.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct UnwindSitePlan {
+pub(crate) struct UnwindSitePlan {
     /// Expression where unwinding may occur.
     pub expr: ExprId,
     /// Affected `&out` parameter.
@@ -159,7 +159,7 @@ pub struct UnwindSitePlan {
 /// [`PlacementProof`] witnesses and all unwind cleanup plans.
 #[derive(Debug)]
 #[blaze::linear]
-pub struct InitProof {
+pub(crate) struct InitProof {
     checked_params: u32,
     normal_exits_verified: u32,
     placements: Vec<(OutParamId, PlacementProof)>,
@@ -177,58 +177,58 @@ impl DropWith<Alloc<'_>> for InitProof {
 impl InitProof {
     /// Number of `&out` parameters verified by this proof.
     #[inline]
-    pub fn checked_params(&self) -> u32 {
+    pub(crate) fn checked_params(&self) -> u32 {
         self.checked_params
     }
 
     /// Number of reachable normal exits (early `return`s plus fallthrough) verified.
     #[inline]
-    pub fn normal_exits_verified(&self) -> u32 {
+    pub(crate) fn normal_exits_verified(&self) -> u32 {
         self.normal_exits_verified
     }
 
     /// Rule-74 zero-copy [`PlacementProof`] witnesses minted for each verified `&out` parameter.
     #[inline]
-    pub fn placements(&self) -> &[(OutParamId, PlacementProof)] {
+    pub(crate) fn placements(&self) -> &[(OutParamId, PlacementProof)] {
         self.placements.as_slice()
     }
 
     /// Looks up the sealed [`PlacementProof`] for `param`.
     #[inline]
-    pub fn placement_for(&self, param: OutParamId) -> Option<PlacementProof> {
+    pub(crate) fn placement_for(&self, param: OutParamId) -> Option<PlacementProof> {
         self.placements.iter().find_map(|&(id, proof)| (id == param).then_some(proof))
     }
 
     /// All unwind cleanup plans emitted for [`OutFlowOp::UnwindEdge`] and
     /// [`OutFlowOp::DivergeUnwind`] sites in flow order.
     #[inline]
-    pub fn unwind_plans(&self) -> &[UnwindSitePlan] {
+    pub(crate) fn unwind_plans(&self) -> &[UnwindSitePlan] {
         self.unwind_plans.as_slice()
     }
 }
 
 /// Branch nesting limit exceeded during flow checking (Rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FlowDepthLimit {
+pub(crate) struct FlowDepthLimit {
     pub max_depth: usize,
 }
 
 /// Step budget exceeded during flow checking (Rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FlowStepLimit {
+pub(crate) struct FlowStepLimit {
     pub max_steps: usize,
 }
 
 /// Parameter count limit exceeded during flow checking (Rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ParamCountLimit {
+pub(crate) struct ParamCountLimit {
     pub count: usize,
     pub max_params: usize,
 }
 
 /// Typed diagnostic emitted when [`check_out_ref_flow`] rejects a body.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum OutInitDiagnostic {
+pub(crate) enum OutInitDiagnostic {
     Allocation(AllocFailure),
     /// Definite-initialization violation at `expr` for `param`.
     Violation {
@@ -438,7 +438,7 @@ fn record_unwind_plans(
 /// escapes, nested `if`/`else` joins, early returns, and unwind edges without recursion,
 /// returning [`InitProof`] on success or a typed [`OutInitDiagnostic`] naming the offending
 /// expression and parameter. Release successful proofs with `drop_with(alloc)`.
-pub fn check_out_ref_flow<'a>(
+pub(crate) fn check_out_ref_flow<'a>(
     body: &OutFlowBody<'_>,
     alloc: Alloc<'a>,
 ) -> Result<InitProof, OutInitDiagnostic> {

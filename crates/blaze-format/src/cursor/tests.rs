@@ -9,34 +9,34 @@ use crate::{must_err, must_ok};
 mod reference {
     use crate::must_ok;
 
-    pub struct Bytes<'a> {
+    pub(super) struct Bytes<'a> {
         pub bytes: &'a [u8],
         pub at: usize,
     }
 
     impl<'a> Bytes<'a> {
-        pub fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        pub(super) fn take(&mut self, len: usize) -> Option<&'a [u8]> {
             let it = self.at.checked_add(len).and_then(|end| self.bytes.get(self.at..end))?;
             self.at += len;
             Some(it)
         }
 
-        pub fn u64(&mut self) -> Option<u64> {
+        pub(super) fn u64(&mut self) -> Option<u64> {
             Some(u64::from_le_bytes(must_ok(self.take(8)?.try_into(), "8 bytes")))
         }
 
-        pub fn u32(&mut self) -> Option<u32> {
+        pub(super) fn u32(&mut self) -> Option<u32> {
             Some(u32::from_le_bytes(must_ok(self.take(4)?.try_into(), "4 bytes")))
         }
     }
 
-    pub struct Cursor<'a> {
+    pub(super) struct Cursor<'a> {
         pub bytes: &'a [u8],
         pub at: usize,
     }
 
     impl<'a> Cursor<'a> {
-        pub fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        pub(super) fn take(&mut self, len: usize) -> Option<&'a [u8]> {
             if self.bytes.len() - self.at < len {
                 return None;
             }
@@ -45,22 +45,22 @@ mod reference {
             Some(taken)
         }
 
-        pub fn u8(&mut self) -> Option<u8> {
+        pub(super) fn u8(&mut self) -> Option<u8> {
             Some(self.take(1)?[0])
         }
 
-        pub fn u16(&mut self) -> Option<u16> {
+        pub(super) fn u16(&mut self) -> Option<u16> {
             let b = self.take(2)?;
             Some(u16::from_le_bytes([b[0], b[1]]))
         }
 
-        pub fn bytes(&mut self) -> Option<&'a [u8]> {
+        pub(super) fn bytes(&mut self) -> Option<&'a [u8]> {
             let len = u32::from_le_bytes(must_ok(self.take(4)?.try_into(), "4 bytes"));
             let Ok(len) = usize::try_from(len) else { return None };
             self.take(len)
         }
 
-        pub fn string(&mut self) -> Option<&'a str> {
+        pub(super) fn string(&mut self) -> Option<&'a str> {
             std::str::from_utf8(self.bytes()?).ok()
         }
     }

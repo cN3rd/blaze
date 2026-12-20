@@ -19,16 +19,16 @@ use crate::git::{FileKind, GitFile, GitFiles, LinkUnread, Refused, StoreFile};
 use crate::guarded::{Guarded, GuardedString, Scratch, dedup_sorted, guard};
 
 /// The most bytes of one object, inflated; a larger one is refused.
-pub const MOST_OBJECT: u64 = 64 << 20;
+pub(crate) const MOST_OBJECT: u64 = 64 << 20;
 /// The most deltas on one object's chain: git's own ceiling for `pack.depth` (4095).
-pub const MOST_DEPTH: usize = 4095;
+pub(crate) const MOST_DEPTH: usize = 4095;
 /// The most objects one pack index may list.
-pub const MOST_IDX_OBJECTS: u32 = 1 << 28;
+pub(crate) const MOST_IDX_OBJECTS: u32 = 1 << 28;
 /// The most packs, and the most alternates, read.
-pub const MOST_PACKS: usize = 1024;
-pub const MOST_ALTERNATES: usize = 16;
+pub(crate) const MOST_PACKS: usize = 1024;
+pub(crate) const MOST_ALTERNATES: usize = 16;
 /// The most index entries, and the most worktree entries walked for untracked files.
-pub const MOST_ENTRIES: u32 = 4 << 20;
+pub(crate) const MOST_ENTRIES: u32 = 4 << 20;
 pub(crate) const MOST_WORKTREE_DEPTH: usize = 128;
 /// Bound prefix expansion in v4 before copying or retaining the path.
 const MOST_INDEX_PATH: usize = 4096;

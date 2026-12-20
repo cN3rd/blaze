@@ -45,7 +45,7 @@ const MAX_SUPERTRAIT_STEPS: usize = 128;
 /// What kind of capability violation was reached from a field of a `#![blaze::sans_io]` or
 /// `#[blaze::handle]` ADT.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CapabilityFindingKind {
+pub(crate) enum CapabilityFindingKind {
     /// A concrete `#[blaze::capability]` ADT (`Alloc`, `BrandedAlloc`, `Fs`, `Net`, `Clock`,
     /// `Mutex`, `GpuDevice`, etc.).
     ConcreteCapability(ItemKey),
@@ -59,7 +59,7 @@ pub enum CapabilityFindingKind {
 /// ADTs and uninstantiated generic type parameters bounded by `Allocator` / `Capability`).
 #[derive(Debug, PartialEq, Eq)]
 #[blaze::linear]
-pub struct StrictCapabilityFinding {
+pub(crate) struct StrictCapabilityFinding {
     /// The `#![blaze::sans_io]` or `#[blaze::handle]` ADT whose definition violates the firewall.
     pub adt: ItemKey,
     /// Whether the violation is a concrete `#[blaze::capability]` ADT or a capability-bounded
@@ -195,7 +195,7 @@ fn complete_capability_check<T, W: World>(
 /// (e.g. `A: Allocator` or `A: Capability`), whether stored directly (`alloc: A`) or transitively
 /// through generic containers (`records: Vec<u8, A>` -> `RawBuf<u8, A>` -> `alloc: A`).
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_adt_capabilities_strict<'a, W: World>(
+pub(crate) fn check_adt_capabilities_strict<'a, W: World>(
     world: &W,
     adt: ItemKey,
     capability_param_mask: u64,
@@ -210,7 +210,7 @@ pub fn check_adt_capabilities_strict<'a, W: World>(
 /// Computes the bitmask of `adt`'s generic type parameters (`0..64`) bounded in `world`'s
 /// predicates by any trait in `capability_traits`, any trait marked `#[blaze::capability]`, or
 /// any subtrait thereof (e.g. `trait BumpAlloc: Allocator`).
-pub fn capability_param_mask<'a, W: World>(
+pub(crate) fn capability_param_mask<'a, W: World>(
     world: &W,
     adt: ItemKey,
     capability_traits: &[ItemKey],
@@ -322,7 +322,7 @@ fn is_capability_trait_in<'a, W: World>(
 /// parameters bounded by capability traits (`capability_param_mask` unioned with any bounds
 /// discovered from `world.predicates(adt)` against `capability_traits` or `TypeAttrs::CAPABILITY`).
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_adt_generic_capability_params<'a, W: World>(
+pub(crate) fn check_adt_generic_capability_params<'a, W: World>(
     world: &W,
     adt: ItemKey,
     capability_param_mask: u64,
@@ -397,7 +397,7 @@ pub(crate) fn check_adt_capabilities_strict_in<'a, W: World>(
 /// `cap_classes` satisfies `classifier`, and rejects every disallowed concrete or generic
 /// capability reached directly or transitively.
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_adt_capabilities_classified<'a, W: World>(
+pub(crate) fn check_adt_capabilities_classified<'a, W: World>(
     world: &W,
     adt: ItemKey,
     capability_param_mask: u64,
@@ -420,7 +420,7 @@ pub fn check_adt_capabilities_classified<'a, W: World>(
 
 /// Shared sans-IO core for [`check_adt_capabilities_classified`] over a sealed [`Reads`] recorder.
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_adt_capabilities_classified_in<'a, W: World>(
+pub(crate) fn check_adt_capabilities_classified_in<'a, W: World>(
     reads: &mut Reads<'_, 'a, W>,
     adt: ItemKey,
     capability_param_mask: u64,
@@ -445,7 +445,7 @@ pub fn check_adt_capabilities_classified_in<'a, W: World>(
 /// `LocalRegion`, `ThreadLocal`, `NonPortable`, and unclassified `Root` captures (directly or
 /// transitively through generic containers).
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_actor_spawn_closure<'a, W: World>(
+pub(crate) fn check_actor_spawn_closure<'a, W: World>(
     world: &W,
     closure_adt: ItemKey,
     capability_param_mask: u64,
@@ -466,7 +466,7 @@ pub fn check_actor_spawn_closure<'a, W: World>(
 
 /// Shared sans-IO core for [`check_actor_spawn_closure`] over a sealed [`Reads`] recorder.
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_actor_spawn_closure_in<'a, W: World>(
+pub(crate) fn check_actor_spawn_closure_in<'a, W: World>(
     reads: &mut Reads<'_, 'a, W>,
     closure_adt: ItemKey,
     capability_param_mask: u64,
@@ -510,7 +510,7 @@ pub fn check_actor_spawn_closure_in<'a, W: World>(
 /// `closure_adt` itself (closures created in `main` or driver code are still checked), and also
 /// rejects a callable ADT that is itself marked `#[blaze::capability]`.
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_fork_safe_closure<'a, W: World>(
+pub(crate) fn check_fork_safe_closure<'a, W: World>(
     world: &W,
     closure_adt: ItemKey,
     capability_param_mask: u64,
@@ -524,7 +524,7 @@ pub fn check_fork_safe_closure<'a, W: World>(
 
 /// Shared sans-IO core for [`check_fork_safe_closure`] over a sealed [`Reads`] recorder.
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_fork_safe_closure_in<'a, W: World>(
+pub(crate) fn check_fork_safe_closure_in<'a, W: World>(
     reads: &mut Reads<'_, 'a, W>,
     closure_adt: ItemKey,
     capability_param_mask: u64,
@@ -1197,7 +1197,7 @@ pub(crate) fn check_sans_io_body_in<'a, W: World>(
 /// One type-level async-signal-safety violation on a `pre_exec` or signal-handler body
 /// (`blaze_ty::syscall_ty::check_async_signal_safe`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PreExecBodyFinding {
+pub(crate) struct PreExecBodyFinding {
     /// The body's owner item.
     pub owner: ItemKey,
     /// The effect or syscall violation reported by [`check_async_signal_safe`].
@@ -1211,7 +1211,7 @@ pub struct PreExecBodyFinding {
 /// stays within [`SyscallSet::ASYNC_SIGNAL_SAFE`]. All other intrinsic effects, including
 /// [`EffectSet::STATE`], [`EffectSet::BLOCK`], and [`EffectSet::SUSPEND`], are rejected.
 #[inline]
-pub const fn check_pre_exec_body(
+pub(crate) const fn check_pre_exec_body(
     owner: ItemKey,
     effects: EffectSet,
     syscalls: SyscallSet,
@@ -1225,7 +1225,7 @@ pub const fn check_pre_exec_body(
 /// Projects a body's inferred `(effects, syscalls)` into a Capless [`RcapSet`] and validates it
 /// against `classifier` (e.g. [`CapClassifier::SANS_IO_PURE`] or
 /// [`CapClassifier::ACTOR_SPAWN_SAFE`]).
-pub fn check_body_rcap_classifier(
+pub(crate) fn check_body_rcap_classifier(
     effects: EffectSet,
     syscalls: SyscallSet,
     classifier: &CapClassifier,

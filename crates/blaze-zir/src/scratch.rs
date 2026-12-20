@@ -23,7 +23,7 @@ pub struct Scoped<T: DropWith<A>, A, const MUT: bool = true> {
     inner: LinearGuard<(T, A), Release>,
 }
 
-pub type Guarded<'a, T, const MUT: bool = true> = Scoped<T, Alloc<'a>, MUT>;
+pub(crate) type Guarded<'a, T, const MUT: bool = true> = Scoped<T, Alloc<'a>, MUT>;
 pub(crate) type Storage<'a, T> = LinearGuard<(T, Alloc<'a>), Release>;
 
 pub(crate) fn storage<A, T: DropWith<A>>(

@@ -4,23 +4,23 @@
 
 use blaze_own::{Alloc, cap::Vec};
 
-pub fn u8(out: &mut Vec<u8>, value: u8, alloc: Alloc<'_>) {
+pub(crate) fn u8(out: &mut Vec<u8>, value: u8, alloc: Alloc<'_>) {
     out.push(value, alloc);
 }
 
-pub fn u16(out: &mut Vec<u8>, value: u16, alloc: Alloc<'_>) {
+pub(crate) fn u16(out: &mut Vec<u8>, value: u16, alloc: Alloc<'_>) {
     out.extend_from_slice(&value.to_le_bytes(), alloc);
 }
 
-pub fn u32(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) {
+pub(crate) fn u32(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) {
     out.extend_from_slice(&value.to_le_bytes(), alloc);
 }
 
-pub fn u64(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
+pub(crate) fn u64(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
     out.extend_from_slice(&value.to_le_bytes(), alloc);
 }
 
-pub fn uleb(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
+pub(crate) fn uleb(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
     if let Ok(byte) = u8::try_from(value) {
         if byte < 0x80 {
             out.push(byte, alloc);
@@ -31,7 +31,7 @@ pub fn uleb(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
     out.extend_from_iter(bytes.iter().copied().take(len), alloc);
 }
 
-pub fn sleb(out: &mut Vec<u8>, value: i64, alloc: Alloc<'_>) {
+pub(crate) fn sleb(out: &mut Vec<u8>, value: i64, alloc: Alloc<'_>) {
     if let Ok(byte) = i8::try_from(value) {
         if (-64..64).contains(&byte) {
             let [bits] = byte.to_le_bytes();
@@ -68,51 +68,51 @@ pub(crate) fn split_mut<T>(#[blaze::consumes] bytes: &mut [T], at: usize) -> Opt
 }
 
 #[inline]
-pub fn put32(out: &mut [u8], at: usize, value: u32) -> Option<()> {
+pub(crate) fn put32(out: &mut [u8], at: usize, value: u32) -> Option<()> {
     let field: &mut [u8; 4] = out.get_mut(at..)?.get_mut(..4)?.try_into().ok()?;
     *field = value.to_le_bytes();
     Some(())
 }
 
 #[inline]
-pub fn put64(out: &mut [u8], at: usize, value: u64) -> Option<()> {
+pub(crate) fn put64(out: &mut [u8], at: usize, value: u64) -> Option<()> {
     let field: &mut [u8; 8] = out.get_mut(at..)?.get_mut(..8)?.try_into().ok()?;
     *field = value.to_le_bytes();
     Some(())
 }
 
 #[inline]
-pub fn rd_u16(bytes: &[u8], at: usize) -> Option<u16> {
+pub(crate) fn rd_u16(bytes: &[u8], at: usize) -> Option<u16> {
     let field = bytes.get(at..)?.get(..2)?.try_into().ok()?;
     Some(u16::from_le_bytes(field))
 }
 
 #[inline]
-pub fn rd_u32(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn rd_u32(bytes: &[u8], at: usize) -> Option<u32> {
     let field = bytes.get(at..)?.get(..4)?.try_into().ok()?;
     Some(u32::from_le_bytes(field))
 }
 
 #[inline]
-pub fn rd_u64(bytes: &[u8], at: usize) -> Option<u64> {
+pub(crate) fn rd_u64(bytes: &[u8], at: usize) -> Option<u64> {
     let field = bytes.get(at..)?.get(..8)?.try_into().ok()?;
     Some(u64::from_le_bytes(field))
 }
 
 #[inline]
-pub fn rd_be32(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn rd_be32(bytes: &[u8], at: usize) -> Option<u32> {
     let field = bytes.get(at..)?.get(..4)?.try_into().ok()?;
     Some(u32::from_be_bytes(field))
 }
 
 #[inline]
-pub fn rd_be64(bytes: &[u8], at: usize) -> Option<u64> {
+pub(crate) fn rd_be64(bytes: &[u8], at: usize) -> Option<u64> {
     let field = bytes.get(at..)?.get(..8)?.try_into().ok()?;
     Some(u64::from_be_bytes(field))
 }
 
 #[inline]
-pub fn eq_name16(field: &[u8], expected: &[u8]) -> bool {
+pub(crate) fn eq_name16(field: &[u8], expected: &[u8]) -> bool {
     field.len() == 16 && field.strip_prefix(expected).map_or(false, |tail| tail.iter().all(|&b| b == 0))
 }
 

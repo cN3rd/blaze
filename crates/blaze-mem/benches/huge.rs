@@ -54,7 +54,7 @@ mod walks {
     const IOC_DISABLE: u32 = 0x2401;
     const IOC_RESET: u32 = 0x2403;
 
-    pub struct Walks {
+    pub(crate) struct Walks {
         fd: OwnedFd,
         pub event: &'static str,
     }
@@ -84,7 +84,7 @@ mod walks {
     }
 
     impl Walks {
-        pub fn open() -> io::Result<Walks> {
+        pub(crate) fn open() -> io::Result<Walks> {
             let Some((kind, config, event)) = event() else {
                 return Err(io::Error::new(
                     io::ErrorKind::Unsupported,
@@ -105,7 +105,7 @@ mod walks {
         }
 
         /// The walks while `f` runs.
-        pub fn count(&self, f: impl FnOnce()) -> Result<u64, String> {
+        pub(crate) fn count(&self, f: impl FnOnce()) -> Result<u64, String> {
             let fd = self.fd.fd();
             // SAFETY: self owns this live perf descriptor throughout both calls. RESET and
             // ENABLE take a scalar zero (this event only), never a user memory address.

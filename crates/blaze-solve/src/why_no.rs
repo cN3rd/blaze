@@ -211,7 +211,7 @@ pub(crate) struct NoLog<'a> {
 }
 
 impl<'a> NoLog<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> NoLog<'a> {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> NoLog<'a> {
         NoLog {
             rows: guard(CapVec::new(), alloc),
             index: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
@@ -219,24 +219,24 @@ impl<'a> NoLog<'a> {
     }
 
     /// Empty, for the next `why_no`.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.rows.0.clear();
         self.index.clear();
     }
 
     /// Whether `input` already has a recorded row in this `why_no` evaluation.
-    pub fn has_row(&self, input: u32) -> bool {
+    pub(crate) fn has_row(&self, input: u32) -> bool {
         self.index.get(&input).is_some()
     }
 
     /// Whether `rows` has reached [`MAX_WHY_ROWS`] and can record no further inputs.
-    pub fn is_full(&self) -> bool {
+    pub(crate) fn is_full(&self) -> bool {
         self.rows.0.len() >= MAX_WHY_ROWS
     }
 
     /// Drops `input`'s row when its frame succeeded (`ans.is_some()`), so passing subgoals never
     /// occupy [`MAX_WHY_ROWS`] slots needed by the failing chain.
-    pub fn discard(&mut self, input: u32) {
+    pub(crate) fn discard(&mut self, input: u32) {
         let Some(idx) = self.index.remove(&input) else { return };
         let Ok(i) = usize::try_from(idx) else { return };
         if i >= self.rows.0.len() {
@@ -264,14 +264,14 @@ impl<'a> NoLog<'a> {
 
     /// A frame for `input` began: its row exists even if no candidate comes (a leaf of
     /// [`Leaf::NoImpl`]).
-    pub fn framed(&mut self, input: u32) {
+    pub(crate) fn framed(&mut self, input: u32) {
         // The row budget is best effort. A missing row ends the path at Leaf::NotKept.
         let _ = self.row_mut(input);
     }
 
     /// Candidate `c` of `input` was refused by its rule (`negative`: an impl refused by its
     /// polarity, a negative impl naming the type).
-    pub fn refused(&mut self, input: u32, c: Choice, why: Refusal, negative: bool) {
+    pub(crate) fn refused(&mut self, input: u32, c: Choice, why: Refusal, negative: bool) {
         let Some(row) = self.row_mut(input) else { return };
         row.refused += 1;
         if row.first_refused.is_none() {
@@ -286,7 +286,7 @@ impl<'a> NoLog<'a> {
 
     /// A nested goal (input `child`) of `input`'s candidate `cand` had no solution; the first
     /// such is kept (a cycle head's rerun meets the same first).
-    pub fn failed(&mut self, input: u32, f: Failed) {
+    pub(crate) fn failed(&mut self, input: u32, f: Failed) {
         let Some(row) = self.row_mut(input) else { return };
         if row.failed.is_none() {
             row.failed = Some(f);
@@ -294,7 +294,7 @@ impl<'a> NoLog<'a> {
     }
 
     /// The chain from `root` (see the module doc). `holds`: the root's answer was not No.
-    pub fn walk(&self, root: u32, holds: bool, alloc: Alloc<'a>) -> WhyNo<'a> {
+    pub(crate) fn walk(&self, root: u32, holds: bool, alloc: Alloc<'a>) -> WhyNo<'a> {
         let mut steps: Vec<WhyStep, Alloc<'a>> = Vec::new_in(alloc);
         steps.push(WhyStep { input: root, reached: Reached::Root });
         if holds {

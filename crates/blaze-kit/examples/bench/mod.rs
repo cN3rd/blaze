@@ -6,7 +6,7 @@ use std::time::Instant;
 use blaze_int::Int;
 
 /// Nanoseconds an operation of `body`, which does `ops` operations: the best of five runs.
-pub fn ns_per_op(ops: u64, mut body: impl FnMut() -> u64) -> String {
+pub(crate) fn ns_per_op(ops: u64, mut body: impl FnMut() -> u64) -> String {
     let mut best = u128::MAX;
     let mut sink = 0u64;
     for _ in 0..5 {
@@ -20,16 +20,16 @@ pub fn ns_per_op(ops: u64, mut body: impl FnMut() -> u64) -> String {
 }
 
 /// A row: the size, then each column's label and time.
-pub fn row(size: usize, columns: &[(&str, String)]) {
+pub(crate) fn row(size: usize, columns: &[(&str, String)]) {
     let cells: Vec<String> = columns.iter().map(|(label, ns)| format!("{label} {ns} ns")).collect();
     println!("{size:>10}  {}", cells.join("   "));
 }
 
 /// A deterministic stream of numbers (SplitMix64), so each run times the same work.
-pub struct Mix(pub u64);
+pub(crate) struct Mix(pub u64);
 
 impl Mix {
-    pub fn next(&mut self) -> u64 {
+    pub(crate) fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -38,7 +38,7 @@ impl Mix {
     }
 
     /// Sample the nonempty range `0..n`.
-    pub fn below(&mut self, n: u32) -> u32 {
+    pub(crate) fn below(&mut self, n: u32) -> u32 {
         assert!(n != 0, "empty sampling range");
         (self.next() % u64::from(n)).narrow_or_stop::<u32>()
     }

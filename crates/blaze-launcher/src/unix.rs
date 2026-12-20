@@ -222,7 +222,7 @@ const _: () = assert!(
 );
 
 #[repr(C, align(4096))]
-pub struct EmbeddedStubSlot(core::cell::UnsafeCell<StubSlotBytes>);
+pub(crate) struct EmbeddedStubSlot(core::cell::UnsafeCell<StubSlotBytes>);
 
 // SAFETY: `EMBEDDED_STUB_SLOT` is patched offline in the stub executable before process start
 // and is only ever read at startup (never mutated at runtime).
@@ -230,7 +230,7 @@ unsafe impl Sync for EmbeddedStubSlot {}
 
 #[unsafe(no_mangle)]
 #[used]
-pub static EMBEDDED_STUB_SLOT: EmbeddedStubSlot = EmbeddedStubSlot(core::cell::UnsafeCell::new(StubSlotBytes {
+pub(crate) static EMBEDDED_STUB_SLOT: EmbeddedStubSlot = EmbeddedStubSlot(core::cell::UnsafeCell::new(StubSlotBytes {
     // Magic (16 bytes) + unpatched tag (16 bytes). `blaze test` locates this exact 36-byte header
     // (including the trailing 0u32 length) once in `blaze-launcher`, replaces the tag with
     // `STUB_SLOT_PATCHED`, and writes the length + UTF-8 config payload so stubs stay runnable

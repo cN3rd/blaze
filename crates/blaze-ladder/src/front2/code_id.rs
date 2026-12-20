@@ -40,7 +40,7 @@ use blaze_own::{Alloc, cap::Vec};
 
 use crate::guarded::{dedup_sorted, guard};
 
-pub use crate::code_records::PanicStrategy;
+pub(crate) use crate::code_records::PanicStrategy;
 
 pub(super) type CodeInputs = blaze_hash::HashMap<usize, UnitInputs, Alloc<'static>>;
 
@@ -300,19 +300,19 @@ fn macro_inputs<'a>(
 }
 
 /// BLAKE3 domain for a function's transitive code-identity closure digest.
-pub const CODE_ID_CLOSURE_DOMAIN: &str = "blaze-ladder fn code identity closure 1";
+pub(crate) const CODE_ID_CLOSURE_DOMAIN: &str = "blaze-ladder fn code identity closure 1";
 
 /// BLAKE3 domain for a single node's local semantic digest ([`hash_local_node`]).
-pub const CODE_ID_NODE_DOMAIN: &str = "blaze-ladder fn code identity node 1";
+pub(crate) const CODE_ID_NODE_DOMAIN: &str = "blaze-ladder fn code identity node 1";
 
 /// Hard upper bound on distinct nodes visited in one transitive code-identity walk (Rule 18).
-pub const MAX_REACHABLE_NODES: usize = 65_536;
+pub(crate) const MAX_REACHABLE_NODES: usize = 65_536;
 
 /// Build settings that affect a function's semantics or generated code.
 ///
 /// Every field is hashed into the transitive closure digest under [`CODE_ID_CLOSURE_DOMAIN`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BuildEnv<'a> {
+pub(crate) struct BuildEnv<'a> {
     pub target_arch: &'a str,
     pub target_os: &'a str,
     pub target_env: &'a str,
@@ -327,7 +327,7 @@ pub struct BuildEnv<'a> {
 /// symbol reachable through that trait object. `None` indicates open-world `dyn` dispatch whose
 /// target set cannot be pinned and is refused with [`CodeIdError::UnidentifiedDyn`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DynCallSite<'a> {
+pub(crate) struct DynCallSite<'a> {
     pub trait_id: [u8; 32],
     pub vtable_targets: Option<&'a [[u8; 32]]>,
 }
@@ -337,7 +337,7 @@ pub struct DynCallSite<'a> {
 /// `c_unit_digest: None` indicates an unpinned ambient host symbol and is refused with
 /// [`CodeIdError::UnpinnedFfi`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct FfiCall<'a> {
+pub(crate) struct FfiCall<'a> {
     pub abi: &'a str,
     pub symbol_name: &'a str,
     pub linked_lib: &'a str,
@@ -346,7 +346,7 @@ pub struct FfiCall<'a> {
 
 /// One canonical outgoing dependency edge from a reached [`CodeNode`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum CodeEdge {
+pub(crate) enum CodeEdge {
     /// Direct call, closure invocation, static initializer, or drop-glue edge.
     Direct { target: [u8; 32] },
     /// Closed-world `dyn Trait` vtable dispatch target for `trait_id`.
@@ -356,7 +356,7 @@ pub enum CodeEdge {
 impl CodeEdge {
     /// Returns the canonical symbol of the target node referenced by this edge.
     #[inline]
-    pub const fn target(self) -> [u8; 32] {
+    pub(crate) const fn target(self) -> [u8; 32] {
         match self {
             CodeEdge::Direct { target } => target,
             CodeEdge::DynVtable { target, .. } => target,
@@ -366,7 +366,7 @@ impl CodeEdge {
 
 /// One canonical reached function, closure, or static instance in the static call graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CodeNode<'a> {
+pub(crate) struct CodeNode<'a> {
     /// 100% machine-free and span-free canonical identity of this instance.
     pub canonical_symbol: [u8; 32],
     /// Digest of this node's local semantics (canonical symbol, normalized span-free body/tokens,
@@ -386,7 +386,7 @@ pub struct CodeNode<'a> {
 
 /// Typed refusal from computing a function's transitive code identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CodeIdError {
+pub(crate) enum CodeIdError {
     /// The queried item is not a function, closure, or callable item.
     NotAFnItem,
     /// A reached node invokes a `dyn Trait` method without a closed-world vtable target list.
@@ -445,7 +445,7 @@ impl std::error::Error for CodeIdError {}
 /// Implementors map canonical 32-byte symbols to their [`CodeNode`] views (where
 /// `node.canonical_symbol == symbol`) and report whether a symbol is currently active on the
 /// const-evaluation stack.
-pub trait CodeGraphProvider {
+pub(crate) trait CodeGraphProvider {
     /// Looks up the canonical call-graph node for `symbol`.
     ///
     /// Returns:
@@ -468,7 +468,7 @@ pub trait CodeGraphProvider {
 /// - `body_reads_digest`: optional checked-body `BodyReads` digest,
 /// - `read_list_digests`: canonical `ReadList` answer digests (caller-sorted),
 /// - `const_data_digests`: canonical referenced const `DataRecord` digests (caller-sorted).
-pub fn hash_local_node(
+pub(crate) fn hash_local_node(
     canonical_symbol: [u8; 32],
     normalized_body: &[u8],
     body_reads_digest: Option<[u8; 32]>,
@@ -504,7 +504,7 @@ pub fn hash_local_node(
 /// Uses an iterative worklist over `alloc` (zero recursion, zero global heap). Refuses open-world
 /// `dyn` calls, unpinned FFI symbols, opaque indirect calls, active const self-cycles, missing
 /// nodes, non-function items, and graphs exceeding [`MAX_REACHABLE_NODES`].
-pub fn compute_fn_code_id<P: CodeGraphProvider>(
+pub(crate) fn compute_fn_code_id<P: CodeGraphProvider>(
     provider: &P,
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
@@ -514,7 +514,7 @@ pub fn compute_fn_code_id<P: CodeGraphProvider>(
 }
 
 /// Same as [`compute_fn_code_id`], with an explicit node-count cap `max_nodes`.
-pub fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
+pub(crate) fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
     provider: &P,
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],

@@ -202,7 +202,7 @@ impl<'a> DropWith<Alloc<'a>> for MaybeColumns {
 }
 
 impl<'a> MaybeLog<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> MaybeLog<'a> {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> MaybeLog<'a> {
         MaybeLog {
             index: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
             columns: guard(MaybeColumns { rows: SmallVec::new(), cands: SmallVec::new(), notes: SmallVec::new() }, alloc),
@@ -210,7 +210,7 @@ impl<'a> MaybeLog<'a> {
     }
 
     /// Empty, for the next `why_maybe`.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.columns.0.rows.clear();
         self.index.clear();
         self.columns.0.cands.clear();
@@ -218,17 +218,17 @@ impl<'a> MaybeLog<'a> {
     }
 
     /// Whether `input` already has a recorded ambiguous verdict in this `why_maybe` evaluation.
-    pub fn has_row(&self, input: u32) -> bool {
+    pub(crate) fn has_row(&self, input: u32) -> bool {
         self.index.get(&input).is_some()
     }
 
     /// Whether `rows` has reached [`MAX_WHY_ROWS`] and can record no further inputs.
-    pub fn is_full(&self) -> bool {
+    pub(crate) fn is_full(&self) -> bool {
         self.columns.0.rows.len() >= MAX_WHY_ROWS
     }
 
     /// The note of the frame at stack index `top`, made if new.
-    pub fn note(&mut self, top: usize) -> Option<&mut Note> {
+    pub(crate) fn note(&mut self, top: usize) -> Option<&mut Note> {
         if top >= MAX_WHY_DEPTH * 4 {
             return None;
         }
@@ -239,12 +239,12 @@ impl<'a> MaybeLog<'a> {
     }
 
     /// The note of the frame at `top` as it stands (`Rule`, no rounds, if never noted).
-    pub fn note_of(&self, top: usize) -> Note {
+    pub(crate) fn note_of(&self, top: usize) -> Note {
         self.columns.0.notes.get(top).copied().unwrap_or(Note { shallow: Shallow::Rule, rounds: false, limit: None })
     }
 
     /// The candidate response at `dones` index `done` is not `Yes`, for `cause`.
-    pub fn cand_done(&mut self, done: u32, cand: Choice, cause: Cause) {
+    pub(crate) fn cand_done(&mut self, done: u32, cand: Choice, cause: Cause) {
         if self.columns.0.cands.len() >= MAX_WHY_ROWS {
             return;
         }
@@ -253,12 +253,12 @@ impl<'a> MaybeLog<'a> {
 
     /// The cause kept for the response at `dones` index `done` (the latest: an older entry at
     /// the same index is a popped frame's).
-    pub fn cause_of(&self, done: u32) -> Option<(Choice, Cause)> {
+    pub(crate) fn cause_of(&self, done: u32) -> Option<(Choice, Cause)> {
         self.columns.0.cands.iter().rev().find(|(d, _, _)| *d == done).map(|&(_, c, k)| (c, k))
     }
 
     /// The frame whose responses start at `dones_lo` merged: its entries go.
-    pub fn pop_cands(&mut self, dones_lo: u32) {
+    pub(crate) fn pop_cands(&mut self, dones_lo: u32) {
         while self.columns.0.cands.last().is_some_and(|(d, _, _)| *d >= dones_lo) {
             let _ = self.columns.0.cands.pop();
         }
@@ -266,7 +266,7 @@ impl<'a> MaybeLog<'a> {
 
     /// `input`'s verdict, its last framing's. Decided (`Verdict::None`) goals never occupy new
     /// [`MAX_WHY_ROWS`] slots and clear any stale entry from an earlier cycle iteration.
-    pub fn verdict(&mut self, input: u32, verdict: Verdict) {
+    pub(crate) fn verdict(&mut self, input: u32, verdict: Verdict) {
         if matches!(verdict, Verdict::None) {
             let Some(idx) = self.index.remove(&input) else { return };
             let Ok(i) = usize::try_from(idx) else { return };
@@ -294,7 +294,7 @@ impl<'a> MaybeLog<'a> {
     }
 
     /// The chain from `root` (see the module doc). `maybe`: the root's answer was ambiguous.
-    pub fn walk(&self, root: u32, maybe: bool, alloc: Alloc<'a>) -> WhyMaybe<'a> {
+    pub(crate) fn walk(&self, root: u32, maybe: bool, alloc: Alloc<'a>) -> WhyMaybe<'a> {
         let mut steps: Vec<WhyStep, Alloc<'a>> = Vec::new_in(alloc);
         steps.push(WhyStep { input: root, reached: Reached::Root });
         if !maybe {

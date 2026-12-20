@@ -44,13 +44,13 @@ fn must_write(result: core::fmt::Result) {
 }
 
 /// One question and the answer it was given.
-pub struct Entry<'a> {
+pub(super) struct Entry<'a> {
     pub question: Covariant<'a, String>,
     pub answer: Covariant<'a, String>,
 }
 
 /// `inner` answering, every answer logged.
-pub struct Asked<'a, P> {
+pub(super) struct Asked<'a, P> {
     pub inner: P,
     log: RefCell<Covariant<'a, Vec<Entry<'a>>>>,
     plant: Option<ItemKey>,
@@ -59,21 +59,21 @@ pub struct Asked<'a, P> {
 }
 
 impl<'a, P: FrontEnd> Asked<'a, P> {
-    pub fn new(inner: P, plant: Option<ItemKey>, a: Alloc<'a>) -> Asked<'a, P> {
+    pub(super) fn new(inner: P, plant: Option<ItemKey>, a: Alloc<'a>) -> Asked<'a, P> {
         Asked { inner, log: RefCell::new(Covariant::new(Vec::new(), a)), plant, first_abi: Cell::new(None) }
     }
 
     /// Every question asked, in the order asked.
-    pub fn log(&self) -> Ref<'_, [Entry<'a>]> {
+    pub(super) fn log(&self) -> Ref<'_, [Entry<'a>]> {
         Ref::map(self.log.borrow(), |entries| entries.as_slice())
     }
 
-    pub fn first_abi(&self) -> Option<ItemKey> {
+    pub(super) fn first_abi(&self) -> Option<ItemKey> {
         self.first_abi.get()
     }
 
     /// A question the walk's maker asks outside the seam (front_equal/over.rs: a static's value).
-    pub fn note(&self, question: Arguments<'_>, answer: impl FnOnce(&mut Covariant<'a, String>) -> core::fmt::Result) {
+    pub(super) fn note(&self, question: Arguments<'_>, answer: impl FnOnce(&mut Covariant<'a, String>) -> core::fmt::Result) {
         let mut q = self.text();
         must_write(q.write_fmt(question));
         let mut o = self.text();

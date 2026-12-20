@@ -30,7 +30,7 @@ use blaze_sys::{Errno, Fd, Timespec};
 use super::unix::retry_intr;
 
 /// The compile-time host's descriptor: the parent opens it beside the run's socket (3).
-pub const FD: Fd = Fd::new(4);
+pub(crate) const FD: Fd = Fd::new(4);
 
 /// The longest the child waits for one frame of the host (rule 18): an answer to a call the
 /// host serves from its own state or a file it reads. A host that has not answered in this long
@@ -42,7 +42,7 @@ const CHUNK: usize = 16 << 10;
 
 /// Why the compile-time child could not start: each names what is missing.
 #[derive(Debug)]
-pub enum ComptimeError {
+pub(crate) enum ComptimeError {
     /// Descriptor 4 is not open: the child was not started by a compile-time host.
     NoHost,
     /// The system's page size did not read (blaze-sys facts.rs).
@@ -78,11 +78,11 @@ impl core::fmt::Display for ComptimeError {
 }
 
 /// The system the compile-time code was built for: this process's, as the layer answers it.
-pub const OS: Os = if cfg!(target_os = "macos") { Os::Mac } else { Os::Linux };
+pub(crate) const OS: Os = if cfg!(target_os = "macos") { Os::Mac } else { Os::Linux };
 
 /// The transport over [`FD`]: whole frames out, whole frames in (a u32 big-endian length and
 /// the body, blaze-comptime wire.rs), each wait to a deadline.
-pub struct Pipe {
+pub(crate) struct Pipe {
     fd: Fd,
     /// Unconsumed suffix of the last read. A partial frame accumulates in the caller's buffer.
     pending: core::ops::Range<usize>,
@@ -248,7 +248,7 @@ fn page() -> Result<u64, ComptimeError> {
 /// Installs the layer on [`FD`]: the host's `Hello`, the working directory and the arguments
 /// cross now. `alloc` is the process's, for the layer's own state (never the code's `malloc`,
 /// never `Global`).
-pub fn install(alloc: Alloc<'static>) -> Result<(), ComptimeError> {
+pub(crate) fn install(alloc: Alloc<'static>) -> Result<(), ComptimeError> {
     // Inherited across the launcher's exec only. A later exec must not keep
     // the host waiting for EOF on this child's transport.
     match retry_intr(|| {
@@ -272,13 +272,13 @@ pub fn install(alloc: Alloc<'static>) -> Result<(), ComptimeError> {
 }
 
 /// The arguments the host sent, for the entry.
-pub fn argv() -> Result<(c_int, *const *const c_char), ComptimeError> {
+pub(crate) fn argv() -> Result<(c_int, *const *const c_char), ComptimeError> {
     child::argv().map_err(ComptimeError::Args)
 }
 
 /// Ends the process as a C `main`'s return does: the layer's `exit` with `status`, which sends
 /// `Exit` and ends through [`Pipe`]'s `end`. Returns only when the table has no such function.
-pub fn exit(status: c_int) -> ComptimeError {
+pub(crate) fn exit(status: c_int) -> ComptimeError {
     const _: () = assert!(
         core::mem::size_of::<usize>() == core::mem::size_of::<unsafe extern "C" fn(c_int) -> !>()
     );

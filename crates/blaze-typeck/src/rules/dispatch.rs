@@ -787,7 +787,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
         }
     }
 
-    pub fn report(&mut self, rule: Rule, at: Range) {
+    pub(super) fn report(&mut self, rule: Rule, at: Range) {
         if self.failure.is_none() {
             let row = TypedLintFinding { lint: rule.id(), at };
             if let Err(r) = ({ let alloc = self.machine.alloc; self.findings.try_push(row, alloc) }) {
@@ -796,27 +796,27 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
         }
     }
 
-    pub fn report_expr(&mut self, rule: Rule, expr: ExprId) {
+    pub(super) fn report_expr(&mut self, rule: Rule, expr: ExprId) {
         self.report(rule, self.machine.body.expr_range(expr));
     }
 
-    pub fn expr_ty(&mut self, e: ExprId) -> Result<Ty, Stop> {
+    pub(super) fn expr_ty(&mut self, e: ExprId) -> Result<Ty, Stop> {
         let ty = self.machine.checked_expr_ty(e)?;
         Ok(self.machine.ty.shallow_resolve(ty))
     }
 
-    pub fn view(&mut self, e: ExprId) -> TyView {
+    pub(super) fn view(&mut self, e: ExprId) -> TyView {
         match self.machine.checked_expr_ty(e) {
             Ok(ty) => self.machine.view(ty),
             Err(_) => TyView::Error,
         }
     }
 
-    pub fn text(&self, range: Range) -> Option<&str> {
+    pub(super) fn text(&self, range: Range) -> Option<&str> {
         self.source?.get(idx(range.start)..idx(range.end))
     }
 
-    pub fn callee(&self, e: ExprId) -> Option<ItemKey> {
+    pub(super) fn callee(&self, e: ExprId) -> Option<ItemKey> {
         if !self.read_callees {
             return None;
         }
@@ -824,7 +824,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
         self.machine.last_callee(e).map(|(item, _)| item)
     }
 
-    pub fn uint_literal(&self, e: ExprId) -> Option<u128> {
+    pub(super) fn uint_literal(&self, e: ExprId) -> Option<u128> {
         if !matches!(self.machine.body.expr(e).ok()?, Expr::Lit(Lit::Int(_))) {
             return None;
         }

@@ -53,7 +53,7 @@ fn shim_scratch<'a, T>(
 }
 
 mod witness;
-pub use witness::build_witness_trampoline;
+pub(crate) use witness::build_witness_trampoline;
 
 // A sub-union conversion needs a destination for every possible source tag.
 // Resolve the whole mapping before emitting even a single switch arm.
@@ -3448,7 +3448,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
 
 /// Builds `core::ptr::drop_in_place::<T>` for the single ground type in `subst.args[0]`,
 /// directly from layout and `Adts` facts.
-pub fn build_drop_glue<A: Allocator + Copy>(
+pub(crate) fn build_drop_glue<A: Allocator + Copy>(
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     alloc: A,
@@ -3465,7 +3465,7 @@ pub fn build_drop_glue<A: Allocator + Copy>(
 
 /// Builds a thin entry shim calling closure `closure_ty` through weaker `FnTrait` `which`
 /// (`Fn` -> `FnMut`/`FnOnce`, or `FnMut` -> `FnOnce`).
-pub fn build_closure_shim<A: Allocator + Copy>(
+pub(crate) fn build_closure_shim<A: Allocator + Copy>(
     closure_ty: PTy,
     which: FnTrait,
     subst: &mut Subst<'_, '_>,
@@ -3479,7 +3479,7 @@ pub fn build_closure_shim<A: Allocator + Copy>(
 
 /// Builds the `Fn`/`FnMut`/`FnOnce` shim for a fn item (`FnDef`) or fn pointer (`FnPtr`)
 /// called with argument tuple `tuple`.
-pub fn build_fn_shim<A: Allocator + Copy>(
+pub(crate) fn build_fn_shim<A: Allocator + Copy>(
     callee: PTy,
     tuple: PTy,
     which: FnTrait,
@@ -3494,7 +3494,7 @@ pub fn build_fn_shim<A: Allocator + Copy>(
 }
 
 /// Builds the constructor function of tuple struct or tuple enum variant `variant`.
-pub fn build_ctor_fn<A: Allocator + Copy>(
+pub(crate) fn build_ctor_fn<A: Allocator + Copy>(
     _ctor: ItemKey,
     variant: u32,
     sig: &FnSig<'_>,
@@ -3508,7 +3508,7 @@ pub fn build_ctor_fn<A: Allocator + Copy>(
 }
 
 /// Builds the plain fn-pointer `ReifyShim` for a `#[track_caller]` fn `callee`.
-pub fn build_reify_shim<A: Allocator + Copy>(
+pub(crate) fn build_reify_shim<A: Allocator + Copy>(
     callee: ItemKey,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
@@ -3521,7 +3521,7 @@ pub fn build_reify_shim<A: Allocator + Copy>(
 }
 
 /// Builds the by-value `self` `VTableShim` for `target`.
-pub fn build_vtable_shim<A: Allocator + Copy>(
+pub(crate) fn build_vtable_shim<A: Allocator + Copy>(
     target: Instance,
     sig: Option<&FnSig<'_>>,
     subst: &mut Subst<'_, '_>,
@@ -3535,7 +3535,7 @@ pub fn build_vtable_shim<A: Allocator + Copy>(
 
 /// Builds the language-provided `Clone::clone` shim for `Self` (`subst.args = [Self]`): a tuple,
 /// record, closure, struct, structural union, fn item, or fn pointer.
-pub fn build_builtin_clone<A: Allocator + Copy>(
+pub(crate) fn build_builtin_clone<A: Allocator + Copy>(
     clone: ItemKey,
     copy: bool,
     subst: &mut Subst<'_, '_>,
@@ -3549,7 +3549,7 @@ pub fn build_builtin_clone<A: Allocator + Copy>(
 
 /// Builds the language-provided `From::from` shim for structural error unions
 /// (`subst.args = [Dst, Src]`).
-pub fn build_builtin_from<A: Allocator + Copy>(
+pub(crate) fn build_builtin_from<A: Allocator + Copy>(
     _from: ItemKey,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
@@ -3561,7 +3561,7 @@ pub fn build_builtin_from<A: Allocator + Copy>(
 }
 
 /// Builds the `#[test]` `Termination::report` C `main` wrapper for monomorphic test fn `test`.
-pub fn build_test_report_shim<A: Allocator + Copy>(
+pub(crate) fn build_test_report_shim<A: Allocator + Copy>(
     test: ItemKey,
     test_sig: &FnSig<'_>,
     report_fn: ItemKey,
@@ -3576,7 +3576,7 @@ pub fn build_test_report_shim<A: Allocator + Copy>(
 }
 
 /// Builds the `FnPtr` trait's address and pointer conversion methods.
-pub fn build_builtin_fn_ptr<A: Allocator + Copy>(
+pub(crate) fn build_builtin_fn_ptr<A: Allocator + Copy>(
     _method: ItemKey,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,

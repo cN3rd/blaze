@@ -183,7 +183,7 @@ fn refusals_name_their_offset() {
 mod reference {
     use core::str::Split;
 
-    pub fn matches(pattern: &str, path: &str) -> bool {
+    pub(super) fn matches(pattern: &str, path: &str) -> bool {
         let mut names = path.split('/');
         if path.is_empty() {
             let _empty = names.next();

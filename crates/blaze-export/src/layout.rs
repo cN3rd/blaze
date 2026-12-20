@@ -6110,11 +6110,11 @@ impl<'a> PatchWrites<'a> {
         }
     }
 
-    pub fn spans(&self) -> &[PatchSpan] {
+    pub(crate) fn spans(&self) -> &[PatchSpan] {
         self.buffers.0.spans.as_slice()
     }
 
-    pub fn bytes(&self) -> &[u8] {
+    pub(crate) fn bytes(&self) -> &[u8] {
         self.buffers.0.bytes.as_slice()
     }
 

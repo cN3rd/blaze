@@ -49,7 +49,7 @@ use crate::lower::{Facts, Form, Lower, MOST_POSITIONS, Plant, Refusal, SmallStac
 
 /// A variance (the Reference, "Subtyping and Variance"): its one home is blaze-borrow (rule 30),
 /// the call rule's; the module's COMPOSITION is its `then`.
-pub use blaze_typeck::borrow_air::Variance;
+pub(super) use blaze_typeck::borrow_air::Variance;
 
 /// One step of the walk: a type at a variance, or a position of its own.
 #[derive(Clone, Copy)]

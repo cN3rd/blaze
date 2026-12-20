@@ -39,19 +39,19 @@ use crate::world::{Def, World};
 
 /// Root place identifier for a local variable whose partial views are tracked at call sites.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct BasePlaceId(pub u32);
+pub(crate) struct BasePlaceId(pub u32);
 
 impl BasePlaceId {
     /// Constructs a [`BasePlaceId`] from a body local [`PatId`].
     #[inline]
-    pub const fn of_pat(pat: PatId) -> Self {
+    pub(crate) const fn of_pat(pat: PatId) -> Self {
         Self(pat.0)
     }
 }
 
 /// Typed diagnostic emitted when a partial-borrow view access, narrowing, or call fails verification.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ViewCheckError {
+pub(crate) enum ViewCheckError {
     Allocation(crate::AllocationCause),
     /// Accessed field `field` is outside the view's permitted [`FieldSet`].
     FieldOutsideView { field: u16, allowed: FieldSet },
@@ -99,7 +99,7 @@ impl core::error::Error for ViewCheckError {}
 /// Checks that accessing `field` with permission `access` (`ViewMut::Shared` read or
 /// `ViewMut::Mut` write/mut-borrow) is legal through `view`.
 #[inline]
-pub const fn check_view_field_access(
+pub(crate) const fn check_view_field_access(
     view: &PlaceViewTy,
     field: u16,
     access: ViewMut,
@@ -115,7 +115,7 @@ pub const fn check_view_field_access(
 
 /// One view-typed argument passed at a call site.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ViewCallArg {
+pub(crate) struct ViewCallArg {
     /// Zero-based parameter index in the callee signature.
     pub param_idx: u16,
     /// Root place being borrowed by this argument.
@@ -132,7 +132,7 @@ pub struct ViewCallArg {
 ///    auto-narrowing `&mut S` (`FieldSet::ALL`) to any `&mut S.{...}` or `&S.{...}`).
 /// 2. Checks that every pair of arguments borrowing the same `base_place` is non-conflicting
 ///    under [`PlaceViewTy::conflicts_with`].
-pub fn check_view_call_args(args: &[ViewCallArg]) -> Result<(), ViewCheckError> {
+pub(crate) fn check_view_call_args(args: &[ViewCallArg]) -> Result<(), ViewCheckError> {
     // Pass 1: validate narrowing / auto-narrowing for every argument.
     for arg in args {
         if !arg.caller_view.can_narrow_to(&arg.target_view) {
@@ -164,7 +164,7 @@ pub fn check_view_call_args(args: &[ViewCallArg]) -> Result<(), ViewCheckError> 
 
 /// Lexical checkpoint returned by [`ViewScope::push_scope`] and restored by [`ViewScope::pop_scope`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ViewScopeMark(usize);
+pub(crate) struct ViewScopeMark(usize);
 
 #[derive(Clone, Copy, Debug)]
 struct ViewBinding {
@@ -174,7 +174,7 @@ struct ViewBinding {
 
 /// Call-site target descriptor referencing a local bound inside a [`ViewScope`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ScopedCallArg {
+pub(crate) struct ScopedCallArg {
     pub param_idx: u16,
     pub base_place: BasePlaceId,
     pub target_view: PlaceViewTy,
@@ -187,7 +187,7 @@ pub struct ScopedCallArg {
 /// multi-argument partial-borrow calls.
 #[derive(Debug)]
 #[blaze::linear]
-pub struct ViewScope {
+pub(crate) struct ViewScope {
     bindings: cap::Vec<ViewBinding>,
 }
 
@@ -200,45 +200,45 @@ impl DropWith<Alloc<'_>> for ViewScope {
 impl ViewScope {
     /// Creates an empty view scope.
     #[inline]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self { bindings: cap::Vec::new() }
     }
 
     /// Opens a nested lexical scope checkpoint.
     #[inline]
-    pub fn push_scope(&self) -> ViewScopeMark {
+    pub(crate) fn push_scope(&self) -> ViewScopeMark {
         ViewScopeMark(self.bindings.len())
     }
 
     /// Closes a lexical scope checkpoint, discarding bindings pushed since `mark`.
     #[inline]
-    pub fn pop_scope(&mut self, mark: ViewScopeMark) {
+    pub(crate) fn pop_scope(&mut self, mark: ViewScopeMark) {
         self.bindings.truncate(mark.0);
     }
 
     /// Binds `place` to partial view `view` in the current lexical scope (shadowing any outer binding).
     #[inline]
-    pub fn bind_place(&mut self, place: BasePlaceId, view: PlaceViewTy, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
+    pub(crate) fn bind_place(&mut self, place: BasePlaceId, view: PlaceViewTy, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
         self.bindings.try_push(ViewBinding { place, view }, alloc).map_err(|r| ViewCheckError::Allocation(r.why.into()))
     }
 
     /// Binds `place` to a whole mutable struct `&mut S` (`FieldSet::ALL`), enabling automatic
     /// narrowing to any `&mut S.{...}` or `&S.{...}` at call sites.
     #[inline]
-    pub fn bind_whole_mut(&mut self, place: BasePlaceId, struct_id: u32, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
+    pub(crate) fn bind_whole_mut(&mut self, place: BasePlaceId, struct_id: u32, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
         self.bind_place(place, PlaceViewTy::whole_mut(struct_id), alloc)
     }
 
     /// Binds `place` to a whole shared struct `&S` (`FieldSet::ALL`), enabling automatic
     /// narrowing to any `&S.{...}` at call sites.
     #[inline]
-    pub fn bind_whole_shared(&mut self, place: BasePlaceId, struct_id: u32, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
+    pub(crate) fn bind_whole_shared(&mut self, place: BasePlaceId, struct_id: u32, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
         self.bind_place(place, PlaceViewTy::whole_shared(struct_id), alloc)
     }
 
     /// Looks up the innermost active [`PlaceViewTy`] for `place`.
     #[inline]
-    pub fn lookup(&self, place: BasePlaceId) -> Option<PlaceViewTy> {
+    pub(crate) fn lookup(&self, place: BasePlaceId) -> Option<PlaceViewTy> {
         for entry in self.bindings.as_slice().iter().rev() {
             if entry.place == place {
                 return Some(entry.view);
@@ -248,7 +248,7 @@ impl ViewScope {
     }
 
     /// Verifies a direct field read (`ViewMut::Shared`) or write (`ViewMut::Mut`) on `place.field`.
-    pub fn check_field_access(
+    pub(crate) fn check_field_access(
         &self,
         place: BasePlaceId,
         field: u16,
@@ -261,7 +261,7 @@ impl ViewScope {
     }
 
     /// Verifies that `place` can be narrowed/reborrowed to `target`, returning `target` on success.
-    pub fn check_narrow(
+    pub(crate) fn check_narrow(
         &self,
         place: BasePlaceId,
         target: PlaceViewTy,
@@ -277,7 +277,7 @@ impl ViewScope {
 
     /// Splits `place`'s active view into two disjoint sub-views bound to `left_place` and
     /// `right_place` in the current scope (`left` gets `left_fields`, `right` gets the remainder).
-    pub fn split_place(
+    pub(crate) fn split_place(
         &mut self,
         place: BasePlaceId,
         left_place: BasePlaceId,
@@ -308,7 +308,7 @@ impl ViewScope {
 
     /// Checks a call site whose arguments borrow places tracked in `self`, verifying auto-narrowing
     /// and pairwise non-conflict across all arguments using `scratch` for staging.
-    pub fn check_call(
+    pub(crate) fn check_call(
         &self,
         call_args: &[ScopedCallArg],
         scratch: Alloc<'_>,

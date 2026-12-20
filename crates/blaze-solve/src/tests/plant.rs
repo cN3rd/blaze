@@ -4,7 +4,7 @@
 use core::cell::Cell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Plant {
+pub(crate) enum Plant {
     None,
     /// A coinductive cycle's initial result taken as an inductive one (no solution).
     CoinductiveAsInductive,
@@ -29,11 +29,11 @@ std::thread_local! {
     static PLANT: Cell<Plant> = const { Cell::new(Plant::None) };
 }
 
-pub fn on(p: Plant) -> bool {
+pub(crate) fn on(p: Plant) -> bool {
     PLANT.with(|c| c.get() == p)
 }
 
-pub fn head_args(mut args: crate::term::List) -> crate::term::List {
+pub(crate) fn head_args(mut args: crate::term::List) -> crate::term::List {
     if on(Plant::MissingHeadArgument) {
         args.len = args.len.saturating_sub(1);
     }
@@ -41,7 +41,7 @@ pub fn head_args(mut args: crate::term::List) -> crate::term::List {
 }
 
 /// Runs `f` with `p` planted.
-pub fn with<R>(p: Plant, f: impl FnOnce() -> R) -> R {
+pub(crate) fn with<R>(p: Plant, f: impl FnOnce() -> R) -> R {
     let old = PLANT.with(|c| c.replace(p));
     let r = f();
     PLANT.with(|c| c.set(old));

@@ -596,7 +596,7 @@ pub fn build_impl_index<'a>(
 /// row from a reused bucket would invalidate its content ID. Any bucket whose hash
 /// appears in `dirty_buckets` is rebuilt from `dirty_rows` (or
 /// omitted if all its rows were removed).
-pub fn build_impl_index_with_reuse<'a, 'b>(
+pub(crate) fn build_impl_index_with_reuse<'a, 'b>(
     krate: CrateItemKey,
     dirty_rows: &[ImplRow],
     reused: &[ReuseBucket<'b>],

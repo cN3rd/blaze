@@ -38,7 +38,7 @@ use crate::test_kit::Clip;
 
 /// The bytes of a panic's file name a [`Caught`] keeps; a longer one is cut and says so
 /// ([`At::cut`]).
-pub const FILE: usize = 256;
+pub(crate) const FILE: usize = 256;
 
 /// Where a panic was raised, as the hook saw it.
 #[derive(Clone, Copy)]

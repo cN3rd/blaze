@@ -37,7 +37,7 @@ use crate::{Stopped, procs::ProcId};
 pub const MOST_DELAY: Duration = Duration::from_millis(3);
 
 /// `SIGKILL`'s number (POSIX: "9 ... SIGKILL"), how a killed child is reported.
-pub const SIGKILL: i32 = 9;
+pub(crate) const SIGKILL: i32 = 9;
 
 /// One thing the scripted child does, in order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

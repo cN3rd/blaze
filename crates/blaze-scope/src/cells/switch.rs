@@ -16,7 +16,7 @@ use crate::task::NamesPart;
 
 /// The most rounds of made modules (blocks and expansions' modules found after a run) one
 /// crate's solve takes: a crate past it is refused by name, never cut short.
-pub const MOST_ROUNDS: u32 = 64;
+pub(super) const MOST_ROUNDS: u32 = 64;
 
 /// Why the cell core wrote no scopes for a crate, naming the thing.
 #[derive(Clone, Debug)]

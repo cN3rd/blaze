@@ -96,14 +96,14 @@ pub struct CrateExport<'a> {
 /// gives (package-relative, no machine path), or the expansion of the item macro call with
 /// this key (an `include!` of a build script's output is one).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TextOf<'a> {
+pub(crate) enum TextOf<'a> {
     File(&'a str),
     Expansion(ItemKey),
 }
 
 /// Why a `link_name` or `export_name` value names no symbol.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SymbolWhy<'a> {
+pub(crate) enum SymbolWhy<'a> {
     /// The value is no string literal, nor a macro call that expands to one (the Reference,
     /// attributes, meta item syntax: "Expressions in meta items must macro-expand to literal
     /// expressions"): blaze-expand `attr_literal`'s refusal, which names the token or macro.
@@ -139,7 +139,7 @@ pub enum SymbolWhy<'a> {
 /// Why a crate's link facts could not be read: each names the crate, and the item where one
 /// has a place.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum LinksError<'a> {
+pub(crate) enum LinksError<'a> {
     /// A malformed `#[link(..)]` (or `link_name`/`export_name`), or a form not taken; `why`
     /// names the rule.
     Attr { krate: &'a str, at: ItemIndex, why: &'static str },
@@ -174,7 +174,7 @@ pub enum LinksError<'a> {
 
 /// What an entry's key was needed for ([`LinksError::Unkeyed`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum KeyFor<'a> {
+pub(crate) enum KeyFor<'a> {
     /// A macro call `mac!` inside an extern block: its expansion declares the block's entries.
     Call { mac: &'a str },
     /// A `#[no_mangle]` or `#[export_name]` fn or static: the export names its item.

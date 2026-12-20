@@ -175,37 +175,37 @@ pub fn chain(code: &Code<'_>, offset: u32, out: &mut cap::Vec<Located>, alloc: A
 
 /// ELF and DWARF constants used (the System V ABI's ELF-64 object file format; DWARF 4).
 mod c {
-    pub const ET_EXEC: u16 = 2;
-    pub const EM_AARCH64: u16 = 183;
-    pub const EM_X86_64: u16 = 62;
-    pub const SHT_PROGBITS: u32 = 1;
-    pub const SHT_SYMTAB: u32 = 2;
-    pub const SHT_STRTAB: u32 = 3;
-    pub const SHT_NOBITS: u32 = 8;
-    pub const SHF_ALLOC: u64 = 2;
-    pub const SHF_EXECINSTR: u64 = 4;
+    pub(super) const ET_EXEC: u16 = 2;
+    pub(super) const EM_AARCH64: u16 = 183;
+    pub(super) const EM_X86_64: u16 = 62;
+    pub(super) const SHT_PROGBITS: u32 = 1;
+    pub(super) const SHT_SYMTAB: u32 = 2;
+    pub(super) const SHT_STRTAB: u32 = 3;
+    pub(super) const SHT_NOBITS: u32 = 8;
+    pub(super) const SHF_ALLOC: u64 = 2;
+    pub(super) const SHF_EXECINSTR: u64 = 4;
     /// `STB_GLOBAL << 4 | STT_FUNC`.
-    pub const SYM_FUNC: u8 = 0x12;
-    pub const EHDR: usize = 64;
-    pub const SHDR: usize = 64;
-    pub const SYM: usize = 24;
-    pub const DW_LANG_RUST: u16 = 0x1c;
-    pub const DW_LNS_COPY: u8 = 1;
-    pub const DW_LNS_ADVANCE_PC: u8 = 2;
-    pub const DW_LNS_ADVANCE_LINE: u8 = 3;
-    pub const DW_LNS_SET_FILE: u8 = 4;
-    pub const DW_LNS_SET_COLUMN: u8 = 5;
-    pub const DW_LNE_END_SEQUENCE: u8 = 1;
-    pub const DW_LNE_SET_ADDRESS: u8 = 2;
+    pub(super) const SYM_FUNC: u8 = 0x12;
+    pub(super) const EHDR: usize = 64;
+    pub(super) const SHDR: usize = 64;
+    pub(super) const SYM: usize = 24;
+    pub(super) const DW_LANG_RUST: u16 = 0x1c;
+    pub(super) const DW_LNS_COPY: u8 = 1;
+    pub(super) const DW_LNS_ADVANCE_PC: u8 = 2;
+    pub(super) const DW_LNS_ADVANCE_LINE: u8 = 3;
+    pub(super) const DW_LNS_SET_FILE: u8 = 4;
+    pub(super) const DW_LNS_SET_COLUMN: u8 = 5;
+    pub(super) const DW_LNE_END_SEQUENCE: u8 = 1;
+    pub(super) const DW_LNE_SET_ADDRESS: u8 = 2;
     /// `opcode_base` 13: the twelve standard opcodes' operand counts.
-    pub const STANDARD_LENGTHS: [u8; 12] = [0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1];
+    pub(super) const STANDARD_LENGTHS: [u8; 12] = [0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1];
     /// The one abbreviation: code 1, `DW_TAG_compile_unit`, no children, `DW_AT_name`
     /// string, `DW_AT_stmt_list` sec_offset, `DW_AT_low_pc` addr, `DW_AT_high_pc` data8,
     /// `DW_AT_language` data2.
-    pub const ABBREV: [u8; 16] = [1, 0x11, 0, 0x03, 0x08, 0x10, 0x17, 0x11, 0x01, 0x12, 0x07, 0x13, 0x05, 0, 0, 0];
+    pub(super) const ABBREV: [u8; 16] = [1, 0x11, 0, 0x03, 0x08, 0x10, 0x17, 0x11, 0x01, 0x12, 0x07, 0x13, 0x05, 0, 0, 0];
     /// The section names, in section order from 1, and the string table they are in.
-    pub const SHSTRTAB: &[u8] = b"\0.text\0.symtab\0.strtab\0.debug_abbrev\0.debug_info\0.debug_line\0.shstrtab\0";
-    pub const NAME_AT: [u32; 8] = [0, 1, 7, 15, 23, 37, 49, 61];
+    pub(super) const SHSTRTAB: &[u8] = b"\0.text\0.symtab\0.strtab\0.debug_abbrev\0.debug_info\0.debug_line\0.shstrtab\0";
+    pub(super) const NAME_AT: [u32; 8] = [0, 1, 7, 15, 23, 37, 49, 61];
 }
 
 fn u16le(out: &mut cap::Vec<u8>, value: u16, alloc: Alloc<'_>) {

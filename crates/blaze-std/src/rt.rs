@@ -251,7 +251,7 @@ fn ns_of(at: Duration) -> u64 {
 /// `main`'s context and every task under it hold cells of these `Workers`. A registration
 /// refused (too many slots, a cell too large) or a reservation the system refuses fails the
 /// process before `main`, naming it.
-pub fn run_with_workers<S, R: Outcome>(
+pub(crate) fn run_with_workers<S, R: Outcome>(
     os: &'static blaze_core::Os,
     setup: crate::workers::WorkersSetup,
     register: impl FnOnce(&mut crate::workers::WorkersOpts, Heap) -> S,

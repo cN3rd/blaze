@@ -26,7 +26,7 @@ fn refused(call: &'static str, pid: u32, errno: Errno) -> ResourcesError {
 }
 
 /// Process `pid`'s descriptors, sockets and open files (none asked for pid 0).
-pub fn gather(pid: u32, alloc: Alloc<'_>) -> Result<Resources<'_>, ResourcesError> {
+pub(super) fn gather(pid: u32, alloc: Alloc<'_>) -> Result<Resources<'_>, ResourcesError> {
     let mut facts = Resources::new_in(pid, alloc);
     if pid == 0 {
         return Ok(facts);

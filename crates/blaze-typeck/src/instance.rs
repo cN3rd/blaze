@@ -1266,7 +1266,7 @@ fn try_impl<W: World>(
 
 /// The impl of `trait_` that holds at the ground `args` (self first, in `ground`), and the
 /// impl's arguments, interned into `ground`; `None` when no impl holds.
-pub fn select_impl<W: World>(
+pub(crate) fn select_impl<W: World>(
     world: &W,
     trait_: ItemKey,
     args: &[PTy],

@@ -123,7 +123,7 @@ blaze_own::enum_from!(UnionTryError { Union(UnionError) });
 /// Recorded type-checker decision for one `Result<ok_ty, src_err>?` expression inside a function
 /// returning `Result<_, dst_union>`.
 #[derive(Debug, PartialEq, Eq)]
-pub struct UnionTryDecision<'a> {
+pub(crate) struct UnionTryDecision<'a> {
     /// Expression id of the `?` operator site.
     pub expr: ExprId,
     /// Success type `T` produced when the `?` operand is `Ok(T)`.
@@ -141,7 +141,7 @@ pub struct UnionTryDecision<'a> {
 ///
 /// Computes the exact [`TryWidenPlan`] via [`plan_try_widen`] and derives the matching
 /// [`AdjustKind`] (`None`, `UnionInject`, or `UnionWiden`).
-pub fn check_union_try_operator<'a>(
+pub(crate) fn check_union_try_operator<'a>(
     cx: &mut TyCx<'_>,
     expr: ExprId,
     ok_ty: Ty,
@@ -162,7 +162,7 @@ pub fn check_union_try_operator<'a>(
 
 /// Checks a sequence of chained `?` operator sites `(expr, ok_ty, src_err)` within one body
 /// returning `Result<_, dst_union>`, recording each site's exact widening plan in order.
-pub fn check_union_try_sites<'a>(
+pub(crate) fn check_union_try_sites<'a>(
     cx: &mut TyCx<'_>,
     sites: impl IntoIterator<Item = (ExprId, Ty, Ty)>,
     dst_union: &UnionTy<'_>,

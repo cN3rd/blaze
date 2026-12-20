@@ -23,11 +23,11 @@ use blaze_ty::region_ty::{
 use crate::ids::{ExprId, Name};
 
 /// Maximum lexical nesting depth of `region 'r { ... }` blocks inside one body (Rule 18).
-pub const MAX_REGION_NESTING: usize = 32;
+pub(crate) const MAX_REGION_NESTING: usize = 32;
 
 /// Lowering hint emitted by [`check_region_block`] for `blaze-lir`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum RegionLoweringHint {
+pub(crate) enum RegionLoweringHint {
     /// Non-escaping region whose statically proven total allocation footprint is `<= STACK_PROMOTE_CAP`:
     /// LIR promotes all region allocations directly to fixed stack slots (zero bump traffic).
     PromoteToStack(u32),
@@ -40,7 +40,7 @@ pub enum RegionLoweringHint {
 
 /// A local binding or mutable place tracked in [`RegionEnv`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct RegionBinding {
+pub(crate) struct RegionBinding {
     /// Binding identifier (e.g., `Name::of("out_slot")`).
     pub name: Name,
     /// Lexical region owning this binding, or `None` when declared outside all lexical regions.
@@ -53,7 +53,7 @@ pub struct RegionBinding {
 
 /// One allocation performed inside a lexical `region 'r { ... }` block.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct RegionAllocSite {
+pub(crate) struct RegionAllocSite {
     /// Expression performing the allocation.
     pub expr: ExprId,
     /// Lexical region receiving the allocation.
@@ -68,7 +68,7 @@ pub struct RegionAllocSite {
 
 /// One escape-sensitive operation observed inside a `region 'r { ... }` block.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum RegionBlockOp {
+pub(crate) enum RegionBlockOp {
     /// Storing `value_ty` into an existing binding `target` (e.g. `*outer_slot = inner_vec`).
     AssignToBinding { expr: ExprId, target: Name, value_ty: RegionTyId },
     /// Closure with environment `closure_ty` escaping into `target_region` (`None` = outer scope).
@@ -83,7 +83,7 @@ pub enum RegionBlockOp {
 
 /// Description of one lexical `region 'r { ... }` block validated by [`check_region_block`].
 #[derive(Clone, Copy, Debug)]
-pub struct RegionBlock<'b> {
+pub(crate) struct RegionBlock<'b> {
     /// Expression id of the `region 'r { ... }` block itself.
     pub expr: ExprId,
     /// Lexical region id introduced by this block.
@@ -98,7 +98,7 @@ pub struct RegionBlock<'b> {
 
 /// Successful type-checking outcome for a lexical `region 'r { ... }` block.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct RegionCheckOutcome {
+pub(crate) struct RegionCheckOutcome {
     /// Checked lexical region id.
     pub region: LexicalRegionId,
     /// Escape verdict from [`RegionAnalysis`].
@@ -181,7 +181,7 @@ impl fmt::Display for RegionEscapeError {
 }
 
 /// Active lexical region environment maintained while type-checking nested `region 'r { ... }` blocks.
-pub struct RegionEnv<'a> {
+pub(crate) struct RegionEnv<'a> {
     /// Underlying escape analyzer storing scope parent chains and structural type nodes.
     pub analysis: RegionAnalysis<'a>,
     active_stack: Vec<LexicalRegionId, Alloc<'a>>,
@@ -190,7 +190,7 @@ pub struct RegionEnv<'a> {
 
 impl<'a> RegionEnv<'a> {
     /// Creates an empty [`RegionEnv`] in `alloc`.
-    pub fn new_in(alloc: Alloc<'a>) -> Self {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
             analysis: RegionAnalysis::new_in(alloc),
             active_stack: Vec::new_in(alloc),
@@ -200,23 +200,23 @@ impl<'a> RegionEnv<'a> {
 
     /// Currently active innermost lexical region, or `None` at function body root.
     #[inline]
-    pub fn current_region(&self) -> Option<LexicalRegionId> {
+    pub(crate) fn current_region(&self) -> Option<LexicalRegionId> {
         self.active_stack.last().copied()
     }
 
     /// Current lexical region nesting depth.
     #[inline]
-    pub fn depth(&self) -> usize {
+    pub(crate) fn depth(&self) -> usize {
         self.active_stack.len()
     }
 
     /// Returns `true` iff `region` is currently active on the lexical scope stack.
-    pub fn is_active(&self, region: LexicalRegionId) -> bool {
+    pub(crate) fn is_active(&self, region: LexicalRegionId) -> bool {
         self.active_stack.iter().any(|&active| active == region)
     }
 
     /// Enters a new lexical region `id` whose parent is the current stack top.
-    pub fn push_region(
+    pub(crate) fn push_region(
         &mut self,
         id: LexicalRegionId,
         max_static_bytes: Option<u32>,
@@ -234,7 +234,7 @@ impl<'a> RegionEnv<'a> {
     }
 
     /// Exits `expected`, verifying balanced LIFO lexical nesting and dropping bindings owned by it.
-    pub fn pop_region(&mut self, expected: LexicalRegionId) -> Result<(), RegionEscapeError> {
+    pub(crate) fn pop_region(&mut self, expected: LexicalRegionId) -> Result<(), RegionEscapeError> {
         let top = self.active_stack.last().copied();
         if top != Some(expected) {
             return Err(RegionEscapeError::UnbalancedRegion { expected, found: top });
@@ -245,12 +245,12 @@ impl<'a> RegionEnv<'a> {
     }
 
     /// Records a binding in the environment.
-    pub fn bind(&mut self, binding: RegionBinding) {
+    pub(crate) fn bind(&mut self, binding: RegionBinding) {
         self.bindings.push(binding);
     }
 
     /// Looks up the innermost lexical binding named `name`.
-    pub fn lookup_binding(&self, name: Name) -> Option<RegionBinding> {
+    pub(crate) fn lookup_binding(&self, name: Name) -> Option<RegionBinding> {
         self.bindings.iter().rev().copied().find(|b| b.name == name)
     }
 }
@@ -263,7 +263,7 @@ impl<'a> RegionEnv<'a> {
 /// nested regions checked inside it first), its budget is updated in place and left active for
 /// the caller's [`RegionEnv::pop_region`]. Otherwise `block.region` is pushed as a child of the
 /// current active region and popped before returning (on both `Ok` and `Err`).
-pub fn check_region_block(
+pub(crate) fn check_region_block(
     env: &mut RegionEnv<'_>,
     block: &RegionBlock<'_>,
 ) -> Result<RegionCheckOutcome, RegionEscapeError> {

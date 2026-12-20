@@ -61,7 +61,7 @@ pub(crate) use body::{BodyTree, FinishedScopes, LoggedEnums, solve_body_in};
 #[cfg(feature = "records")]
 pub(crate) use body::RecordFinishedScopes;
 pub(crate) use made::Tables;
-pub use made::TablesError;
+pub(crate) use made::TablesError;
 pub(crate) use switch::solve_and_write;
 pub use decide::{DecideCheck, DecideError, Difference};
 pub use groups::{ABSENT as GROUP_ABSENT, GroupRead, GroupSeen, GroupShape, GroupsError, NameGroup, NodeAt, OwnError as GroupOwnError, RecordError as GroupRecordError, write_groups};
@@ -72,7 +72,7 @@ pub use edit::{Edit, EditError, Edited, GroupRecords, GroupRef, GroupSolver, Mem
 #[cfg(test)]
 pub(crate) use edit::{EditPlant, re_solve_planted};
 pub use groups::{globs_cell, own_digest, textual_cell};
-pub use switch::Unwritten;
+pub(crate) use switch::Unwritten;
 
 pub(crate) use deps::{BuiltDeps, DepAnswer, DepNames, EnumNames};
 

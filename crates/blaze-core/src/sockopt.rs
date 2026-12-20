@@ -792,7 +792,7 @@ pub(crate) mod native {
 
     /// One `setsockopt` call's level and name, and the name printed in its errors.
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-    pub struct Knob {
+    pub(crate) struct Knob {
         pub level: c_int,
         pub name: c_int,
         pub text: &'static str,
@@ -800,7 +800,7 @@ pub(crate) mod native {
 
     /// Each system call an option is made of.
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-    pub enum Call {
+    pub(crate) enum Call {
         NoDelay,
         RecvBuffer,
         SendBuffer,
@@ -826,7 +826,7 @@ pub(crate) mod native {
     }
 
     /// The table a setter reads: [`knob`], or a test's planted one.
-    pub type Table = fn(Call, bool) -> Option<Knob>;
+    pub(crate) type Table = fn(Call, bool) -> Option<Knob>;
 
     const fn k(level: c_int, name: c_int, text: &'static str) -> Option<Knob> {
         Some(Knob { level, name, text })
@@ -835,7 +835,7 @@ pub(crate) mod native {
     /// The host's level and name of `call` on a socket of IPv6 (`v6`) or IPv4; `None` where the
     /// host has no such call. The one home of every option's encoding.
     #[cfg(target_os = "linux")]
-    pub fn knob(call: Call, v6: bool) -> Option<Knob> {
+    pub(crate) fn knob(call: Call, v6: bool) -> Option<Knob> {
         use net::{IPPROTO_IP, IPPROTO_IPV6, IPPROTO_TCP, SOL_SOCKET};
         match (call, v6) {
             (Call::NoDelay, _) => k(IPPROTO_TCP, net::TCP_NODELAY, "TCP_NODELAY"),

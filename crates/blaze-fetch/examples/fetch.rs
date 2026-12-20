@@ -35,20 +35,20 @@ mod footprint {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-    pub const PHASES: [&str; 6] =
+    pub(crate) const PHASES: [&str; 6] =
         ["waiting on the network", "a lookup", "a put", "a crate's answer", "a git advertisement", "a git pack's answer"];
-    pub const WAIT: usize = 0;
-    pub const LOOKUP: usize = 1;
-    pub const PUT: usize = 2;
-    pub const CRATE: usize = 3;
-    pub const ADVERT: usize = 4;
-    pub const PACK: usize = 5;
+    pub(crate) const WAIT: usize = 0;
+    pub(crate) const LOOKUP: usize = 1;
+    pub(crate) const PUT: usize = 2;
+    pub(crate) const CRATE: usize = 3;
+    pub(crate) const ADVERT: usize = 4;
+    pub(crate) const PACK: usize = 5;
 
     static LIVE: AtomicUsize = AtomicUsize::new(0);
     static PHASE: AtomicUsize = AtomicUsize::new(WAIT);
     static PEAKS: [AtomicUsize; 6] = [const { AtomicUsize::new(0) }; 6];
 
-    pub struct Counting;
+    pub(crate) struct Counting;
 
     /// Blocks from this size up are mapped from the kernel and unmapped when freed, so a freed
     /// record's pages leave the footprint at once instead of staying in malloc's free lists
@@ -84,8 +84,8 @@ mod footprint {
 
     /// Bytes of answers the main thread holds (the last wait's and those kept for a
     /// reservation), and requests sent and not yet answered: what the high-water is made of.
-    pub static HELD: AtomicUsize = AtomicUsize::new(0);
-    pub static OPEN: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static HELD: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static OPEN: AtomicUsize = AtomicUsize::new(0);
     static PEAK: AtomicUsize = AtomicUsize::new(0);
     static AT_PEAK: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 
@@ -128,7 +128,7 @@ mod footprint {
 
     /// At the heap's high-water: the answers' bytes the main thread held, the requests open,
     /// and the sizes of the blocks of 1 MiB and up then live, largest first.
-    pub fn at_peak() -> (usize, usize, std::vec::Vec<usize>) {
+    pub(crate) fn at_peak() -> (usize, usize, std::vec::Vec<usize>) {
         let mut big: std::vec::Vec<usize> = BIG_AT_PEAK.iter().map(|it| it.load(Relaxed)).filter(|it| *it > 0).collect();
         big.sort_unstable_by(|a, b| b.cmp(a));
         (AT_PEAK[0].load(Relaxed), AT_PEAK[1].load(Relaxed), big)
@@ -196,20 +196,20 @@ mod footprint {
         }
     }
 
-    pub fn phase(phase: usize) {
+    pub(crate) fn phase(phase: usize) {
         assert!(phase < PHASES.len());
         PHASE.store(phase, Relaxed);
     }
 
-    pub fn live() -> usize {
+    pub(crate) fn live() -> usize {
         LIVE.load(Relaxed)
     }
 
-    pub fn peaks() -> [usize; 6] {
+    pub(crate) fn peaks() -> [usize; 6] {
         core::array::from_fn(|at| PEAKS[at].load(Relaxed))
     }
 
-    pub fn max_footprint() -> u64 {
+    pub(crate) fn max_footprint() -> u64 {
         blaze_core::own_footprint().unwrap_or_else(|| super::fail("cannot measure process footprint")).1
     }
 }

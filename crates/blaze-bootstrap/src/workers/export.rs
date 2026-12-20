@@ -4,7 +4,7 @@ use blaze_bootstrap::guarded::Buffer;
 use blaze_export::{ExportRunner, RunnerError, RunnerErrorKind, SequentialExportRunner};
 use blaze_own::HeapArena;
 
-pub struct BootstrapExportRunner {
+pub(crate) struct BootstrapExportRunner {
     pub jobs: usize,
 }
 

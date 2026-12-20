@@ -20,7 +20,7 @@ fn heap() -> Alloc<'static> {
 mod reference {
     use blaze_own::{Alloc, Vec};
 
-    pub fn uleb(out: &mut Vec<u8, Alloc<'_>>, mut value: u64) {
+    pub(super) fn uleb(out: &mut Vec<u8, Alloc<'_>>, mut value: u64) {
         loop {
             let byte = value.to_le_bytes()[0] & 0x7f;
             value >>= 7;
@@ -32,7 +32,7 @@ mod reference {
         }
     }
 
-    pub fn sleb(out: &mut Vec<u8, Alloc<'_>>, mut value: i64) {
+    pub(super) fn sleb(out: &mut Vec<u8, Alloc<'_>>, mut value: i64) {
         loop {
             let byte = value.to_le_bytes()[0] & 0x7f;
             value >>= 7;
@@ -46,7 +46,7 @@ mod reference {
     }
 
     /// `blaze-link`'s ELF reader: refuses a 10th byte past bit 63.
-    pub fn read_uleb(bytes: &[u8], at: &mut usize) -> Option<u64> {
+    pub(super) fn read_uleb(bytes: &[u8], at: &mut usize) -> Option<u64> {
         let (mut value, mut shift, mut i) = (0u64, 0, *at);
         loop {
             let byte = *bytes.get(i)?;
@@ -63,7 +63,7 @@ mod reference {
         }
     }
 
-    pub fn read_sleb(bytes: &[u8], at: &mut usize) -> Option<i64> {
+    pub(super) fn read_sleb(bytes: &[u8], at: &mut usize) -> Option<i64> {
         let (mut value, mut shift, mut i) = (0i64, 0, *at);
         loop {
             let byte = *bytes.get(i)?;
@@ -84,7 +84,7 @@ mod reference {
     }
 
     /// The wasm linker's reader of a `bits`-bit unsigned value.
-    pub fn read_unsigned(bytes: &[u8], at: &mut usize, bits: u32) -> Option<u64> {
+    pub(super) fn read_unsigned(bytes: &[u8], at: &mut usize, bits: u32) -> Option<u64> {
         let (mut value, mut shift, mut i) = (0u64, 0, *at);
         loop {
             let byte = *bytes.get(i)?;
@@ -105,7 +105,7 @@ mod reference {
         }
     }
 
-    pub fn read_signed(bytes: &[u8], at: &mut usize, bits: u32) -> Option<i64> {
+    pub(super) fn read_signed(bytes: &[u8], at: &mut usize, bits: u32) -> Option<i64> {
         let (mut value, mut shift, mut i) = (0i64, 0, *at);
         loop {
             let byte = *bytes.get(i)?;
@@ -132,7 +132,7 @@ mod reference {
     }
 
     /// The wasm linker's 5-byte padded form.
-    pub fn padded(mut value: i64, signed: bool) -> [u8; 5] {
+    pub(super) fn padded(mut value: i64, signed: bool) -> [u8; 5] {
         let mut bytes = [0x80; 5];
         for byte in &mut bytes {
             *byte |= value.to_le_bytes()[0] & 0x7f;
@@ -142,7 +142,7 @@ mod reference {
         bytes
     }
 
-    pub fn put_padded(place: &mut [u8], value: i64) {
+    pub(super) fn put_padded(place: &mut [u8], value: i64) {
         let last = place.len() - 1;
         for (at, byte) in place.iter_mut().enumerate() {
             let bits = (value >> (7 * at).min(63)).to_le_bytes()[0] & 0x7f;
@@ -150,7 +150,7 @@ mod reference {
         }
     }
 
-    pub fn skip(bytes: &[u8], at: &mut usize) -> Option<()> {
+    pub(super) fn skip(bytes: &[u8], at: &mut usize) -> Option<()> {
         read_uleb(bytes, at).map(|_| ()).or_else(|| read_sleb(bytes, at).map(|_| ()))
     }
 }

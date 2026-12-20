@@ -98,12 +98,12 @@ pub(crate) struct Clip<const N: usize> {
 }
 
 impl<const N: usize> Clip<N> {
-    pub const fn new() -> Clip<N> {
+    pub(crate) const fn new() -> Clip<N> {
         Clip { bytes: [0; N], len: 0, cut: false }
     }
 
     /// The kept text.
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         match core::str::from_utf8(&self.bytes[..self.len]) {
             Ok(text) => text,
             Err(_) => unreachable!("a Clip copies whole characters only"),
@@ -111,7 +111,7 @@ impl<const N: usize> Clip<N> {
     }
 
     /// Whether a write did not fit and the text is a start of what was written.
-    pub const fn is_cut(&self) -> bool {
+    pub(crate) const fn is_cut(&self) -> bool {
         self.cut
     }
 }

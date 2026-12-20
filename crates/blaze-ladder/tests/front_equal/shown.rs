@@ -24,17 +24,17 @@ const MOST_NODES: u32 = 4096;
 const MOST_DEPTH: u32 = 64;
 
 /// Type `t` of `tys`, as its tree.
-pub fn ty(o: &mut impl Write, tys: PTys<'_>, t: PTy) -> Result {
+pub(super) fn ty(o: &mut impl Write, tys: PTys<'_>, t: PTy) -> Result {
     node(o, tys, t, &mut Budget::new())
 }
 
 /// Types `ts` of `tys`, comma separated.
-pub fn types(o: &mut impl Write, tys: PTys<'_>, ts: &[PTy]) -> Result {
+pub(super) fn types(o: &mut impl Write, tys: PTys<'_>, ts: &[PTy]) -> Result {
     each(o, tys, ts, &mut Budget::new())
 }
 
 /// The list `l` of `tys` (a ground argument list), comma separated.
-pub fn args(o: &mut impl Write, tys: PTys<'_>, l: List) -> Result {
+pub(super) fn args(o: &mut impl Write, tys: PTys<'_>, l: List) -> Result {
     list(o, tys, l, &mut Budget::new())
 }
 
@@ -203,7 +203,7 @@ fn keyed(o: &mut impl Write, tys: PTys<'_>, what: &str, k: blaze_typeck::ItemKey
 
 /// A fn's facts as a row lends them, less its index and its body (a lazy row's body comes and
 /// goes with `check_one` and `done`; the body's answers are asked by their own questions).
-pub fn facts(o: &mut impl Write, f: &FnFacts<'_>) -> Result {
+pub(super) fn facts(o: &mut impl Write, f: &FnFacts<'_>) -> Result {
     write!(
         o,
         "path {} at {:?} kind {:?} abi {:?} symbol {:?} export {:?} const {} condition {} text {} bytes",
@@ -220,7 +220,7 @@ pub fn facts(o: &mut impl Write, f: &FnFacts<'_>) -> Result {
 }
 
 /// A signature: its counts and header, then its types as trees.
-pub fn sig(o: &mut impl Write, s: &FnSig<'_>) -> Result {
+pub(super) fn sig(o: &mut impl Write, s: &FnSig<'_>) -> Result {
     write!(
         o,
         "parents {} own {} declared {} self {} header {:?} c_variadic {} legacy {:?} (",
@@ -232,7 +232,7 @@ pub fn sig(o: &mut impl Write, s: &FnSig<'_>) -> Result {
 }
 
 /// An ADT's row: its kind and generics, each variant, each field's type as a tree.
-pub fn adt(o: &mut impl Write, a: Option<Adt<'_>>) -> Result {
+pub(super) fn adt(o: &mut impl Write, a: Option<Adt<'_>>) -> Result {
     let Some(a) = a else {
         return o.write_str("none");
     };
@@ -248,7 +248,7 @@ pub fn adt(o: &mut impl Write, a: Option<Adt<'_>>) -> Result {
 }
 
 /// A constant's or a static's value: each allocation's bytes and what its words point to.
-pub fn data<A: Allocator>(o: &mut impl Write, r: &DataRecord<A>) -> Result {
+pub(super) fn data<A: Allocator>(o: &mut impl Write, r: &DataRecord<A>) -> Result {
     for (n, alloc) in r.allocs.iter().enumerate() {
         write!(o, "alloc {n} align 2^{} mutable {} bytes {:?} relocs {:?}; ", alloc.align, alloc.mutable, alloc.bytes.as_slice(), alloc.relocs.as_slice())?;
     }

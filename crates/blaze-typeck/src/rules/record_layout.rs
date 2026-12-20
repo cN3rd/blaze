@@ -27,23 +27,23 @@ use crate::portable::{PNode, PTy, PTys};
 use crate::world::{AdtKind, Field, Reads, World};
 
 /// BLAKE3 key-derivation domain shared bit-for-bit with `blaze_format_core::SCHEMA_DOMAIN`.
-pub use blaze_format_core::SCHEMA_DOMAIN;
+pub(crate) use blaze_format_core::SCHEMA_DOMAIN;
 
 /// Fixed byte length of the `#[repr(blaze_record)]` preamble
 /// (`magic[8] + version[4] + flags[4] + total_len[8] + schema_hash[32]`).
-pub const RECORD_PREAMBLE_LEN: u64 = 56;
+pub(crate) const RECORD_PREAMBLE_LEN: u64 = 56;
 
 /// Natural alignment of the record preamble (`total_len: u64`).
-pub const RECORD_PREAMBLE_ALIGN: u32 = 8;
+pub(crate) const RECORD_PREAMBLE_ALIGN: u32 = 8;
 
 /// Fixed byte length of one trailing slice descriptor (`offset: u64`, `count: u64`).
-pub const SLICE_DESCRIPTOR_LEN: u64 = 16;
+pub(crate) const SLICE_DESCRIPTOR_LEN: u64 = 16;
 
 /// Natural alignment of one trailing slice descriptor (`offset: u64`, `count: u64`).
-pub const SLICE_DESCRIPTOR_ALIGN: u32 = 8;
+pub(crate) const SLICE_DESCRIPTOR_ALIGN: u32 = 8;
 
 /// Maximum supported alignment for a `#[repr(blaze_record)]` header or row slice (matches `blaze_format_core::ALIGN`).
-pub const MAX_RECORD_ALIGNMENT: u32 = 16;
+pub(crate) const MAX_RECORD_ALIGNMENT: u32 = 16;
 
 /// Maximum nesting depth when checking nested POD ADTs (Rule 18).
 const MAX_NESTED_DEPTH: usize = 32;
@@ -54,16 +54,16 @@ const MAX_NESTED_STEPS: usize = 4096;
 /// Deterministic 256-bit BLAKE3 schema hash of a `#[repr(blaze_record)]` layout or POD type.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 #[repr(transparent)]
-pub struct SchemaHash(pub ContentId);
+pub(crate) struct SchemaHash(pub ContentId);
 
 impl SchemaHash {
     /// Computes the BLAKE3 schema hash of a primitive or named scalar descriptor under [`SCHEMA_DOMAIN`].
-    pub fn of_name(name: &str) -> SchemaHash {
+    pub(crate) fn of_name(name: &str) -> SchemaHash {
         SchemaHash(ContentId::of(SCHEMA_DOMAIN, name.as_bytes()))
     }
 
     /// Computes the BLAKE3 schema hash of a fixed-width byte array `[u8; len]`.
-    pub fn of_byte_array(len: u32) -> SchemaHash {
+    pub(crate) fn of_byte_array(len: u32) -> SchemaHash {
         let mut h = Hasher::new(SCHEMA_DOMAIN);
         h.part(b"bytes_array");
         h.part(&u64::from(len).to_le_bytes());
@@ -73,7 +73,7 @@ impl SchemaHash {
 
 /// Kind of forbidden pointer/reference encountered inside a `#[repr(blaze_record)]` field.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum PointerKind {
+pub(crate) enum PointerKind {
     SharedRef,
     MutRef,
     ConstPtr,
@@ -82,7 +82,7 @@ pub enum PointerKind {
 }
 
 impl PointerKind {
-    pub const fn description(self) -> &'static str {
+    pub(crate) const fn description(self) -> &'static str {
         match self {
             PointerKind::SharedRef => "shared reference `&T`",
             PointerKind::MutRef => "mutable reference `&mut T`",
@@ -95,7 +95,7 @@ impl PointerKind {
 
 /// Canonical classification of one field inside a `#[repr(blaze_record)]` struct.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum RecordFieldKind {
+pub(crate) enum RecordFieldKind {
     // --- Canonical fixed-width LE POD scalars ---
     U8,
     U16,
@@ -135,7 +135,7 @@ pub enum RecordFieldKind {
 
 /// Input specification of one field passed to [`check_blaze_record_layout`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct RecordFieldInput<'a> {
+pub(crate) struct RecordFieldInput<'a> {
     pub name: &'a str,
     pub kind: RecordFieldKind,
     /// Optional explicit byte offset (from record start) to cross-check against canonical layout.
@@ -146,7 +146,7 @@ pub struct RecordFieldInput<'a> {
 
 impl<'a> RecordFieldInput<'a> {
     /// Creates a standard field input with automatic canonical offset computation.
-    pub const fn new(name: &'a str, kind: RecordFieldKind) -> Self {
+    pub(crate) const fn new(name: &'a str, kind: RecordFieldKind) -> Self {
         RecordFieldInput {
             name,
             kind,
@@ -158,7 +158,7 @@ impl<'a> RecordFieldInput<'a> {
 
 /// Input specification of a `#[repr(blaze_record)]` struct passed to [`check_blaze_record_layout`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct RecordLayoutInput<'a> {
+pub(crate) struct RecordLayoutInput<'a> {
     pub name: &'a str,
     pub magic: [u8; 8],
     pub version: u32,
@@ -172,7 +172,7 @@ pub struct RecordLayoutInput<'a> {
 
 /// Verification obligation proven once at `open()` for a trailing slice field.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum SliceVerificationKind {
+pub(crate) enum SliceVerificationKind {
     /// Raw byte slice: `offset + len <= payload_end`.
     RawBytes,
     /// UTF-8 string slice: `offset + len <= payload_end` and valid UTF-8 checked once at `open()`.
@@ -188,7 +188,7 @@ pub enum SliceVerificationKind {
 /// LIR consumes these tokens to emit one hoisted bounds/alignment/UTF-8/sort verification block at
 /// the `open()` boundary and elide redundant per-access checks on `View<'b>` getters (Rule 74).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct VerifiedSliceBounds {
+pub(crate) struct VerifiedSliceBounds {
     /// Index of this field in the record's field list.
     pub field_index: u32,
     /// Exact byte offset of the 16-byte `(offset: u64, count: u64)` descriptor inside the header.
@@ -205,7 +205,7 @@ pub struct VerifiedSliceBounds {
 
 /// Verified header slot layout of one field inside a `#[repr(blaze_record)]` record.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct VerifiedFieldLayout {
+pub(crate) struct VerifiedFieldLayout {
     pub field_index: u32,
     pub offset: u64,
     pub size: u64,
@@ -216,7 +216,7 @@ pub struct VerifiedFieldLayout {
 /// Soundness and layout proof returned by [`check_blaze_record_layout`].
 #[derive(Debug, PartialEq, Eq)]
 #[blaze::linear]
-pub struct VerifiedRecordLayout {
+pub(crate) struct VerifiedRecordLayout {
     pub magic: [u8; 8],
     pub version: u32,
     /// Byte offset where header fields start (`RECORD_PREAMBLE_LEN = 56`).
@@ -242,12 +242,12 @@ impl DropWith<Alloc<'_>> for VerifiedRecordLayout {
 
 impl VerifiedRecordLayout {
     /// Looks up the verified byte offset of field `field_index` in O(1).
-    pub fn field_offset(&self, field_index: u32) -> Option<u64> {
+    pub(crate) fn field_offset(&self, field_index: u32) -> Option<u64> {
         self.fields.get(crate::u32_to_usize(field_index)).map(|f| f.offset)
     }
 
     /// Looks up the hoisted [`VerifiedSliceBounds`] proof token for `field_index`, if it is a slice.
-    pub fn slice_proof(&self, field_index: u32) -> Option<VerifiedSliceBounds> {
+    pub(crate) fn slice_proof(&self, field_index: u32) -> Option<VerifiedSliceBounds> {
         self.slice_bounds
             .iter()
             .copied()
@@ -257,7 +257,7 @@ impl VerifiedRecordLayout {
 
 /// Typed soundness or layout error emitted when a `#[repr(blaze_record)]` struct is rejected.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum RecordLayoutError {
+pub(crate) enum RecordLayoutError {
     /// Platform-dependent integer (`usize` or `isize`) is forbidden in canonical records.
     PlatformDependentInt { field_index: u32, signed: bool },
     /// Raw pointer, reference, or function pointer cannot cross record/mmap boundaries.
@@ -616,7 +616,7 @@ fn record_index(index: usize) -> Result<u32, RecordLayoutError> {
 /// padding, duplicate names, and unaligned slices, and returns [`VerifiedRecordLayout`] containing
 /// exact offsets, `header_stride`, hoisted [`VerifiedSliceBounds`] proof tokens for LIR, and a
 /// deterministic BLAKE3 [`SchemaHash`].
-pub fn check_blaze_record_layout<'a>(
+pub(crate) fn check_blaze_record_layout<'a>(
     input: &RecordLayoutInput<'_>,
     alloc: Alloc<'a>,
 ) -> Result<VerifiedRecordLayout, RecordLayoutError> {
@@ -759,13 +759,13 @@ pub fn check_blaze_record_layout<'a>(
 }
 
 /// Canonical 8-byte magic tag for `#[repr(wire(vN))]` wire-format schemas.
-pub const WIRE_MAGIC: [u8; 8] = *b"BLZWIRE\0";
+pub(crate) const WIRE_MAGIC: [u8; 8] = *b"BLZWIRE\0";
 
 /// Checks a concrete `blaze-typeck` ADT annotated with `#[repr(wire(vN))]` through [`World`],
 /// validating zero interior/trailing padding holes, fixed-width LE fields (no `usize`/`isize`,
 /// pointers, references, fn pointers, or `#[blaze::capability]` fields), and computing a
 /// deterministic 256-bit BLAKE3 [`SchemaHash`] starting at byte offset `0`.
-pub fn check_adt_wire_layout<'a, W: World>(
+pub(crate) fn check_adt_wire_layout<'a, W: World>(
     world: &W,
     adt: ItemKey,
     wire_version: u16,
@@ -783,7 +783,7 @@ pub fn check_adt_wire_layout<'a, W: World>(
 }
 
 /// Shared sans-IO core validating `#[repr(wire(vN))]` ADTs through [`Reads`].
-pub fn check_adt_wire_layout_in<'a, 'w, W: World>(
+pub(crate) fn check_adt_wire_layout_in<'a, 'w, W: World>(
     reads: &mut Reads<'w, 'a, W>,
     adt: ItemKey,
     wire_version: u16,
@@ -810,7 +810,7 @@ pub fn check_adt_wire_layout_in<'a, 'w, W: World>(
 
 /// Checks a concrete `blaze-typeck` ADT annotated with `#[repr(blaze_record)]` through [`World`],
 /// recording every `Question::Adt` and `Question::Attrs` dependency cleanly via [`Reads`].
-pub fn check_adt_blaze_record_layout<'a, W: World>(
+pub(crate) fn check_adt_blaze_record_layout<'a, W: World>(
     world: &W,
     adt: ItemKey,
     magic: [u8; 8],
@@ -837,7 +837,7 @@ pub fn check_adt_blaze_record_layout<'a, W: World>(
 }
 
 /// Shared sans-IO core driven by [`check_adt_blaze_record_layout`] and typeck ADT validation passes.
-pub fn check_adt_blaze_record_layout_in<'a, 'w, W: World>(
+pub(crate) fn check_adt_blaze_record_layout_in<'a, 'w, W: World>(
     reads: &mut Reads<'w, 'a, W>,
     adt: ItemKey,
     magic: [u8; 8],
@@ -1341,7 +1341,7 @@ fn open_nested_frame<'a, 'w, W: World>(
 }
 
 /// Checks if a [`Name`] list inside an ADT has any duplicate names (helper for tests/callers).
-pub const fn name_eq(a: Name, b: Name) -> bool {
+pub(crate) const fn name_eq(a: Name, b: Name) -> bool {
     a.0 == b.0
 }
 

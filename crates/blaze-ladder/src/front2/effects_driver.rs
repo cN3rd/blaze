@@ -506,7 +506,7 @@ pub(crate) struct EffectAirView<'a> {
 }
 
 impl EffectAir<'_> {
-    pub fn view(&self) -> Result<EffectAirView<'_>, blaze_typeck::typed_body::BodyError> {
+    pub(crate) fn view(&self) -> Result<EffectAirView<'_>, blaze_typeck::typed_body::BodyError> {
         Ok(EffectAirView {
             layout: self.layout,
             body: self.air.body.verify()?,

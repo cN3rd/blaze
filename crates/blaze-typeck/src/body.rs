@@ -22,14 +22,14 @@ pub use blaze_zir::body::form::{BinOp, BindAnn, IntSuffix, LoopCost, UnOp};
 
 /// When a binary expression evaluates its right operand after its left operand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum RhsEvaluation {
+pub(crate) enum RhsEvaluation {
     Always,
     WhenTrue,
     WhenFalse,
 }
 
 #[inline]
-pub const fn rhs_evaluation(op: BinOp) -> RhsEvaluation {
+pub(crate) const fn rhs_evaluation(op: BinOp) -> RhsEvaluation {
     match op {
         BinOp::And => RhsEvaluation::WhenTrue,
         BinOp::Or => RhsEvaluation::WhenFalse,

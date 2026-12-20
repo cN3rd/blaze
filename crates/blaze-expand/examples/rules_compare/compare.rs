@@ -6,19 +6,19 @@
 //! Shared by `tests/rules_diff.rs` and the `rules_core` example.
 
 #[track_caller]
-pub fn ok<T, E: fmt::Debug>(result: Result<T, E>) -> T {
+pub(crate) fn ok<T, E: fmt::Debug>(result: Result<T, E>) -> T {
     match result {
         Ok(value) => value,
         Err(error) => panic!("expected success, got {error:?}"),
     }
 }
 
-pub fn wide(index: u32) -> usize {
+pub(crate) fn wide(index: u32) -> usize {
     ok(usize::try_from(index))
 }
 
 /// Convert benchmark counters without rounding either 32-bit half.
-pub fn count<T: TryInto<u64>>(value: T) -> f64
+pub(crate) fn count<T: TryInto<u64>>(value: T) -> f64
 where
     T::Error: fmt::Debug,
 {
@@ -44,7 +44,7 @@ fn benchmark_counts_round_only_at_the_final_sum() {
 
 /// The first place two expansions differ: `then` the expected, `now` the one checked.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Difference {
+pub(crate) enum Difference {
     /// One expanded and the other stopped, or they stopped with different errors.
     Outcome { then: String, now: String },
     Len { then: usize, now: usize },
@@ -92,7 +92,7 @@ fn text(exp: &Expansion<'_>, text: Text) -> String {
 }
 
 /// A diagnostic in words, its notes read.
-pub fn diagnostic(exp: &Expansion<'_>, d: &Diagnostic) -> String {
+pub(crate) fn diagnostic(exp: &Expansion<'_>, d: &Diagnostic) -> String {
     match *d {
         Diagnostic::NoRuleMatched { rules, token, expected, at, .. } => format!(
             "no rule of {rules} matched at {:?}: found {:?}, expected {:?}",
@@ -124,7 +124,7 @@ fn outcome(result: &Result<Expanded<'_>, ExpandError>) -> String {
 }
 
 /// The first difference of `now` from `then`, if any.
-pub fn compare(
+pub(crate) fn compare(
     then: &Result<Expanded<'_>, ExpandError>,
     now: &Result<Expanded<'_>, ExpandError>,
 ) -> Option<Difference> {
@@ -180,7 +180,7 @@ pub fn compare(
 
 /// Everything [`compare`] looks at, and the contexts' numbering (so equal renderings are equal
 /// records in bytes), as text: what a recorded baseline holds.
-pub fn render(result: &Result<Expanded<'_>, ExpandError>) -> String {
+pub(crate) fn render(result: &Result<Expanded<'_>, ExpandError>) -> String {
     use std::fmt::Write as _;
     let exp = match result {
         Ok(Expanded::Expansion(exp)) => exp,

@@ -273,7 +273,7 @@ impl<R: MemberRefusalOf> MemberRefusalOf for OneGroupRefusal<R> {
 }
 
 /// The most widenings one [`OneGroup::solve`] takes.
-pub const MOST_WIDENINGS: usize = 64;
+pub(super) const MOST_WIDENINGS: usize = 64;
 
 impl<'a, R: core::fmt::Debug + MemberRefusalOf, F:FnMut(Members<'_>) -> Result<Solved<'a>, R>> GroupSolver<'a> for OneGroup<'a, F> {
     type Refusal = OneGroupRefusal<R>;

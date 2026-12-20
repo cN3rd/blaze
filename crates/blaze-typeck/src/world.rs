@@ -1851,12 +1851,12 @@ impl<'a> Needs<'a> {
 /// Not a GAP: a gap is a question the front end cannot answer at all (the world's gap list,
 /// a `CheckError`): it is reported and the body is not checked. A hole only waits for a fill.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Hole {
+pub(crate) struct Hole {
     pub question: Question,
 }
 
 /// An answer type's stand-in for a hole: the value a rule reads in its place.
-pub trait Holed {
+pub(crate) trait Holed {
     fn hole() -> Self;
 }
 

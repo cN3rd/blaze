@@ -262,11 +262,11 @@ impl<'a> DropWith<Alloc<'a>> for Taken {
 }
 
 impl Taken {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { ans: None, words: CapVec::new(), reads: CapVec::new(), required_depth: 0, overflow: false, reads_digest: 0 }
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.ans = None;
         self.words.clear();
         self.reads.clear();
@@ -275,7 +275,7 @@ impl Taken {
         self.reads_digest = 0;
     }
 
-    pub fn fill(&mut self, g: SharedGoal<'_>, alloc: Alloc<'_>) {
+    pub(crate) fn fill(&mut self, g: SharedGoal<'_>, alloc: Alloc<'_>) {
         self.clear();
         if let Some(a) = g.ans {
             self.ans = Some((a.certainty, a.via));

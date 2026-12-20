@@ -22,10 +22,10 @@ use super::{
 use crate::procs::Exit;
 
 /// How often a running child's use is metered against its budget.
-pub const METER_EVERY: Duration = Duration::from_millis(10);
+pub(super) const METER_EVERY: Duration = Duration::from_millis(10);
 
 /// How long a killed group has to be reaped before the run fails naming it (rule 18).
-pub const KILL_GRACE: Duration = Duration::from_secs(2);
+pub(super) const KILL_GRACE: Duration = Duration::from_secs(2);
 
 /// `SIGXCPU`: the kernel's end of a child past `RLIMIT_CPU`'s soft limit (Linux, macOS).
 const SIGXCPU: i32 = 24;

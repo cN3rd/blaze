@@ -5,15 +5,15 @@
 //! program.rs `valid_range`).
 
 /// The twin whose `src/prelude.rs` each fixture uses as its own.
-pub const PRELUDE_OF: &str = "x0-adt-06-discriminants";
+pub(super) const PRELUDE_OF: &str = "x0-adt-06-discriminants";
 
 /// One fixture: its name and its `src/main.rs`.
-pub struct Fixture {
+pub(super) struct Fixture {
     pub name: &'static str,
     pub main: &'static str,
 }
 
-pub const FIXTURES: &[Fixture] = &[Fixture { name: "fixture-niches", main: NICHES }];
+pub(super) const FIXTURES: &[Fixture] = &[Fixture { name: "fixture-niches", main: NICHES }];
 
 /// A niche in `Option<&u8>`, a `rustc_layout_scalar_valid_range_start` struct in an `Option`,
 /// and a `repr(i8)` enum with negative discriminants: each asks `adt`, `repr`, `valid_range`

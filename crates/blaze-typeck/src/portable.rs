@@ -989,7 +989,7 @@ pub const MAX_OBJECT_PREDS: usize = 32;
 
 /// The order of a trait object's predicates (`PNode::Dynamic`): the principal, then bindings
 /// by (trait, name), then auto traits by key. `None`: not a predicate node.
-pub fn object_pred_key(n: PNode) -> Option<(u8, u128, u64)> {
+pub(crate) fn object_pred_key(n: PNode) -> Option<(u8, u128, u64)> {
     match n {
         PNode::ExTrait(..) => Some((0, 0, 0)),
         PNode::ExProj { trait_, name, .. } => Some((1, trait_.0, name.0)),
@@ -2885,7 +2885,7 @@ impl<'a> OwnTys<'a> {
 }
 
 /// Sentinel word used for unused slots in [`EncodedTyNode`].
-pub const ENCODED_TY_NONE: u32 = u32::MAX;
+pub(crate) const ENCODED_TY_NONE: u32 = u32::MAX;
 
 /// Fixed-width encoded portable type node (ten 32-bit words with no layout padding).
 /// [`PTysView`] reads these columns in place and decodes each node on demand.
@@ -2897,41 +2897,41 @@ pub struct EncodedTyNode {
 }
 
 /// Stable tag numbers for [`EncodedTyNode`].
-pub mod encoded_ty_tag {
-    pub const BOOL: u32 = 1;
-    pub const CHAR: u32 = 2;
-    pub const INT: u32 = 3;
-    pub const UINT: u32 = 4;
-    pub const FLOAT: u32 = 5;
-    pub const STR: u32 = 6;
-    pub const NEVER: u32 = 7;
-    pub const TUPLE: u32 = 8;
-    pub const REF: u32 = 9;
-    pub const PTR: u32 = 10;
-    pub const ARRAY: u32 = 11;
-    pub const SLICE: u32 = 12;
-    pub const PAT: u32 = 13;
-    pub const ADT: u32 = 14;
-    pub const FN_DEF: u32 = 15;
-    pub const FN_PTR: u32 = 16;
-    pub const CLOSURE: u32 = 17;
-    pub const FUTURE: u32 = 18;
-    pub const COROUTINE: u32 = 19;
-    pub const PARAM: u32 = 20;
-    pub const ALIAS: u32 = 21;
-    pub const OPAQUE: u32 = 22;
-    pub const INFER: u32 = 23;
-    pub const ERROR: u32 = 24;
-    pub const CONST_VALUE: u32 = 25;
-    pub const CONST_PARAM: u32 = 26;
-    pub const DYNAMIC: u32 = 27;
-    pub const EX_TRAIT: u32 = 28;
-    pub const EX_PROJ: u32 = 29;
-    pub const EX_AUTO: u32 = 30;
-    pub const FOREIGN: u32 = 31;
-    pub const RECORD: u32 = 32;
-    pub const UNION: u32 = 33;
-    pub const OUT_REF: u32 = 34;
+pub(crate) mod encoded_ty_tag {
+    pub(crate) const BOOL: u32 = 1;
+    pub(crate) const CHAR: u32 = 2;
+    pub(crate) const INT: u32 = 3;
+    pub(crate) const UINT: u32 = 4;
+    pub(crate) const FLOAT: u32 = 5;
+    pub(crate) const STR: u32 = 6;
+    pub(crate) const NEVER: u32 = 7;
+    pub(crate) const TUPLE: u32 = 8;
+    pub(crate) const REF: u32 = 9;
+    pub(crate) const PTR: u32 = 10;
+    pub(crate) const ARRAY: u32 = 11;
+    pub(crate) const SLICE: u32 = 12;
+    pub(crate) const PAT: u32 = 13;
+    pub(crate) const ADT: u32 = 14;
+    pub(crate) const FN_DEF: u32 = 15;
+    pub(crate) const FN_PTR: u32 = 16;
+    pub(crate) const CLOSURE: u32 = 17;
+    pub(crate) const FUTURE: u32 = 18;
+    pub(crate) const COROUTINE: u32 = 19;
+    pub(crate) const PARAM: u32 = 20;
+    pub(crate) const ALIAS: u32 = 21;
+    pub(crate) const OPAQUE: u32 = 22;
+    pub(crate) const INFER: u32 = 23;
+    pub(crate) const ERROR: u32 = 24;
+    pub(crate) const CONST_VALUE: u32 = 25;
+    pub(crate) const CONST_PARAM: u32 = 26;
+    pub(crate) const DYNAMIC: u32 = 27;
+    pub(crate) const EX_TRAIT: u32 = 28;
+    pub(crate) const EX_PROJ: u32 = 29;
+    pub(crate) const EX_AUTO: u32 = 30;
+    pub(crate) const FOREIGN: u32 = 31;
+    pub(crate) const RECORD: u32 = 32;
+    pub(crate) const UNION: u32 = 33;
+    pub(crate) const OUT_REF: u32 = 34;
 }
 
 const fn split_u128_words(v: u128) -> (u32, u32, u32, u32) {
@@ -2993,7 +2993,7 @@ const fn decode_mutbl_word(code: u32) -> Option<Mutbl> {
 }
 
 /// Encodes one [`PNode`] into its canonical 40-byte [`EncodedTyNode`].
-pub fn encode_pnode(n: PNode) -> EncodedTyNode {
+pub(crate) fn encode_pnode(n: PNode) -> EncodedTyNode {
     let [mut w0, mut w1, mut w2, mut w3, mut w4, mut w5, mut w6, mut w7, mut w8] = [ENCODED_TY_NONE; 9];
     let split_u64 = |v: u64| (Cast::<u64, u32>::truncate(v), Cast::<u64, u32>::truncate(v >> 32));
     let tag = match n {
@@ -3120,7 +3120,7 @@ pub fn encode_pnode(n: PNode) -> EncodedTyNode {
 }
 
 /// Decodes an [`EncodedTyNode`] strictly, refusing any non-canonical unused word.
-pub fn decode_pnode(r: EncodedTyNode) -> Option<PNode> {
+pub(crate) fn decode_pnode(r: EncodedTyNode) -> Option<PNode> {
     let [w0, w1, w2, w3, w4, w5, w6, w7, w8] = r.w;
     let key = || ItemKey(join_u128_words([w0, w1, w2, w3]));
     let list = |start: u32, len: u32| {

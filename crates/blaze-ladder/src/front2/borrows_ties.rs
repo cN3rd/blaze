@@ -43,16 +43,16 @@ use crate::guarded::Covariant;
 
 /// The `detail` of a fn's ties row (call_generics.rs files 1; 2 and 3 were the deleted impl
 /// and trait text rows, piece L6).
-pub const DETAIL: u64 = 4;
+pub(super) const DETAIL: u64 = 4;
 /// The `detail` of a trait's lifetime-count row read for a tie.
-pub const TRAIT_DETAIL: u64 = 5;
+pub(super) const TRAIT_DETAIL: u64 = 5;
 
 /// v3 (D148): rows from clause columns, regions as `regions::Region`.
 const DOMAIN: &str = "blaze-ladder front2 borrow trait ties read v3";
 const TRAIT_DOMAIN: &str = "blaze-ladder front2 borrow tie trait lifetimes read v3";
 
 /// Every fn's rows, sorted by checker key, and the rows read for them.
-pub struct TiesTable<'a> {
+pub(super) struct TiesTable<'a> {
     /// `(fn, first row, end)` into `ties`.
     index: Covariant<'a, Vec<(u128, usize, usize)>>,
     ties: Covariant<'a, Vec<Tie>>,
@@ -64,7 +64,7 @@ pub struct TiesTable<'a> {
 }
 
 impl<'a> TiesTable<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> TiesTable<'a> {
+    pub(super) fn new_in(alloc: Alloc<'a>) -> TiesTable<'a> {
         TiesTable {
             index: Covariant::new(Vec::new(), alloc),
             ties: Covariant::new(Vec::new(), alloc),
@@ -75,21 +75,21 @@ impl<'a> TiesTable<'a> {
     }
 
     /// Fn `item`'s rows, if filed.
-    pub fn get(&self, item: tc::ItemKey) -> Option<Ties<'_>> {
+    pub(super) fn get(&self, item: tc::ItemKey) -> Option<Ties<'_>> {
         let at = self.index.binary_search_by_key(&item.0, |&(k, _, _)| k).ok()?;
         let &(_, lo, hi) = self.index.as_slice().get(at)?;
         Some(Ties { rows: self.ties.as_slice().get(lo..hi)?, regions: &self.regions })
     }
 
     /// The read rows, for the body's read list.
-    pub fn reads(&self) -> &[Read] {
+    pub(super) fn reads(&self) -> &[Read] {
         &self.reads
     }
 
     /// Files fn `k`'s rows and their read rows. `clauses`: its `Preds::clauses`, their types in
     /// `tys`; `regions`: the head records' region facts (head_record.rs `RegionTable::reader`).
     /// Call in ascending `k`.
-    pub fn gather(&mut self, k: u128, head: Option<&FnHead<'_>>, clauses: Option<&[tc::PClause]>, tys: tc::PTys<'_>, regions: &dyn RegionFacts) {
+    pub(super) fn gather(&mut self, k: u128, head: Option<&FnHead<'_>>, clauses: Option<&[tc::PClause]>, tys: tc::PTys<'_>, regions: &dyn RegionFacts) {
         let (Some(h), Some(clauses)) = (head, clauses) else {
             let mut hasher = StableHasher::new(DOMAIN);
             hasher.tag(0);

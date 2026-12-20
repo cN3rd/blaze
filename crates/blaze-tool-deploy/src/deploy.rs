@@ -114,13 +114,13 @@ const MANIFEST_DIGEST_DOMAIN: &[u8] = b"blaze-deploy-manifest-v1\0";
 /// Validated, normalized DNS label for an application (`[a-z0-9-]`, 1..=63 chars,
 /// no leading or trailing `-`, no `.`/`..`), protecting `https://<app>.<domain>`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct AppName {
+pub(crate) struct AppName {
     inner: FixedString<64>,
 }
 
 /// Why an application name cannot be normalized to a valid DNS label (rule 19).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum AppNameError {
+pub(crate) enum AppNameError {
     Empty,
     TooLong { len: usize, max: usize },
     DotTraversal,
@@ -207,7 +207,7 @@ pub(crate) struct DeployDomain {
 
 /// Why a `--domain` value is not a valid DNS domain suffix (rule 19).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DomainError {
+pub(crate) enum DomainError {
     Empty,
     TooLong { len: usize, max: usize },
     EmptyLabel,
@@ -419,7 +419,7 @@ impl<'a> DeployToken<'a> {
 
 /// HTTP endpoints of Blaze's deploy client (source sync + `/v1/*` binary/control).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DeployEndpoint {
+pub(crate) enum DeployEndpoint {
     Negotiate,
     Upload,
     Build,
@@ -453,7 +453,7 @@ impl fmt::Display for DeployEndpoint {
 
 /// Loud, typed refusal for `blaze deploy` (rules 3 & 19).
 #[derive(Debug)]
-pub enum DeployError<'a> {
+pub(crate) enum DeployError<'a> {
     Interrupted(bstd::procs::By),
     Usage(&'static str),
     InvalidAppName { raw: Guarded<'a, CapString>, err: AppNameError },

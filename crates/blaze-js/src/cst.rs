@@ -18,11 +18,11 @@ use crate::{JsCompileLimits, JsEmitError, scoped};
 /// Dense index of a node or token inside a [`Cst`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[repr(transparent)]
-pub struct NodeId(u32);
+pub(crate) struct NodeId(u32);
 
 impl NodeId {
     #[inline]
-    pub fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         usize::try_from(self.0).unwrap_or(0)
     }
 

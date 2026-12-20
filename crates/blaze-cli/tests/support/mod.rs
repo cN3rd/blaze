@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// Claim a new directory without deleting another invocation's files, even on PID reuse.
-pub fn fresh_dir(parent: &Path, test: &str) -> PathBuf {
+pub(crate) fn fresh_dir(parent: &Path, test: &str) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     std::fs::create_dir_all(parent).unwrap_or_else(|error| panic!("making {}: {error}", parent.display()));
     loop {
@@ -40,7 +40,7 @@ fn owner_blaze_home() -> Option<PathBuf> {
 /// writes the real `~/.blaze` (2026-11-16: this test wrote a 24 MB pack into the owner's
 /// `~/.blaze/shared` at every run, and failed on what other runs had left there). The
 /// read-only toolchain shelf, when available, is linked into `<home>/.blaze/toolchain`.
-pub fn fresh_home_guard(test: &str, with_shelf: bool) -> TempDir {
+pub(crate) fn fresh_home_guard(test: &str, with_shelf: bool) -> TempDir {
     let real = if with_shelf {
         owner_blaze_home().map(|root| root.join(blaze_paths::home::names::TOOLCHAIN)).filter(|shelf| shelf.is_dir())
     } else {
@@ -98,10 +98,10 @@ pub fn fresh_home_guard(test: &str, with_shelf: bool) -> TempDir {
 }
 
 #[must_use]
-pub struct TempDir(PathBuf);
+pub(crate) struct TempDir(PathBuf);
 
 impl TempDir {
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -122,23 +122,23 @@ impl Drop for TempDir {
 }
 
 /// For callers that manage cleanup themselves or keep a failed checkout for inspection.
-pub fn fresh_home(test: &str, with_shelf: bool) -> PathBuf {
+pub(crate) fn fresh_home(test: &str, with_shelf: bool) -> PathBuf {
     let mut guard = fresh_home_guard(test, with_shelf);
     std::mem::take(&mut guard.0)
 }
 
 #[track_caller]
-pub fn assert_exited_code(code: Option<i32>, expected: i32, detail: &str) {
+pub(crate) fn assert_exited_code(code: Option<i32>, expected: i32, detail: &str) {
     assert_eq!(code, Some(expected), "{detail}");
 }
 
 #[track_caller]
-pub fn assert_exited_ok(code: Option<i32>, detail: &str) {
+pub(crate) fn assert_exited_ok(code: Option<i32>, detail: &str) {
     assert_exited_code(code, 0, detail);
 }
 
 #[track_caller]
-pub fn assert_exited_nonzero(code: Option<i32>, detail: &str) {
+pub(crate) fn assert_exited_nonzero(code: Option<i32>, detail: &str) {
     assert!(code.is_some_and(|value| value != 0), "expected a nonzero exit code, got {code:?}: {detail}");
 }
 
@@ -147,7 +147,7 @@ pub fn assert_exited_nonzero(code: Option<i32>, detail: &str) {
 /// Growth on either stream restarts the idle deadline. While metadata is
 /// unavailable, allow ten idle intervals since the last observed growth.
 #[track_caller]
-pub fn run_with_deadline(mut command: Command, label: &str, deadline: Duration) -> Output {
+pub(crate) fn run_with_deadline(mut command: Command, label: &str, deadline: Duration) -> Output {
     let logs = TempDir(fresh_dir(&std::env::temp_dir(), "output"));
     let stdout = logs.path().join("stdout");
     let stderr = logs.path().join("stderr");

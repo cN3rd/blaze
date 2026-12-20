@@ -109,7 +109,7 @@ pub trait Real:
 }
 
 /// The sign bit of an f64.
-pub const SIGN: u64 = 1 << 63;
+pub(crate) const SIGN: u64 = 1 << 63;
 
 impl Real for f64 {
     type Mask = bool;

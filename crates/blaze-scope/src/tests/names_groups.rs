@@ -21,7 +21,7 @@ use crate::graph::Sysroot;
 use crate::task::{Par, Serial};
 
 /// The serial solve, with the groups asked for.
-pub struct Grouped;
+pub(super) struct Grouped;
 
 impl Par for Grouped {
     fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut crate::GuardedVec<'_, T>) {

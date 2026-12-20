@@ -501,7 +501,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
 }
 
 /// Builds the concrete entry that adapts value arguments and passes witness tables.
-pub fn build_witness_trampoline<A: Allocator + Copy>(
+pub(crate) fn build_witness_trampoline<A: Allocator + Copy>(
     owner: ItemKey,
     sig: &FnSig<'_>,
     witness_target: Instance,

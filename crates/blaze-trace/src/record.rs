@@ -639,25 +639,25 @@ fn at_thread_exit() -> bool {
 
 /// The kinds of entry, word 0's low byte.
 mod kind {
-    pub const ENTER: u8 = 1;
-    pub const EXIT: u8 = 2;
-    pub const OPEN: u8 = 3;
-    pub const EVENT: u8 = 4;
-    pub const FIELD: u8 = 5;
-    pub const TEXT: u8 = 6;
-    pub const RECORD: u8 = 7;
-    pub const CPU: u8 = 8;
+    pub(super) const ENTER: u8 = 1;
+    pub(super) const EXIT: u8 = 2;
+    pub(super) const OPEN: u8 = 3;
+    pub(super) const EVENT: u8 = 4;
+    pub(super) const FIELD: u8 = 5;
+    pub(super) const TEXT: u8 = 6;
+    pub(super) const RECORD: u8 = 7;
+    pub(super) const CPU: u8 = 8;
 }
 
 /// The value tags of a field entry.
 mod tag {
-    pub const I64: u8 = 1;
-    pub const U64: u8 = 2;
-    pub const F64: u8 = 3;
-    pub const BOOL: u8 = 4;
-    pub const I128: u8 = 5;
-    pub const U128: u8 = 6;
-    pub const TEXT: u8 = 7;
+    pub(super) const I64: u8 = 1;
+    pub(super) const U64: u8 = 2;
+    pub(super) const F64: u8 = 3;
+    pub(super) const BOOL: u8 = 4;
+    pub(super) const I128: u8 = 5;
+    pub(super) const U128: u8 = 6;
+    pub(super) const TEXT: u8 = 7;
 }
 
 #[inline(always)]

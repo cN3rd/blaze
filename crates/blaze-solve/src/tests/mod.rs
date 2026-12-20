@@ -1,7 +1,7 @@
 //! The crate's tests: the `.solve` cases, the prefilter's equality property, fulfillment's
 //! strategies tested equal, and the planted-bug controls.
 
-pub mod plant;
+pub(crate) mod plant;
 
 mod auto_copy_pub;
 mod canon_keys;

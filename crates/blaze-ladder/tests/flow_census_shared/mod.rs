@@ -71,7 +71,7 @@ const SWITCH: &str = "pub const BORROWS_ARE_ERRORS: bool = ";
 
 /// Why the switch could not be read from blaze-cli body_types.rs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SwitchUnread {
+pub(crate) enum SwitchUnread {
     /// No line begins `pub const BORROWS_ARE_ERRORS: bool = `.
     Missing,
     /// More than one does.
@@ -92,7 +92,7 @@ impl core::fmt::Display for SwitchUnread {
 }
 
 /// The value of blaze-cli's `BORROWS_ARE_ERRORS`, from its one line.
-pub fn borrows_are_errors() -> Result<bool, SwitchUnread> {
+pub(crate) fn borrows_are_errors() -> Result<bool, SwitchUnread> {
     let mut found = None;
     for line in BODY_TYPES.lines() {
         let Some(value) = line.trim_start().strip_prefix(SWITCH) else { continue };
@@ -110,7 +110,7 @@ pub fn borrows_are_errors() -> Result<bool, SwitchUnread> {
 
 /// The counts the gate line says.
 #[derive(Debug, Clone, Copy)]
-pub struct Gate {
+pub(crate) struct Gate {
     /// Bodies whose types were checked clean: `whole + refused`.
     pub bodies: usize,
     pub whole: usize,
@@ -122,7 +122,7 @@ pub struct Gate {
 }
 
 /// The census's text and its gate.
-pub struct Report {
+pub(crate) struct Report {
     pub text: Text,
     pub gate: Gate,
 }
@@ -435,7 +435,7 @@ impl Tally {
 /// The census of crate `krate` (named `cname`) over `world`, at most `cap` bodies: each checked
 /// by `world.check_borrows`, its verdicts made in a frame reset after it. `frame` is the test's
 /// (the cost meter is placed in it), `alloc` its handle; `start` when the test began.
-pub fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, krate: usize, cname: &str, cap: usize, frame: &'static Frame, start: Instant, alloc: Alloc<'static>) -> Report {
+pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, krate: usize, cname: &str, cap: usize, frame: &'static Frame, start: Instant, alloc: Alloc<'static>) -> Report {
     let entries = list(names, world, krate, alloc);
     let clock: &'static Clock = frame.alloc(Clock { base: Instant::now() });
     let cost: &'static Cost<'static> = frame.alloc(Cost::new(clock));
@@ -551,7 +551,7 @@ pub fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, krate: usi
 
 /// Prints the report, writes it to `out_path` when one is named, then applies the gate: with
 /// `BORROWS_ARE_ERRORS` true, any refusal or finding fails the test; while it is false, a note.
-pub fn finish(report: &Report, out_path: Option<&str>) {
+pub(crate) fn finish(report: &Report, out_path: Option<&str>) {
     print!("{}", report.text);
     if let Some(p) = out_path {
         std::fs::write(p, report.text.as_bytes()).unwrap_or_else(|e| panic!("writing {p}: {e}"));

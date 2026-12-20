@@ -27,20 +27,20 @@ use crate::guarded::{Covariant, Guarded, guard, write_fmt};
 use super::resources::push_json_text;
 
 /// The drain tick while a viewer watches a run that may have events.
-pub const TICK: Duration = Duration::from_millis(16);
+pub(super) const TICK: Duration = Duration::from_millis(16);
 
 /// A binary batch frame's first byte (`site/explore/main.ts` parses it).
-pub const BIN_EVENT_MAGIC: u8 = b'B';
+pub(super) const BIN_EVENT_MAGIC: u8 = b'B';
 
 /// A binary batch frame's version.
-pub const BIN_EVENT_VERSION: u8 = 1;
+pub(super) const BIN_EVENT_VERSION: u8 = 1;
 
 /// The bytes of one telemetry event in a batch.
-pub const EVENT_BYTES: usize = 64;
+pub(super) const EVENT_BYTES: usize = 64;
 
 /// A ring's counters, as `/api/runs` shows them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct RingStats {
+pub(super) struct RingStats {
     pub cap: u32,
     pub pushed: u64,
     pub popped: u64,
@@ -51,7 +51,7 @@ pub struct RingStats {
 
 /// A run's telemetry ring, as the core reads it: shared memory, no system call (the driver's
 /// is a mapped `.telem` file, the simulation's a queue).
-pub trait Ring {
+pub(super) trait Ring {
     /// Pops up to `most` events, each appended to `into` as its [`EVENT_BYTES`]; how many.
     fn drain_into(&mut self, most: usize, into: &mut Vec<u8>, alloc: Alloc<'_>) -> usize;
     /// Its counters now.
@@ -60,11 +60,11 @@ pub trait Ring {
 
 /// A viewer's connection, the driver's number for it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
-pub struct ConnId(pub u64);
+pub(super) struct ConnId(pub u64);
 
 /// What `<run_id>.meta` says (`blaze-launcher` writes it before the ring): `pid=`, `package=`,
 /// `started_ms=` and `slot=<id>:<name>` lines.
-pub struct RunMeta<'a> {
+pub(super) struct RunMeta<'a> {
     /// 0 when the file says none: the run is then taken as live until it is collected by hand.
     pub pid: u32,
     pub package: Guarded<'a, String>,
@@ -76,7 +76,7 @@ pub struct RunMeta<'a> {
 impl<'a> RunMeta<'a> {
     /// The meta of run `stem` from the file's `text`; for a field the text lacks (or no text:
     /// the file is missing), the package is the stem and the start `now_ms`.
-    pub fn parse(text: Option<&str>, stem: &str, now_ms: u64, alloc: Alloc<'a>) -> RunMeta<'a> {
+    pub(super) fn parse(text: Option<&str>, stem: &str, now_ms: u64, alloc: Alloc<'a>) -> RunMeta<'a> {
         {
             let mut meta = RunMeta {
                 pid: 0,
@@ -117,7 +117,7 @@ impl<'a> RunMeta<'a> {
 
 /// One entry of a runs-directory listing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Listed<'n> {
+pub(super) struct Listed<'n> {
     pub name: &'n str,
     /// Its modification time (nanoseconds since the epoch, as the file system says): a build
     /// is read again when it changes.
@@ -126,7 +126,7 @@ pub struct Listed<'n> {
 
 /// The core's bounds and periods.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Config {
+pub(super) struct Config {
     /// With no viewer and no live run this long, the viewer stops (rule 70).
     pub idle_expiry: Duration,
     /// The drain tick ([`TICK`]).
@@ -151,7 +151,7 @@ impl Config {
     /// collected 15 s after their run, a ring attached within 25 tries 20 ms apart (half a
     /// second: `MappedRing::create` publishes a file in three steps, and nothing says when the
     /// last is done), the runs list sent again every 32 ticks (about twice a second).
-    pub fn new(idle_expiry: Duration) -> Config {
+    pub(super) fn new(idle_expiry: Duration) -> Config {
         Config {
             idle_expiry,
             tick: TICK,
@@ -167,7 +167,7 @@ impl Config {
 }
 
 /// What the driver is asked to do.
-pub enum Action<'a> {
+pub(super) enum Action<'a> {
     /// List the runs directory and answer [`Pump::listed`].
     ListDir,
     /// Attach `<stem>.telem` and read `<stem>.meta`; answer [`Pump::attached`] or
@@ -194,7 +194,7 @@ pub enum Action<'a> {
 
 /// What the core refused, by what it is about.
 #[derive(Debug)]
-pub enum PumpError<'a> {
+pub(super) enum PumpError<'a> {
     /// `<stem>.telem` did not attach in `tries` tries; `why` is the last refusal.
     AttachRefused { stem: Guarded<'a, String>, tries: u32, why: Guarded<'a, String> },
     /// Run `stem`'s process `pid` could not be watched for its exit: `errno`. The run stays
@@ -255,7 +255,7 @@ enum Listing {
 }
 
 /// The core. `R` is the ring the driver attaches.
-pub struct Pump<'a, R: Ring> {
+pub(super) struct Pump<'a, R: Ring> {
     alloc: Alloc<'a>,
     config: Config,
     now: Duration,
@@ -278,7 +278,7 @@ pub struct Pump<'a, R: Ring> {
 
 impl<'a, R: Ring> Pump<'a, R> {
     /// A viewer that knows nothing yet at `now`: its first action lists the directory.
-    pub fn new(config: Config, now: Duration, alloc: Alloc<'a>) -> Pump<'a, R> {
+    pub(super) fn new(config: Config, now: Duration, alloc: Alloc<'a>) -> Pump<'a, R> {
         let mut pump = Pump {
             alloc,
             config,
@@ -304,7 +304,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// Emit each full snapshot once after its batch of changes. Queuing every
     /// intermediate prefix would retain quadratic bytes until the next take.
-    pub fn take_actions(&mut self) -> Guarded<'a, Vec<Action<'a>>> {
+    pub(super) fn take_actions(&mut self) -> Guarded<'a, Vec<Action<'a>>> {
         { let alloc = self.alloc;
             if self.runs_changed {
                 let text = self.runs_json();
@@ -321,13 +321,13 @@ impl<'a, R: Ring> Pump<'a, R> {
     }
 
     /// Whether actions are waiting to be taken.
-    pub fn has_actions(&self) -> bool {
+    pub(super) fn has_actions(&self) -> bool {
         self.runs_changed || self.builds_changed || !self.actions.get().0.is_empty()
     }
 
     /// When the driver must call [`Pump::advance`] next, if nothing else happens first:
     /// `None` for never (a viewer is connected and no ring is live).
-    pub fn next_deadline(&self) -> Option<Duration> {
+    pub(super) fn next_deadline(&self) -> Option<Duration> {
         let mut next = self.next_tick;
         let mut take = |at: Duration| next = Some(next.map_or(at, |next: Duration| next.min(at)));
         for attaching in self.attaching.get().0.iter() {
@@ -354,12 +354,12 @@ impl<'a, R: Ring> Pump<'a, R> {
     }
 
     /// The viewers connected.
-    pub fn viewers(&self) -> usize {
+    pub(super) fn viewers(&self) -> usize {
         self.viewers.get().0.len()
     }
 
     /// Whether it asked to stop.
-    pub fn stopped(&self) -> bool {
+    pub(super) fn stopped(&self) -> bool {
         self.stopped
     }
 
@@ -370,7 +370,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     }
 
     /// The clock is at `now`: what is due runs (attach retries, the tick, collection, expiry).
-    pub fn advance(&mut self, now: Duration) {
+    pub(super) fn advance(&mut self, now: Duration) {
         { let alloc = self.alloc;
             self.woke(now);
             let now = self.now;
@@ -408,7 +408,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// Viewer `conn` connected (its handshake is out): it is sent the runs and the builds. The
     /// first viewer drops what the rings hold, so a view starts live, as the viewer always
     /// has (with nobody watching the events went nowhere).
-    pub fn viewer_joined(&mut self, conn: ConnId) {
+    pub(super) fn viewer_joined(&mut self, conn: ConnId) {
         { let alloc = self.alloc;
             if self.viewers.get().0.is_empty() {
                 for run in self.runs.get_mut().0.iter_mut().filter(|run| !run.ended) {
@@ -436,14 +436,14 @@ impl<'a, R: Ring> Pump<'a, R> {
     }
 
     /// Viewer `conn` is gone.
-    pub fn viewer_left(&mut self, conn: ConnId) {
+    pub(super) fn viewer_left(&mut self, conn: ConnId) {
         let viewers = &mut self.viewers.get_mut().0;
         viewers.retain_mut(|id| *id != conn);
         self.settle();
     }
 
     /// The runs directory changed: one listing is asked, or, with one out, one more after it.
-    pub fn dir_changed(&mut self) {
+    pub(super) fn dir_changed(&mut self) {
         { let alloc = self.alloc;
             self.listing = match self.listing {
                 Listing::Idle => {
@@ -456,7 +456,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     }
 
     /// The listing asked: new and changed builds are read, new rings attached.
-    pub fn listed(&mut self, entries: &[Listed<'_>]) {
+    pub(super) fn listed(&mut self, entries: &[Listed<'_>]) {
         { let alloc = self.alloc;
             // Reads are answered only after this listing returns.
             let mut room = self.config.builds_most.saturating_sub(self.builds.get().0.len());
@@ -510,7 +510,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// The build `name` as read at `modified`: kept and sent when it is one JSON object. A
     /// file read half-written is not kept, and is read again at the next change (the writer,
     /// `own_process.rs`, publishes by rename, so a reader sees all or nothing).
-    pub fn build_read(&mut self, name: &str, modified: u64, bytes: &[u8]) {
+    pub(super) fn build_read(&mut self, name: &str, modified: u64, bytes: &[u8]) {
         { let alloc = self.alloc;
             let Ok(text) = core::str::from_utf8(bytes) else {
                 return;
@@ -544,7 +544,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// `<stem>.telem` attached as `ring`, its meta `meta`: tracked, announced, and its process
     /// watched.
-    pub fn attached(&mut self, stem: &str, ring: R, meta: RunMeta<'a>) {
+    pub(super) fn attached(&mut self, stem: &str, ring: R, meta: RunMeta<'a>) {
         { let alloc = self.alloc;
             let attaching = &mut self.attaching.get_mut().0;
             attaching.retain_mut(|entry| entry.stem.get().0.as_str() != stem);
@@ -570,7 +570,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// `<stem>.telem` did not attach (`why`): tried again after [`Config::attach_wait`], or
     /// reported after [`Config::attach_tries`] (and tried again at the next listing).
-    pub fn attach_failed(&mut self, stem: &str, why: &str) {
+    pub(super) fn attach_failed(&mut self, stem: &str, why: &str) {
         { let alloc = self.alloc;
             let Some(at) = self.attaching.get().0.iter().position(|it| it.stem.get().0.as_str() == stem) else {
                 return;
@@ -597,7 +597,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// Process `pid` exited: its runs are dead (collected after [`Config::collect_after`]);
     /// with no viewer, ended at once, since nobody is there to be told.
-    pub fn exited(&mut self, pid: u32) {
+    pub(super) fn exited(&mut self, pid: u32) {
         let now = self.now;
         let alone = self.viewers.get().0.is_empty();
         let mut changed = false;
@@ -612,7 +612,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     }
 
     /// Process `pid` could not be watched (`errno`, named `name`): reported for each of its runs.
-    pub fn watch_failed(&mut self, pid: u32, errno: u16, name: &'static str) {
+    pub(super) fn watch_failed(&mut self, pid: u32, errno: u16, name: &'static str) {
         { let alloc = self.alloc;
             for run in self.runs.get().0.iter().filter(|run| run.meta.pid == pid) {
                 let stem = guard(String::from_str(run.id.get().0.as_str(), alloc), self.alloc);
@@ -622,7 +622,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     }
 
     /// `{"type":"runs","runs":[...]}`, what `/api/runs` answers.
-    pub fn runs_json(&self) -> Guarded<'a, String> {
+    pub(super) fn runs_json(&self) -> Guarded<'a, String> {
         { let alloc = self.alloc;
             let mut out = guard(String::new(), self.alloc);
             out.get_mut().0.push_str(r#"{"type":"runs","runs":["#, alloc);
@@ -638,7 +638,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     }
 
     /// `{"type":"builds","builds":[...]}`, what `/api/builds` answers.
-    pub fn builds_json(&self) -> Guarded<'a, String> {
+    pub(super) fn builds_json(&self) -> Guarded<'a, String> {
         { let alloc = self.alloc;
             let mut out = guard(String::new(), self.alloc);
             out.get_mut().0.push_str(r#"{"type":"builds","builds":["#, alloc);

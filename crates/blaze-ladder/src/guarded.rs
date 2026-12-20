@@ -107,7 +107,7 @@ impl Clone for Covariant<'_, String> {
 }
 
 /// A linear vector with its teardown capability retained across early returns.
-pub type OwnedVec<'a, T> = Covariant<'a, Vec<T>>;
+pub(crate) type OwnedVec<'a, T> = Covariant<'a, Vec<T>>;
 
 impl<'a, T> Covariant<'a, Vec<T>> {
     pub fn new_in(alloc: Alloc<'a>) -> Self {

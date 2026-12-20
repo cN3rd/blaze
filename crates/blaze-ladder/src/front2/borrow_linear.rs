@@ -59,9 +59,9 @@ use super::{AdtUnmade, Body, BorrowDiagnostic, BorrowFacts, BorrowLangs, BorrowR
 use crate::guarded::{Covariant, dedup_sorted, guard};
 
 /// The `detail` of an ADT's linearity summary read.
-pub const LINEAR_DETAIL: u64 = 18;
+pub(super) const LINEAR_DETAIL: u64 = 18;
 /// The `detail` of an ADT's `DropWith<C>` impl presence read (Rule 21).
-pub const DROP_WITH_DETAIL: u64 = 19;
+pub(super) const DROP_WITH_DETAIL: u64 = 19;
 const LINEAR_DOMAIN: &str = "blaze-ladder front2 borrow linear adt v1";
 const DROP_WITH_DOMAIN: &str = "blaze-ladder front2 borrow linear drop_with v1";
 

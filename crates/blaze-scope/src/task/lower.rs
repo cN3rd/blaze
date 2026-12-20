@@ -2766,7 +2766,7 @@ pub struct CallSrc<'t> {
 }
 
 /// Legacy implicit entry macro (D104). Native Blaze entries bypass this call.
-pub const IMPLICIT_MAIN: &str = "::std::main";
+pub(super) const IMPLICIT_MAIN: &str = "::std::main";
 
 /// The proc-macro harness call's path (D175, [`CallRole::ProcMacroHarness`]): a word no path
 /// lookup reads (the cells answer the role, never the path), shown in notes.

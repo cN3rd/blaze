@@ -9,16 +9,16 @@
 use blaze_int::{Cast, Int};
 
 /// The class of a node, in its two low bits.
-pub const TAG_TY: u32 = 0;
+pub(crate) const TAG_TY: u32 = 0;
 /// A region.
-pub const TAG_REGION: u32 = 1;
+pub(crate) const TAG_REGION: u32 = 1;
 /// A const.
-pub const TAG_CONST: u32 = 2;
+pub(crate) const TAG_CONST: u32 = 2;
 /// A list (never an `Arg`).
-pub const TAG_LIST: u32 = 3;
+pub(crate) const TAG_LIST: u32 = 3;
 
 /// The most rows of any column: ids keep two bits for the class.
-pub const MOST_ROWS: u32 = (1 << 30) - 1;
+pub(crate) const MOST_ROWS: u32 = (1 << 30) - 1;
 
 /// A type, or a predicate (the same arena, kinds of their own: `crate::kind`).
 #[repr(transparent)]

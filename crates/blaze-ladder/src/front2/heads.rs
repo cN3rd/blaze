@@ -1204,24 +1204,24 @@ impl Heads for Maps {
 pub(crate) struct AutoPubFlags(pub u8);
 
 impl AutoPubFlags {
-    pub const NONE: Self = Self(0);
+    pub(crate) const NONE: Self = Self(0);
     /// Blaze-edition all-`pub` struct (or `pub` unit struct): eligible for structural
     /// `Debug`, `PartialEq`, `Eq`, `Hash` (even when `#[blaze::linear]` / `#[blaze::immovable]`).
-    pub const STRUCTURAL: u8 = 1 << 0;
+    pub(crate) const STRUCTURAL: u8 = 1 << 0;
     /// Also neither `#[blaze::linear]`, `#[blaze::must_handle]`, nor `#[blaze::immovable]`:
     /// eligible for automatic `Copy` and `Clone`.
-    pub const COPY_CLONE: u8 = 1 << 1;
-    pub const NO_DEBUG: u8 = 1 << 2;
-    pub const NO_PARTIAL_EQ: u8 = 1 << 3;
-    pub const NO_EQ: u8 = 1 << 4;
-    pub const NO_HASH: u8 = 1 << 5;
-    pub const NO_CLONE: u8 = 1 << 6;
-    pub const NO_COPY: u8 = 1 << 7;
-    pub const NO_ALL: u8 =
+    pub(crate) const COPY_CLONE: u8 = 1 << 1;
+    pub(crate) const NO_DEBUG: u8 = 1 << 2;
+    pub(crate) const NO_PARTIAL_EQ: u8 = 1 << 3;
+    pub(crate) const NO_EQ: u8 = 1 << 4;
+    pub(crate) const NO_HASH: u8 = 1 << 5;
+    pub(crate) const NO_CLONE: u8 = 1 << 6;
+    pub(crate) const NO_COPY: u8 = 1 << 7;
+    pub(crate) const NO_ALL: u8 =
         Self::NO_DEBUG | Self::NO_PARTIAL_EQ | Self::NO_EQ | Self::NO_HASH | Self::NO_CLONE | Self::NO_COPY;
 
     #[inline]
-    pub const fn has(self, bits: u8) -> bool {
+    pub(crate) const fn has(self, bits: u8) -> bool {
         (self.0 & bits) != 0
     }
 }

@@ -5,7 +5,7 @@ use blaze_own::planted::Plants;
 
 /// A bug a control plants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Plant {
+pub(crate) enum Plant {
     /// The Mach-O writer computes the code signature's page hashes before it writes the last
     /// chained-fixup slot.
     SignBeforeLastFixup,

@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub enum StageGraphError {
+pub(crate) enum StageGraphError {
     Io(io::Error),
     Manifest(PathBuf),
     InvalidPath(PathBuf),
@@ -42,7 +42,7 @@ type StagePath<'a> = String;
 // The CLI build script can only load package-local modules. Gate checks
 // both sections byte for byte against the other host before accepting edits.
 // BEGIN SHARED STAGE_SPECS
-pub struct StageSpec {
+pub(crate) struct StageSpec {
     pub name: &'static str,
     pub env_var: &'static str,
     pub domain_tag: &'static str,
@@ -68,7 +68,7 @@ const SCRIPT_FILES: &[&str] = &[
     "crates/blaze-driver/src/edition.rs",
 ];
 
-pub const SPECS: &[StageSpec] = &[
+pub(crate) const SPECS: &[StageSpec] = &[
     StageSpec {
         name: "units",
         env_var: "BLAZE_STAGE_UNITS_DIGEST",
@@ -772,7 +772,7 @@ fn sha256_two_block_padding() {
 // END SHARED STAGE_INPUTS
 
 /// Follow normal and build dependencies on all targets, including optional local packages.
-pub struct WorkspaceGraph {
+pub(crate) struct WorkspaceGraph {
     pub deps: BTreeMap<String, BTreeSet<String>>,
     pub dirs: BTreeMap<String, PathBuf>,
     // Keep the exact UTF-8 bytes from which the edges were resolved.
@@ -790,7 +790,7 @@ impl WorkspaceGraph {
         Self::load_for_specs(root, SPECS)
     }
 
-    pub fn load_for_specs(root: &Path, specs: &[StageSpec]) -> Result<Self, StageGraphError> {
+    pub(crate) fn load_for_specs(root: &Path, specs: &[StageSpec]) -> Result<Self, StageGraphError> {
         let path = root.join("Cargo.toml");
         let workspace_text = fs::read_to_string(&path)?;
         let workspace = manifest(&workspace_text, &BTreeMap::new()).ok_or(StageGraphError::Manifest(path))?;
@@ -1116,7 +1116,7 @@ fn stage_manifests_are_confined_to_the_watched_closures() -> Result<(), StageGra
 }
 
 impl WorkspaceGraph {
-    pub fn closure<'a>(&'a self, spec: &StageSpec) -> Result<BTreeSet<&'a str>, StageGraphError> {
+    pub(crate) fn closure<'a>(&'a self, spec: &StageSpec) -> Result<BTreeSet<&'a str>, StageGraphError> {
         let mut pending: BTreeSet<&str> = spec.root_crates.iter().copied().collect();
         let mut seen = BTreeSet::new();
         while let Some(name) = pending.pop_first() {
@@ -1132,18 +1132,18 @@ impl WorkspaceGraph {
 type Digest = [u8; 32];
 
 #[derive(Default)]
-pub struct Inputs<'a> {
+pub(crate) struct Inputs<'a> {
     manifests: Digest,
     pub crates: BTreeMap<&'a str, Digest>,
     pub drivers: BTreeMap<&'static str, Digest>,
 }
 
-pub struct StageOutputs {
+pub(crate) struct StageOutputs {
     pub digests: Vec<(&'static StageSpec, Digest)>,
     pub watches: BTreeSet<PathBuf>,
 }
 
-pub fn digest_for_spec_with_crate_digests(
+pub(crate) fn digest_for_spec_with_crate_digests(
     spec: &StageSpec,
     closure: &BTreeSet<&str>,
     inputs: &Inputs<'_>,
@@ -1216,11 +1216,11 @@ fn crate_digest(
     Ok(hash.finalize().0)
 }
 
-pub fn compute_all_stage_digests(root: &Path) -> Result<StageOutputs, StageGraphError> {
+pub(crate) fn compute_all_stage_digests(root: &Path) -> Result<StageOutputs, StageGraphError> {
     compute_stage_digests(root, SPECS)
 }
 
-pub fn compute_stage_digests(
+pub(crate) fn compute_stage_digests(
     root: &Path,
     specs: &'static [StageSpec],
 ) -> Result<StageOutputs, StageGraphError> {

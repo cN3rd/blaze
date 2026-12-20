@@ -11,7 +11,7 @@ use blaze_zir::{Extensions, file_items::Outline};
 
 use super::BootstrapExportRunner;
 
-pub struct BootstrapPar<'h> {
+pub(crate) struct BootstrapPar<'h> {
     pub heap: &'h Heap,
     pub jobs: usize,
 }

@@ -64,7 +64,7 @@ pub struct Rule<'p> {
 }
 
 /// The most rules of one plan (a table has a cap, rule 18).
-pub const MOST_RULES: u32 = 1 << 16;
+pub(super) const MOST_RULES: u32 = 1 << 16;
 
 /// The fields of a [`Plan`].
 pub struct PlanOpts<'a, 's> {

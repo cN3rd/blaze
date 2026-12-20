@@ -505,7 +505,7 @@ pub(crate) mod session {
         use crate::guarded::{OwnedVec, SharedVec};
 
         /// BLZLIR03 writes to the CLI's buffer and to ladder-owned scratch buffers.
-        pub trait ByteSink {
+        pub(crate) trait ByteSink {
             fn push(&mut self, byte: u8);
             fn extend_from_slice(&mut self, bytes: &[u8]);
         }
@@ -526,24 +526,24 @@ pub(crate) mod session {
         }
 
         #[inline]
-        pub fn put_u32(buf: &mut impl ByteSink, v: u32) {
+        pub(crate) fn put_u32(buf: &mut impl ByteSink, v: u32) {
             buf.extend_from_slice(&v.to_le_bytes());
         }
         #[inline]
-        pub fn put_u64(buf: &mut impl ByteSink, v: u64) {
+        pub(crate) fn put_u64(buf: &mut impl ByteSink, v: u64) {
             buf.extend_from_slice(&v.to_le_bytes());
         }
         #[inline]
-        pub fn put_u128(buf: &mut impl ByteSink, v: u128) {
+        pub(crate) fn put_u128(buf: &mut impl ByteSink, v: u128) {
             buf.extend_from_slice(&v.to_le_bytes());
         }
         #[inline]
-        pub fn put_len(buf: &mut impl ByteSink, len: usize) -> Option<()> {
+        pub(crate) fn put_len(buf: &mut impl ByteSink, len: usize) -> Option<()> {
             put_u32(buf, u32::try_from(len).ok()?);
             Some(())
         }
 
-        pub fn put_funcs(out: &mut impl ByteSink, funcs: &[BuiltCallee]) -> Option<()> {
+        pub(crate) fn put_funcs(out: &mut impl ByteSink, funcs: &[BuiltCallee]) -> Option<()> {
             put_len(out, funcs.len())?;
             for &callee in funcs {
                 match callee {
@@ -561,7 +561,7 @@ pub(crate) mod session {
             Some(())
         }
 
-        pub fn put_items(out: &mut impl ByteSink, items: &[ItemKey]) -> Option<()> {
+        pub(crate) fn put_items(out: &mut impl ByteSink, items: &[ItemKey]) -> Option<()> {
             put_len(out, items.len())?;
             for item in items {
                 put_u128(out, item.0);
@@ -569,7 +569,7 @@ pub(crate) mod session {
             Some(())
         }
 
-        pub fn put_c_statics(out: &mut impl ByteSink, rows: &[BuiltForeignStatic]) -> Option<()> {
+        pub(crate) fn put_c_statics(out: &mut impl ByteSink, rows: &[BuiltForeignStatic]) -> Option<()> {
             put_len(out, rows.len())?;
             for cs in rows {
                 put_u128(out, cs.item.0);
@@ -580,7 +580,7 @@ pub(crate) mod session {
             Some(())
         }
 
-        pub fn put_symbols(out: &mut impl ByteSink, symbols: &[Symbol]) -> Option<()> {
+        pub(crate) fn put_symbols(out: &mut impl ByteSink, symbols: &[Symbol]) -> Option<()> {
             put_len(out, symbols.len())?;
             for sym in symbols {
                 out.extend_from_slice(&sym.0);
@@ -588,7 +588,7 @@ pub(crate) mod session {
             Some(())
         }
 
-        pub fn put_vtable_data<A: Allocator>(out: &mut impl ByteSink, rows: &[(Symbol, Vec<u8, A>)]) -> Option<()> {
+        pub(crate) fn put_vtable_data<A: Allocator>(out: &mut impl ByteSink, rows: &[(Symbol, Vec<u8, A>)]) -> Option<()> {
             put_len(out, rows.len())?;
             for (sym, bytes) in rows {
                 out.extend_from_slice(&sym.0);
@@ -598,7 +598,7 @@ pub(crate) mod session {
             Some(())
         }
 
-        pub fn put_declared<'d>(
+        pub(crate) fn put_declared<'d>(
             out: &mut impl ByteSink,
             len: usize,
             mut row: impl FnMut(usize) -> (ItemKey, &'d [u8]),
@@ -621,69 +621,69 @@ pub(crate) mod session {
             Some(())
         }
 
-        pub fn put_declared_rows<B: AsRef<[u8]>>(out: &mut impl ByteSink, rows: &[(ItemKey, B)]) -> Option<()> {
+        pub(crate) fn put_declared_rows<B: AsRef<[u8]>>(out: &mut impl ByteSink, rows: &[(ItemKey, B)]) -> Option<()> {
             put_declared_checked(out, rows.len(), |i| {
                 let (item, name) = rows.get(i)?;
                 Some((*item, name.as_ref()))
             })
         }
 
-        pub struct ByteReader<'a> {
+        pub(crate) struct ByteReader<'a> {
             pub bytes: &'a [u8],
             pub at: usize,
         }
 
         impl<'a> ByteReader<'a> {
-            pub fn new(bytes: &'a [u8]) -> Self {
+            pub(crate) fn new(bytes: &'a [u8]) -> Self {
                 Self { bytes, at: 0 }
             }
 
-            pub fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+            pub(crate) fn take(&mut self, n: usize) -> Option<&'a [u8]> {
                 let end = self.at.checked_add(n)?;
                 let slice = self.bytes.get(self.at..end)?;
                 self.at = end;
                 Some(slice)
             }
 
-            pub fn u8(&mut self) -> Option<u8> {
+            pub(crate) fn u8(&mut self) -> Option<u8> {
                 self.take(1)?.first().copied()
             }
 
-            pub fn u32(&mut self) -> Option<u32> {
+            pub(crate) fn u32(&mut self) -> Option<u32> {
                 let b: [u8; 4] = self.take(4)?.try_into().ok()?;
                 Some(u32::from_le_bytes(b))
             }
 
-            pub fn u64(&mut self) -> Option<u64> {
+            pub(crate) fn u64(&mut self) -> Option<u64> {
                 let b: [u8; 8] = self.take(8)?.try_into().ok()?;
                 Some(u64::from_le_bytes(b))
             }
 
-            pub fn u128(&mut self) -> Option<u128> {
+            pub(crate) fn u128(&mut self) -> Option<u128> {
                 let b: [u8; 16] = self.take(16)?.try_into().ok()?;
                 Some(u128::from_le_bytes(b))
             }
 
-            pub fn sym(&mut self) -> Option<Symbol> {
+            pub(crate) fn sym(&mut self) -> Option<Symbol> {
                 let b: [u8; 32] = self.take(32)?.try_into().ok()?;
                 Some(Symbol(b))
             }
 
-            pub fn len(&mut self) -> Option<usize> {
+            pub(crate) fn len(&mut self) -> Option<usize> {
                 usize::try_from(self.u32()?).ok()
             }
 
-            pub fn at_end(&self) -> bool {
+            pub(crate) fn at_end(&self) -> bool {
                 self.at == self.bytes.len()
             }
 
-            pub fn section<T>(bytes: &'a [u8], read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+            pub(crate) fn section<T>(bytes: &'a [u8], read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
                 let mut r = Self::new(bytes);
                 let value = read(&mut r)?;
                 r.at_end().then_some(value)
             }
 
-            pub fn callee(&mut self) -> Option<BuiltCallee> {
+            pub(crate) fn callee(&mut self) -> Option<BuiltCallee> {
                 match self.u8()? {
                     0 => Some(BuiltCallee::Symbol(self.sym()?)),
                     1 => Some(BuiltCallee::C { start: self.u32()?, len: self.u32()? }),
@@ -691,7 +691,7 @@ pub(crate) mod session {
                 }
             }
 
-            pub fn read_table<T>(
+            pub(crate) fn read_table<T>(
                 &mut self,
                 mut row: impl FnMut(&mut Self) -> Option<T>,
                 mut push: impl FnMut(T),
@@ -703,17 +703,17 @@ pub(crate) mod session {
                 Some(())
             }
 
-            pub fn table<T, A: Allocator>(&mut self, alloc: A, row: impl FnMut(&mut Self) -> Option<T>) -> Option<Vec<T, A>> {
+            pub(crate) fn table<T, A: Allocator>(&mut self, alloc: A, row: impl FnMut(&mut Self) -> Option<T>) -> Option<Vec<T, A>> {
                 let mut rows = Vec::new_in(alloc);
                 self.read_table(row, |value| rows.push(value))?;
                 Some(rows)
             }
 
-            pub fn items<A: Allocator>(&mut self, alloc: A) -> Option<Vec<ItemKey, A>> {
+            pub(crate) fn items<A: Allocator>(&mut self, alloc: A) -> Option<Vec<ItemKey, A>> {
                 self.table(alloc, |r| Some(ItemKey(r.u128()?)))
             }
 
-            pub fn c_statics<A: Allocator>(&mut self, alloc: A) -> Option<Vec<BuiltForeignStatic, A>> {
+            pub(crate) fn c_statics<A: Allocator>(&mut self, alloc: A) -> Option<Vec<BuiltForeignStatic, A>> {
                 self.table(alloc, |r| {
                     let item = ItemKey(r.u128()?);
                     let start = r.u32()?;
@@ -727,7 +727,7 @@ pub(crate) mod session {
                 })
             }
 
-            pub fn vtable_data<A: Allocator + Copy>(&mut self, alloc: A) -> Option<Vec<(Symbol, Vec<u8, A>), A>> {
+            pub(crate) fn vtable_data<A: Allocator + Copy>(&mut self, alloc: A) -> Option<Vec<(Symbol, Vec<u8, A>), A>> {
                 self.table(alloc, |r| {
                     let sym = r.sym()?;
                     let len = r.len()?;
@@ -735,7 +735,7 @@ pub(crate) mod session {
                 })
             }
 
-            pub fn declared<A: Allocator + Copy>(&mut self, alloc: A, retain: bool) -> Option<Vec<(ItemKey, Vec<u8, A>), A>> {
+            pub(crate) fn declared<A: Allocator + Copy>(&mut self, alloc: A, retain: bool) -> Option<Vec<(ItemKey, Vec<u8, A>), A>> {
                 let len = self.len()?;
                 let mut rows = Vec::with_capacity_in(if retain { len.min(256) } else { 0 }, alloc);
                 for _ in 0..len {

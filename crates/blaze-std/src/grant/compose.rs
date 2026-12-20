@@ -118,7 +118,7 @@ pub(crate) const fn same_kind(a: Kind, b: Kind) -> bool {
 
 /// The form of `Maybe<G>`, `G` being of `form` and `kind`; a form that does not compose is a
 /// compile error naming it.
-pub const fn maybe_form(form: Form, kind: Kind) -> Form {
+pub(super) const fn maybe_form(form: Form, kind: Kind) -> Form {
     match form {
         Form::One => {}
         Form::Optional => panic!("bstd::grant: `Maybe<Maybe<..>>` is refused: a grant is optional once; write `Maybe<G>`"),
@@ -132,7 +132,7 @@ pub const fn maybe_form(form: Form, kind: Kind) -> Form {
 }
 
 /// The form of `Many<G>`.
-pub const fn many_form(form: Form, kind: Kind) -> Form {
+pub(super) const fn many_form(form: Form, kind: Kind) -> Form {
     if !matches!(form, Form::One) {
         panic!("bstd::grant: `Many<Maybe<..>>`, `Many<OneOf<..>>` and `Many<Many<..>>` are refused: a form inside another does not compose; write `Many<G>` of a plain capability");
     }
@@ -143,7 +143,7 @@ pub const fn many_form(form: Form, kind: Kind) -> Form {
 }
 
 /// The form of `OneOf<..>` over `kinds` whose forms are `forms` (same length, written order).
-pub const fn one_of_form(kinds: &'static [Kind], forms: &[Form]) -> Form {
+pub(super) const fn one_of_form(kinds: &'static [Kind], forms: &[Form]) -> Form {
     let mut at = 0;
     while at < kinds.len() {
         if !matches!(forms[at], Form::One) {
@@ -536,7 +536,7 @@ pub(crate) fn write_shape<A: Allocator + Clone>(param: &Param, map: &mut Map<A>,
 /// What names an alternative of a [`OneOf`] on the command line (`--grant store=<prefix>:..`):
 /// `dir` a folder read and write, `read` a folder read only, `net`, `env`, and a whole
 /// capability by its name (`fs`, `host`, ..).
-pub const fn prefix(kind: Kind) -> &'static str {
+pub(super) const fn prefix(kind: Kind) -> &'static str {
     match kind {
         Kind::Dir { write: true } => "dir",
         Kind::Dir { write: false } => "read",
@@ -547,7 +547,7 @@ pub const fn prefix(kind: Kind) -> &'static str {
 
 /// The alternative of `kinds` that a `--grant` value `<prefix>:<rest>` names, the first of that
 /// prefix, and the rest; `None` when no alternative has that prefix.
-pub fn alternative_of<'v>(kinds: &[Kind], value: &'v str) -> Option<(Kind, &'v str)> {
+pub(super) fn alternative_of<'v>(kinds: &[Kind], value: &'v str) -> Option<(Kind, &'v str)> {
     let (named, rest) = value.split_once(':')?;
     kinds.iter().find(|kind| prefix(**kind) == named).map(|kind| (*kind, rest))
 }
@@ -562,7 +562,7 @@ pub const START_FOLDER: &str = ".";
 /// the parameter asks for, an endpoint (`listen:` before it listens; a [`Listen`] listens
 /// without it, a [`Connect`] refuses it), variable names (sorted, each once), a whole
 /// capability (`whole`).
-pub fn scope_of<A: Allocator + Clone>(
+pub(super) fn scope_of<A: Allocator + Clone>(
     kind: Kind,
     narrow: Narrow,
     value: &str,

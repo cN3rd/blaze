@@ -8,7 +8,7 @@
 const SWITCH: &str = "pub const BORROWS_ARE_ERRORS: bool = ";
 
 /// The switch's value; a missing or malformed line fails the test by name.
-pub fn borrows_are_errors() -> bool {
+pub(crate) fn borrows_are_errors() -> bool {
     let source = include_str!("../../src/body_types.rs");
     let line = source.lines().find(|line| line.starts_with(SWITCH)).unwrap_or_else(|| panic!("no line `{SWITCH}<bool>;` in crates/blaze-cli/src/body_types.rs"));
     match line[SWITCH.len()..].trim_end() {

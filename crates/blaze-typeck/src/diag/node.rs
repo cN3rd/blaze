@@ -43,9 +43,9 @@ impl Node {
 }
 
 /// The most levels of children a [`sketch`] writes before `..`.
-pub const SKETCH_DEPTH: u32 = 3;
+pub(super) const SKETCH_DEPTH: u32 = 3;
 /// The most nodes a [`sketch`] writes before `..`.
-pub const SKETCH_NODES: u32 = 24;
+pub(super) const SKETCH_NODES: u32 = 24;
 
 /// An expression's kind in words.
 pub const fn expr_form(e: &Expr) -> &'static str {

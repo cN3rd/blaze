@@ -18,7 +18,7 @@ use blaze_own::{Alloc, DropWith, LinearGuard};
 
 /// One global symbol of a built object.
 #[derive(Clone, Copy)]
-pub enum Sym<'s> {
+pub(crate) enum Sym<'s> {
     Def(&'s str),
     WeakDef(&'s str),
     Undef(&'s str),
@@ -64,7 +64,7 @@ fn bytes() -> Bytes {
 
 /// A Mach-O arm64 `MH_OBJECT` whose symbols are `symbols` (names given mangled, `_f`); each
 /// definition is a `ret` of its own in `__TEXT,__text`.
-pub fn macho(symbols: &[Sym<'_>]) -> Bytes {
+pub(crate) fn macho(symbols: &[Sym<'_>]) -> Bytes {
     let mut out = bytes();
     { let alloc = Alloc::global(); write_macho(&mut out, symbols, alloc) }
     out
@@ -162,7 +162,7 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
 }
 
 /// A GNU `ar` archive (`!<arch>\n`, 60-byte headers, short names ending in `/`) of `members`.
-pub fn archive(members: &[(&str, &[u8])]) -> Bytes {
+pub(crate) fn archive(members: &[(&str, &[u8])]) -> Bytes {
     let mut out = bytes();
     { let alloc = Alloc::global(); write_archive(&mut out, members, alloc) }
     out

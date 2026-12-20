@@ -27,21 +27,21 @@ use blaze_own::{Alloc, cap::{String, Vec}};
 use crate::guarded::{Guarded, guard, write_fmt};
 
 /// The most sockets an answer lists (the page draws at most 48).
-pub const MOST_SOCKETS: usize = 48;
+pub(super) const MOST_SOCKETS: usize = 48;
 
 /// The most file paths an answer lists.
-pub const MOST_FILES: usize = 24;
+pub(super) const MOST_FILES: usize = 24;
 
 /// A socket's transport.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Proto {
+pub(super) enum Proto {
     Tcp,
     Udp,
 }
 
 impl Proto {
     /// lsof's name for it, the `proto` field.
-    pub fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Proto::Tcp => "TCP",
             Proto::Udp => "UDP",
@@ -51,14 +51,14 @@ impl Proto {
 
 /// An IP address.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Ip {
+pub(super) enum Ip {
     V4([u8; 4]),
     V6([u8; 16]),
 }
 
 impl Ip {
     /// The wildcard (all zeros), which lsof writes `*`.
-    pub fn is_unspecified(self) -> bool {
+    pub(super) fn is_unspecified(self) -> bool {
         match self {
             Ip::V4(bytes) => bytes == [0; 4],
             Ip::V6(bytes) => bytes == [0; 16],
@@ -68,21 +68,21 @@ impl Ip {
 
 /// One end of a socket.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct End {
+pub(super) struct End {
     pub ip: Ip,
     pub port: u16,
 }
 
 impl End {
     /// No address and no port: a remote end of a socket that is not connected.
-    pub fn is_unset(self) -> bool {
+    pub(super) fn is_unset(self) -> bool {
         self.port == 0 && self.ip.is_unspecified()
     }
 }
 
 /// A TCP connection's state, by the names of netinet/tcp_fsm.h's `tcpstates` (lsof's `ST=`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TcpState {
+pub(super) enum TcpState {
     Closed,
     Listen,
     SynSent,
@@ -119,7 +119,7 @@ impl TcpState {
     /// Linux's `st` column of /proc/net/tcp (include/net/tcp_states.h, 1 `ESTABLISHED` to 11
     /// `CLOSING`).
     #[cfg(any(test, target_os = "linux"))]
-    pub fn from_linux(state: u8) -> Option<TcpState> {
+    pub(super) fn from_linux(state: u8) -> Option<TcpState> {
         Some(match state {
             1 => TcpState::Established,
             2 => TcpState::SynSent,
@@ -137,7 +137,7 @@ impl TcpState {
     }
 
     /// Its name, the `state` field.
-    pub fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             TcpState::Closed => "CLOSED",
             TcpState::Listen => "LISTEN",
@@ -156,7 +156,7 @@ impl TcpState {
 
 /// One IP socket of the process.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Socket {
+pub(super) struct Socket {
     pub proto: Proto,
     pub local: End,
     pub remote: End,
@@ -167,7 +167,7 @@ pub struct Socket {
 impl Socket {
     /// The `state` field: the TCP state's name, or for a socket with none `LISTEN` when it is
     /// not connected and `ESTABLISHED` when it is.
-    pub fn state_name(&self) -> &'static str {
+    pub(super) fn state_name(&self) -> &'static str {
         match self.state {
             Some(state) => state.name(),
             None if self.remote.is_unset() => "LISTEN",
@@ -177,7 +177,7 @@ impl Socket {
 }
 
 /// A process's descriptors as the page reads them.
-pub struct Resources<'a> {
+pub(super) struct Resources<'a> {
     pub pid: u32,
     /// Every open descriptor.
     pub fd_count: u32,
@@ -190,36 +190,36 @@ pub struct Resources<'a> {
 
 impl<'a> Resources<'a> {
     /// No descriptor yet, of `pid` (0: the answer for no process, all empty).
-    pub fn new_in(pid: u32, alloc: Alloc<'a>) -> Resources<'a> {
+    pub(super) fn new_in(pid: u32, alloc: Alloc<'a>) -> Resources<'a> {
         Resources { pid, fd_count: 0, sockets: guard(Vec::new(), alloc), files: guard(Vec::new(), alloc), alloc }
     }
 
     /// Whether another socket would be listed.
-    pub fn wants_socket(&self) -> bool {
+    pub(super) fn wants_socket(&self) -> bool {
         self.sockets.as_slice().len() < MOST_SOCKETS
     }
 
     /// Whether another file would be listed.
-    pub fn wants_file(&self) -> bool {
+    pub(super) fn wants_file(&self) -> bool {
         self.files.as_slice().len() < MOST_FILES
     }
 
     /// `socket` listed, if under [`MOST_SOCKETS`].
-    pub fn push_socket(&mut self, socket: Socket) {
+    pub(super) fn push_socket(&mut self, socket: Socket) {
         if self.wants_socket() {
             self.sockets.get_mut().0.push(socket, self.alloc);
         }
     }
 
     /// `path` listed, if non-empty and under [`MOST_FILES`].
-    pub fn push_file(&mut self, path: &[u8]) {
+    pub(super) fn push_file(&mut self, path: &[u8]) {
         if self.wants_file() && !path.is_empty() {
             { let alloc = self.alloc; self.files.get_mut().0.push(guard(Vec::from_slice(path, alloc), self.alloc), alloc); }
         }
     }
 
     /// The answer, appended to `out`.
-    pub fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
+    pub(super) fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
         write_fmt(out, format_args!(r#"{{"pid":{},"fd_count":{},"sockets":["#, self.pid, self.fd_count), alloc);
         for (at, socket) in self.sockets.as_slice().iter().enumerate() {
             if at > 0 {
@@ -255,7 +255,7 @@ impl<'a> Resources<'a> {
     /// (`/dev/...` too: the link says no more), anything else (`pipe:[..]`, `anon_inode:..`)
     /// counted only.
     #[cfg(any(test, target_os = "linux"))]
-    pub fn add_linux_fd(&mut self, target: &[u8], sockets: &[(u64, Socket)]) {
+    pub(super) fn add_linux_fd(&mut self, target: &[u8], sockets: &[(u64, Socket)]) {
         self.fd_count = self.fd_count.saturating_add(1);
         match fd_link(target) {
             FdLink::Socket(inode) => {
@@ -346,7 +346,7 @@ fn write_v6(out: &mut String, bytes: [u8; 16], alloc: Alloc<'_>) {
 
 /// `text` as the inside of a JSON string: `"`, `\` and the control characters escaped as the
 /// viewer has always written them.
-pub fn push_json_text(out: &mut String, text: &str, alloc: Alloc<'_>) {
+pub(super) fn push_json_text(out: &mut String, text: &str, alloc: Alloc<'_>) {
     for ch in text.chars() {
         match ch {
             '"' => out.push_str(r#"\""#, alloc),
@@ -364,7 +364,7 @@ pub fn push_json_text(out: &mut String, text: &str, alloc: Alloc<'_>) {
 
 /// `bytes` as the inside of a JSON string, read as UTF-8 with each invalid sequence one
 /// U+FFFD (what `String::from_utf8_lossy` makes).
-pub fn push_json_bytes(out: &mut String, bytes: &[u8], alloc: Alloc<'_>) {
+pub(super) fn push_json_bytes(out: &mut String, bytes: &[u8], alloc: Alloc<'_>) {
     for chunk in bytes.utf8_chunks() {
         push_json_text(out, chunk.valid(), alloc);
         if !chunk.invalid().is_empty() {
@@ -375,7 +375,7 @@ pub fn push_json_bytes(out: &mut String, bytes: &[u8], alloc: Alloc<'_>) {
 
 /// Why the facts could not be read: the call that refused, of which process, and its errno.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ResourcesError {
+pub(super) struct ResourcesError {
     /// The call, as `proc_pidfdinfo(PROC_PIDFDSOCKETINFO)` or `readlink(/proc/<pid>/fd/<n>)`.
     pub call: &'static str,
     pub pid: u32,
@@ -387,7 +387,7 @@ pub struct ResourcesError {
 
 /// What kind of refusal, for the HTTP status.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Refused {
+pub(super) enum Refused {
     /// The query was malformed.
     BadQuery,
     /// No such process (it exited).
@@ -400,7 +400,7 @@ pub enum Refused {
 
 impl ResourcesError {
     /// The HTTP status it is answered with: a non-2xx the page keeps its last answer on.
-    pub fn status(&self) -> &'static str {
+    pub(super) fn status(&self) -> &'static str {
         match self.refused {
             Refused::BadQuery => "400 Bad Request",
             Refused::Gone => "404 Not Found",
@@ -410,7 +410,7 @@ impl ResourcesError {
     }
 
     /// `{"error":{"call":"..","pid":P,"errno":E,"name":".."}}`, appended to `out`.
-    pub fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
+    pub(super) fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
         out.push_str(r#"{"error":{"call":""#, alloc);
         push_json_text(out, self.call, alloc);
         write_fmt(out, format_args!(r#"","pid":{},"errno":{},"name":""#, self.pid, self.errno), alloc);
@@ -421,7 +421,7 @@ impl ResourcesError {
 
 /// The `pid` of a `/api/resources` query: 0 when the query names none (the answer for no
 /// process); a refusal for a `pid` that is no number.
-pub fn query_pid(query: &str) -> Result<u32, ResourcesError> {
+pub(super) fn query_pid(query: &str) -> Result<u32, ResourcesError> {
     let mut pid = 0;
     for pair in query.split('&') {
         if let Some(("pid", value)) = pair.split_once('=') {
@@ -441,7 +441,7 @@ pub fn query_pid(query: &str) -> Result<u32, ResourcesError> {
 /// driver's; the tests run them on every host.)
 #[cfg(any(test, target_os = "linux"))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FdLink<'b> {
+pub(super) enum FdLink<'b> {
     /// `socket:[<inode>]`.
     Socket(u64),
     /// An absolute path.
@@ -452,7 +452,7 @@ pub enum FdLink<'b> {
 
 /// What `target`, a descriptor link's target, names.
 #[cfg(any(test, target_os = "linux"))]
-pub fn fd_link(target: &[u8]) -> FdLink<'_> {
+pub(super) fn fd_link(target: &[u8]) -> FdLink<'_> {
     if let Some(inode) = target.strip_prefix(b"socket:[").and_then(|rest| rest.strip_suffix(b"]")) {
         return match decimal(inode) {
             Some(inode) => FdLink::Socket(inode),
@@ -468,7 +468,7 @@ pub fn fd_link(target: &[u8]) -> FdLink<'_> {
 /// A /proc/net table line that is not what the kernel writes.
 #[cfg(any(test, target_os = "linux"))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ProcNetError {
+pub(super) struct ProcNetError {
     /// Its line, 1 the header.
     pub line: usize,
     /// The column that did not parse.
@@ -480,7 +480,7 @@ pub struct ProcNetError {
 /// an address). The kernel writes each address as native-endian 32-bit words in hex
 /// (`%08X` of the `__be32`), so a word's bytes are its `to_ne_bytes`; the ports are plain hex.
 #[cfg(any(test, target_os = "linux"))]
-pub fn proc_net_sockets(
+pub(super) fn proc_net_sockets(
     table: &[u8],
     proto: Proto,
     v6: bool,

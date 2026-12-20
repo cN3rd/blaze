@@ -767,7 +767,7 @@ fn mutbl(m: Mutbl) -> SMutbl {
 }
 
 /// typeck's shape of the solver's (the world's buckets are typeck's).
-pub fn shape(s: SShape) -> Shape {
+pub(super) fn shape(s: SShape) -> Shape {
     use blaze_solve::term::{FloatTy as SF, IntTy as SI, UintTy as SU};
     let m = |m: SMutbl| match m {
         SMutbl::Not => Mutbl::Not,
@@ -881,7 +881,7 @@ fn sshape(s: Shape) -> Option<SShape> {
 }
 
 /// typeck's lang item of the solver's.
-pub fn lang_item(l: Lang) -> LangItem {
+pub(super) fn lang_item(l: Lang) -> LangItem {
     lang_row(l).0
 }
 

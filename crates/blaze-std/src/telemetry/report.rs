@@ -27,7 +27,7 @@ use super::{
 /// not start them yet (the pool's worker start and park hooks); elsewhere there is no driver,
 /// and spans and distributions are kept without samples.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub const SAMPLER_ABSENT: &str = "not started (the runtime does not start its driver yet)";
+pub(super) const SAMPLER_ABSENT: &str = "not started (the runtime does not start its driver yet)";
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub const SAMPLER_ABSENT: &str = "not on this target";
 

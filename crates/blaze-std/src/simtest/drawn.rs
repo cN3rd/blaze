@@ -66,7 +66,7 @@ pub const CASES: u32 = 64;
 pub const CASES_MOST: u32 = 4096;
 
 /// Runs the shrinker may spend on one failure: each is a whole world run.
-pub const SHRINK_RUNS: u32 = 300;
+pub(crate) const SHRINK_RUNS: u32 = 300;
 
 /// `cases = N`, checked as the crate compiles.
 pub const fn cases(n: u32) -> u32 {
@@ -318,7 +318,7 @@ pub struct DrawnGiven<'g> {
 
 /// `test`'s `body` with its drawn parameters: kept tapes first (with `kept`), then each world
 /// seed's search; the first failure's report block, or the seeds that passed.
-pub fn run<B, R>(test: &Test, given: DrawnGiven<'_>, kept: Option<kept::File>, alloc: LaunchAlloc, body: &B) -> Result<u32, String<LaunchAlloc>>
+pub(crate) fn run<B, R>(test: &Test, given: DrawnGiven<'_>, kept: Option<kept::File>, alloc: LaunchAlloc, body: &B) -> Result<u32, String<LaunchAlloc>>
 where
     B: Fn(&mut Given<'_>, &Draws<'_>) -> Result<R, Refused>,
     R: Outcome,

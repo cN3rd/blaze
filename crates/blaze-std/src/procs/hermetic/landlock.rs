@@ -99,7 +99,7 @@ fn rights(access: Access, subtree: bool) -> AccessFs {
 }
 
 /// A child's confinement, made in the parent.
-pub struct Prepared {
+pub(super) struct Prepared {
     ruleset: OwnedFd,
     filter: [SockFilter; MOST_FILTER],
     filter_len: usize,
@@ -109,7 +109,7 @@ pub struct Prepared {
 
 impl Prepared {
     /// What the child enters (blaze-sys `linux::confine::enter`).
-    pub fn confine(&self) -> ChildConfine<'_> {
+    pub(super) fn confine(&self) -> ChildConfine<'_> {
         ChildConfine {
             ruleset: self.ruleset.fd(),
             filter: self.filter.get(..self.filter_len).unwrap_or(&[]),
@@ -123,7 +123,7 @@ impl Prepared {
 /// spec's helpers. When `exec_fd` is `Some`, the primary program's Landlock rule and NixOS ELF
 /// closure use that exact opened descriptor and the child executes it via `execveat(...,
 /// AT_EMPTY_PATH)`.
-pub fn prepare(plan: &Plan, budget: Budget, processes: bool) -> Result<Prepared, Fault> {
+pub(super) fn prepare(plan: &Plan, budget: Budget, processes: bool) -> Result<Prepared, Fault> {
     prepare_with_exec(plan, budget, processes, None, None)
 }
 

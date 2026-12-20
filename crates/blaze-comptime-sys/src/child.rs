@@ -3018,7 +3018,7 @@ pub(crate) mod linux_calls {
     /// # Safety
     /// Caller follows the Linux prctl ABI.
     #[cfg_attr(all(feature = "export-c-abi", target_os = "linux", not(test)), unsafe(no_mangle))]
-    pub unsafe extern "C" fn prctl(option: c_int, _args: ...) -> c_int {
+    pub(crate) unsafe extern "C" fn prctl(option: c_int, _args: ...) -> c_int {
         c(|layer| answer(if option == 15 { Ok(0) } else { Err(Errno::Inval) }, layer))
     }
 
@@ -3030,7 +3030,7 @@ pub(crate) mod linux_calls {
     /// and writes, no conflicting non-atomic accesses, and a null or readable
     /// immutable timeout. gettid requires neither arguments nor a layer.
     #[cfg_attr(all(feature = "export-c-abi", target_os = "linux", not(test)), unsafe(no_mangle))]
-    pub unsafe extern "C" fn syscall(number: c_long, mut args: ...) -> c_long {
+    pub(crate) unsafe extern "C" fn syscall(number: c_long, mut args: ...) -> c_long {
         match number {
             GETTID => 2,
             GETRANDOM => {

@@ -41,7 +41,7 @@ use crate::front2::start::Entry2;
 use blaze_surface::{ItemDetail, ItemKind};
 
 /// The most bodies one cold search lowers or reads (rule 18).
-pub const MOST_SEARCHED: usize = 1 << 14;
+pub(super) const MOST_SEARCHED: usize = 1 << 14;
 
 /// One member of a crate's containers, as [`LazyProgram::member_rows`] keys it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
