@@ -132,13 +132,13 @@ fn append_column<T: Copy>(
             .ok_or(BuildError::TooLarge { what: "token column length" })?;
         let doubled = capacity.saturating_mul(2).min(crate::form::at(u32::MAX));
         let mut next = LinearGuard::new(
-            CompactVec::with_capacity(required.max(doubled)),
+            CompactVec::with_capacity(required.max(doubled), alloc),
             |v: CompactVec<T>| v.drop_in_bump(),
         );
-        next.extend_from_slice(column.as_slice());
+        next.extend_from_slice(column.as_slice(), alloc);
         replace_linear(column, LinearGuard::dismiss(next)).drop_in_bump();
     }
-    column.extend_from_slice(values);
+    column.extend_from_slice(values, alloc);
     Ok(())
 }
 

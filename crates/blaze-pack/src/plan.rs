@@ -230,7 +230,7 @@ pub fn plan_with_registries<'l, 'a, 'id>(
                 }
             };
             units.try_push(unit).map_err(|e| PlanRefused::Alloc(e.why))?;
-            unit_registries.try_push(registry).map_err(|e| PlanRefused::Alloc(e.why))?;
+            unit_registries.try_push(registry, alloc).map_err(|e| PlanRefused::Alloc(e.why))?;
         }
         Ok(PlannedWithRegistries {
             plan: Plan { units, skipped, packages, paths },

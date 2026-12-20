@@ -29,7 +29,7 @@ const EXEMPT: [&str; 2] = ["lock_ban_tests.rs", "module_lock_tests.rs"];
 fn uses(file: &str, text: &str, banned: &str, out: &mut Vec<(String, usize)>, alloc: Alloc<'_>) {
     for (n, line) in text.lines().enumerate() {
         if line.contains(banned) {
-            out.push((file.to_string(), n + 1));
+            out.push((file.to_string(), n + 1), alloc);
         }
     }
 }
@@ -43,14 +43,14 @@ fn sources(crates: &std::path::Path, banned: &str, out: &mut Vec<(String, usize)
     for entry in std::fs::read_dir(crates)? {
         let src = entry?.path().join("src");
         if src.is_dir() {
-            work.push(src);
+            work.push(src, alloc);
         }
     }
     while let Some(d) = work.pop() {
         for entry in std::fs::read_dir(&d)? {
             let p = entry?.path();
             if p.is_dir() {
-                work.push(p);
+                work.push(p, alloc);
             } else if p.extension().is_some_and(|e| e == "rs") && !p.file_name().is_some_and(|f| EXEMPT.iter().any(|x| f == *x)) {
                 match std::fs::read_to_string(&p) {
                     Ok(text) => {
@@ -76,7 +76,7 @@ fn no_crate_reads_a_lock_by_text() -> std::io::Result<()> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut found = LinearGuard::new(Vec::new(), |hits: Vec<(String, usize)>| hits.drop_with(alloc));
     {
-        let (files, saw_reader) = sources(&crates, &banned, &mut found)?;
+        let (files, saw_reader) = sources(&crates, &banned, &mut found, alloc)?;
         assert!(files > 1000, "the scan saw the workspace's crates: {files} files under {}", crates.display());
         assert!(saw_reader, "the scan saw the module key's reader");
         assert!(found.is_empty(), "only the shared reader may read Cargo.lock: {:?}", found.as_slice());

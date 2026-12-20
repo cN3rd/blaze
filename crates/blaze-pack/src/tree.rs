@@ -248,10 +248,10 @@ fn verify_names_in<'e, 'p>(
     // diagnostic, including which descendant established a directory before a file.
     // Fold once per path and borrow keys from that storage, even for deep paths.
     {
-        let mut folded = cap::Vec::try_with_capacity(entries.len().min(4096))
+        let mut folded = cap::Vec::try_with_capacity(entries.len().min(4096), alloc)
             .map_err(TreeProblem::Alloc)?;
         for entry in entries {
-            folded.try_push(fold_in(entry.path, alloc).map_err(TreeProblem::Alloc)?)
+            folded.try_push(fold_in(entry.path, alloc).map_err(TreeProblem::Alloc)?, alloc)
                 .map_err(|e| TreeProblem::Alloc(e.why))?;
         }
         let mut names = BTreeMap::new_in(alloc);
