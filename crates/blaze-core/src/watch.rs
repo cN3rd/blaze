@@ -786,7 +786,7 @@ impl Batch {
     pub(crate) fn changed(&mut self, lost: bool) -> Done {
         let Batch { names, spans } = self;
         let names = names.as_str();
-        spans.sort_unstable_by(|a, b| at(names, a).cmp(at(names, b)));
+        spans.sort_unstable_by(|a, b| at(names, a).cmp(&at(names, b)));
         spans.dedup_by(|a, b| at(names, a) == at(names, b));
         let files = spans
             .iter()

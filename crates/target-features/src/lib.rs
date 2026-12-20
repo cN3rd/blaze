@@ -459,8 +459,8 @@ static TABLES: Tables = {
             let Some((_, [slot, ..])) = lookup.split_at_mut_checked(feature.index()) else {
                 break;
             };
-            let Some((reason, next_reason)) = reasons.split_first_mut() else { break };
-            let Some((row, next_row)) = rows.split_first_mut() else { break };
+            let Some((reason, next_reason)) = core::mem::replace(&mut reasons, &mut []).split_first_mut() else { break };
+            let Some((row, next_row)) = core::mem::replace(&mut rows, &mut []).split_first_mut() else { break };
             *slot = table_index(at);
             *reason = match &entry.1 {
                 InternalOnly { reason } => Some(*reason),
@@ -469,7 +469,7 @@ static TABLES: Tables = {
             *row = TargetFeatureSet::EMPTY.with(feature);
             let mut names = entry.2;
             while let Some((&name, more)) = names.split_first() {
-                let Some((edge, next_edge)) = pending.split_first_mut() else { break };
+                let Some((edge, next_edge)) = core::mem::replace(&mut pending, &mut []).split_first_mut() else { break };
                 *edge = (arch, at, TargetFeature::named(name));
                 pending = next_edge;
                 edge_count += 1;

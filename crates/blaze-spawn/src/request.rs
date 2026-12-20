@@ -455,11 +455,12 @@ impl SpawnRequest {
             String::try_from_str(take.str("writes")?, alloc).map_err(Malformed::Allocation)
         },
         alloc)?;
-        take.record_list(&mut request.present, |take| with alloc = alloc {
+        take.record_list(&mut request.present, |take| {
             let path = take.str("present")?;
             let digest = take.id()?;
-            Ok((String::try_from_str(path).map_err(Malformed::Allocation)?, digest))
-        })?;
+            Ok((String::try_from_str(path, alloc).map_err(Malformed::Allocation)?, digest))
+        },
+        alloc)?;
         take.end()?;
 
         if !strictly_sorted(&request.tools, |tool| tool.name.as_str()) {
