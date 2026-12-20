@@ -332,7 +332,7 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         Some(alt)
     }
 
-    fn stable(&self, copy: usize, src: u32, scratch: &mut Scratch<'_>) -> Option<()> using alloc: Alloc<'_> {
+    fn stable(&self, copy: usize, src: u32, scratch: &mut Scratch<'_>, alloc: Alloc<'_>) -> Option<()> {
         let cb = *self.owner.get(copy)?;
         let sb = *self.owner.get(to_idx(src))?;
         scratch.pending.clear();
@@ -406,7 +406,8 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         users: &[usize],
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
         scratch: &mut Scratch<'_>,
-    ) -> Option<u32> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<u32> {
         if alternate == Alternate::Unproven {
             return None;
         }

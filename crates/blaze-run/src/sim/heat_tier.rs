@@ -178,7 +178,8 @@ impl Optimizer for InlinesAll {
         &mut self,
         instance: InstanceKey,
         callees: &[Callee],
-    ) -> Result<Made<'a, Optimized<'a>>, Why> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Made<'a, Optimized<'a>>, Why> {
         let mut inlined = GuardedVec::with_capacity(callees.len());
         inlined.extend(callees.iter().map(|callee| Inlined { instance: callee.instance, code: callee.code }));
         let mut code = instance.0;

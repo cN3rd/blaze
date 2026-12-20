@@ -228,7 +228,8 @@ fn walk(
     waits: &[WaitRec],
     partial: Partial,
     plant: impl Planted<ChainPlant>,
-) -> Result<Option<ChainReport>, TelemetryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<ChainReport>, TelemetryError> {
     let n = tasks.len();
     let w = waits.len();
     // Both index arrays and the public chain length use u32.

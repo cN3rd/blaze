@@ -74,7 +74,8 @@ pub fn write_typed<'a, T: ToValue<Alloc<'a>> + ?Sized>(
 /// Converts `value` via [`ToValue`] and formats it as pretty `blaze-tab` text in `alloc`.
 pub fn write_typed_pretty<'a, T: ToValue<Alloc<'a>> + ?Sized>(
     value: &T,
-) -> Result<cap::String, WriteError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<cap::String, WriteError<Alloc<'a>>> {
     write_typed_with(value, WriteOptions::PRETTY)
 }
 
@@ -82,7 +83,8 @@ pub fn write_typed_pretty<'a, T: ToValue<Alloc<'a>> + ?Sized>(
 pub fn write_typed_with<'a, T: ToValue<Alloc<'a>> + ?Sized>(
     value: &T,
     options: WriteOptions,
-) -> Result<cap::String, WriteError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<cap::String, WriteError<Alloc<'a>>> {
     let v = value.to_value(alloc);
     let mut text = cap::String::new();
     match write_into(&v, &mut text, options) {

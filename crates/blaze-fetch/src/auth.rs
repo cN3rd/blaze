@@ -468,7 +468,8 @@ pub trait CredentialProcess {
         extra_env: &[(&str, &str)],
         timeout_ms: u64,
         max_output_bytes: usize,
-    ) -> Result<ProcessOutput, ProcessFailure> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<ProcessOutput, ProcessFailure>;
 }
 
 /// Process runner that refuses external process execution cleanly (`ProcessFailure::Unsupported`).
@@ -484,7 +485,8 @@ impl CredentialProcess for NoCredentialProcess {
         _extra_env: &[(&str, &str)],
         _timeout_ms: u64,
         _max_output_bytes: usize,
-    ) -> Result<ProcessOutput, ProcessFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ProcessOutput, ProcessFailure> {
         Err(ProcessFailure::Unsupported)
     }
 }
@@ -943,7 +945,8 @@ fn extract_toml_token<'a>(
 fn collect_providers(
     input: &ResolveInput<'_>,
     env: &impl EnvLookup,
-) -> Result<CapVec<ProviderSpec>, AuthError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CapVec<ProviderSpec>, AuthError> {
     let mut out = LinearGuard::new(CapVec::<ProviderSpec>::new(), |v| v.drop_with_alloc_elems(alloc));
 
     // Per-registry env override: `CARGO_REGISTRIES_<NAME>_CREDENTIAL_PROVIDER` (or
@@ -1033,7 +1036,8 @@ fn extract_per_registry_provider(
     file: &'static str,
     text: &str,
     registry_name: &str,
-) -> Result<Option<ProviderSpec>, AuthError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<ProviderSpec>, AuthError> {
     let entries = LinearGuard::new(parse_cargo_toml(file, text)?, |e| e.drop_with_alloc_elems(alloc));
     let mut found = LinearGuard::new(None::<ProviderSpec>, |s| s.drop_with(alloc));
     for entry in entries.iter() {
@@ -1048,7 +1052,8 @@ fn extract_per_registry_provider(
 fn extract_global_providers(
     file: &'static str,
     text: &str,
-) -> Result<CapVec<ProviderSpec>, AuthError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CapVec<ProviderSpec>, AuthError> {
     let entries = LinearGuard::new(parse_cargo_toml(file, text)?, |e| e.drop_with_alloc_elems(alloc));
     let mut out = LinearGuard::new(CapVec::<ProviderSpec>::new(), |v| v.drop_with_alloc_elems(alloc));
     for entry in entries.iter() {
@@ -1083,7 +1088,8 @@ fn parse_provider_toml_val(
     file: &'static str,
     field: &'static str,
     val: &TomlVal,
-) -> Result<ProviderSpec, AuthError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ProviderSpec, AuthError> {
     match val {
         TomlVal::Str(s) => parse_provider_str(file, field, s.as_str()),
         TomlVal::StrArray(list) => {
@@ -1112,7 +1118,8 @@ fn parse_provider_str(
     file: &'static str,
     field: &'static str,
     raw: &str,
-) -> Result<ProviderSpec, AuthError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ProviderSpec, AuthError> {
     if raw.len() > MAX_CREDENTIALS_BYTES {
         return Err(AuthError::InvalidConfig { file, field, why: "credential provider exceeds size limit" });
     }
@@ -1134,7 +1141,8 @@ fn classify_provider_parts(
     file: &'static str,
     field: &'static str,
     parts: &[&str],
-) -> Result<ProviderSpec, AuthError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ProviderSpec, AuthError> {
     let Some((&head, tail)) = parts.split_first() else {
         return Err(AuthError::InvalidConfig { file, field, why: "credential-provider must not be empty" });
     };
@@ -1177,7 +1185,8 @@ fn run_provider(
     program: &str,
     args: &[CapString],
     process: &mut impl CredentialProcess,
-) -> Result<AuthToken, AuthError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AuthToken, AuthError> {
     let plugin = matches!(protocol, Protocol::Cargo);
     let capacity = args.len() + usize::from(plugin);
     let mut arg_refs = LinearGuard::new(CapVec::with_capacity(capacity), |v| v.drop_with(alloc));
@@ -1522,7 +1531,7 @@ enum ParseValState {
     AfterValue(Option<TomlVal>),
 }
 
-fn clone_path(prefix: &[CapString], extra: &[CapString]) -> CapVec<CapString> using alloc: Alloc<'_> {
+fn clone_path(prefix: &[CapString], extra: &[CapString], alloc: Alloc<'_>) -> CapVec<CapString> {
     let capacity = prefix.len() + extra.len();
     let mut out = LinearGuard::new(CapVec::<CapString>::with_capacity(capacity), |v| v.drop_with_alloc_elems(alloc));
     for p in prefix.iter().chain(extra) {
@@ -1614,7 +1623,7 @@ impl<'t> TomlCursor<'t> {
         }
     }
 
-    fn parse_key_part(&mut self) -> Result<CapString, AuthError> using alloc: Alloc<'_> {
+    fn parse_key_part(&mut self, alloc: Alloc<'_>) -> Result<CapString, AuthError> {
         self.skip_hws();
         match self.peek() {
             Some(b'"' | b'\'') => self.parse_string(),
@@ -1639,7 +1648,7 @@ impl<'t> TomlCursor<'t> {
         }
     }
 
-    fn parse_dotted_key(&mut self) -> Result<CapVec<CapString>, AuthError> using alloc: Alloc<'_> {
+    fn parse_dotted_key(&mut self, alloc: Alloc<'_>) -> Result<CapVec<CapString>, AuthError> {
         let mut parts = LinearGuard::new(CapVec::<CapString>::new(), |v| v.drop_with_alloc_elems(alloc));
         loop {
             if parts.len() >= 32 {
@@ -1661,7 +1670,8 @@ impl<'t> TomlCursor<'t> {
     fn assignment_path(
         &mut self,
         prefix: &[CapString],
-    ) -> Result<CapVec<CapString>, AuthError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CapVec<CapString>, AuthError> {
         let parts = LinearGuard::new(self.parse_dotted_key()?, |k| k.drop_with_alloc_elems(alloc));
         self.skip_hws();
         if self.peek() != Some(b'=') {
@@ -1677,7 +1687,7 @@ impl<'t> TomlCursor<'t> {
         Ok(clone_path(prefix, parts.as_slice()))
     }
 
-    fn parse_string(&mut self) -> Result<CapString, AuthError> using alloc: Alloc<'_> {
+    fn parse_string(&mut self, alloc: Alloc<'_>) -> Result<CapString, AuthError> {
         let start = self.at;
         let Some(quote @ (b'"' | b'\'')) = self.peek() else { return Err(self.err(start)) };
         let quotes = [quote; 3];
@@ -1726,7 +1736,7 @@ impl<'t> TomlCursor<'t> {
         Err(self.err(start))
     }
 
-    fn parse_escape(&mut self, out: &mut CapString) -> Result<(), AuthError> using alloc: Alloc<'_> {
+    fn parse_escape(&mut self, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), AuthError> {
         let pos = self.at;
         let Some(b) = self.peek() else { return Err(self.err(pos)) };
         self.at += 1;
@@ -1781,7 +1791,8 @@ impl<'t> TomlCursor<'t> {
         &mut self,
         #[blaze::consumes] root_path: CapVec<CapString>,
         out: &mut CapVec<TomlEntry>,
-    ) -> Result<(), AuthError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AuthError> {
         let root_path = LinearGuard::new(root_path, |p| p.drop_with_alloc_elems(alloc));
         let mut frames = LinearGuard::new(CapVec::<TomlFrame>::new(), |f| f.drop_with_alloc_elems(alloc));
         let mut state = ParseValState::WantValue;
@@ -1986,7 +1997,8 @@ impl<'t> TomlCursor<'t> {
 fn parse_cargo_toml(
     file: &'static str,
     text: &str,
-) -> Result<CapVec<TomlEntry>, AuthError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CapVec<TomlEntry>, AuthError> {
     if text.len() > MAX_CREDENTIALS_BYTES {
         return Err(AuthError::InvalidConfig { file, field: "file", why: "exceeds maximum credentials file size (1 MiB)" });
     }

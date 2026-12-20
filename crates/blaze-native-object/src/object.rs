@@ -236,7 +236,7 @@ pub enum ReadError {
 
 /// Reads one relocatable object for `platform`: the magic must be the platform's format
 /// (Mach-O `MH_MAGIC_64` for macOS, `\x7fELF` for Linux), and the format's reader does the rest.
-pub fn read<'a>(platform: Platform, bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: Alloc<'a> {
+pub fn read<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadError> {
     match platform {
         Platform::MacosArm64 => {
             if !bytes.starts_with(&crate::macho::MAGIC_BYTES) {
@@ -315,7 +315,7 @@ impl From<crate::ar::NameError> for ReadError {
     }
 }
 
-pub(crate) fn push<T>(into: &mut Vec<T>, value: T) -> Result<(), ReadError> using alloc: Alloc<'_> {
+pub(crate) fn push<T>(into: &mut Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), ReadError> {
     into.try_push(value).map_err(|e| ReadError::Alloc(e.why))
 }
 

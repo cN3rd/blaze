@@ -142,7 +142,8 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
         keys: &[[u8; 32]],
         width: Width,
         begin: impl FnOnce(usize) -> Option<Vec<u8>>,
-    ) -> Option<Vec<u8>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<Vec<u8>> {
         let (starts, slots, len) = layout(keys.len(), width)?;
         let mut frame = begin(len)?;
         let prefix = frame.len();

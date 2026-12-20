@@ -91,8 +91,7 @@ impl ReadRecorder {
         Self { keys: Vec::new(), recomputations: 0 }
     }
 
-    pub fn record(&mut self, key: QueryKey, grain: GrainHint) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_>
+    pub fn record(&mut self, key: QueryKey, grain: GrainHint, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         match grain {
             GrainHint::Item => self.keys.try_push(key).map_err(|refused| refused.why),
@@ -134,8 +133,8 @@ impl<'a> DropWith<Alloc<'a>> for ReadRecorder {
 pub trait QueryStore<V> {
     fn get(&self, key: QueryKey) -> Option<&V>;
 
-    fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey]) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_>;
+    fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey], alloc: Alloc<'_>) -> Result<(), AllocFailure>
+;
 }
 
 /// Keep the input alongside the result so a lookup can verify equality.
@@ -173,8 +172,7 @@ impl<V> QueryStore<V> for ArenaQueryStore<V> {
         self.entries.get(&key).map(|entry| &entry.value)
     }
 
-    fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey]) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_>
+    fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey], alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         // Reserve the slot before allocating reads so insertion is infallible.
         match self.entries.try_entry(key).map_err(|refused| refused.why)? {
@@ -224,8 +222,8 @@ pub fn eval_pure_query<F, In, Out, S>(
     store: &mut S,
     caller: &mut ReadRecorder,
     input: &In,
+    alloc: Alloc<'_>,
 ) -> Result<Out, AllocFailure>
-using alloc: Alloc<'_>
 where
     F: PureQuery<In, Out>,
     In: Hash + Eq + Clone,
@@ -377,14 +375,13 @@ impl<K, V> MemoCell<K, V> {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
 
 impl<K: Eq + Hash, V> MemoCell<K, V> {
-    pub fn eval(&mut self, key: K) -> Result<&V, MemoError>
-    using alloc: Alloc<'_>
+    pub fn eval(&mut self, key: K, alloc: Alloc<'_>) -> Result<&V, MemoError>
     where
         V: Hash,
     {
@@ -538,7 +535,7 @@ impl<K, V> MemoGraph<K, V> {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -579,8 +576,8 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         #[blaze::consumes] kind: NodeKind<K, V>,
         input: Option<(V, Fingerprint)>,
         revision: Revision,
+        alloc: Alloc<'_>,
     ) -> Result<(), MemoError>
-    using alloc: Alloc<'_>
     {
         let (value, value_fp, stamp) = match input {
             Some((value, fp)) => (Some(value), Some(fp), revision),
@@ -627,8 +624,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     }
 
     /// Returns false for a repeated input without advancing the graph revision.
-    pub fn set_input(&mut self, key: K, value: V) -> Result<bool, MemoError>
-    using alloc: Alloc<'_>
+    pub fn set_input(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Result<bool, MemoError>
     where
         V: PartialEq + Hash,
     {
@@ -652,8 +648,8 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         key: K,
         deps: &[K],
         compute: PureNodeCompute<V>,
+        alloc: Alloc<'_>,
     ) -> Result<(), MemoError>
-    using alloc: Alloc<'_>
     where
         K: Clone,
     {
@@ -662,8 +658,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         self.install(key, NodeKind::Derived { deps: owned, compute }, None, revision)
     }
 
-    fn enter(&mut self, index: usize, stack: &mut Vec<Frame>) -> Result<(), MemoError>
-    using alloc: Alloc<'_>
+    fn enter(&mut self, index: usize, stack: &mut Vec<Frame>, alloc: Alloc<'_>) -> Result<(), MemoError>
     {
         let node = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
         if node.state == EvalState::Active {
@@ -676,8 +671,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         Ok(())
     }
 
-    fn compute_node(&self, deps: &[K], compute: PureNodeCompute<V>) -> Result<V, MemoError>
-    using alloc: Alloc<'_>
+    fn compute_node(&self, deps: &[K], compute: PureNodeCompute<V>, alloc: Alloc<'_>) -> Result<V, MemoError>
     {
         let mut args = Vec::new();
         for dep in deps {
@@ -696,8 +690,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     }
 
     // The caller owns the stack and unwinds every still-active node on error.
-    fn verify(&mut self, root: usize, stack: &mut Vec<Frame>) -> Result<(), MemoError>
-    using alloc: Alloc<'_>
+    fn verify(&mut self, root: usize, stack: &mut Vec<Frame>, alloc: Alloc<'_>) -> Result<(), MemoError>
     where
         V: PartialEq + Hash,
     {
@@ -742,8 +735,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     /// Within a revision, caching pure child results is monotonic. Completed
     /// children stay valid even if a parent cannot allocate temporary storage.
     /// Every error clears all active traversal marks before returning.
-    pub fn eval(&mut self, key: &K) -> Result<&V, MemoError>
-    using alloc: Alloc<'_>
+    pub fn eval(&mut self, key: &K, alloc: Alloc<'_>) -> Result<&V, MemoError>
     where
         V: PartialEq + Hash,
     {

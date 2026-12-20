@@ -2046,7 +2046,7 @@ mod delta_tests {
 
     /// Builds a valid 67-byte `BZTS` record (64-byte header + 3-byte strings tail, intentionally
     /// non-16-byte-multiple so inter-entry 16-byte padding in `BZTI` is exercised).
-    fn make_bzts<'a>(ck: CrateItemKey) -> Scratch<'a, u8> using alloc: blaze_own::Alloc<'a> {
+    fn make_bzts<'a>(ck: CrateItemKey, alloc: blaze_own::Alloc<'a>) -> Scratch<'a, u8> {
         let mut out = Scratch::with_capacity(67);
         out.extend_from_slice(b"BZTS");
         out.extend_from_slice(&1u32.to_le_bytes());

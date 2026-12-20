@@ -401,8 +401,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         }
     }
 
-    fn with_alloc(mut opts: StatusOpts, worktree_kind: WorktreeKind, plant: P) -> Self
-    using alloc: Alloc<'a> {
+    fn with_alloc(mut opts: StatusOpts, worktree_kind: WorktreeKind, plant: P, alloc: Alloc<'a>) -> Self
+{
         let limits = &mut opts.limits;
         let shipped = crate::Limits::SHIPPED;
         limits.most_delta_depth = limits.most_delta_depth.min(shipped.most_delta_depth);
@@ -479,7 +479,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         }
     }
 
-    fn poll_with_alloc(&mut self) -> Result<Step<'a>, GitError> using alloc: Alloc<'a> {
+    fn poll_with_alloc(&mut self, alloc: Alloc<'a>) -> Result<Step<'a>, GitError> {
         loop {
             match self.phase {
                 Phase::Boot => {
@@ -772,7 +772,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         }
     }
 
-    fn feed_with_alloc(&mut self, got: Got<'a>) -> Result<(), GitError> using alloc: Alloc<'a> {
+    fn feed_with_alloc(&mut self, got: Got<'a>, alloc: Alloc<'a>) -> Result<(), GitError> {
         match (self.phase, got) {
             (Phase::Boot, Got::Files(mut files)) => {
                 let want_len = if self.worktree_kind == WorktreeKind::Bare { 17 } else { 18 };
@@ -1253,7 +1253,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
     // Worktree & tracked file helpers
     // -----------------------------------------------------------------------
 
-    fn queue_unverified_stats(&mut self, parsed: IndexView<'_>) -> Result<(), GitError> using alloc: Alloc<'a> {
+    fn queue_unverified_stats(&mut self, parsed: IndexView<'_>, alloc: Alloc<'a>) -> Result<(), GitError> {
         self.stat_pending_indices.clear();
         if parsed.entries.len() != self.verified_entries.len() {
             return Err(unexpected_reply(GitFile::Index));
@@ -1268,7 +1268,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         Ok(())
     }
 
-    fn prepare_remaining_stats(&mut self) -> Result<(), GitError> using alloc: Alloc<'a> {
+    fn prepare_remaining_stats(&mut self, alloc: Alloc<'a>) -> Result<(), GitError> {
         let Some(owned) = self.index.take() else {
             return Ok(());
         };
@@ -1277,7 +1277,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         Ok(())
     }
 
-    fn process_buffered_dirs(&mut self) -> Result<(), GitError> using alloc: Alloc<'a> {
+    fn process_buffered_dirs(&mut self, alloc: Alloc<'a>) -> Result<(), GitError> {
         let buffered = core::mem::replace(&mut self.buffered_dirs, Scratch::new());
         let prequeued = core::mem::replace(&mut self.tracked_dirs_prequeued, false);
         let owned_opt = self.index.take();
@@ -1580,7 +1580,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         Ok(())
     }
 
-    fn record_worktree_entry(&mut self, path: &[u8], status: FileStatus) using alloc: Alloc<'a> {
+    fn record_worktree_entry(&mut self, path: &[u8], status: FileStatus, alloc: Alloc<'a>) {
         if self.opts.detail != Detail::Full || path.is_empty() {
             return;
         }
@@ -1594,7 +1594,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         }
     }
 
-    fn record_child_scratch(&mut self, kind: ChangeKind) using alloc: Alloc<'a> {
+    fn record_child_scratch(&mut self, kind: ChangeKind, alloc: Alloc<'a>) {
         if self.changed_samples.len() >= MAX_CHANGED_SAMPLES || self.child_scratch.0.is_empty() {
             return;
         }
@@ -1604,7 +1604,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         });
     }
 
-    fn record_sample_bytes(&mut self, path: &[u8], kind: ChangeKind) using alloc: Alloc<'a> {
+    fn record_sample_bytes(&mut self, path: &[u8], kind: ChangeKind, alloc: Alloc<'a>) {
         if self.changed_samples.len() >= MAX_CHANGED_SAMPLES || path.is_empty() {
             return;
         }
@@ -1622,7 +1622,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         entry: &IndexEntry,
         path_bytes: &[u8],
         stat: FileStat,
-    ) using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) {
         if stat.kind == FileKind::Gone {
             self.counts.deleted = self.counts.deleted.saturating_add(1);
             self.record_sample_bytes(path_bytes, ChangeKind::Deleted);
@@ -1707,7 +1708,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
     // Object store / staged diff / ahead-behind orchestration
     // -----------------------------------------------------------------------
 
-    fn drive_objects_phase(&mut self) -> Result<Option<Want<'a>>, GitError> using alloc: Alloc<'a> {
+    fn drive_objects_phase(&mut self, alloc: Alloc<'a>) -> Result<Option<Want<'a>>, GitError> {
         let mut needed = Scratch::new();
         let mut requested = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
 
@@ -1868,7 +1869,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         }
     }
 
-    fn loose_files(&self) -> Want<'a> using alloc: Alloc<'a> {
+    fn loose_files(&self, alloc: Alloc<'a>) -> Want<'a> {
         let mut paths = Scratch::with_capacity(self.fetching_oids.len());
         for oid in self.fetching_oids.iter() {
             let hex = oid.hex();
@@ -1895,7 +1896,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         Ok(None)
     }
 
-    fn locate_in_packs(&mut self) -> Result<(), GitError> using alloc: Alloc<'a> {
+    fn locate_in_packs(&mut self, alloc: Alloc<'a>) -> Result<(), GitError> {
         let missing = core::mem::replace(&mut self.fetching_oids, Scratch::new());
         self.pending_pack_objs.clear();
 
@@ -1918,8 +1919,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         Ok(())
     }
 
-    fn process_pack_ranges(&mut self, ranges: &[RangeData<'a>]) -> Result<(), GitError>
-    using alloc: Alloc<'a> {
+    fn process_pack_ranges(&mut self, ranges: &[RangeData<'a>], alloc: Alloc<'a>) -> Result<(), GitError>
+{
         let mut prev = core::mem::replace(&mut self.pending_pack_objs, Scratch::new());
         let mut next_pending = Scratch::new();
         let mut buf = StoreVec::new_in(self.alloc);
@@ -2083,7 +2084,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         Ok(())
     }
 
-    fn build_result(&mut self) -> PromptStatus<'a> using alloc: Alloc<'a> {
+    fn build_result(&mut self, alloc: Alloc<'a>) -> PromptStatus<'a> {
         let head = match self.branch_name.take() {
             Some(name) => Head::Branch {
                 name: Text::from_guard(name),
@@ -2180,7 +2181,7 @@ fn conflict_xy(stage_mask: u8) -> (FileStatus, FileStatus) {
 
 /// Hash a working-tree regular file as a Git blob, applying `core.autocrlf` CRLF-to-LF
 /// conversion for non-binary files when configured.
-pub fn hash_worktree_blob(bytes: &[u8], autocrlf: AutoCrlf) -> Oid using alloc: Alloc<'_> {
+pub fn hash_worktree_blob(bytes: &[u8], autocrlf: AutoCrlf, alloc: Alloc<'_>) -> Oid {
     if autocrlf == AutoCrlf::False || memchr(b'\r', bytes).is_none() || is_binary(bytes) {
         return oid_of(ObjectKind::Blob, bytes);
     }
@@ -2219,7 +2220,8 @@ fn collect_tracked_dirs<'a>(
     end: usize,
     max_depth: u16,
     out: &mut cap::Vec<WalkDir<'a>>,
-) -> Result<(), GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), GitError> {
     let path = if prefix_len == 0 {
         guard(cap::String::new(), alloc)
     } else {

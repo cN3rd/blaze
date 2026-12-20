@@ -45,7 +45,8 @@ impl ZirSlab {
         ext: Extensions,
         verification: VerificationEnabled,
         input: impl Into<ExpansionInput<'r, 's>>,
-    ) -> Result<Self, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, ParseError> {
         let file = lower::fill_file(ZirFile::empty(edition, ext, verification), |file| append_metadata(file, expansion))?;
         let file = match input.into() {
             ExpansionInput::Fragment(fragment) => {
@@ -60,7 +61,8 @@ impl ZirSlab {
 
 fn append_metadata(
     file: &mut ZirFile, expansion: &Expansion<'_>,
-) -> Result<(), ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParseError> {
     let stream = &expansion.tokens;
     u32::try_from(stream.len()).map_err(ParseError::size_limit)?;
     if stream.len() != expansion.origins.len() {
@@ -86,7 +88,8 @@ fn append_metadata(
 
 fn append_expansion_tokens(
     file: &mut ZirFile, expansion: &Expansion<'_>,
-) -> Result<(), ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParseError> {
     let stream = &expansion.tokens;
     let tokens = stream.tokens();
     let parser = parser_words(stream, alloc);
@@ -171,7 +174,8 @@ fn append_expansion_tokens(
 
 fn parse_rendered_items(
     #[blaze::consumes] file: ZirFile, expansion: &Expansion<'_>, items: RenderedItems<'_, '_>,
-) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirFile, ParseError> {
     let mut lexed = None;
     let file = lower::fill_file(file, |file| {
         file.rendered_expansion = true;
@@ -210,7 +214,8 @@ fn parse_rendered_items(
 
 fn map_rendered_inputs(
     file: &mut ZirFile, expansion: &Expansion<'_>, text: &str, places: &[(u32, u32, u32)],
-) -> Result<(), ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParseError> {
     let stream = &expansion.tokens;
     let tokens = stream.tokens();
     let index = |value: u32| usize::try_from(value).map_err(ParseError::size_limit);
@@ -308,8 +313,8 @@ fn rendered_word(word: u32, spelling: &str, edition: Edition) -> u32 {
     parser::word(kind, parser::Tokens::new(&padded, false).contextual_kind(0), edition)
 }
 
-fn finish_input_map(file: &mut ZirFile, expansion: &Expansion<'_>) -> Result<(), ParseError>
-using alloc: Alloc<'_> {
+fn finish_input_map(file: &mut ZirFile, expansion: &Expansion<'_>, alloc: Alloc<'_>) -> Result<(), ParseError>
+{
     for hole in expansion.holes.iter() {
         let word = file.token_inputs.partition_point(|range| range.end <= hole.token);
         let invalid = || ParseError::BadExpansion("location hole does not name its placeholder literal");
@@ -355,7 +360,8 @@ pub(crate) fn test_expansion<'a>(
     tokens: blaze_expand::TokenStream<'a>,
     origins: impl Iterator<Item = blaze_expand::TokenOrigin>,
     line: Option<u32>,
-) -> Expansion<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Expansion<'a> {
     use blaze_expand::GuardedVec;
 
     let mut expansion = Expansion {

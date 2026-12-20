@@ -1045,7 +1045,7 @@ fn eval_binop_checked(
 
 /// Harvest integer constants appearing anywhere in `funcs` so corner-case generation
 /// automatically hits boundaries (`k - 1`, `k`, `k + 1`).
-fn harvest_literals<'a>(funcs: &[&CicFn<'_>]) -> Guarded<'a, Vec<i128>> using alloc: Alloc<'a> {
+fn harvest_literals<'a>(funcs: &[&CicFn<'_>], alloc: Alloc<'a>) -> Guarded<'a, Vec<i128>> {
     let mut out = guard(Vec::new(), alloc);
     for func in funcs {
         for &e in func.exprs.as_slice() {
@@ -1063,7 +1063,7 @@ fn harvest_literals<'a>(funcs: &[&CicFn<'_>]) -> Guarded<'a, Vec<i128>> using al
     out
 }
 
-fn push_unique_val(out: &mut Vec<EvalVal>, v: EvalVal) using alloc: Alloc<'_> {
+fn push_unique_val(out: &mut Vec<EvalVal>, v: EvalVal, alloc: Alloc<'_>) {
     if !out.as_slice().contains(&v) {
         out.push(v);
     }
@@ -1094,7 +1094,8 @@ fn small_domain_val(ty: CicTy, index: u64) -> EvalVal {
 fn corner_values_for_ty<'a>(
     ty: CicTy,
     literals: &[i128],
-) -> Guarded<'a, Vec<EvalVal>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, Vec<EvalVal>> {
     let mut storage = guard(Vec::new(), alloc);
     let vals = storage.get_mut();
     match ty {
@@ -1272,7 +1273,8 @@ fn visit_test_inputs<T>(
     samples: u32,
     seed: u64,
     mut visitor: impl FnMut(&[EvalVal]) -> Option<T>,
-) -> Option<T> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<T> {
     let arity = params.len();
     if arity == 0 {
         return visitor(&[]);
@@ -1387,8 +1389,7 @@ pub(crate) fn requires_hold(func: &CicFn<'_>, args: &[EvalVal]) -> bool {
 }
 
 impl<'a> Counterexample<'a> {
-    fn new(args: &[EvalVal], output: EvalVal, reason: fmt::Arguments<'_>) -> Self
-    using alloc: Alloc<'a>
+    fn new(args: &[EvalVal], output: EvalVal, reason: fmt::Arguments<'_>, alloc: Alloc<'a>) -> Self
     {
         Self {
             inputs: guard(Vec::from_slice(args), alloc),
@@ -1408,7 +1409,8 @@ pub fn falsify_fn<'a>(
     func: &CicFn<'a>,
     samples: u32,
     seed: u64,
-) -> Option<Counterexample<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Counterexample<'a>> {
     let literals = harvest_literals(&[func]);
     let visit = |args: &[EvalVal]| {
         if !requires_hold(func, args) {
@@ -1468,7 +1470,8 @@ pub fn falsify_refinement<'a>(
     after: &CicFn<'a>,
     samples: u32,
     seed: u64,
-) -> Option<Counterexample<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Counterexample<'a>> {
     if before.params.len() != after.params.len() {
         return Some(Counterexample::new(
             &[],
@@ -1520,7 +1523,8 @@ pub fn check_vacuity<'a>(
     func: &CicFn<'a>,
     samples: u32,
     seed: u64,
-) -> bool using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> bool {
     if func.requires.is_empty() {
         return true;
     }

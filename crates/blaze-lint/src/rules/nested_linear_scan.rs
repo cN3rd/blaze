@@ -81,7 +81,7 @@ impl<'u> Stream<'u> {
         }
     }
 
-    fn record_type(&mut self, name: &'u str, ty: &'u str, right: usize) using alloc: Alloc<'_> {
+    fn record_type(&mut self, name: &'u str, ty: &'u str, right: usize, alloc: Alloc<'_>) {
         if let Some(&id) = self.active.last() {
             let end = self.bodies[id].end.min(right);
             let key = (self.bodies[id].function, name);
@@ -94,7 +94,7 @@ impl<'u> Stream<'u> {
         }
     }
 
-    pub(crate) fn token(&mut self, v: &View<'u, '_>, i: usize) using alloc: Alloc<'_> {
+    pub(crate) fn token(&mut self, v: &View<'u, '_>, i: usize, alloc: Alloc<'_>) {
         while self.shadowed.last().is_some_and(|&(end, _, _)| end < i) {
             let Some((_, key, previous)) = self.shadowed.pop() else { break };
             if let Some(ty) = previous {
@@ -356,7 +356,7 @@ impl<'u> Stream<'u> {
         !excluded_receiver(recv, ty.copied())
     }
 
-    pub(crate) fn finish(mut self, sink: &mut Sink<'_, '_>) using alloc: Alloc<'_> {
+    pub(crate) fn finish(mut self, sink: &mut Sink<'_, '_>, alloc: Alloc<'_>) {
         for &(id, owner, field) in self.fields.iter() {
             let ty = owner.and_then(|ty| self.field_types.get(&(ty, field))).copied();
             if !excluded_receiver(field, ty) {

@@ -178,7 +178,7 @@ pub fn tokenize_command_spans<'a>(source: &str, alloc: Alloc<'a>) -> Vec<Command
     with alloc = alloc { tokenize(source) }
 }
 
-fn tokenize<'a>(source: &str) -> Vec<CommandToken<'a>> using alloc: Alloc<'a> {
+fn tokenize<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
     let raw_spans = LinearGuard::new(scan_raw_spans(source), move |v| v.drop_with(alloc));
     let mut out = Vec::new();
 
@@ -335,7 +335,7 @@ fn tokenize<'a>(source: &str) -> Vec<CommandToken<'a>> using alloc: Alloc<'a> {
     out
 }
 
-fn scan_raw_spans(source: &str) -> Vec<RawSpan> using alloc: Alloc<'_> {
+fn scan_raw_spans(source: &str, alloc: Alloc<'_>) -> Vec<RawSpan> {
     let mut spans = Vec::new();
     let mut i = 0usize;
 
@@ -563,7 +563,8 @@ fn explain_token<'a>(
     spec: Option<&CliSpec<'_>>,
     man_summary: Option<&str>,
     builtin_summary: Option<&str>,
-) -> Option<TokenExplanation<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<TokenExplanation<'a>> {
     match tok.role {
         TokenRole::Operator => Some(explain_operator_in(tok)),
         TokenRole::Redir => Some(explain_redir_in(tok)),
@@ -582,7 +583,7 @@ fn explain_token<'a>(
     }
 }
 
-fn explain_operator_in<'a>(tok: &CommandToken<'_>) -> TokenExplanation<'a> using alloc: Alloc<'a> {
+fn explain_operator_in<'a>(tok: &CommandToken<'_>, alloc: Alloc<'a>) -> TokenExplanation<'a> {
     let summary = match tok.text.as_str() {
         "|" => "Pipe structured value or stdout into the next command stage",
         "&&" => "Run the next command only if the previous command exits with status 0",
@@ -601,7 +602,7 @@ fn explain_operator_in<'a>(tok: &CommandToken<'_>) -> TokenExplanation<'a> using
     }
 }
 
-fn explain_redir_in<'a>(tok: &CommandToken<'_>) -> TokenExplanation<'a> using alloc: Alloc<'a> {
+fn explain_redir_in<'a>(tok: &CommandToken<'_>, alloc: Alloc<'a>) -> TokenExplanation<'a> {
     let summary = match tok.text.as_str() {
         ">" => "Redirect stdout to a file (overwrite)",
         ">>" => "Redirect stdout to a file (append)",
@@ -624,7 +625,7 @@ fn explain_redir_in<'a>(tok: &CommandToken<'_>) -> TokenExplanation<'a> using al
     }
 }
 
-fn explain_variable_in<'a>(tok: &CommandToken<'_>) -> TokenExplanation<'a> using alloc: Alloc<'a> {
+fn explain_variable_in<'a>(tok: &CommandToken<'_>, alloc: Alloc<'a>) -> TokenExplanation<'a> {
     let raw = tok.text.as_str();
     let norm = raw
         .strip_prefix("${")
@@ -665,7 +666,8 @@ fn explain_command_in<'a>(
     spec: Option<&CliSpec<'_>>,
     man_summary: Option<&str>,
     builtin_summary: Option<&str>,
-) -> Option<TokenExplanation<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<TokenExplanation<'a>> {
     let cmd = if !tok.cmd_base.as_str().is_empty() {
         tok.cmd_base.as_str()
     } else {
@@ -735,7 +737,7 @@ fn explain_command_in<'a>(
     })
 }
 
-fn spec_count_details(spec: Option<&CliSpec<'_>>) -> Option<Vec<ExplainLine>> using alloc: Alloc<'_> {
+fn spec_count_details(spec: Option<&CliSpec<'_>>, alloc: Alloc<'_>) -> Option<Vec<ExplainLine>> {
     let Some(sp) = spec else { return Some(Vec::new()) };
     let mut text = FixedString::<96>::new();
     let result = match (sp.flags.len(), sp.subcommands.len()) {
@@ -758,7 +760,8 @@ fn explain_subcommand_in<'a>(
     tok: &CommandToken<'_>,
     spec: Option<&CliSpec<'_>>,
     man_summary: Option<&str>,
-) -> Option<TokenExplanation<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<TokenExplanation<'a>> {
     let cmd = tok.cmd_base.as_str();
     let sub = tok.text.as_str();
     let mut title = String::new();
@@ -843,7 +846,8 @@ fn explain_subcommand_in<'a>(
 fn explain_flag_in<'a>(
     tok: &CommandToken<'_>,
     spec: Option<&CliSpec<'_>>,
-) -> Option<TokenExplanation<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<TokenExplanation<'a>> {
     let raw = tok.text.as_str();
     let (flag_part, inline_val) = split_flag_eq(raw);
 
@@ -970,7 +974,8 @@ fn build_matched_flag_explanation<'a>(
     f: &FlagSpec,
     sp: &CliSpec<'_>,
     tok: &CommandToken<'_>,
-) -> TokenExplanation<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> TokenExplanation<'a> {
     let summary = if !f.description.as_str().is_empty() {
         String::from_str(f.description.as_str())
     } else if let Some(h) = f.value_hint.as_ref() {
@@ -1029,7 +1034,8 @@ fn explain_flag_value_in<'a>(
     flag: &str,
     spec: Option<&CliSpec<'_>>,
     allow_known_fallback: bool,
-) -> Option<TokenExplanation<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<TokenExplanation<'a>> {
     let matched = spec.and_then(|sp| find_flag(sp, flag));
     let spec_takes_value = matched.is_some_and(|f| f.value_hint.is_some());
     if !spec_takes_value && !(allow_known_fallback && is_known_value_flag(flag)) {
@@ -1084,7 +1090,7 @@ fn find_flag<'a, 'b>(spec: &'b CliSpec<'a>, flag: &str) -> Option<&'b FlagSpec> 
     })
 }
 
-fn spec_source_note<'a>(spec: &CliSpec<'_>, tok: &CommandToken<'_>) -> String using alloc: Alloc<'a> {
+fn spec_source_note<'a>(spec: &CliSpec<'_>, tok: &CommandToken<'_>, alloc: Alloc<'a>) -> String {
     let cmd = if !spec.command.as_str().is_empty() {
         spec.command.as_str()
     } else {
@@ -1230,7 +1236,8 @@ mod tests {
         short: Option<&str>,
         value_hint: Option<&str>,
         desc: &str,
-    ) -> FlagSpec using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> FlagSpec {
         FlagSpec {
             long: long.map(|s| String::from_str(s)),
             short: short.map(|s| String::from_str(s)),

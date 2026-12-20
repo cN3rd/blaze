@@ -161,7 +161,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         bad_vis: &[usize],
         call_of: &[Option<ItemKey>],
         out: &mut ScopeBuilder<'o, N>,
-    ) using alloc: Alloc<'o> {
+        alloc: Alloc<'o>,
+    ) {
         let mut storage = guard(Vec::<(Option<ItemKey>, (u8, u32), PathKind, &[N])>::new(), alloc);
         let found = &mut storage.0;
         for &i in bad_vis {

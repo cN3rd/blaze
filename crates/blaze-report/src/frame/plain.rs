@@ -201,7 +201,7 @@ fn check_edits<'a, I>(
 }
 
 impl<'a> PlainReport<'a> {
-    fn check_patches(&self, patches: &mut Vec<(usize, CheckedFix<'a>)>) -> Result<CheckedPlain<'a>, PlainError> using alloc: Alloc<'_> {
+    fn check_patches(&self, patches: &mut Vec<(usize, CheckedFix<'a>)>, alloc: Alloc<'_>) -> Result<CheckedPlain<'a>, PlainError> {
         let mut order = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
         if let Some((edit, reason)) = self.plain.fix {
             order.push((None, edit, reason));
@@ -268,7 +268,7 @@ fn at(out: &mut impl Put, (line, col): (u32, u32)) {
 /// fix, `fix: replace `x` with `y` (l:c-l:c): <reason>` under the code (`delete` and `insert`
 /// where one side is empty). Only deletions omit a trailing newline, and only when other text remains.
 /// An edition gate also lists its migration options as plain `fix` lines.
-pub fn agent(out: &mut String, plain: &Plain<'_>) -> Result<(), PlainError> using alloc: Alloc<'_> {
+pub fn agent(out: &mut String, plain: &Plain<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
     agent_into(&mut Sink(out, alloc), plain)
 }
 
@@ -342,7 +342,7 @@ fn agent_edit(out: &mut impl Put, fix: CheckedFix<'_>) {
 }
 
 /// Append the agent finding, its witness steps and its additional patches.
-pub fn agent_report(out: &mut String, report: &PlainReport<'_>) -> Result<(), PlainError> using alloc: Alloc<'_> {
+pub fn agent_report(out: &mut String, report: &PlainReport<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
     let mut patches = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
     let checked = report.check_patches(&mut patches)?;
     let out = &mut Sink(out, alloc);
@@ -369,7 +369,7 @@ pub fn agent_report(out: &mut String, report: &PlainReport<'_>) -> Result<(), Pl
 }
 
 /// One finding as one JSON object and a newline, fields in the module's stated order.
-pub fn json(out: &mut String, plain: &Plain<'_>) -> Result<(), PlainError> using alloc: Alloc<'_> {
+pub fn json(out: &mut String, plain: &Plain<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
     json_into(&mut Sink(out, alloc), plain)
 }
 
@@ -444,7 +444,7 @@ fn json_edit(out: &mut impl Put, fix: CheckedFix<'_>) {
 }
 
 /// Append one JSON object with ordered evidence and source-checked patches.
-pub fn json_report(out: &mut String, report: &PlainReport<'_>) -> Result<(), PlainError> using alloc: Alloc<'_> {
+pub fn json_report(out: &mut String, report: &PlainReport<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
     let mut patches = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
     let checked = report.check_patches(&mut patches)?;
     let out = &mut Sink(out, alloc);
@@ -479,7 +479,7 @@ pub fn json_report(out: &mut String, report: &PlainReport<'_>) -> Result<(), Pla
 
 /// A note about the command in the JSON view: `{"note": ..}`. (The agent view's note is the
 /// line form's `note: words`, [`super::note`] off a terminal.)
-pub fn json_note(out: &mut String, words: &str) using alloc: Alloc<'_> {
+pub fn json_note(out: &mut String, words: &str, alloc: Alloc<'_>) {
     json_note_into(&mut Sink(out, alloc), words)
 }
 
@@ -491,7 +491,7 @@ pub(crate) fn json_note_into(out: &mut impl Put, words: &str) {
 }
 
 /// `--fix` refused, in the JSON view: `{"refused": ..}`.
-pub fn json_refused(out: &mut String, words: &str) using alloc: Alloc<'_> {
+pub fn json_refused(out: &mut String, words: &str, alloc: Alloc<'_>) {
     json_refused_into(&mut Sink(out, alloc), words)
 }
 
@@ -526,7 +526,7 @@ fn fix_command<'a>(fixes: &[&'a str]) -> Option<&'a str> {
 /// The agent view's end: the stages NOT checked, one line, when any (an agent must never read a
 /// pass that is not one), then `1 error, 1 fix: blaze check --fix e7k2q`, or `0 errors: blaze
 /// check`: the counts, and the command to run next.
-pub fn agent_closing(out: &mut String, closing: &PlainClosing<'_>) using alloc: Alloc<'_> {
+pub fn agent_closing(out: &mut String, closing: &PlainClosing<'_>, alloc: Alloc<'_>) {
     agent_closing_into(&mut Sink(out, alloc), closing)
 }
 
@@ -566,7 +566,7 @@ pub(crate) fn agent_closing_into(out: &mut impl Put, closing: &PlainClosing<'_>)
 
 /// The JSON view's end: one object, `{"errors":1,"warnings":0,"fixes":1,"command":"blaze check
 /// --fix e7k2q","not_checked":["types","borrows"]}`.
-pub fn json_closing(out: &mut String, closing: &PlainClosing<'_>) using alloc: Alloc<'_> {
+pub fn json_closing(out: &mut String, closing: &PlainClosing<'_>, alloc: Alloc<'_>) {
     json_closing_into(&mut Sink(out, alloc), closing)
 }
 

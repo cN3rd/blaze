@@ -392,7 +392,8 @@ fn render_and_assemble<'a>(
     code: &mut cap::Vec<u8>,
     inst: usize,
     block: &Block,
-) -> Result<AsmEffects, TierError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<AsmEffects, TierError> {
     let mut text = scratch_vec(cap::Vec::new());
     let id = view.operands(inst).asm();
     for piece in view.asm_pieces_of(id) {
@@ -471,7 +472,8 @@ pub(super) fn emit_naked<'a>(
     out: &mut Emitted<'a>,
     code: &mut cap::Vec<u8>,
     inst: usize,
-) -> Result<AsmEffects, TierError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<AsmEffects, TierError> {
     let block = place(view, inst, true).map_err(|why| refused(inst, why))?;
     render_and_assemble(view, names, call_mode, out, code, inst, &block)
 }
@@ -482,7 +484,8 @@ pub(super) fn emit<'a>(
     out: &mut Emitted<'a>,
     code: &mut cap::Vec<u8>,
     inst: usize,
-) -> Result<bool, TierError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<bool, TierError> {
     let view = &ctx.view;
     if view.op(inst) != Op::Asm {
         let Some((src, member)) = projection(view, inst) else { return Ok(false) };
@@ -554,8 +557,8 @@ pub(super) fn emit<'a>(
 }
 
 /// Member `k` of `asm` result `src` (its `AsmSpill` slots), into `project` `inst`'s location.
-fn project(ctx: &X64EmitCtx<'_, '_>, code: &mut cap::Vec<u8>, inst: usize, src: usize, k: u32)
-    -> Result<(), TierError> using alloc: Alloc<'_> {
+fn project(ctx: &X64EmitCtx<'_, '_>, code: &mut cap::Vec<u8>, inst: usize, src: usize, k: u32, alloc: Alloc<'_>)
+    -> Result<(), TierError> {
     let dst = at_loc(ctx.loc_of, inst);
     if dst == X64Loc::None {
         return Ok(());

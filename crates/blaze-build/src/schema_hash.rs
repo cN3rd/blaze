@@ -293,7 +293,8 @@ fn hash_type_schema_inner<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-) -> Result<[u8; 32], SchemaHashError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 32], SchemaHashError> {
     let mut h = Hasher::new(SCHEMA_DOMAIN);
     let mut work = guard(Vec::new(), alloc);
     let mut active_adts = guard(Vec::new(), alloc);
@@ -690,7 +691,7 @@ fn check_budget(pending: usize, steps: usize) -> Result<(), SchemaHashError> {
     Ok(())
 }
 
-fn try_push<T>(vec: &mut Vec<T>, #[blaze::consumes] value: T) -> Result<(), SchemaHashError> using alloc: Alloc<'_> {
+fn try_push<T>(vec: &mut Vec<T>, #[blaze::consumes] value: T, alloc: Alloc<'_>) -> Result<(), SchemaHashError> {
     vec.try_push(value).map_err(|err| SchemaHashError::Alloc(err.why))
 }
 

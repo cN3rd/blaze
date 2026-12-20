@@ -260,7 +260,8 @@ enum SolveResult {
 
 fn parse_history<Arg: Copy, Ret: Copy>(
     history: &[HistoryEvent<Arg, Ret>],
-) -> Result<(CompactVec<OpRecord<Arg, Ret>>, OpMask), HistoryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(CompactVec<OpRecord<Arg, Ret>>, OpMask), HistoryError> {
     let mut ops = LinearGuard::new(
         CompactVec::new(),
         move |v: CompactVec<OpRecord<Arg, Ret>>| v.drop_with(alloc),
@@ -341,7 +342,8 @@ fn solve_wing_gong<S: SequentialSpec>(
     completed: OpMask,
     max_steps: u64,
     max_visited: usize,
-) -> Result<SolveResult, HistoryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SolveResult, HistoryError> {
     let target_completed = active.intersect(completed);
     if target_completed.is_empty() {
         return Ok(SolveResult::Found { order: CompactVec::new(), steps: 0 });
@@ -467,7 +469,8 @@ pub fn check_linearizability<S: SequentialSpec>(
     spec: &S,
     history: &[HistoryEvent<S::Arg, S::Ret>],
     config: LinearizabilityConfig,
-) -> Result<LinearizabilityOutcome, HistoryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<LinearizabilityOutcome, HistoryError> {
     let (ops_raw, completed) = parse_history(history)?;
     let ops = LinearGuard::new(
         ops_raw,
@@ -563,7 +566,8 @@ pub fn verify_linearization_proof<S: SequentialSpec>(
     spec: &S,
     history: &[HistoryEvent<S::Arg, S::Ret>],
     order: &[OpId],
-) -> Result<(), ProofCheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ProofCheckError> {
     let (ops_raw, completed) =
         parse_history(history).map_err(ProofCheckError::InvalidHistory)?;
     let ops = LinearGuard::new(

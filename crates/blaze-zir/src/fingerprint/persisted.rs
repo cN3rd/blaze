@@ -11,7 +11,8 @@ use crate::{ItemIdx, file_items::file_chain};
 pub fn verify_file_items_cutoff(
     old: FileItemsView<'_>,
     new: FileItemsView<'_>,
-) -> EarlyCutoffStats using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> EarlyCutoffStats {
     let mut before = cutoff_rows(old);
     let mut after = cutoff_rows(new);
     let mut stats = EarlyCutoffStats::default();
@@ -19,7 +20,7 @@ pub fn verify_file_items_cutoff(
     stats
 }
 
-fn cutoff_rows<'a>(file: FileItemsView<'_>) -> Guarded<'a, Vec<CutoffRow>> using alloc: Alloc<'a> {
+fn cutoff_rows<'a>(file: FileItemsView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<CutoffRow>> {
     let mut rows = guard(Vec::<CutoffRow>::with_capacity(file.len()), alloc);
     // FileItemsView stores a u32 row count.
     for (index, entry) in (0u32..u32::MAX).zip(file.items()) {

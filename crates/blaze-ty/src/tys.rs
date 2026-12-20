@@ -84,7 +84,7 @@ impl<'a> Rows<'a> {
     }
 
     #[inline]
-    fn push(&mut self, v: crate::index::Vacant, kind: u8, a: u32, b: u32, flags: Flags) -> u32 using alloc: Alloc<'_> {
+    fn push(&mut self, v: crate::index::Vacant, kind: u8, a: u32, b: u32, flags: Flags, alloc: Alloc<'_>) -> u32 {
         let Some(id) = row(self.rows.len()) else { full(self.name) };
         self.rows.push(Row { a, b, kind, flags });
         let rows = &self.rows;

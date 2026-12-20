@@ -184,7 +184,7 @@ unsafe impl StaticAllocator for StdHeap {}
 /// Move the elements into a standard vector and free the source in its original allocator.
 #[inline]
 #[must_use]
-pub fn into_std_vec<T>(#[blaze::consumes] v: Vec<T>) -> StdVec<T> using alloc: Alloc<'_> {
+pub fn into_std_vec<T>(#[blaze::consumes] v: Vec<T>, alloc: Alloc<'_>) -> StdVec<T> {
     let mut source = LinearGuard::new(v, move |v| v.drop_with(alloc));
     let mut out = StdVec::with_capacity(source.len());
     while let Some(item) = source.pop() {
@@ -196,7 +196,7 @@ pub fn into_std_vec<T>(#[blaze::consumes] v: Vec<T>) -> StdVec<T> using alloc: A
 
 /// Move a standard vector into the active allocator without cloning its elements.
 #[inline]
-pub fn from_std_vec<T>(v: StdVec<T>) -> Result<Vec<T>, AllocFailure> using alloc: Alloc<'_> {
+pub fn from_std_vec<T>(v: StdVec<T>, alloc: Alloc<'_>) -> Result<Vec<T>, AllocFailure> {
     let mut out = LinearGuard::new(Vec::try_with_capacity(v.len())?, move |v| v.drop_with(alloc));
     out.try_extend_from_iter(v)?;
     Ok(LinearGuard::dismiss(out))
@@ -204,7 +204,7 @@ pub fn from_std_vec<T>(v: StdVec<T>) -> Result<Vec<T>, AllocFailure> using alloc
 
 /// Clone a borrowed slice into the active allocator.
 #[inline]
-pub fn from_std_slice<T: Clone>(slice: &[T]) -> Result<Vec<T>, AllocFailure> using alloc: Alloc<'_> {
+pub fn from_std_slice<T: Clone>(slice: &[T], alloc: Alloc<'_>) -> Result<Vec<T>, AllocFailure> {
     Vec::try_from_slice(slice)
 }
 

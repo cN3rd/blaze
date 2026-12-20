@@ -37,7 +37,8 @@ pub fn eval_intervals<A: Allocator + Copy>(
     g: &ExprGraph<A>,
     root: ExprId,
     var_bounds: &[Interval],
-) -> Result<cap::Vec<Option<Interval>>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<Option<Interval>>, AlgebraError> {
     g.node(root)?;
     let mut memo = filled_table(g.len(), None)?;
     eval_interval_iter(g, root, var_bounds, &mut memo)?;
@@ -63,7 +64,8 @@ fn eval_interval_iter<A: Allocator + Copy>(
     root: ExprId,
     var_bounds: &[Interval],
     memo: &mut [Option<Interval>],
-) -> Result<(), AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AlgebraError> {
     let get_iv = |memo: &[Option<Interval>], e: ExprId| -> Interval {
         memo.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(Interval::ENTIRE)
     };
@@ -280,7 +282,8 @@ fn prune_iter<A: Allocator + Copy>(
     root: ExprId,
     intervals: &[Option<Interval>],
     memo: &mut [Option<ExprId>],
-) -> Result<ExprId, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ExprId, AlgebraError> {
     let iv_of = |e: ExprId| -> Interval {
         intervals.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(Interval::ENTIRE)
     };

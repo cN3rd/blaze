@@ -75,7 +75,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         region_index: u32,
         dest: Option<PlaceId>,
         expr: ExprId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let region = self
             .outline_plan
             .regions()

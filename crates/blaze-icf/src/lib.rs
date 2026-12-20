@@ -42,7 +42,7 @@ pub struct DataDedupPlan {
 }
 
 impl DataDedupPlan {
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.rep.free();
         self.effective_align.free();
     }
@@ -74,7 +74,8 @@ pub fn dedup_readonly_data<D: Datum>(
     is_init: &[bool],
     is_custom: &[bool],
     pinned_symbols: &[Symbol],
-) -> Result<DataDedupPlan, FoldError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DataDedupPlan, FoldError> {
     let count = u32::try_from(data.len()).map_err(|cause| FoldError::Integer {
         what: "ICF datum count", len: usize_to_u64(data.len()), cause,
     })?;
@@ -226,7 +227,7 @@ pub struct IcfPlan {
 }
 
 impl IcfPlan {
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.rep.free();
         self.param_groups.free();
     }
@@ -843,7 +844,8 @@ fn discover_param_groups(
     pinned_symbols: &[Symbol],
     thunk_bytes: usize,
     stats: &mut IcfStats,
-) -> Result<CapVec<ParamMergeGroup>, FoldError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CapVec<ParamMergeGroup>, FoldError> {
     let mut groups = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     let mut claimed = LinearGuard::new(
         CapVec::try_from_elem(false, rep.len()).map_err(FoldError::allocation)?,
@@ -1008,7 +1010,8 @@ fn sort_words<T: Copy, const N: usize>(
     rows: &mut [T],
     scratch: &mut CapVec<T>,
     key: impl Fn(T) -> Result<[u32; N], FoldError>,
-) -> Result<(), FoldError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), FoldError> {
     if rows.len() <= 32 {
         // Stable insertion keeps the lower-order sites sorted across passes.
         for i in 1..rows.len() {
@@ -1059,7 +1062,8 @@ fn group_signatures(
     touches: &[Touch],
     signatures: &mut CapVec<Signature>,
     scratch: &mut CapVec<Signature>,
-) -> Result<(), FoldError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), FoldError> {
     signatures.clear();
     let mut start = 0;
     for sites in runs(touches, |a, b| a.1 == b.1) {
@@ -1109,7 +1113,7 @@ struct Partition<'a> {
 impl Partition<'_> {
     // Each wave drains its queue before splitting each original class at most once.
     // Membership in the largest piece follows from the parent and all its siblings.
-    fn schedule(&mut self, retained: usize, new: usize) -> Result<(), FoldError> using alloc: Alloc<'_> {
+    fn schedule(&mut self, retained: usize, new: usize, alloc: Alloc<'_>) -> Result<(), FoldError> {
         let children = new..self.classes.len();
         let mut omit = retained;
         for cid in children.clone() {
@@ -1125,8 +1129,8 @@ impl Partition<'_> {
         Ok(())
     }
 
-    fn split(&mut self, cid: usize, touches: &[Touch], signatures: &[Signature]) -> Result<(), FoldError>
-    using alloc: Alloc<'_> {
+    fn split(&mut self, cid: usize, touches: &[Touch], signatures: &[Signature], alloc: Alloc<'_>) -> Result<(), FoldError>
+{
         let new = self.classes.len();
         let mut groups = runs(signatures, |a, b| a.same(*b, touches));
         // The empty signature stays put. If everyone was touched, retain the
@@ -1195,7 +1199,8 @@ fn refine_splits(
     class_of: &mut [u32],
     stats: &mut IcfStats,
     _work: &mut RefinementWork,
-) -> Result<(), FoldError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), FoldError> {
     let n = rep.len();
     let mut elems = LinearGuard::new(CapVec::try_from_elem(u32::MAX, n).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
     let mut loc = LinearGuard::new(CapVec::try_from_elem(0u32, n).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
@@ -1364,7 +1369,7 @@ fn equal_sized_splits_queue_one_child_per_new_class() {
     }
 }
 
-fn member_positions(records: &Records<'_, impl Source>) -> Result<CapVec<u32>, FoldError> using alloc: Alloc<'_> {
+fn member_positions(records: &Records<'_, impl Source>, alloc: Alloc<'_>) -> Result<CapVec<u32>, FoldError> {
     let mut positions = LinearGuard::new(
         CapVec::try_from_elem(u32::MAX, records.source.members()).map_err(FoldError::allocation)?,
         move |v| v.drop_with(alloc),
@@ -1380,7 +1385,8 @@ pub fn fold_records<J: HashJobs>(
     runner: &J,
     refine: bool,
     work: &mut RefinementWork,
-) -> Result<IcfPlan, J::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<IcfPlan, J::Error> {
     // Only the exporter's planted-bug control may skip target equivalence.
     #[cfg(not(any(test, feature = "testing")))]
     if !refine {
@@ -1472,7 +1478,8 @@ pub enum VerifyError {
 #[cfg(any(test, feature = "testing"))]
 pub fn verify(
     records: &Records<'_, impl Source>, rep: &[u32],
-) -> Result<(), VerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), VerifyError> {
     if rep.len() != records.order.len() {
         return Err(VerifyError::Length { expected: records.order.len(), actual: rep.len() });
     }

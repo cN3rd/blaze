@@ -689,7 +689,8 @@ fn malformed() -> BuildError {
 // The new transport types have no source identity and use Transport::layout.
 fn extend_types<P: Allocator>(
     view: LoweringView<'_>, tys: &mut PortableTys, plan: SplitColdVariantPlan<P>, boundary: Boundary,
-) -> Result<Transport<P>, BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Transport<P>, BuildError> {
     air_column_start(view.tys.list_words().len(), 0)?;
     let types = air_column_start(view.tys.len(), 4)?;
     let operation = CalleeId(air_column_start(view.callees.len(), 1)?);

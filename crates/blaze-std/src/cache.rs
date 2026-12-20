@@ -197,7 +197,7 @@ pub struct CacheEnvelope<'a> {
     pub payload: &'a [u8],
 }
 
-pub fn encode_envelope(entry: CacheEnvelope<'_>) -> Result<Vec<u8>, EnvelopeError> using alloc: Alloc<'_> {
+pub fn encode_envelope(entry: CacheEnvelope<'_>, alloc: Alloc<'_>) -> Result<Vec<u8>, EnvelopeError> {
     let len = entry.payload.len();
     let length = u32::try_from(len).map_err(|_| EnvelopeError::TooLong(len))?;
     let capacity = HEADER_LEN.checked_add(len).ok_or(EnvelopeError::TooLong(len))?;
@@ -281,7 +281,8 @@ impl<#[blaze::linear] R: Rights> Cache<R> {
 
     pub fn get_bytes(
         &mut self, cx: &Cx, hashes: CacheIdentity, key_bytes: &[u8], now_unix_s: u64, policy: CachePolicy,
-    ) -> Result<CacheLookup<Vec<u8>>, CacheError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CacheLookup<Vec<u8>>, CacheError> {
         let key = CacheKey::key(hashes, key_bytes)?;
         self.read(cx, hashes, &key, now_unix_s, policy, |bytes| with alloc = alloc { copy_bytes(bytes) })
     }
@@ -315,14 +316,16 @@ impl Cache<ReadWrite> {
     pub fn put_bytes(
         &mut self, cx: &Cx, hashes: CacheIdentity, key_bytes: &[u8], val_bytes: &[u8],
         now_unix_s: u64, policy: CachePolicy,
-    ) -> Result<(), CacheError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), CacheError> {
         let key = CacheKey::key(hashes, key_bytes)?;
         self.write(cx, hashes, &key, val_bytes, now_unix_s, policy)
     }
 
     fn write<E>(
         &mut self, cx: &Cx, hashes: CacheIdentity, key: &Key, payload: &[u8], stored_at_s: u64, policy: CachePolicy,
-    ) -> Result<(), CacheError<E>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), CacheError<E>> {
         let expires_at_s = match policy.ttl {
             CacheTtl::Forever => 0,
             CacheTtl::Seconds(seconds) => stored_at_s.checked_add(seconds)
@@ -344,8 +347,8 @@ impl Cache<ReadWrite> {
     pub fn get_or_try_with_hashes<K, V, E, EncK, EncV, DecV, Compute>(
         &mut self, cx: &Cx, hashes: CacheIdentity, key: &K, now_unix_s: u64, policy: CachePolicy,
         encode_key: EncK, encode_value: EncV, decode_value: DecV, compute: Compute,
+        alloc: Alloc<'_>,
     ) -> Result<V, CacheError<E>>
-    using alloc: Alloc<'_>
     where
         EncK: FnOnce(&K) -> Result<Vec<u8>, CodecError>,
         EncV: FnOnce(&V) -> Result<Vec<u8>, CodecError>,
@@ -373,7 +376,8 @@ impl Cache<ReadWrite> {
     #[cfg(blaze)]
     pub fn get_or_try<K: CacheCodec + 'static, V: CacheCodec + 'static, E, F: FnOnce(&K) -> Result<V, E>>(
         &mut self, cx: &Cx, key: &K, now_unix_s: u64, policy: CachePolicy, compute: F,
-    ) -> Result<V, CacheError<E>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<V, CacheError<E>> {
         self.get_or_try_with_hashes(
             cx, CacheIdentity::of::<K, V, F>(), key, now_unix_s, policy,
             |k| with alloc = alloc { k.encode_cache_bytes() },
@@ -388,7 +392,8 @@ impl Cache<ReadWrite> {
     #[cfg(blaze)]
     pub fn memo<K: CacheCodec + 'static, V: CacheCodec + 'static, F: FnOnce(&K) -> V>(
         &mut self, cx: &Cx, key: &K, compute: F,
-    ) -> Result<V, CacheError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<V, CacheError> {
         self.get_or_try_with_hashes(
             cx, CacheIdentity::of::<K, V, F>(), key, 0, CachePolicy::forever(),
             |k| with alloc = alloc { k.encode_cache_bytes() },
@@ -413,41 +418,41 @@ pub enum CodecError {
 /// Stable and injective within a schema. A decoder must consume the entire input.
 /// Custom codecs must version changes to their encoding in their schema or identity.
 pub trait CacheCodec: Sized {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_>;
-    fn decode_cache_bytes(raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_>;
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError>;
+    fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError>;
 }
 
-fn copy_bytes(raw: &[u8]) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+fn copy_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
     Vec::try_from_slice(raw).map_err(CodecError::Allocation)
 }
 
 impl CacheCodec for Vec<u8> {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         copy_bytes(self.as_slice())
     }
 
-    fn decode_cache_bytes(raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         copy_bytes(raw)
     }
 }
 
 impl CacheCodec for String {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         copy_bytes(self.as_str().as_bytes())
     }
 
-    fn decode_cache_bytes(raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         let text = core::str::from_utf8(raw).map_err(CodecError::Utf8)?;
         String::try_from_str(text).map_err(CodecError::Allocation)
     }
 }
 
 impl<const N: usize> CacheCodec for [u8; N] {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         copy_bytes(self)
     }
 
-    fn decode_cache_bytes(raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         raw.try_into().map_err(|_| CodecError::Length { expected: N, actual: raw.len() })
     }
 }
@@ -461,11 +466,11 @@ trait CacheNumber: Copy {
 }
 
 impl<T: CacheNumber> CacheCodec for T {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         T::ENCODE(*self).encode_cache_bytes()
     }
 
-    fn decode_cache_bytes(raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         T::Bytes::decode_cache_bytes(raw).map(T::DECODE)
     }
 }
@@ -543,11 +548,11 @@ impl CacheNumber for f64 {
 }
 
 impl CacheCodec for bool {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         copy_bytes(&[u8::from(*self)])
     }
 
-    fn decode_cache_bytes(raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         match u8::decode_cache_bytes(raw)? {
             0 => Ok(false),
             1 => Ok(true),
@@ -557,7 +562,7 @@ impl CacheCodec for bool {
 }
 
 impl<T: CacheCodec> CacheCodec for Option<T> {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         match self {
             None => copy_bytes(&[0]),
             Some(value) => {
@@ -571,7 +576,7 @@ impl<T: CacheCodec> CacheCodec for Option<T> {
         }
     }
 
-    fn decode_cache_bytes(raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         match raw.split_first() {
             None => Err(CodecError::Length { expected: 1, actual: 0 }),
             Some((&0, [])) => Ok(None),
@@ -583,11 +588,11 @@ impl<T: CacheCodec> CacheCodec for Option<T> {
 }
 
 impl CacheCodec for () {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         Ok(Vec::new())
     }
 
-    fn decode_cache_bytes(raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         <[u8; 0]>::decode_cache_bytes(raw)?;
         Ok(())
     }
@@ -609,7 +614,8 @@ fn take_field<'a>(raw: &mut &'a [u8]) -> Result<&'a [u8], CodecError> {
 
 fn append_field<T: CacheCodec>(
     out: &mut Vec<u8>, value: &T,
-) -> Result<(), CodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodecError> {
     let body = LinearGuard::new(value.encode_cache_bytes()?, move |v| v.drop_with(alloc));
     let Ok(len) = u32::try_from(body.len()) else {
         return Err(CodecError::TooLong(body.len()));
@@ -618,18 +624,18 @@ fn append_field<T: CacheCodec>(
     out.try_extend_from_slice(body.as_slice()).map_err(CodecError::Allocation)
 }
 
-fn decode_field<T: CacheCodec>(raw: &mut &[u8]) -> Result<T, CodecError> using alloc: Alloc<'_> {
+fn decode_field<T: CacheCodec>(raw: &mut &[u8], alloc: Alloc<'_>) -> Result<T, CodecError> {
     T::decode_cache_bytes(take_field(raw)?)
 }
 
 impl<A: CacheCodec> CacheCodec for (A,) {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
         append_field(&mut out, &self.0)?;
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn decode_cache_bytes(mut raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(mut raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         let value = (
             decode_field::<A>(&mut raw)?,
         );
@@ -639,14 +645,14 @@ impl<A: CacheCodec> CacheCodec for (A,) {
 }
 
 impl<A: CacheCodec, B: CacheCodec> CacheCodec for (A, B) {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
         append_field(&mut out, &self.0)?;
         append_field(&mut out, &self.1)?;
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn decode_cache_bytes(mut raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(mut raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         let value = (
             decode_field::<A>(&mut raw)?,
             decode_field::<B>(&mut raw)?,
@@ -657,7 +663,7 @@ impl<A: CacheCodec, B: CacheCodec> CacheCodec for (A, B) {
 }
 
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec> CacheCodec for (A, B, C) {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
         append_field(&mut out, &self.0)?;
         append_field(&mut out, &self.1)?;
@@ -665,7 +671,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec> CacheCodec for (A, B, C) {
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn decode_cache_bytes(mut raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(mut raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         let value = (
             decode_field::<A>(&mut raw)?,
             decode_field::<B>(&mut raw)?,
@@ -677,7 +683,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec> CacheCodec for (A, B, C) {
 }
 
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec> CacheCodec for (A, B, C, D) {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
         append_field(&mut out, &self.0)?;
         append_field(&mut out, &self.1)?;
@@ -686,7 +692,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec> CacheCodec for 
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn decode_cache_bytes(mut raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(mut raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         let value = (
             decode_field::<A>(&mut raw)?,
             decode_field::<B>(&mut raw)?,
@@ -699,7 +705,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec> CacheCodec for 
 }
 
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec> CacheCodec for (A, B, C, D, E) {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
         append_field(&mut out, &self.0)?;
         append_field(&mut out, &self.1)?;
@@ -709,7 +715,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec> 
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn decode_cache_bytes(mut raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(mut raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         let value = (
             decode_field::<A>(&mut raw)?,
             decode_field::<B>(&mut raw)?,
@@ -723,7 +729,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec> 
 }
 
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec, F: CacheCodec> CacheCodec for (A, B, C, D, E, F) {
-    fn encode_cache_bytes(&self) -> Result<Vec<u8>, CodecError> using alloc: Alloc<'_> {
+    fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
         append_field(&mut out, &self.0)?;
         append_field(&mut out, &self.1)?;
@@ -734,7 +740,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec, 
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn decode_cache_bytes(mut raw: &[u8]) -> Result<Self, CodecError> using alloc: Alloc<'_> {
+    fn decode_cache_bytes(mut raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         let value = (
             decode_field::<A>(&mut raw)?,
             decode_field::<B>(&mut raw)?,
@@ -778,7 +784,8 @@ mod tests {
 
     fn read(
         cache: &mut Cache<ReadWrite>, cx: &Cx, id: CacheIdentity, now: u64, policy: CachePolicy,
-    ) -> CacheLookup<[u8; 4]> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CacheLookup<[u8; 4]> {
         match cache.get_bytes(cx, id, b"k", now, policy).expect("lookup") {
             CacheLookup::Hit(bytes) => {
                 let value = bytes.as_slice().try_into().expect("whole value");

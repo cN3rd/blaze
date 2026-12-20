@@ -1918,7 +1918,7 @@ impl GitFiles for GitView<'_> {
     /// command's opens). A link on the way, or as the file, is refused, never followed: git
     /// reads its own files and an ignore or attributes file through no link either, and a link
     /// out of the tree was refused before as well.
-    fn read(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> bool {
         self.count_read(rel);
         let tree: &Tree = self.tree;
         if let Tree::Dir(root) = tree {
@@ -1987,7 +1987,7 @@ impl GitFiles for GitView<'_> {
         true
     }
 
-    fn read_range(&mut self, rel: &str, at: u64, raw_len: u64, into: &mut blaze_own::cap::Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read_range(&mut self, rel: &str, at: u64, raw_len: u64, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Ok(len) = usize::try_from(raw_len) else { return false };
         let tree: &Tree = self.tree;
         match tree {
@@ -2176,7 +2176,7 @@ impl GitFiles for GitView<'_> {
         }
     }
 
-    fn list<'a>(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<blaze_build_script::guarded::GuardedString<'a>>) using alloc: Alloc<'a> {
+    fn list<'a>(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<blaze_build_script::guarded::GuardedString<'a>>, alloc: Alloc<'a>) {
         self.counts.lists = self.counts.lists.saturating_add(1);
         let tree: &Tree = self.tree;
         if let Tree::Dir(root) = tree {
@@ -2252,7 +2252,7 @@ impl GitFiles for GitView<'_> {
     }
 
     /// A link contributes its own bytes even when its target is outside the tree.
-    fn read_link(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<u8>) -> Result<(), git::LinkUnread> using alloc: Alloc<'_> {
+    fn read_link(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), git::LinkUnread> {
         let tree: &Tree = self.tree;
         let Tree::Dir(root) = tree else { return Err(git::LinkUnread::NotALink) };
         let path = self.inside(root, rel).ok_or(git::LinkUnread::NotALink)?;

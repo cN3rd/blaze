@@ -428,8 +428,7 @@ impl<'a> DropWith<Alloc<'a>> for CveAuditVerdict {
     }
 }
 
-fn validate_caller_graph(fns: &[ReachableFn], fn_count: u32) -> Result<(), (u32, Option<u32>)>
-using alloc: Alloc<'_>
+fn validate_caller_graph(fns: &[ReachableFn], fn_count: u32, alloc: Alloc<'_>) -> Result<(), (u32, Option<u32>)>
 {
     const UNVISITED: u8 = 0;
     const VISITING: u8 = 1;
@@ -470,11 +469,11 @@ using alloc: Alloc<'_>
     Ok(())
 }
 
-fn push_u32(out: &mut Vec<u8>, v: u32) using alloc: Alloc<'_> {
+fn push_u32(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-fn push_str(out: &mut Vec<u8>, s: &str) -> Result<(), SbomBuildError> using alloc: Alloc<'_> {
+fn push_str(out: &mut Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<(), SbomBuildError> {
     let end = out.len().saturating_add(4).saturating_add(s.len());
     let too_large = SbomBuildError::PayloadTooLarge { len: end, max: MAX_SBOM_BYTES };
     if end > MAX_SBOM_BYTES {
@@ -491,8 +490,7 @@ fn push_str(out: &mut Vec<u8>, s: &str) -> Result<(), SbomBuildError> using allo
 ///
 /// Packages and reachable functions are canonically sorted (with `caller_idx` remapped across the
 /// canonical permutation) so identical build graphs always emit byte-identical output.
-pub fn encode_canonical_sbom(input: &BuildSbomInput) -> Result<Vec<u8>, SbomBuildError>
-using alloc: Alloc<'_>
+pub fn encode_canonical_sbom(input: &BuildSbomInput, alloc: Alloc<'_>) -> Result<Vec<u8>, SbomBuildError>
 {
     let cap = alloc;
     let count = input.packages.len();
@@ -604,8 +602,8 @@ using alloc: Alloc<'_>
 pub fn sign_sbom(
     input: &BuildSbomInput,
     signing_key: &Ed25519SigningKey,
+    alloc: Alloc<'_>,
 ) -> Result<SignedSbomAttestation, SbomBuildError>
-using alloc: Alloc<'_>
 {
     let canonical_bytes = encode_canonical_sbom(input)?;
     let canonical_digest = blaze_blake3::hash(canonical_bytes.as_slice());
@@ -632,8 +630,8 @@ using alloc: Alloc<'_>
 pub fn verify_attestation(
     public_key: &[u8; 32],
     attestation: &SignedSbomAttestation,
+    alloc: Alloc<'_>,
 ) -> Result<VerifiedSbom, SbomVerifyError>
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let payload = attestation.canonical_bytes.as_slice();
@@ -748,8 +746,8 @@ pub fn audit_cve(
     verified_sbom: &VerifiedSbom,
     target_crate: &str,
     target_symbol_prefix: &str,
+    alloc: Alloc<'_>,
 ) -> CveAuditVerdict
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let fns = verified_sbom.reachable_fns();
@@ -809,7 +807,7 @@ fn hex_digit(nibble: u8, alpha: u8) -> char {
 
 /// Percent-encode a PURL component (RFC 3986 unreserved bytes pass through verbatim;
 /// delimiters, whitespace, and control bytes are encoded as `%XX`).
-fn push_purl_component(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn push_purl_component(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for &b in s.as_bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
             out.push(char::from(b));
@@ -821,14 +819,14 @@ fn push_purl_component(out: &mut String, s: &str) using alloc: Alloc<'_> {
     }
 }
 
-fn push_hex_lower(out: &mut String, bytes: &[u8]) using alloc: Alloc<'_> {
+fn push_hex_lower(out: &mut String, bytes: &[u8], alloc: Alloc<'_>) {
     for &b in bytes {
         out.push(hex_digit(b >> 4, b'a'));
         out.push(hex_digit(b & 0x0f, b'a'));
     }
 }
 
-fn push_u32_dec(out: &mut String, mut n: u32) using alloc: Alloc<'_> {
+fn push_u32_dec(out: &mut String, mut n: u32, alloc: Alloc<'_>) {
     if n == 0 {
         out.push('0');
         return;
@@ -847,7 +845,7 @@ fn push_u32_dec(out: &mut String, mut n: u32) using alloc: Alloc<'_> {
     }
 }
 
-fn push_json_str(out: &mut String, text: &str) using alloc: Alloc<'_> {
+fn push_json_str(out: &mut String, text: &str, alloc: Alloc<'_>) {
     out.push('"');
     for ch in text.chars() {
         match ch {
@@ -871,7 +869,7 @@ fn push_json_str(out: &mut String, text: &str) using alloc: Alloc<'_> {
 ///
 /// Contains zero timestamps and zero host filesystem paths, so two builds of the same binary
 /// emit byte-for-byte identical JSON.
-pub fn emit_cyclonedx_json(sbom: &VerifiedSbom) -> String using alloc: Alloc<'_> {
+pub fn emit_cyclonedx_json(sbom: &VerifiedSbom, alloc: Alloc<'_>) -> String {
     let cap = alloc;
     let mut out = LinearGuard::new(String::new(), |s| s.drop_with(cap));
     out.push_str("{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\",\"version\":1,\"metadata\":{\"component\":{\"type\":\"application\",\"name\":");

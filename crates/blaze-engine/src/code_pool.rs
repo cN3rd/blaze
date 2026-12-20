@@ -433,7 +433,7 @@ impl<'a> CodePool<'a> {
         Some(())
     }
 
-    fn claim(&mut self, key: CodeKey, out: &mut CapVec<Action>) -> Result<RowId, Error> using alloc: Alloc<'_> {
+    fn claim(&mut self, key: CodeKey, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<RowId, Error> {
         // Reserve in the caller's allocator before publishing a lookup in the pool.
         out.try_reserve(1).map_err(|cause| Error::Allocation { column: "actions", cause })?;
         let id = self.rows.len();
@@ -500,12 +500,12 @@ impl<'a> CodePool<'a> {
         }
     }
 
-    fn emit(out: &mut CapVec<Action>, action: Action) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn emit(out: &mut CapVec<Action>, action: Action, alloc: Alloc<'_>) -> Result<(), Error> {
         out.try_push(action).map_err(|err| Error::Allocation { column: "actions", cause: err.why })
     }
 
     /// Append each action in scheduling order using the buffer's own allocator.
-    pub fn step(&mut self, now: Time, event: Event<'_>, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    pub fn step(&mut self, now: Time, event: Event<'_>, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         if now.0 >= self.opts.deadline.0 {
             if let Some((waiting, deadline)) = self.next_wait() {
                 return Err(Error::Deadline { waiting, deadline });
@@ -587,7 +587,7 @@ impl<'a> CodePool<'a> {
         Ok(())
     }
 
-    fn demand(&mut self, child: Child, thread: Thread, key: CodeKey, affinity: Affinity, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn demand(&mut self, child: Child, thread: Thread, key: CodeKey, affinity: Affinity, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         self.live(child)?;
         self.check_demand_limit(child, key)?;
         self.children.get_mut(child.0).ok_or(Error::UnknownChild(child))?.pending.try_reserve(1)
@@ -678,7 +678,7 @@ impl<'a> CodePool<'a> {
         Ok(())
     }
 
-    fn edges(&mut self, id: RowId, direct: &[CodeKey], out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn edges(&mut self, id: RowId, direct: &[CodeKey], out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         if direct.iter().zip(direct.iter().skip(1)).any(|(a, b)| a > b) {
             return Err(Error::UnsortedDirect(self.rows.get(id).ok_or(Error::InvalidRow(id))?.key));
         }
@@ -702,7 +702,7 @@ impl<'a> CodePool<'a> {
         expanded
     }
 
-    fn expand(&mut self, caller: RowId, child: Child, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn expand(&mut self, caller: RowId, child: Child, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         for i in 0..self.rows.get(caller).ok_or(Error::InvalidRow(caller))?.direct.len() {
             let key = *self.rows.get(caller).ok_or(Error::InvalidRow(caller))?.direct.get(i).ok_or(Error::InvalidRow(caller))?;
             let known = self.find(key);
@@ -749,7 +749,7 @@ impl<'a> CodePool<'a> {
         Ok(())
     }
 
-    fn resume(&mut self, id: RowId, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn resume(&mut self, id: RowId, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         match self.rows.get(id).ok_or(Error::InvalidRow(id))?.state {
             State::Dormant(Some(producer)) => self.await_producer(id, producer, out)?,
             State::Dormant(None) => self.queue_miss(id)?,
@@ -758,7 +758,7 @@ impl<'a> CodePool<'a> {
         Ok(())
     }
 
-    fn await_producer(&mut self, id: RowId, producer: Producer, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn await_producer(&mut self, id: RowId, producer: Producer, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         let row = self.rows.get_mut(id).ok_or(Error::InvalidRow(id))?;
         Self::emit(out, Action::AwaitProducer { key: row.key, producer })?;
         row.state = State::WaitingForProducer(producer);
@@ -781,7 +781,7 @@ impl<'a> CodePool<'a> {
         Ok(())
     }
 
-    fn settle(&mut self, id: RowId, state: State, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn settle(&mut self, id: RowId, state: State, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         // A single completion can unblock a prefix of several children's
         // receipts. Reserve all replies before relinquishing the owner's row.
         let mut replies = 0usize;
@@ -804,7 +804,7 @@ impl<'a> CodePool<'a> {
         Ok(())
     }
 
-    fn record(&mut self, id: RowId, record: Record<'_>, source: Source, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn record(&mut self, id: RowId, record: Record<'_>, source: Source, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         self.edges(id, record.direct, out)?;
         self.settle(id, State::Ready { record: record.identity, source }, out)?;
         Ok(())
@@ -827,7 +827,7 @@ impl<'a> CodePool<'a> {
         }
     }
 
-    fn dispatch(&mut self, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn dispatch(&mut self, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         while let Some(&first) = self.queue.first() {
             let (speculative, _, head_id) = first;
             if speculative && self.background >= self.opts.workers - 1 {
@@ -877,7 +877,7 @@ impl<'a> CodePool<'a> {
     }
 
     /// Only a new demand on a settled key or settlement itself can unblock a head.
-    fn deliver(&mut self, id: RowId, new_caller: Option<Child>, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn deliver(&mut self, id: RowId, new_caller: Option<Child>, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         #[cfg(test)]
         let plant = self.plant;
         let rows = &self.rows;
@@ -920,14 +920,14 @@ impl<'a> CodePool<'a> {
         Ok(())
     }
 
-    fn reply(demand: Demand, result: Outcome, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn reply(demand: Demand, result: Outcome, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         Self::emit(out, match result {
             Ok(record) => Action::Publish { demand, record },
             Err(cause) => Action::Refuse { demand, cause },
         })
     }
 
-    fn exit(&mut self, child: Child, out: &mut CapVec<Action>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn exit(&mut self, child: Child, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error> {
         self.live(child)?;
         // At most one cancellation per speculative row. Do not detach the
         // child until the driver can receive every withdrawal.

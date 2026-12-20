@@ -350,7 +350,7 @@ struct ActiveRegionEntry {
 }
 
 impl ActiveRegions {
-    fn new(capacity: usize) -> Result<Self, CheckError> using alloc: Alloc<'_> {
+    fn new(capacity: usize, alloc: Alloc<'_>) -> Result<Self, CheckError> {
         let mut regions = LinearGuard::new(Self {
             stack: blaze_own::cap::Vec::new(),
             names: HashMap::new(),
@@ -362,7 +362,7 @@ impl ActiveRegions {
         Ok(LinearGuard::dismiss(regions))
     }
 
-    fn push(&mut self, region: ActiveRegion) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    fn push(&mut self, region: ActiveRegion, alloc: Alloc<'_>) -> Result<(), CheckError> {
         let i = self.stack.len();
         self.stack.try_reserve(1).map_err(table_alloc)?;
         self.names.try_reserve(1).map_err(table_alloc)?;

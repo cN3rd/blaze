@@ -144,7 +144,7 @@ fn column<T: Record>(
 
 /// Keep a single batch whenever its longest relative offset fits i32. Larger
 /// flushes use consecutive aligned batches in the same stream.
-pub fn write<'a>(events: &[RunEvent]) -> GuardedVec<'a, u8> using alloc: Alloc<'a> {
+pub fn write<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
     // Per row: one kind, two u64s, a key and at most one checkout. Only
     // the kinds column needs padding (to the next u64).
     const MAX_ROWS: usize = (idx(i32::MAX.unsigned_abs()) - 7) / 81;

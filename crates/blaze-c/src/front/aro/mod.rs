@@ -99,7 +99,8 @@ impl AroFrontEnd {
     pub fn step(
         &mut self,
         input: PpInput<'_>,
-    ) -> Result<FrontState, PpError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<FrontState, PpError> {
         self.pp.step(input)
     }
 
@@ -127,12 +128,13 @@ impl AroFrontEnd {
         lang: Lang,
         filename: RelPath<'_>,
         source: &[u8],
-    ) -> Result<(), PpError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), PpError> {
         self.pp.preprocess_buffer(target, dialect, lang, filename, source)
     }
 
     /// Parses the completed preprocessor output and appends a translation unit to the AST.
-    pub fn parse_preprocessed(&mut self) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+    pub fn parse_preprocessed(&mut self, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         parse_tokens(&self.pp, &mut self.ast)
     }
 
@@ -144,7 +146,8 @@ impl AroFrontEnd {
         lang: Lang,
         filename: RelPath<'_>,
         source: &[u8],
-    ) -> Result<NodeId, FrontParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, FrontParseError> {
         self.preprocess_buffer(target, dialect, lang, filename, source)
             .map_err(FrontParseError::Pp)?;
         self.parse_preprocessed().map_err(FrontParseError::Parse)
@@ -152,7 +155,7 @@ impl AroFrontEnd {
 
     /// Releases all buffers owned by the preprocessor and AST back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.ast.free();
         self.pp.free();
     }

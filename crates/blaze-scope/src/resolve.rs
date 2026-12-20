@@ -2004,7 +2004,7 @@ impl<'a> AlignedBuf<'a> {
         }
     }
 
-    fn copy_in(bytes: &[u8]) -> Self using alloc: Alloc<'a> {
+    fn copy_in(bytes: &[u8], alloc: Alloc<'a>) -> Self {
         const ALIGN: usize = blaze_format::ALIGN;
         let mut buf = guard(Vec::with_capacity(bytes.len() + ALIGN), alloc);
         let pad = buf.0.as_ptr().align_offset(ALIGN).min(ALIGN);
@@ -4043,7 +4043,7 @@ fn members_moved<'a>(krate: CrateItemKey, tree: &Tree<'a, 'a>, low: &Lowering<'a
 }
 
 /// How many macros each module's own text defines, by the lowered macro table.
-fn macros_by_module<'a, 'b>(macros: &HashMap<ItemKey, MacroSrc<'a>, Alloc<'a>>) -> Guarded<'b, Map<ItemKey, usize>> using alloc: Alloc<'b> {
+fn macros_by_module<'a, 'b>(macros: &HashMap<ItemKey, MacroSrc<'a>, Alloc<'a>>, alloc: Alloc<'b>) -> Guarded<'b, Map<ItemKey, usize>> {
     let mut defined = guard(Map::new(), alloc);
     for m in macros.values() {
         *defined.0.entry(m.module).or_insert(0) += 1;
@@ -4700,7 +4700,7 @@ fn shard_of_str(s: &str) -> usize {
 
 /// Sort the original positions with the position itself breaking ties. Applying each
 /// permutation cycle in place keeps scratch to one word per element even for large notes.
-fn stable_order<T>(values: &mut [T], compare: impl Fn(&T, &T) -> core::cmp::Ordering) using alloc: Alloc<'_> {
+fn stable_order<T>(values: &mut [T], compare: impl Fn(&T, &T) -> core::cmp::Ordering, alloc: Alloc<'_>) {
     if values.iter().zip(values.iter().skip(1)).all(|(a, b)| !compare(a, b).is_gt()) {
         return;
     }
@@ -4768,7 +4768,7 @@ impl<'a, T> ShardedLog<'a, T> {
         }
     }
 
-    fn into_vec(self) -> GuardedVec<'a, T> using alloc: Alloc<'a> {
+    fn into_vec(self, alloc: Alloc<'a>) -> GuardedVec<'a, T> {
         let mut owned: GuardedVec<'a, GuardedVec<'a, T>> = GuardedVec::with_capacity_in(SHARDS, alloc);
         let mut total = 0usize;
         for s in self.shards {
@@ -9074,7 +9074,7 @@ impl<'a, 'w> EagerDriver<'_, 'a, 'w> {
 }
 
 /// The path `stream`'s tokens `start..end` write, as source text (`a::b`).
-fn eager_path_text<'a>(stream: &TokenStream<'_>, start: u32, end: u32) -> Option<GuardedString<'a>> using alloc: Alloc<'a> {
+fn eager_path_text<'a>(stream: &TokenStream<'_>, start: u32, end: u32, alloc: Alloc<'a>) -> Option<GuardedString<'a>> {
     let mut out = GuardedString::new_in(alloc);
     for token in stream.tokens().get(u32_to_usize(start)..u32_to_usize(end))? {
         match token.kind {

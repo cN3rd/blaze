@@ -985,7 +985,8 @@ fn eval_consts<P: FrontEnd>(
     ground: &mut PortableTys<'_>,
     static_instances: &mut Map<InstanceKey, Instance>,
     static_vtables: &mut Map<VtableKey, VtableRef>,
-) -> Result<Vec<(ItemKey, DataRecord<Global>), Global>, RunError> using alloc: Alloc<'static> {
+    alloc: Alloc<'static>,
+) -> Result<Vec<(ItemKey, DataRecord<Global>), Global>, RunError> {
     let mut world = FrontConsts { program, checked, missing: core::cell::Cell::new(None), store: Vec::new_in(Global) };
     let mut layout = Layouts::with_target_layout_in(target, alloc);
     let mut codes = Codes::new_in(alloc);

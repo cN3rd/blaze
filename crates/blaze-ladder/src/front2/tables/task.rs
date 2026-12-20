@@ -2329,7 +2329,8 @@ fn local_path<'n, 'a, T>(
     reached: &[Reached<'n, T>],
     owners: &mut Option<Covariant<'a, CapMap<ItemKey, usize>>>,
     within: Option<(BodyRef<'n>, &'n str)>,
-) -> Result<Option<Covariant<'a, CapString>>, TaskError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<Covariant<'a, CapString>>, TaskError> {
     let Some((mut parent, leaf)) = within else { return Ok(None) };
     let root = reached.first().ok_or(TaskError::Write)?.listed.body;
     if parent == root {

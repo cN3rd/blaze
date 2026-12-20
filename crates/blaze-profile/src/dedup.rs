@@ -876,7 +876,8 @@ impl<'id> SharedCodeRegistry<'id> {
         app_name: &str,
         target_triple: &str,
         records: &[CodeRecordInput<'_>],
-    ) -> Result<AppHash, ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<AppHash, ProfileError> {
         validate_identifier(app_name)?;
         validate_target_str(target_triple, ProfileError::InvalidTargetTriple)?;
         if records.is_empty() {
@@ -1241,7 +1242,8 @@ impl<'id> SharedCodeRegistry<'id> {
         prev_key_slab_len: usize,
         incremented_existing: &[SharedPageId],
         reused_slots: &[SharedPageId],
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         for &id in incremented_existing {
             let idx = id.index();
             if let Some(meta) = self.pages.column_mut::<3>().get_mut(idx) {
@@ -1281,7 +1283,8 @@ impl<'id> SharedCodeRegistry<'id> {
         expected_payload_digest: ExtentId,
         identity: CodeRecordIdentity<'_>,
         payload: &[u8],
-    ) -> Result<SharedPageId, ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SharedPageId, ProfileError> {
         let CodeRecordIdentity { def_hash, mono_args, target_chip, context } = identity;
         let byte_len = CodeRecordInput { identity, expected_payload_digest, payload }
             .validate_lengths()?;
@@ -1383,7 +1386,8 @@ impl<'id> SharedCodeRegistry<'id> {
         app_name: &str,
         target_triple: &str,
         records: CompactVec<CodeRecordRef>,
-    ) -> Result<(), ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ProfileError> {
         let records = LinearGuard::new(records, |v| v.drop_with(alloc));
         validate_identifier(app_name)?;
         validate_target_str(target_triple, ProfileError::InvalidTargetTriple)?;
@@ -1541,7 +1545,8 @@ impl<'id> SharedCodeRegistry<'id> {
         brand: &BrandedAlloc<'id, A>,
         dead_apps: &[AppHash],
         dead_records: &[CodeRecordHash],
-    ) -> Result<PreparedPageReclaim<'id>, ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<PreparedPageReclaim<'id>, ProfileError> {
         if dead_records.is_empty() && dead_apps.is_empty() {
             return Ok(PreparedPageReclaim {
                 _brand: brand.brand(),
@@ -1745,7 +1750,8 @@ impl<'id> SharedCodeRegistry<'id> {
     pub(crate) fn commit_page_reclaim(
         &mut self,
         prepared: PreparedPageReclaim<'id>,
-    ) -> (u64, u64) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> (u64, u64) {
         let mut prepared = LinearGuard::new(prepared, |p| p.drop_with(alloc));
         if prepared.dead_slots.is_empty() {
             return (0, 0);

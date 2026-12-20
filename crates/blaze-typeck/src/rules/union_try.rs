@@ -316,7 +316,8 @@ pub fn check_union_match_arms<'a>(
     cx: &mut TyCx<'_>,
     scrutinee: &UnionTy<'_>,
     arms: &[UnionMatchArmInput],
-) -> Result<UnionMatchDecision<'a>, UnionTryError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<UnionMatchDecision<'a>, UnionTryError> {
     let scratch = cx.tys.allocator();
 
     let mut raw_arms = crate::scratch_vec::<MatchArm>(scratch);

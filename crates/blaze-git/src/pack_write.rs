@@ -134,7 +134,8 @@ pub fn encode_delta(
     base: &[u8],
     target: &[u8],
     out: &mut Vec<u8>,
-) -> Result<bool, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, GitError> {
     const BLOCK: usize = 16;
     if base.len() < BLOCK || target.len() < BLOCK || base.len() > (16 << 20) || target.len() > (16 << 20)
     {
@@ -226,8 +227,8 @@ fn hash16(b: &[u8]) -> Option<u64> {
     Some(lo.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ hi.rotate_left(29).wrapping_mul(0xBF58_476D_1CE4_E5B9))
 }
 
-fn flush_insert(target: &[u8], start: usize, len: usize, out: &mut Vec<u8>) -> Result<bool, GitError>
-using alloc: Alloc<'_> {
+fn flush_insert(target: &[u8], start: usize, len: usize, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<bool, GitError>
+{
     let Some(literals) = target.get(start..).and_then(|rest| rest.get(..len)) else { return Ok(false) };
     let chunks = literals.chunks(127);
     out.try_reserve(len + chunks.len()).map_err(|why| pack_alloc_error(out.len(), why))?;
@@ -239,7 +240,7 @@ using alloc: Alloc<'_> {
     Ok(true)
 }
 
-fn emit_copy(offset: u32, size: u32, out: &mut Vec<u8>) using alloc: Alloc<'_> {
+fn emit_copy(offset: u32, size: u32, out: &mut Vec<u8>, alloc: Alloc<'_>) {
     let [a, b, c, d] = offset.to_le_bytes();
     let enc_size = if size == 0x10000 { 0 } else { size };
     let [e, f, g, _] = enc_size.to_le_bytes();
@@ -407,7 +408,8 @@ fn write_pack<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
     out: &mut Vec<u8>,
     plant: P,
     most_pack_bytes: u64,
-) -> Result<Scratch<'a, WrittenPackEntry>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
     out.clear();
     let payload = most_pack_bytes.checked_sub(32).ok_or(pack_error(0, ErrorKind::BudgetExceeded))?;
     let payload_objects = u32::try_from(payload / 9).unwrap_or(u32::MAX);
@@ -451,7 +453,8 @@ fn write_entries<'a, S: ObjectStore<'a> + ?Sized>(
     opts: PackWriteOpts,
     out: &mut Vec<u8>,
     most_bytes: u64,
-) -> Result<Scratch<'a, WrittenPackEntry>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
     pack_count(oids.len(), opts.most_objects)?;
     let mut entries = Scratch::new();
     entries.try_reserve(oids.len()).map_err(|why| pack_alloc_error(0, why))?;
@@ -690,7 +693,8 @@ fn encode_pack_index(
     pack_bytes: &[u8],
     entries: &[WrittenPackEntry],
     out: &mut Vec<u8>,
-) -> Result<(), GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GitError> {
     let count = crate::index32(verify_pack(pack_bytes, MAX_PACK)?);
     if count != entries.len() {
         return Err(pack_error(8, ErrorKind::Malformed));
@@ -1040,7 +1044,8 @@ fn child_meta_for<'a, S: DualObjectStore<'a> + ?Sized>(
     scratch: &mut Vec<u8>,
     oid: Oid,
     want: ObjectKind,
-) -> Result<ChildMeta, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ChildMeta, GitError> {
     let meta = if let Some(&meta) = cache.get(&oid) {
         meta
     } else {

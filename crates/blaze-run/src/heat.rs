@@ -60,7 +60,7 @@ pub struct Heat<'a> {
 }
 
 impl<'a> Heat<'a> {
-    pub fn new(slots: u32, config: Config) -> Result<Heat<'a>, Error> using alloc: Alloc<'a> {
+    pub fn new(slots: u32, config: Config, alloc: Alloc<'a>) -> Result<Heat<'a>, Error> {
         if config.bound == 0 {
             return Err(Error::Config { what: "a bound of 0 makes every function hot", value: 0 });
         }

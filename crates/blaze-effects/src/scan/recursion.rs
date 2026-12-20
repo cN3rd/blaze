@@ -47,7 +47,8 @@ impl<'a> RecursionCtx<'a> {
     pub(super) fn new<F: EffectFacts>(
         body: AirBodyView<'a>, ssa: &'a [Option<Option<Value>>], cfg: &Reachable,
         summary: &'a [LocalSummary],
-    ) -> Step<Self, F> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Step<Self, F> {
         let Ok(incoming) = Vec::try_from_elem(Incoming::Unseen, body.blocks.len()) else {
             return Err(Exit::LIMIT);
         };

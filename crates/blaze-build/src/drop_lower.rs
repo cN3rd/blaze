@@ -617,7 +617,8 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         place: PlaceId,
         kind: ObligationKind,
         analysis: &mut DropAnalysis<A>,
-    ) -> Result<State, &'static str> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<State, &'static str> {
         let (drop_kind, path, whole) = self.kind(place, kind)?;
         let fully_consumed = || !self.inits.drop_may_run(self.flow, self.stmt, path);
         match kind {
@@ -665,7 +666,7 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         })
     }
 
-    fn save_steps(analysis: &mut DropAnalysis<A>, steps: &[DropStep]) -> Result<Range, &'static str> using alloc: Alloc<'_> {
+    fn save_steps(analysis: &mut DropAnalysis<A>, steps: &[DropStep], alloc: Alloc<'_>) -> Result<Range, &'static str> {
         let start = analysis.steps.len();
         analysis.steps.extend_from_slice(steps);
         table_range(start, analysis.steps.len())
@@ -676,7 +677,8 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         place: PlaceId,
         steps: &mut Vec<DropStep>,
         analysis: &mut DropAnalysis<A>,
-    ) -> Result<(), &'static str> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), &'static str> {
         let (kind, path, whole) = self.kind(place, ObligationKind::DropGlue)?;
         match kind {
             DropKind::Nothing if whole
@@ -696,7 +698,8 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         kind: DropKind,
         steps: &mut Vec<DropStep>,
         analysis: &mut DropAnalysis<A>,
-    ) -> Result<(), &'static str> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), &'static str> {
         let ty = self.view.places.get(place.index()).ok_or("missing open drop place")?.ty;
         let path = *self.places.get(place.index()).ok_or("missing open drop path")?;
         let children = children_of(self.children, path)?;
@@ -799,7 +802,8 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         initialized: bool,
         steps: &mut Vec<DropStep>,
         analysis: &mut DropAnalysis<A>,
-    ) -> Result<(), &'static str> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), &'static str> {
         let ty = self.view.places.get(owner.place.index()).ok_or("missing drop owner")?.ty;
         let incomplete = "partial drop requires a complete field tree without a custom destructor";
         let portable = self.view.tys.get(ty);
@@ -838,7 +842,8 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         steps: &mut Vec<DropStep>,
         analysis: &mut DropAnalysis<A>,
         index: impl Fn(FlowProj) -> Option<u32>,
-    ) -> Result<(), &'static str> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), &'static str> {
         let path = *self.places.get(owner.place.index()).ok_or("missing owner drop path")?;
         let children = children_of(self.children, path)?;
         let mut fields = scratch(Vec::new(), alloc);
@@ -1425,8 +1430,8 @@ mod tests {
     use crate::test_fixtures::Fixture;
     use crate::BuildError;
 
-    fn add_local(body: &mut AirBodyBuilder, ty: AirTy, kind: LocalKind) -> PlaceId
-    using alloc: Alloc<'_> {
+    fn add_local(body: &mut AirBodyBuilder, ty: AirTy, kind: LocalKind, alloc: Alloc<'_>) -> PlaceId
+{
         let Ok(local_index) = u32::try_from(body.locals.len()) else { panic!("local index exceeds u32") };
         let local = Local(local_index);
         body.locals.push(LocalDecl {
@@ -1438,8 +1443,8 @@ mod tests {
         place
     }
 
-    fn add_block(body: &mut AirBodyBuilder, statements: &[StmtKind]) -> u32
-    using alloc: Alloc<'_> {
+    fn add_block(body: &mut AirBodyBuilder, statements: &[StmtKind], alloc: Alloc<'_>) -> u32
+{
         let Ok(start) = u32::try_from(body.statements.len()) else { panic!("block start exceeds u32") };
         for &kind in statements {
             body.statements.push(Statement { kind, span: Span::default() });

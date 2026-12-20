@@ -15770,7 +15770,8 @@ fn resolve_causal_label<'a, 'r>(
     world: Option<&crate::names::Names<'_>>,
     bodies: &crate::engine_bodies::BodiesStage<'_>,
     heads: &crate::engine_heads::HeadsStage,
-) -> (crate::guarded::Guarded<'a, blaze_own::cap::String>, crate::guarded::Guarded<'a, blaze_own::cap::String>) using alloc: blaze_own::Alloc<'a> {
+    alloc: blaze_own::Alloc<'a>,
+) -> (crate::guarded::Guarded<'a, blaze_own::cap::String>, crate::guarded::Guarded<'a, blaze_own::cap::String>) {
     let mut label = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
     let mut krate = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
 

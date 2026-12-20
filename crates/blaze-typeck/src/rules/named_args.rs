@@ -70,7 +70,8 @@ fn param_label(name: Option<Name>) -> Option<Name> {
 /// skip earlier defaults. Checking a fresh call requires the declaration flags.
 pub fn bind_named_call_args(
     params: &[Option<Name>], args: &[CallArgSpec],
-) -> Result<ArgBindingPlan, ArgBindingError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ArgBindingPlan, ArgBindingError> {
     bind_explicit_args(params.len(), params, Defaults::Replay, args)
 }
 
@@ -81,7 +82,8 @@ enum Defaults<'a> {
 
 fn bind_explicit_args(
     arity: usize, params: &[Option<Name>], defaults: Defaults<'_>, args: &[CallArgSpec],
-) -> Result<ArgBindingPlan, ArgBindingError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ArgBindingPlan, ArgBindingError> {
     use ArgBindingError::{ArityMismatch, DuplicateLabel, MissingRequiredParam, PositionalAfterNamed, UnknownLabel};
     let mut by_name = crate::zir::Guarded::new(blaze_hash::cap::Map::<Name, usize>::new(), alloc);
     if args.iter().any(|arg| arg.label.is_some()) {
@@ -229,24 +231,27 @@ fn positional_runs<'s>(
 /// offering even the first insertion, including any existing named suffix.
 pub fn check_adjacent_same_type_positional<'s>(
     types: &'s [Option<Ty>], params: &'s [Option<Name>], args: &'s [CallArgSpec],
+    alloc: Alloc<'_>,
 ) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocFailure>
-using alloc: Alloc<'_> {
+{
     check_adjacent_same_type_positional_with_opt_outs(types, params, &[], args)
 }
 
 /// As above, with explicit positional opt-outs aligned to the parameter slots.
 pub fn check_adjacent_same_type_positional_with_opt_outs<'s>(
     types: &'s [Option<Ty>], params: &'s [Option<Name>], opt_outs: &'s [bool], args: &'s [CallArgSpec],
+    alloc: Alloc<'_>,
 ) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocFailure>
-using alloc: Alloc<'_> {
+{
     positional_edits(types, params, opt_outs, args, &[])
 }
 
 fn positional_edits<'s>(
     types: &'s [Option<Ty>], params: &'s [Option<Name>], opt_outs: &'s [bool], args: &'s [CallArgSpec],
     defaults: &[bool],
+    alloc: Alloc<'_>,
 ) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocFailure>
-using alloc: Alloc<'_> {
+{
     let mut runs = positional_runs(types, params, opt_outs, args).peekable();
     let mut current = runs.next().filter(|run| {
         // Macro expansion can map several arguments to one insertion point.
@@ -1029,7 +1034,8 @@ impl<'a> From<crate::zir::Refused> for ParamDefaultError<'a> {
 
 fn default_arg_labels(
     zir: &blaze_zir::ZirBodyView<'_>, body: &crate::BodyView<'_>, specs: &mut Vec<CallArgSpec>,
-) -> Result<(), crate::zir::Refused> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), crate::zir::Refused> {
     use crate::zir::Refused;
     if !zir.has_call_arg_labels() {
         return Ok(());
@@ -1079,7 +1085,8 @@ pub fn check_zir_param_defaults<'a, W: World>(
     values: &mut dyn blaze_zir::body::ValueNames,
     tys: &mut crate::PortableTys<'_>,
     types: &mut dyn crate::zir::Types,
-) -> Result<Vec<bool>, ParamDefaultError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Vec<bool>, ParamDefaultError<'a>> {
     check_zir_param_defaults_with_reads(view, owner, edition, world, cfg, values, tys, types,
         |slot, reads| world.record_param_default_reads(owner, slot, &reads))
 }
@@ -1096,7 +1103,8 @@ pub fn check_zir_param_defaults_with_reads<'a, W: World>(
     tys: &mut crate::PortableTys<'_>,
     types: &mut dyn crate::zir::Types,
     mut record: impl FnMut(usize, crate::ReadList<'a>),
-) -> Result<Vec<bool>, ParamDefaultError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Vec<bool>, ParamDefaultError<'a>> {
     use blaze_zir::body::{Param, ParamFlags, RowIdx, lower_anon_const_with_extensions};
     use crate::zir::{Refused, ZirTypeckError};
     crate::zir::check_lowering(view).map_err(ParamDefaultError::Lower)?;

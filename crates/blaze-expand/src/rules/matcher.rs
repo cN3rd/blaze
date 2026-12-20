@@ -115,12 +115,12 @@ impl Bindings {
         self.children.clear();
     }
 
-    fn push_node(&mut self, binding: Binding) -> Result<u32, Bound> using alloc: Alloc<'_> {
+    fn push_node(&mut self, binding: Binding, alloc: Alloc<'_>) -> Result<u32, Bound> {
         push_match(&mut self.nodes, binding)?;
         Ok(crate::tokens::index(self.nodes.len() - 1))
     }
 
-    fn push_fragment(&mut self, fragment: Fragment) -> Result<u32, Bound> using alloc: Alloc<'_> {
+    fn push_fragment(&mut self, fragment: Fragment, alloc: Alloc<'_>) -> Result<u32, Bound> {
         push_match(&mut self.fragments, fragment)?;
         Ok(crate::tokens::index(self.fragments.len() - 1))
     }
@@ -143,7 +143,7 @@ impl Bindings {
     }
 
     /// How many values a node binds.
-    fn bound(&self, binding: Binding) -> Result<usize, Bound> using alloc: Alloc<'_> {
+    fn bound(&self, binding: Binding, alloc: Alloc<'_>) -> Result<usize, Bound> {
         let Binding::Nested { start, len } = binding else { return Ok(1) };
         let mut storage = guard(Vec::<(u32, u32, u32)>::new(), alloc);
         let stack = &mut storage.0;
@@ -416,25 +416,25 @@ impl Buffers {
         self.stack.clear();
     }
 
-    fn push(&mut self, head: &mut u32, binder: u32, kind: EntryKind) -> Result<(), Bound> using alloc: Alloc<'_> {
+    fn push(&mut self, head: &mut u32, binder: u32, kind: EntryKind, alloc: Alloc<'_>) -> Result<(), Bound> {
         push_match(&mut self.entries, Entry { prev: *head, binder, kind })?;
         *head = crate::tokens::index(self.entries.len() - 1);
         Ok(())
     }
 
-    fn push_iteration(&mut self, item: &mut Pos) -> Result<(), Bound> using alloc: Alloc<'_> {
+    fn push_iteration(&mut self, item: &mut Pos, alloc: Alloc<'_>) -> Result<(), Bound> {
         push_match(&mut self.iterations, Iteration { prev: item.iterations, head: item.cur })?;
         item.iterations = crate::tokens::index(self.iterations.len() - 1);
         item.cur = NONE;
         Ok(())
     }
 
-    fn push_fragment(&mut self, fragment: Fragment) -> Result<u32, Bound> using alloc: Alloc<'_> {
+    fn push_fragment(&mut self, fragment: Fragment, alloc: Alloc<'_>) -> Result<u32, Bound> {
         push_match(&mut self.fragments, fragment)?;
         Ok(crate::tokens::index(self.fragments.len() - 1))
     }
 
-    fn push_meta(&mut self, at: u32, fragment: u32) -> Result<u32, Bound> using alloc: Alloc<'_> {
+    fn push_meta(&mut self, at: u32, fragment: u32, alloc: Alloc<'_>) -> Result<u32, Bound> {
         push_match(&mut self.metas, Meta { at, fragment })?;
         Ok(crate::tokens::index(self.metas.len() - 1))
     }
@@ -442,7 +442,8 @@ impl Buffers {
     /// The bindings of the position whose entries end at `head`.
     fn build(
         &mut self, binders: u32, head: u32, out: &mut Bindings, budget: &mut super::Budget,
-    ) -> Result<(), Bound> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Bound> {
         let binders = wide(binders);
         out.clear();
         self.build_levels(head, binders, out, budget)?;
@@ -480,7 +481,8 @@ impl Buffers {
     /// Process entries oldest first, replacing any earlier binding of the same name.
     fn build_levels(
         &mut self, head: u32, binders: usize, out: &mut Bindings, budget: &mut super::Budget,
-    ) -> Result<(), Bound> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Bound> {
         let mut level = 0usize;
         let mut idx = 0usize;
         push_match(&mut self.order, Build::Level(head))?;
@@ -561,7 +563,8 @@ impl Buffers {
     /// Pad a binder first seen in a later iteration with empty lists for the missed ones.
     fn append_iteration(
         &mut self, level: usize, idx: usize, binders: usize, out: &mut Bindings, budget: &mut super::Budget,
-    ) -> Result<(), Bound> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Bound> {
         let inner = (level + 1) * binders;
         let count = self.touched.get(level + 1).ok_or(Bound::Invalid)?.len();
         for at in 0..count {
@@ -590,12 +593,12 @@ impl Buffers {
         Ok(())
     }
 
-    fn new_list(&mut self) -> Result<u32, Bound> using alloc: Alloc<'_> {
+    fn new_list(&mut self, alloc: Alloc<'_>) -> Result<u32, Bound> {
         push_match(&mut self.lists, List { head: NONE, tail: NONE, len: 0 })?;
         Ok(crate::tokens::index(self.lists.len() - 1))
     }
 
-    fn append(&mut self, list: u32, node: u32) -> Result<(), Bound> using alloc: Alloc<'_> {
+    fn append(&mut self, list: u32, node: u32, alloc: Alloc<'_>) -> Result<(), Bound> {
         let link = crate::tokens::index(self.links.len());
         push_match(&mut self.links, Link { node, next: NONE })?;
         let list = self.lists.get_mut(wide(list)).ok_or(Bound::Invalid)?;
@@ -657,7 +660,7 @@ pub(super) fn pending_vis(kind: Frag, view: &View<'_, '_>, src: Level) -> bool {
     }
 }
 
-fn push_position(items: &mut Vec<Pos>, errors: &mut Vec<Pos>, item: Pos) -> Result<(), Bound> using alloc: Alloc<'_> {
+fn push_position(items: &mut Vec<Pos>, errors: &mut Vec<Pos>, item: Pos, alloc: Alloc<'_>) -> Result<(), Bound> {
     if item.is_error {
         push_match(errors, item)
     } else {
@@ -676,7 +679,8 @@ fn match_loop_inner<'f>(
     res: &mut Match<'f>,
     a: &mut Buffers,
     mut track: Option<&mut Tracker>,
-) -> Result<usize, Bound> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, Bound> {
     let mut failed_starts = 0;
     let program = engine.program;
     let def = engine.def;
@@ -885,7 +889,8 @@ fn match_loop<'f>(
     a: &mut Buffers,
     res: &mut Match<'f>,
     mut track: Option<&mut Tracker>,
-) -> Result<Outcome, Bound> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Outcome, Bound> {
     let mut src = view.top();
     a.clear();
     res.clear();

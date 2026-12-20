@@ -306,8 +306,7 @@ impl<'a> ComptimeStructBuilder<'a> {
         Self { repr, fields: Vec::new() }
     }
 
-    pub fn push_field(&mut self, field: FieldDesc<'a>) -> Result<(), TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn push_field(&mut self, field: FieldDesc<'a>, alloc: Alloc<'_>) -> Result<(), TypeSynthesisError>
     {
         check_fields(self.fields.len() + 1)?;
         self.fields.try_push(field).map_err(|r| TypeSynthesisError::from(r.why))
@@ -336,8 +335,7 @@ impl<'a> ComptimeEnumBuilder<'a> {
         Self { name, repr, variants: Vec::new() }
     }
 
-    pub fn push_variant(&mut self, variant: EnumVariantDesc<'a>) -> Result<(), TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn push_variant(&mut self, variant: EnumVariantDesc<'a>, alloc: Alloc<'_>) -> Result<(), TypeSynthesisError>
     {
         check_variants(self.repr, self.variants.len() + 1)?;
         self.variants.try_push(variant).map_err(|r| TypeSynthesisError::from(r.why))
@@ -452,61 +450,71 @@ impl ComptimeTypeEvaluator {
 
     pub fn eval_partial(
         &mut self, target: ComptimeType,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.transform(target, StructTransform::Partial)
     }
 
     pub fn eval_diff(
         &mut self, target: ComptimeType,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.transform(target, StructTransform::Diff)
     }
 
     pub fn eval_soa_columns(
         &mut self, target: ComptimeType,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.transform(target, StructTransform::SoaColumns)
     }
 
     pub fn eval_required(
         &mut self, target: ComptimeType,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.transform(target, StructTransform::Required)
     }
 
     pub fn eval_archived(
         &mut self, target: ComptimeType,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.transform(target, StructTransform::Archived)
     }
 
     pub fn eval_borrowed(
         &mut self, target: ComptimeType, lifetime: &str,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.transform(target, StructTransform::Borrowed(lifetime))
     }
 
     pub fn eval_borrowed_except(
         &mut self, target: ComptimeType, lifetime: &str, keys: &[&str],
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.transform(target, StructTransform::BorrowedExcept(lifetime, keys))
     }
 
     pub fn eval_pick(
         &mut self, target: ComptimeType, keys: &[&str],
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.transform(target, StructTransform::Pick(keys))
     }
 
     pub fn eval_omit(
         &mut self, target: ComptimeType, keys: &[&str],
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.transform(target, StructTransform::Omit(keys))
     }
 
     fn transform(
         &mut self, target: ComptimeType, op: StructTransform<'_>,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         let target_key = self.type_key(target, 0)?;
         let (function, keys): (TypeKey, &[&str]) = match op {
             StructTransform::Partial => (partial_fn_key(), &[]),
@@ -568,37 +576,43 @@ impl ComptimeTypeEvaluator {
 
     pub fn eval_struct_builder(
         &mut self, function: TypeKey, args: &[ComptimeType], builder: &ComptimeStructBuilder<'_>,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.eval_struct_from(function, args, builder.desc())
     }
 
     pub fn eval_struct_desc(
         &mut self, desc: StructDesc<'_>,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.eval_struct_from(TypeKey::of_named("blaze::comptime::struct_from"), &[], desc)
     }
 
     pub fn eval_struct_desc_with_key(
         &mut self, function: TypeKey, args: &[ComptimeType], desc: StructDesc<'_>,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         self.eval_struct_from(function, args, desc)
     }
 
     pub fn eval_enum_builder(
         &mut self, function: TypeKey, args: &[ComptimeType], builder: &ComptimeEnumBuilder<'_>,
-    ) -> Result<ConstEnumEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstEnumEvalResult, TypeSynthesisError> {
         self.eval_enum_desc_with_key(function, args, builder.desc())
     }
 
     pub fn eval_enum_desc(
         &mut self, desc: EnumDesc<'_>,
-    ) -> Result<ConstEnumEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstEnumEvalResult, TypeSynthesisError> {
         self.eval_enum_desc_with_key(TypeKey::of_named("blaze::comptime::enum_from"), &[], desc)
     }
 
     pub fn eval_enum_desc_with_key(
         &mut self, function: TypeKey, args: &[ComptimeType], desc: EnumDesc<'_>,
-    ) -> Result<ConstEnumEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstEnumEvalResult, TypeSynthesisError> {
         check_variants(desc.repr, desc.variants.len())?;
         let h = self.descriptor_prefix(function, args)?;
         let ty = self.arena.enum_from(function, args, desc)?;
@@ -607,7 +621,8 @@ impl ComptimeTypeEvaluator {
 
     pub fn eval_key_of(
         &mut self, target: ComptimeType,
-    ) -> Result<ConstEnumEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstEnumEvalResult, TypeSynthesisError> {
         let h = self.descriptor_prefix(key_of_fn_key(), &[target])?;
         // Revalidate offsets even on hits. Named field types can gain layout information.
         let ty = self.arena.synthesize_key_of(target)?;
@@ -620,7 +635,8 @@ impl ComptimeTypeEvaluator {
 
     fn record_enum(
         &mut self, mut h: Hasher, ty: ComptimeType, explicit: bool,
-    ) -> Result<ConstEnumEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstEnumEvalResult, TypeSynthesisError> {
         let entry = self.arena.get_synthesized_enum_by_ty(ty)
             .ok_or(TypeSynthesisError::UnknownTypeHandle { field_index: 0, handle: ty })?;
         if explicit {
@@ -651,7 +667,8 @@ impl ComptimeTypeEvaluator {
         function: TypeKey, args: &[UnifiedComptimeArg<'a>], bindings: &[i128],
         layout: TargetLayout, mut resolve: impl FnMut(Ty) -> Option<ComptimeType>,
         body: ComptimeTypeExpr<'a>, limits: ComptimeTypeLimits,
-    ) -> Result<ConstVal<'a>, UnifiedEvalError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstVal<'a>, UnifiedEvalError> {
         if !is_comptime_evaluator(world, caller, callee) {
             return Err(UnifiedEvalError::Ineligible { callee });
         }
@@ -694,7 +711,8 @@ impl ComptimeTypeEvaluator {
     pub fn eval_type_fn<'a>(
         &mut self, function: TypeKey, args: &[ConstVal<'a>], body: ComptimeTypeExpr<'a>,
         mut limits: ComptimeTypeLimits,
-    ) -> Result<ConstVal<'a>, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstVal<'a>, ComptimeTypeError> {
         limits.max_depth = limits.max_depth.min(MAX_CYCLE_DEPTH);
         self.invoke(function, args, body, &mut limits, 0, None).map(ConstVal::Type)
     }
@@ -702,7 +720,8 @@ impl ComptimeTypeEvaluator {
     fn invoke(
         &mut self, function: TypeKey, args: &[ConstVal<'_>], body: ComptimeTypeExpr<'_>,
         limits: &mut ComptimeTypeLimits, depth: usize, parent: Option<&Invocation<'_>>,
-    ) -> Result<ComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, ComptimeTypeError> {
         limits.spend(args.len())?;
         for (index, &arg) in args.iter().enumerate() {
             if let ConstVal::Type(ty) = arg {
@@ -723,7 +742,8 @@ impl ComptimeTypeEvaluator {
     fn eval_expr(
         &mut self, frame: &Invocation<'_>, args: &[ConstVal<'_>], body: ComptimeTypeExpr<'_>,
         limits: &mut ComptimeTypeLimits, depth: usize,
-    ) -> Result<ComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, ComptimeTypeError> {
         if depth >= limits.max_depth {
             return Err(ComptimeTypeError::DepthExceeded { max_depth: limits.max_depth });
         }
@@ -820,7 +840,8 @@ impl ComptimeTypeEvaluator {
         fn_key: TypeKey,
         arg_types: &[ComptimeType],
         desc: StructDesc<'_>,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         let mut h = self.descriptor_prefix(fn_key, arg_types)?;
         let hits_before = self.arena.cache_hits();
         let synth_ty = self.arena.struct_from(fn_key, arg_types, desc)?;
@@ -841,7 +862,8 @@ impl ComptimeTypeEvaluator {
         &mut self,
         record_key: RecordKey,
         synth_ty: ComptimeType,
-    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
         let entry = self
             .arena
             .get_synthesized_by_ty(synth_ty)

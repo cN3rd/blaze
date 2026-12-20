@@ -32,8 +32,7 @@ const MAX_WINDOW_DEFAULT: usize = 1 << 21;
 const WINDOW_DESC_2M: u8 = 11u8 << 3;
 
 #[inline]
-fn ensure_zeroed<T: Copy>(table: &mut cap::Vec<T>, len: usize, zero: T) -> Result<(), ZstdError>
-using alloc: Alloc<'_>
+fn ensure_zeroed<T: Copy>(table: &mut cap::Vec<T>, len: usize, zero: T, alloc: Alloc<'_>) -> Result<(), ZstdError>
 {
     table.clear();
     table.try_resize(len, zero)?;

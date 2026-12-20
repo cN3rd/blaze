@@ -246,7 +246,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         })
     }
 
-    fn push_env(&mut self, key: &str, value: &str) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn push_env(&mut self, key: &str, value: &str, alloc: Alloc<'_>) -> Result<(), Fault> {
         let k = self.env_text.len();
         self.env_text.try_extend_from_slice(key.as_bytes()).map_err(|_| Fault::OutOfMemory)?;
         let v = self.env_text.len();
@@ -270,7 +270,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         Ok(())
     }
 
-    fn build_env(&mut self, now: Duration) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn build_env(&mut self, now: Duration, alloc: Alloc<'_>) -> Result<(), Fault> {
         let mut digits = [0u8; 20];
         for &(key, value) in self.spec.env() {
             if key == "SOURCE_DATE_EPOCH" && self.plant.has(HermeticPlant::ClockLeaks) {
@@ -309,7 +309,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         Fault::Machine { state: self.state, event: event.name() }
     }
 
-    fn step_inner(&mut self, now: Duration, event: Event<'_>) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn step_inner(&mut self, now: Duration, event: Event<'_>, alloc: Alloc<'_>) -> Result<(), Fault> {
         match (self.state, event) {
             (State::Started, Event::Started) => {
                 self.state = State::Running;

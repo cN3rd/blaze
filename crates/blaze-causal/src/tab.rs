@@ -28,15 +28,15 @@ const TAB_OPTIONS: WriteOptions = WriteOptions {
     most_depth: Limits::MOST_DEPTH,
 };
 
-fn key<'a>(name: &str) -> String<Alloc<'a>> using alloc: Alloc<'a> {
+fn key<'a>(name: &str, alloc: Alloc<'a>) -> String<Alloc<'a>> {
     String::from_str_in(name, alloc)
 }
 
-fn text<'a>(value: &str) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+fn text<'a>(value: &str, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     Value::Text(String::from_str_in(value, alloc))
 }
 
-fn report_error<'a>(reason: &str) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+fn report_error<'a>(reason: &str, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     let mut map = Map::with_capacity_in(2, alloc);
     map.insert(key("error"), text(reason));
     map.insert(key("certified"), Value::Bool(false));
@@ -51,7 +51,7 @@ fn u32_val<'a>(value: u32) -> Value<Alloc<'a>> {
     Value::Int(DataInt::from_u64(u64::from(value)))
 }
 
-fn digest_val<'a>(digest: u64) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+fn digest_val<'a>(digest: u64, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     let mut bytes = Vec::with_capacity_in(8, alloc);
     bytes.extend_from_slice(&digest.to_be_bytes());
     Value::Bytes(bytes)
@@ -68,7 +68,7 @@ fn pct_tenths(numerator: u32, denominator: u32) -> f64 {
     f64::from(u16::try_from(tenths).unwrap_or(1000)) / 10.0
 }
 
-fn stage_cutoffs_value<'a>(stats: &[StageCutoffStats]) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+fn stage_cutoffs_value<'a>(stats: &[StageCutoffStats], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     let mut list = Vec::new_in(alloc);
     for slot in stats {
         if slot.entered == 0 {
@@ -86,7 +86,7 @@ fn stage_cutoffs_value<'a>(stats: &[StageCutoffStats]) -> Value<Alloc<'a>> using
     Value::List(list)
 }
 
-fn query_error<'a>(failure: AllocFailure) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+fn query_error<'a>(failure: AllocFailure, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     report_error(match failure {
         AllocFailure::CapacityOverflow { .. } => "causal query capacity overflow",
         AllocFailure::Refused { .. } => "allocator refused causal query storage",
@@ -96,7 +96,8 @@ fn query_error<'a>(failure: AllocFailure) -> Value<Alloc<'a>> using alloc: Alloc
 fn overbroad_cells_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     limit: usize,
-) -> Result<Value<Alloc<'a>>, AllocFailure> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Value<Alloc<'a>>, AllocFailure> {
     let cells = LinearGuard::new(graph.overbroad_cells(limit)?, |v| v.drop_with(alloc));
     let mut list = Vec::with_capacity_in(cells.len().min(crate::graph::INITIAL_ROWS), alloc);
     for cell in cells.iter() {
@@ -120,7 +121,8 @@ fn overbroad_cells_value<'a, A: Allocator + Copy>(
 pub fn top_roots_to_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     limit: usize,
-) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Value<Alloc<'a>> {
     if !graph.is_valid() {
         return report_error("invalid causal forest");
     }
@@ -133,7 +135,8 @@ pub fn top_roots_to_value<'a, A: Allocator + Copy>(
 fn ranked_roots_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     limit: usize,
-) -> Result<Value<Alloc<'a>>, AllocFailure> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Value<Alloc<'a>>, AllocFailure> {
     let roots = LinearGuard::new(graph.top_roots(limit)?, |v| v.drop_with(alloc));
     let mut list = Vec::with_capacity_in(roots.len().min(crate::graph::INITIAL_ROWS), alloc);
     for root in roots.iter() {
@@ -168,7 +171,8 @@ pub fn render_top_roots_tab<'a, A: Allocator + Copy>(
 pub fn wasted_to_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     limit: usize,
-) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Value<Alloc<'a>> {
     if !graph.is_valid() {
         return report_error("invalid causal forest");
     }
@@ -197,7 +201,8 @@ pub fn render_wasted_tab<'a, A: Allocator + Copy>(
 pub fn path_to_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     task_idx: u32,
-) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Value<Alloc<'a>> {
     if !graph.is_valid() {
         return report_error("invalid causal forest");
     }
@@ -241,7 +246,8 @@ pub fn summary_to_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
     top_limit: usize,
-) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Value<Alloc<'a>> {
     if !graph.is_valid() {
         return report_error("invalid causal forest");
     }

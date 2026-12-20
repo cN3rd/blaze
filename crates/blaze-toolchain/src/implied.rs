@@ -726,8 +726,8 @@ pub fn crate_facts<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, c
     with alloc = alloc { scan_crate(root, read, cfg) }
 }
 
-fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>) -> Result<RootFacts, CrateRefused<'t, 'a>>
-using alloc: Alloc<'a> {
+fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>, alloc: Alloc<'a>) -> Result<RootFacts, CrateRefused<'t, 'a>>
+{
     fn release_path(#[blaze::consumes] (file, alloc): ErrorPath<'_>) {
         file.drop_with(alloc);
     }
@@ -818,7 +818,7 @@ using alloc: Alloc<'a> {
 }
 
 /// Only called for new paths. A rejected insert returns ownership of the shared handle.
-fn remember(seen: &mut BTreeSet<ThinStr>, path: &ThinStr) -> Result<(), ImpliedRefused<'static>> using alloc: Alloc<'_> {
+fn remember(seen: &mut BTreeSet<ThinStr>, path: &ThinStr, alloc: Alloc<'_>) -> Result<(), ImpliedRefused<'static>> {
     if let Err(err) = seen.try_insert(path.share()) {
         err.value.drop_with(alloc);
         return Err(scan_alloc(err.why, 1));
@@ -831,7 +831,7 @@ fn scan_alloc(why: AllocFailure, line: u32) -> ImpliedRefused<'static> {
 }
 
 /// `segment` appended to the path `dir` with a `/` between.
-fn push_segment(dir: &mut Vec<u8>, segment: &[u8]) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+fn push_segment(dir: &mut Vec<u8>, segment: &[u8], alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     if !dir.is_empty() {
         dir.try_push(b'/').map_err(|err| err.why)?;
     }
@@ -839,7 +839,7 @@ fn push_segment(dir: &mut Vec<u8>, segment: &[u8]) -> Result<(), AllocFailure> u
 }
 
 /// Remove `.` and `..` segments, refusing a `..` that leaves the top.
-fn normalized(path: &[u8], out: &mut Vec<u8>, line: &impl Fn() -> u32) -> Result<(), ImpliedRefused<'static>> using alloc: Alloc<'_> {
+fn normalized(path: &[u8], out: &mut Vec<u8>, line: &impl Fn() -> u32, alloc: Alloc<'_>) -> Result<(), ImpliedRefused<'static>> {
     out.clear();
     for segment in path.split(|b| *b == b'/') {
         match segment {
@@ -892,7 +892,8 @@ fn scan_file<'t>(
     read: &impl Fn(&str) -> Option<&'t str>,
     facts: &mut RootFacts,
     found: &mut Vec<Found<'t>>,
-) -> Result<(), ImpliedRefused<'t>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ImpliedRefused<'t>> {
     let mut lx = Lexer { text, at: start, end: text.len() };
     let mut braces = LinearGuard::new(Vec::new(), move |v: Vec<Brace<'t>>| v.drop_with(alloc));
     // The file's own module: `No` under a `#![cfg]` that does not hold.
@@ -1143,7 +1144,8 @@ fn module_file<'t>(
     read: &impl Fn(&str) -> Option<&'t str>,
     (scratch, out): (&mut Vec<u8>, &mut Vec<u8>),
     line: impl Fn() -> u32,
-) -> Result<bool, ImpliedRefused<'t>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, ImpliedRefused<'t>> {
     let exists = |p: &[u8]| {
         core::str::from_utf8(p)
             .map(|path| read(path).is_some())

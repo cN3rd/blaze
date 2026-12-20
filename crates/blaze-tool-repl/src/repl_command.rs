@@ -98,7 +98,8 @@ impl bstd::error::Why for Ignore {
 pub fn load_workspace_catalog(
     cx: &Cx,
     root: &Dir<ReadWrite>,
-) -> Result<WorkspaceCatalog, CliError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WorkspaceCatalog, CliError> {
     let mut read_buf = Bytes::new_in(cx.frame(), "repl workspace catalog read");
     let Some(root_toml) = try_read_utf8_bounded(
         cx,
@@ -166,7 +167,7 @@ pub fn load_workspace_catalog(
     Ok(WorkspaceCatalog::from_crates(LinearGuard::dismiss(records)))
 }
 
-fn probe_crate_targets(cx: &Cx, root: &Dir<ReadWrite>, dir: &str) -> Result<(bool, bool), CliError> using alloc: Alloc<'_> {
+fn probe_crate_targets(cx: &Cx, root: &Dir<ReadWrite>, dir: &str, alloc: Alloc<'_>) -> Result<(bool, bool), CliError> {
     let sep = if dir.is_empty() { "" } else { "/" };
     let lib_rel = crate::guarded::format_scratch(alloc, format_args!("{dir}{sep}src/lib.rs"));
     let bin_rel = crate::guarded::format_scratch(alloc, format_args!("{dir}{sep}src/main.rs"));
@@ -200,7 +201,8 @@ impl PipelineHost for CliPipelineHost<'_> {
     fn changed_files(
         &mut self,
         git_ref: Option<&str>,
-    ) -> Result<CompactVec<CompactString>, CompactString> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CompactVec<CompactString>, CompactString> {
         if self.cx.is_simulated() {
             return Err(CompactString::from_str("`.changed()` requires a real git checkout"));
         }
@@ -234,19 +236,19 @@ impl PipelineHost for CliPipelineHost<'_> {
         changed_paths(status.0.as_str(), diff.0.as_str())
     }
 
-    fn execute_check(&mut self, spec: &CheckSpec<Alloc<'_>>) -> ActionExecution using alloc: Alloc<'_> {
+    fn execute_check(&mut self, spec: &CheckSpec<Alloc<'_>>, alloc: Alloc<'_>) -> ActionExecution {
         let raw_alloc = self.heap.alloc();
         let argv = spec.to_cli_argv_in(raw_alloc);
         self.dispatch_single_batch(argv.as_slice())
     }
 
-    fn execute_build(&mut self, spec: &BuildSpec<Alloc<'_>>) -> ActionExecution using alloc: Alloc<'_> {
+    fn execute_build(&mut self, spec: &BuildSpec<Alloc<'_>>, alloc: Alloc<'_>) -> ActionExecution {
         let raw_alloc = self.heap.alloc();
         let argv = spec.to_cli_argv_in(raw_alloc);
         self.dispatch_single_batch(argv.as_slice())
     }
 
-    fn execute_test(&mut self, spec: &TestSpec<Alloc<'_>>) -> ActionExecution using alloc: Alloc<'_> {
+    fn execute_test(&mut self, spec: &TestSpec<Alloc<'_>>, alloc: Alloc<'_>) -> ActionExecution {
         let raw_alloc = self.heap.alloc();
         let argv = spec.to_cli_argv_in(raw_alloc);
         self.dispatch_single_batch(argv.as_slice())
@@ -256,11 +258,12 @@ impl PipelineHost for CliPipelineHost<'_> {
         &mut self,
         query: &StoreUsageQuery,
         format: OutputFormat,
-    ) -> Result<TableValue, CompactString> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<TableValue, CompactString> {
         crate::host::collect_store_usage_via_blaze(self.heap.shared(), self.host, self.env, query, format)
     }
 
-    fn load_run_telemetry(&mut self) -> Result<RunTelemetry, CompactString> using alloc: Alloc<'_> {
+    fn load_run_telemetry(&mut self, alloc: Alloc<'_>) -> Result<RunTelemetry, CompactString> {
         let root = self.fs.root();
         let mut read_buf = Bytes::new_in(self.cx.frame(), "repl runs telemetry read");
         let profile = try_read_utf8_bounded(
@@ -277,7 +280,7 @@ impl PipelineHost for CliPipelineHost<'_> {
         })
     }
 
-    fn load_kpi_ledger(&mut self) -> Result<KpiLedger, CompactString> using alloc: Alloc<'_> {
+    fn load_kpi_ledger(&mut self, alloc: Alloc<'_>) -> Result<KpiLedger, CompactString> {
         let root = self.fs.root();
         let mut read_buf = Bytes::new_in(self.cx.frame(), "repl kpi ledger read");
         let repo = try_read_utf8_bounded(
@@ -302,7 +305,8 @@ impl PipelineHost for CliPipelineHost<'_> {
     fn run_ab(
         &mut self,
         req: &AbRequest,
-    ) -> Result<CompactVec<AbPairObs>, CompactString> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CompactVec<AbPairObs>, CompactString> {
         if self.cx.is_simulated() {
             return Err(CompactString::from_str("`runs.ab(...)` requires a real host to execute interleaved revisions"));
         }
@@ -372,7 +376,8 @@ impl CliPipelineHost<'_> {
     fn dispatch_single_batch(
         &mut self,
         argv_owned: &[impl AsRef<str>],
-    ) -> ActionExecution using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ActionExecution {
         // Keep machine output clean and preserve arguments after the passthrough marker.
         let mut final_argv: Scratch<'_, &str> = Scratch::new();
         let insert_at = argv_owned.iter().position(|w| w.as_ref() == "--").unwrap_or(argv_owned.len());
@@ -406,7 +411,7 @@ impl CliPipelineHost<'_> {
 
 // -z keeps spaces, tabs and embedded newlines verbatim. --no-renames makes
 // each side of a rename an independent record, including cross-crate moves.
-fn changed_paths(status: &str, diff: &str) -> Result<CompactVec<CompactString>, CompactString> using alloc: Alloc<'_> {
+fn changed_paths(status: &str, diff: &str, alloc: Alloc<'_>) -> Result<CompactVec<CompactString>, CompactString> {
     let mut paths = Scratch::new();
     for (mut text, has_status) in [(status, true), (diff, false)] {
         while !text.is_empty() {
@@ -482,7 +487,8 @@ fn run_ab_single_command(
     cmd: &str,
     rev: &str,
     side: &str,
-) -> Result<f64, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<f64, CompactString> {
     let spawner = host.spawner().map_err(|err| pipeline_error(err))?;
     let args = ["-c", cmd];
     let mut env_pairs = Scratch::with_capacity(5);
@@ -528,11 +534,11 @@ fn run_ab_single_command(
     Ok(elapsed_ms)
 }
 
-fn pipeline_error(err: impl core::fmt::Display) -> CompactString using alloc: Alloc<'_> {
+fn pipeline_error(err: impl core::fmt::Display, alloc: Alloc<'_>) -> CompactString {
     CompactString::from_str(crate::format_usage_text(&err).as_str())
 }
 
-fn resolve_workspace_root(cx: &Cx, env: Option<&Env>) -> Result<String, CliError> using alloc: Alloc<'_> {
+fn resolve_workspace_root(cx: &Cx, env: Option<&Env>, alloc: Alloc<'_>) -> Result<String, CliError> {
     if cx.is_simulated() {
         let pwd = blaze_tool_rt::cli_util::env_var(env, "PWD")
             .map_err(|err| CliError::UsageText(crate::format_usage_text(&err)))?;
@@ -550,7 +556,8 @@ fn run_git_bounded(
     clock: &Clock,
     host: &Host,
     args: &[&str],
-) -> Result<CompactString, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactString, CompactString> {
     let spawner = host.spawner().map_err(|err| pipeline_error(err))?;
     let spec = bstd::procs::RunSpec {
         program: "git",
@@ -627,7 +634,8 @@ fn run_git_diff_names(
     clock: &Clock,
     host: &Host,
     git_ref: &str,
-) -> Result<CompactString, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactString, CompactString> {
     // Resolve the user-supplied ref to a verified commit OID before invoking `git diff`.
     let commit = crate::guarded::format_scratch(alloc, format_args!("{git_ref}^{{commit}}"));
     let oid_out = run_git_bounded(
@@ -672,7 +680,8 @@ pub fn eval_pipeline_in_process(
     _rng: &mut Rng,
     phases: &mut Phases,
     heap: &'static Heap,
-) -> EvalResponse using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> EvalResponse {
     let started = phases.now();
     let mut cli_host = CliPipelineHost { cx, fs, env, host, clock, phases, heap };
     let res = eval_pipeline(code, catalog, pipeline_env, &mut cli_host, format);
@@ -785,7 +794,8 @@ fn load_snapshot_into_driver(
     home_dir: &Dir<ReadWrite>,
     snap_rel: &str,
     driver: &mut ReplDriver<'_, 'static>,
-) -> Result<(), CliError> using alloc: Alloc<'static> {
+    alloc: Alloc<'static>,
+) -> Result<(), CliError> {
     let path = Path::new(snap_rel)?;
     let mut bytes = Bytes::new_in(cx.frame(), "read blzrepl snapshot");
     match home_dir.read_range_confined(cx, &path, 0, MAX_SESSION_FRAME_BYTES + 1, &mut bytes) {
@@ -817,7 +827,8 @@ fn save_snapshot_from_driver(
     owner: &FileLock,
     snap_rel: &str,
     driver: &ReplDriver<'_, 'static>,
-) -> Result<(), CliError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CliError> {
     let catalog = driver.workspace_catalog().ok_or(CliError::Text { what: "missing REPL snapshot catalog" })?;
     let path = Path::new(snap_rel)?;
     let (json, _stats) = encode_session_snapshot_json(
@@ -916,7 +927,8 @@ fn send_session_rpc(
     sock_rel: &str,
     req: &SessionRequest,
     timeout: Duration,
-) -> Result<SessionReply, SessionRpcError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SessionReply, SessionRpcError> {
     let sock_path = Path::new(sock_rel).map_err(|e| SessionRpcError::Failed(CliError::from(e)))?;
     let entry = home_dir.look(cx, &sock_path)
         .map_err(|err| SessionRpcError::Failed(CliError::from(err)))?;
@@ -983,7 +995,8 @@ fn try_spawn_session_worker(
     env: Option<&Env>,
     workspace_root: &str,
     session_name: &str,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let Ok(spawner) = host.spawner() else { return false };
     let Ok(exe) = host.exe() else { return false };
     let mut vars = Scratch::with_capacity(3);
@@ -1398,7 +1411,8 @@ fn finish_session_reply(
     out: &Out,
     reply: SessionReply,
     json_mode: bool,
-) -> Result<Status, CliError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Status, CliError> {
     match reply {
         SessionReply::Eval(resp) => {
             let ok = resp.ok;
@@ -1664,11 +1678,11 @@ struct CellBalance<'a> {
 impl<'a> CellBalance<'a> {
     const MAX_DEPTH: usize = 256;
 
-    fn new() -> Self using alloc: Alloc<'a> {
+    fn new(alloc: Alloc<'a>) -> Self {
         Self { closers: Scratch::new(), comments: 0, quoted: false, raw_hashes: None }
     }
 
-    fn needs_more(&mut self, line: &str) -> Result<bool, &'static str> using alloc: Alloc<'a> {
+    fn needs_more(&mut self, line: &str, alloc: Alloc<'a>) -> Result<bool, &'static str> {
         let mut chars = line.chars().peekable();
         while let Some(c) = chars.next() {
             if self.comments != 0 {
@@ -2103,7 +2117,7 @@ fn close_session(
     }
 }
 
-fn reset_response() -> EvalResponse using alloc: Alloc<'_> {
+fn reset_response(alloc: Alloc<'_>) -> EvalResponse {
     EvalResponse::ok(
         0, Some(CompactString::from_str("session reset")),
         CompactString::new(), CompactString::new(), 0,
@@ -2186,7 +2200,8 @@ fn emit_eval_output(
     out: &Out,
     resp: &EvalResponse,
     json_mode: bool,
-) -> Result<(), CliError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CliError> {
     if json_mode {
         let encoded = encode_eval_response_json(resp);
         let res = out.line(cx, encoded.as_str());

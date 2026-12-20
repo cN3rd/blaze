@@ -17,13 +17,13 @@ pub(super) enum PendingType {
 }
 
 impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
-    pub(super) fn air_type(&mut self, ground: PTy) -> Result<AirTy, BuildError> using alloc: Alloc<'a>
+    pub(super) fn air_type(&mut self, ground: PTy, alloc: Alloc<'a>) -> Result<AirTy, BuildError>
     {
         self.convert_type(ground, 0)
     }
 
-    fn convert_type(&mut self, ground: PTy, depth: u32) -> Result<AirTy, BuildError>
-using alloc: Alloc<'a> {
+    fn convert_type(&mut self, ground: PTy, depth: u32, alloc: Alloc<'a>) -> Result<AirTy, BuildError>
+{
         if let Some(air) = self.air_types.get(ground) {
             return Ok(air);
         }
@@ -180,8 +180,8 @@ using alloc: Alloc<'a> {
         Ok(air)
     }
 
-    pub(super) fn type_list(&mut self, list: List, depth: u32) -> Result<Range, BuildError>
-using alloc: Alloc<'a> {
+    pub(super) fn type_list(&mut self, list: List, depth: u32, alloc: Alloc<'a>) -> Result<Range, BuildError>
+{
         // Recursive conversions can append their own lists before this range starts.
         // Read one ground handle at a time so no borrow crosses the conversion.
         let mark = self.work.0.type_children.len();
@@ -200,8 +200,8 @@ using alloc: Alloc<'a> {
         self.subst.ground.view().list(list).map_err(BuildError::Erasure)
     }
 
-    pub(super) fn item(&mut self, key: ItemKey, kind: u16) -> Result<ItemId, BuildError>
-using alloc: Alloc<'a> {
+    pub(super) fn item(&mut self, key: ItemKey, kind: u16, alloc: Alloc<'a>) -> Result<ItemId, BuildError>
+{
         let hash = hash_item_key(key);
         if let Some(i) = self.ref_slots.find_by(&self.refs, hash, |&item| item == key) {
             return Ok(ItemId(ix(i)?));
@@ -229,7 +229,7 @@ using alloc: Alloc<'a> {
         Ok(id)
     }
 
-    pub(super) fn finish_refs(&mut self) -> Result<(), BuildError> using alloc: Alloc<'a>
+    pub(super) fn finish_refs(&mut self, alloc: Alloc<'a>) -> Result<(), BuildError>
     {
         if !self.refs.windows(2).all(|pair| matches!(pair, [a, b] if a.0 < b.0)) {
             self.canonicalize_refs()?;
@@ -253,7 +253,7 @@ using alloc: Alloc<'a> {
         Ok(())
     }
 
-    fn canonicalize_refs(&mut self) -> Result<(), BuildError> using alloc: Alloc<'a> {
+    fn canonicalize_refs(&mut self, alloc: Alloc<'a>) -> Result<(), BuildError> {
         self.air.0.refs.sort_unstable_by_key(|row| row.fingerprint().0);
         let mut remap = super::scratch(Vec::new(), alloc);
         remap.resize(self.refs.len(), ItemId(0));

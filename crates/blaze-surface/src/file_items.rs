@@ -982,7 +982,7 @@ impl FileItems<'_> {
         }
     }
 
-    fn write_record<'a>(&self) -> Result<RecordBytes<'a>, BuildError> using alloc: Alloc<'a> {
+    fn write_record<'a>(&self, alloc: Alloc<'a>) -> Result<RecordBytes<'a>, BuildError> {
         count(self.items.len(), "FileItems items")?;
         count(self.attrs.len(), "FileItems attrs")?;
         count(self.errors.len(), "FileItems errors")?;
@@ -1107,7 +1107,7 @@ pub struct FileItemsView<'a> {
 pub struct OwnedFileItems(Vec<u128>);
 
 impl OwnedFileItems {
-    pub fn copy_from(bytes: &[u8]) -> Result<Self, FormatError> using alloc: Alloc<'_> {
+    pub fn copy_from(bytes: &[u8], alloc: Alloc<'_>) -> Result<Self, FormatError> {
         let chunks = bytes.chunks_exact(16);
         if !chunks.remainder().is_empty() || bytes.len() % blaze_format::ALIGN != 0 {
             return Err(FormatError::Header("a FileItems buffer length that is not aligned"));

@@ -82,7 +82,8 @@ pub trait Source {
     fn ask(
         &mut self,
         inst: Self::Inst,
-    ) -> Result<Answer<Known<Self::Inst>, Self::Need>, Self::Error> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<Answer<Known<Self::Inst>, Self::Need>, Self::Error>;
 }
 
 /// Why a solve failed.
@@ -176,7 +177,8 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         &mut self,
         inst: I,
         source: &mut S,
-    ) -> Result<Answer<(), S::Need>, SolveError<S::Error>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Answer<(), S::Need>, SolveError<S::Error>> {
         match self.node(inst, source)? {
             Answer::Have(_) => Ok(Answer::Have(())),
             Answer::Need(n) => Ok(Answer::Need(n)),
@@ -192,7 +194,8 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         &mut self,
         inst: I,
         source: &mut S,
-    ) -> Result<Answer<u32, S::Need>, SolveError<S::Error>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Answer<u32, S::Need>, SolveError<S::Error>> {
         if let Some(n) = self.find(inst) {
             return Ok(Answer::Have(n));
         }
@@ -253,7 +256,8 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         &mut self,
         root: I,
         source: &mut S,
-    ) -> Result<Answer<(), S::Need>, SolveError<S::Error>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Answer<(), S::Need>, SolveError<S::Error>> {
         let r = match self.node(root, source)? {
             Answer::Have(r) => r,
             Answer::Need(n) => return Ok(Answer::Need(n)),
@@ -331,7 +335,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         Ok(Answer::Have(()))
     }
 
-    fn enter(&mut self, n: u32) -> Option<()> using alloc: Alloc<'_> {
+    fn enter(&mut self, n: u32, alloc: Alloc<'_>) -> Option<()> {
         if self.stack.try_reserve(1).is_err() || self.walk.try_reserve(1).is_err() {
             return None;
         }
@@ -393,7 +397,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
     /// still present exactly for the latter among those targets (Tarjan's root condition).
     /// A host callee's own `ItemRow::Trusted` settles its summary because it promises `bound` to callers (see `marks.rs`).
     /// A `DEVICE` body cannot mask `DEVICE_FORBIDDEN` effects from its scan or its callees' settled summaries.
-    fn settle(&mut self, members: &[u32]) -> Option<()> using alloc: Alloc<'_> {
+    fn settle(&mut self, members: &[u32], alloc: Alloc<'_>) -> Option<()> {
         let decreasing = self.uniform_decrease(members)?;
         let mut edges = guard(Vec::<Dependency>::new(), alloc);
         for &n in members {
@@ -483,8 +487,8 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
 
     /// One edge reads either the row or one parameter. Each row grows at most EFFECT_BITS
     /// times and each parameter twice, even on a self-call that permutes the parameters.
-    fn propagate(&mut self, edge: Dependency, pending: &mut Vec<Change>) -> Option<()>
-    using alloc: Alloc<'_> {
+    fn propagate(&mut self, edge: Dependency, pending: &mut Vec<Change>, alloc: Alloc<'_>) -> Option<()>
+{
         let Dependency { caller, callee, site, sub } = edge;
         let scan = self.nodes.get(usize_of(caller))?.scan.as_ref()?;
         let call = scan.calls.get(site)?;
@@ -596,7 +600,8 @@ fn add_via<I: Copy>(
     node: u32,
     summary: &mut Summary<I>,
     v: Via<I>,
-) -> Option<bool> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<bool> {
     let key = (node, v.param);
     match slots.get(&key) {
         Some(&slot) => {

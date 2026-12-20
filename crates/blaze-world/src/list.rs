@@ -493,7 +493,8 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     listed: &'w Listed<'w, B>,
     packages: &mut P,
     bump: Bump<'w>,
-) -> Result<Keyed<'w>, WorldError<'w>> using alloc: Alloc<'w> {
+    alloc: Alloc<'w>,
+) -> Result<Keyed<'w>, WorldError<'w>> {
     let list = &listed.list;
     let toolchain = &listed.toolchain;
     let units = &graph.units;
@@ -766,7 +767,8 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     packages: &mut P,
     checkout: &'w dyn Tree,
     bump: Bump<'w>,
-) -> Result<World<'w>, WorldError<'w>> using alloc: Alloc<'w> {
+    alloc: Alloc<'w>,
+) -> Result<World<'w>, WorldError<'w>> {
     let list = &listed.list;
     let toolchain = &listed.toolchain;
     let units = &graph.units;
@@ -1110,7 +1112,8 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
     listed: &'w Listed<'w, B>,
     checkout: &'w dyn Tree,
     bump: Bump<'w>,
-) -> Result<ScriptWorld<'w>, WorldError<'w>> using alloc: Alloc<'w> {
+    alloc: Alloc<'w>,
+) -> Result<ScriptWorld<'w>, WorldError<'w>> {
     let list = &listed.list;
     let toolchain = &listed.toolchain;
     let units = &graph.units;
@@ -1394,12 +1397,12 @@ struct UnitKeyParts<'k, 'w> {
 }
 
 /// Length-prefixed bytes, so no two inputs write the same stream.
-fn put(bytes: &mut Vec<u8>, s: &[u8]) using alloc: Alloc<'_> {
+fn put(bytes: &mut Vec<u8>, s: &[u8], alloc: Alloc<'_>) {
     bytes.extend_from_slice(&crate::len_bytes(s.len()));
     bytes.extend_from_slice(s);
 }
 
-fn put_cfg(bytes: &mut Vec<u8>, cfg: &[(&str, Option<&str>)]) using alloc: Alloc<'_> {
+fn put_cfg(bytes: &mut Vec<u8>, cfg: &[(&str, Option<&str>)], alloc: Alloc<'_>) {
     put(bytes, &crate::len_bytes(cfg.len()));
     for &(name, value) in cfg {
         put(bytes, name.as_bytes());
@@ -1420,7 +1423,8 @@ fn unit_crate_key<'w>(
     parts: &UnitKeyParts<'_, 'w>,
     corrections: &blaze_fetch::correct::Table<Alloc<'w>>,
     bytes: &mut Vec<u8>,
-) -> CrateItemKey using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CrateItemKey {
     put(bytes, &c.key.0.0);
     put(bytes, unit.crate_name.as_bytes());
     put(bytes, unit.root.as_bytes());
@@ -1456,7 +1460,7 @@ fn unit_crate_key<'w>(
 
 /// A macro-side toolchain crate's key: the list's (its pack and features under the side's
 /// domain), its name, cfg (the side's target atoms) and its dependencies' keys.
-fn side_toolchain_key<'w>(c: &'w UnitCrate<'w>, cfg: &[(&str, Option<&str>)], deps: &[(&'w str, CrateItemKey)], bytes: &mut Vec<u8>) -> Result<CrateItemKey, WorldError<'w>> using alloc: Alloc<'_> {
+fn side_toolchain_key<'w>(c: &'w UnitCrate<'w>, cfg: &[(&str, Option<&str>)], deps: &[(&'w str, CrateItemKey)], bytes: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<CrateItemKey, WorldError<'w>> {
     put(bytes, &c.key.0.0);
     put(bytes, c.name.as_bytes());
     let root = c.root.as_str().strip_prefix(c.shown_from.as_str()).ok_or(WorldError::ToolchainRoot { krate: c.name, root: c.root.as_str() })?;

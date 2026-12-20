@@ -746,7 +746,8 @@ impl PatternDomainCheck {
         universe: &RefinedDomainTy<'_>,
         arm_patterns: &[&str],
         ext: Extensions,
-    ) -> Result<DomainMatchCheckReport, DomainCheckError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<DomainMatchCheckReport, DomainCheckError> {
         Self::check_match_arms_planted(universe, arm_patterns, ext, TypeckDomainPlant::None)
     }
 
@@ -756,7 +757,8 @@ impl PatternDomainCheck {
         arm_patterns: &[&str],
         ext: Extensions,
         plant: TypeckDomainPlant,
-    ) -> Result<DomainMatchCheckReport, DomainCheckError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<DomainMatchCheckReport, DomainCheckError> {
         if !Self::enabled(ext) {
             return Err(DomainCheckError::RequiresBlazeEdition);
         }
@@ -802,7 +804,8 @@ impl PatternDomainCheck {
         universe_src: &str,
         arm_patterns: &[&str],
         ext: Extensions,
-    ) -> Result<GenericDomainMatchReport<T>, DomainCheckError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<GenericDomainMatchReport<T>, DomainCheckError> {
         if !Self::enabled(ext) {
             return Err(DomainCheckError::RequiresBlazeEdition);
         }
@@ -829,7 +832,8 @@ impl PatternDomainCheck {
         view: ZirView<'a>,
         trait_item: ItemIdx,
         impl_item: ItemIdx,
-    ) -> Result<TraitLawCheckReport, DomainCheckError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<TraitLawCheckReport, DomainCheckError> {
         if !Self::enabled(view.extensions) {
             return Err(DomainCheckError::RequiresBlazeEdition);
         }
@@ -958,8 +962,8 @@ fn check_intervals<'a, T>(
     arms: &[&str],
     parse: fn(&str) -> Result<Parsed<T>, DomainSyntaxError>,
     dead: &mut Vec<usize>,
+    alloc: Alloc<'a>,
 ) -> Result<Option<T>, DomainCheckError>
-using alloc: Alloc<'a>
 where
     T: Copy + Ord + Default + From<u8> + core::ops::Add<Output = T>,
 {

@@ -599,7 +599,7 @@ fn is_rust_keyword(s: &str) -> bool {
 }
 
 /// Writes `ident` as a valid Rust identifier (`r#{ident}` when `ident` is a keyword).
-fn write_rust_ident(out: &mut String, ident: &str) using alloc: Alloc<'_> {
+fn write_rust_ident(out: &mut String, ident: &str, alloc: Alloc<'_>) {
     let bare = display_variant_name(ident);
     if is_rust_keyword(bare) {
         out.push_str("r#");
@@ -608,7 +608,7 @@ fn write_rust_ident(out: &mut String, ident: &str) using alloc: Alloc<'_> {
 }
 
 impl EnumPrefix<'_> {
-    fn write_variant(&self, out: &mut String, variant: &str) using alloc: Alloc<'_> {
+    fn write_variant(&self, out: &mut String, variant: &str, alloc: Alloc<'_>) {
         match self {
             EnumPrefix::Anchored(ty) => {
                 format_into(out, format_args!("<{}>::", ty.as_str()));
@@ -647,7 +647,7 @@ fn mentions_ident(haystack: &str, ident: &str) -> bool {
 }
 
 /// Writes `s` converted to ASCII lowercase into `out` (UTF-8 safe).
-fn write_ascii_lower(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn write_ascii_lower(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for ch in s.chars() {
         out.push(ch.to_ascii_lowercase());
     }
@@ -662,7 +662,7 @@ fn write_ascii_lower(out: &mut String, s: &str) using alloc: Alloc<'_> {
 /// - `snake`: `"OnDeleteCascade"` -> `"on_delete_cascade"`, `"HTTPServer"` -> `"http_server"`
 /// - `kebab`: `"OnDeleteCascade"` -> `"on-delete-cascade"`, `"HTTPServer"` -> `"http-server"`
 /// - `screaming`: `"OnDeleteCascade"` -> `"ON_DELETE_CASCADE"`, `"HTTPServer"` -> `"HTTP_SERVER"`
-fn write_separated_case(out: &mut String, s: &str, sep: char, upper: bool) using alloc: Alloc<'_> {
+fn write_separated_case(out: &mut String, s: &str, sep: char, upper: bool, alloc: Alloc<'_>) {
     let mut iter = s.chars().peekable();
     let mut prev: Option<char> = None;
     while let Some(ch) = iter.next() {
@@ -692,22 +692,22 @@ fn write_separated_case(out: &mut String, s: &str, sep: char, upper: bool) using
 }
 
 /// Writes `s` converted into `snake_case` via [`write_separated_case`].
-fn write_snake_case(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn write_snake_case(out: &mut String, s: &str, alloc: Alloc<'_>) {
     write_separated_case(out, s, '_', false);
 }
 
 /// Writes `s` converted into `kebab-case` via [`write_separated_case`].
-fn write_kebab_case(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn write_kebab_case(out: &mut String, s: &str, alloc: Alloc<'_>) {
     write_separated_case(out, s, '-', false);
 }
 
 /// Writes `s` converted into `SCREAMING_SNAKE_CASE` via [`write_separated_case`].
-fn write_screaming_case(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn write_screaming_case(out: &mut String, s: &str, alloc: Alloc<'_>) {
     write_separated_case(out, s, '_', true);
 }
 
 /// Writes `s` escaped for inside a Rust double-quoted string literal (`"..."`).
-fn write_rust_str_escaped(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn write_rust_str_escaped(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for ch in s.chars() {
         match ch {
             '\\' => out.push_str("\\\\"),
@@ -1102,7 +1102,7 @@ enum IterKind<'a> {
 }
 
 /// Escapes `s` for inclusion inside a Rust double-quoted string literal (without outer quotes).
-fn write_str_lit_escaped(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn write_str_lit_escaped(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for ch in s.chars() {
         match ch {
             '\\' => out.push_str("\\\\"),
@@ -1118,7 +1118,7 @@ fn write_str_lit_escaped(out: &mut String, s: &str) using alloc: Alloc<'_> {
 
 /// Writes a field accessor token (`0`, `1` for tuples/tuple-structs; identifier or `r#kw` for
 /// named fields).
-fn write_field_accessor(out: &mut String, access: &str) using alloc: Alloc<'_> {
+fn write_field_accessor(out: &mut String, access: &str, alloc: Alloc<'_>) {
     if access.as_bytes().first().is_some_and(u8::is_ascii_digit) {
         out.push_str(access);
     } else {
@@ -1136,7 +1136,8 @@ fn format_pty_name<'n, 's, S: NamesSource<'n>>(
     param_names: &[Covariant<'_, String>],
     spell: Option<&dyn Fn(tc::Name) -> Option<&'s str>>,
     out: &mut String,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     #[cfg(test)]
     tests::count(tests::Work::Name);
     enum FmtOp<'s> {
@@ -1827,7 +1828,8 @@ fn write_field_access(
     site_idx: usize,
     ref_mutbl: Option<Mutbl>,
     access: &str,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     match ref_mutbl {
         None => {
             format_into(out, format_args!("{binding}_{round}_{site_idx}.{access}"));
@@ -2212,7 +2214,8 @@ fn write_enum_meta_binding(
     raw_variant_name: &str,
     tag: Option<&str>,
     idx: usize,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let disp = display_variant_name(raw_variant_name);
     match kind {
         EnumFieldKind::Name => {
@@ -2257,7 +2260,8 @@ fn write_descriptor_meta_fields(
     raw_variant_name: &str,
     tag: Option<&str>,
     idx: usize,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let disp = display_variant_name(raw_variant_name);
     format_into(out, format_args!("name: \"{disp}\", lower: \""));
     write_ascii_lower(out, disp);
@@ -2279,7 +2283,8 @@ fn write_enum_payload_expr(
     variant: &EnumVariantSpec<'_>,
     round: usize,
     site_idx: usize,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     match variant.ctor {
         tc::CtorKind::Unit => out.push_str("()"),
         tc::CtorKind::Tuple => match variant.fields.len() {
@@ -2732,7 +2737,8 @@ fn write_body_with_reflected_fields(
     body_src: &str,
     reflected_spans: &[(usize, usize)],
     access: &str,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if reflected_spans.is_empty() {
         out.push_str(body_src);
         return;
@@ -2764,7 +2770,7 @@ fn write_body_with_reflected_fields(
 }
 
 /// Pushes the decimal representation of `n` onto `out` without `core::fmt`.
-fn push_u64_decimal(out: &mut String, mut n: u64) using alloc: Alloc<'_> {
+fn push_u64_decimal(out: &mut String, mut n: u64, alloc: Alloc<'_>) {
     if n == 0 {
         out.push('0');
         return;
@@ -3032,7 +3038,7 @@ fn render_zip_unrolled<'a>(
 }
 
 /// Keeps maximal intervals in their original site order.
-fn retain_outermost_sites<T: Copy>(sites: &mut Vec<(T, usize, usize)>) using alloc: Alloc<'_> {
+fn retain_outermost_sites<T: Copy>(sites: &mut Vec<(T, usize, usize)>, alloc: Alloc<'_>) {
     let mut order = Covariant::new(Vec::with_capacity(sites.len()), alloc);
     let mut keep = Covariant::new(Vec::with_capacity(sites.len()), alloc);
     for (index, &(_, start, end)) in sites.iter().enumerate() {
@@ -3933,7 +3939,8 @@ fn enum_bound_of_param<'n, S: NamesSource<'n>>(
     target_ty: PTy,
     enum_trait: Option<ItemKey>,
     unit_enum_trait: Option<ItemKey>,
-) -> EnumBound using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> EnumBound {
     if enum_trait.is_none() && unit_enum_trait.is_none() {
         return EnumBound::None;
     }

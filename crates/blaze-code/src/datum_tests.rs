@@ -36,7 +36,7 @@ impl Words for Run {
     }
 }
 
-fn encode<'a>(d: Datum<'a>) -> LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>)> using alloc: Alloc<'a> {
+fn encode<'a>(d: Datum<'a>, alloc: Alloc<'a>) -> LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>)> {
     let sealed = match d.seal() {
         Ok(sealed) => sealed,
         Err(error) => panic!("invalid datum fixture: {error:?}"),

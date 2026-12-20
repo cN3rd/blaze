@@ -275,7 +275,7 @@ impl Taken {
         self.reads_digest = 0;
     }
 
-    pub fn fill(&mut self, g: SharedGoal<'_>) using alloc: Alloc<'_> {
+    pub fn fill(&mut self, g: SharedGoal<'_>, alloc: Alloc<'_>) {
         self.clear();
         if let Some(a) = g.ans {
             self.ans = Some((a.certainty, a.via));
@@ -435,7 +435,7 @@ impl OwnedGoal {
         }
     }
 
-    fn copy<'a>(key: GoalKey<'_>, goal: SharedGoal<'_>) -> Guarded<'a, Self> using alloc: Alloc<'a> {
+    fn copy<'a>(key: GoalKey<'_>, goal: SharedGoal<'_>, alloc: Alloc<'a>) -> Guarded<'a, Self> {
         let mut entry = guard(Self::empty(), alloc);
         entry.0.words.extend_from_slice(key.words);
         if let Some(ans) = goal.ans {
@@ -494,7 +494,8 @@ impl DbspGoalTable {
         index: &mut DbspImplIndex<'storage>,
         key: GoalKey<'_>,
         goal: SharedGoal<'_>,
-    ) -> Result<bool, ShareRefused> using alloc: Alloc<'storage> {
+        alloc: Alloc<'storage>,
+    ) -> Result<bool, ShareRefused> {
         if self.contains(key)? {
             return Ok(false);
         }

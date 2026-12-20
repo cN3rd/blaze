@@ -434,7 +434,8 @@ impl<A: Allocator + Copy> Catalog<A> {
     fn validate_metadata(
         &self,
         mut verify_root: impl FnMut(PageRef) -> Result<(), DbError>,
-    ) -> Result<(), DbError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DbError> {
         let tables = unique_names(self.tables.as_slice(), |t| t.name.as_str())?;
         for table in self.tables.as_slice() {
             if table.next_rowid < 1 {
@@ -548,7 +549,8 @@ fn compare_names(left: &str, right: &str) -> core::cmp::Ordering {
 fn unique_names<'a, T>(
     items: &'a [T],
     name: impl Fn(&T) -> &str,
-) -> Result<cap::Vec<&'a T>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<&'a T>, DbError> {
     let mut sorted = cap::Vec::new();
     sorted.try_reserve_exact(items.len())?;
     for item in items {
@@ -567,7 +569,8 @@ fn walk_catalog<D: BlockDriver, A: Allocator + Copy>(
     pager: &mut Pager<D, A>,
     root: PageRef,
     mut visit: impl FnMut(&[u8]) -> Result<(), DbError>,
-) -> Result<cap::Vec<u64>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<u64>, DbError> {
     pager.require_readable()?;
     if root != pager.catalog_root_pba() {
         return Err(DbError::CorruptCatalog { reason: "catalog root differs from pager" });
@@ -598,7 +601,8 @@ fn walk_catalog<D: BlockDriver, A: Allocator + Copy>(
 
 fn encode_catalog_stream<A: Allocator + Copy>(
     catalog: &Catalog<A>,
-) -> Result<cap::Vec<u8>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<u8>, DbError> {
     let mut out = cap::Vec::new();
     out.try_reserve_exact(256)?;
     out.try_extend_from_slice(&CAT_STREAM_MAGIC)?;
@@ -885,7 +889,7 @@ fn byte_to_bool(b: u8) -> Result<bool, DbError> {
     }
 }
 
-fn write_str(out: &mut cap::Vec<u8>, s: &str) -> Result<(), DbError> using alloc: Alloc<'_> {
+fn write_str(out: &mut cap::Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<(), DbError> {
     let len = u32::try_from(s.len())?;
     out.try_extend_from_slice(&len.to_le_bytes())?;
     out.try_extend_from_slice(s.as_bytes())?;

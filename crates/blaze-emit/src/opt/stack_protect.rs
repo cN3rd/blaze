@@ -149,7 +149,7 @@ pub struct CanaryReloc {
 const X17: enc::Reg = 17;
 const X16: enc::Reg = enc::X16;
 
-fn a64_load_guard(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource) -> Option<()> using alloc: Alloc<'_> {
+fn a64_load_guard(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, alloc: Alloc<'_>) -> Option<()> {
     match source {
         CanarySource::Aarch64TpidrEl0 { offset } => {
             code.push(0xd53b_d050); // mrs x16, tpidr_el0
@@ -167,7 +167,7 @@ fn a64_load_guard(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: Ca
     Some(())
 }
 
-fn a64_access(code: &mut Vec<u32>, load: bool, reg: enc::Reg, base: enc::Reg, scratch: enc::Reg, offset: u32) using alloc: Alloc<'_> {
+fn a64_access(code: &mut Vec<u32>, load: bool, reg: enc::Reg, base: enc::Reg, scratch: enc::Reg, offset: u32, alloc: Alloc<'_>) {
     if offset % 8 == 0 && offset / 8 < 4096 {
         code.push(if load {
             enc::ldr(enc::Size::X, reg, base, offset / 8)
@@ -195,7 +195,8 @@ fn a64_access(code: &mut Vec<u32>, load: bool, reg: enc::Reg, base: enc::Reg, sc
 
 pub fn emit_aarch64_prologue_canary(
     code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, guard_offset: u32,
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     a64_load_guard(code, relocs, source)?;
     a64_access(code, false, X16, enc::SP, X17, guard_offset);
     Some(())
@@ -205,7 +206,8 @@ pub fn emit_aarch64_prologue_canary(
 /// is placed. The short conditional branch skips that branch on a matching guard.
 pub fn emit_aarch64_epilogue_check(
     code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, guard_offset: u32,
-) -> Option<usize> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<usize> {
     a64_load_guard(code, relocs, source)?;
     a64_access(code, true, X17, enc::SP, X17, guard_offset);
     code.push(enc::eor(X16, X16, X17));
@@ -215,7 +217,7 @@ pub fn emit_aarch64_epilogue_check(
     Some(branch)
 }
 
-pub fn emit_aarch64_fail_block(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>) using alloc: Alloc<'_> {
+pub fn emit_aarch64_fail_block(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, alloc: Alloc<'_>) {
     relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::Call, symbol: STACK_CHK_FAIL });
     code.push(enc::bl(0));
     code.push(enc::brk(0xfffe));
@@ -225,7 +227,8 @@ pub fn emit_aarch64_fail_block(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc
 /// prologue, stack layout, exits, and relocation translation.
 pub fn finish_aarch64_canary_branches(
     code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, branches: &[usize],
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     if branches.is_empty() {
         return Some(());
     }
@@ -349,7 +352,7 @@ mod tests {
         with alloc = alloc() { check_aarch64_encodings() }
     }
 
-    fn check_aarch64_encodings() using alloc: Alloc<'_> {
+    fn check_aarch64_encodings(alloc: Alloc<'_>) {
         let mut words = scratch_vec(Vec::new());
         let mut relocs = scratch_vec(Vec::new());
         let tls = CanarySource::Aarch64TpidrEl0 { offset: 0x28 };

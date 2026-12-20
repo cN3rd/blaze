@@ -864,8 +864,8 @@ fn is_break_target(body: &BodyView<'_>, block: ExprId) -> bool {
     body.exprs.iter().any(|&ex| matches!(ex, Expr::Break { target, .. } if target == block))
 }
 
-fn collect_expr_children(body: &BodyView<'_>, expr: Expr, out: &mut CapVec<ExprId>)
-using alloc: Alloc<'_> {
+fn collect_expr_children(body: &BodyView<'_>, expr: Expr, out: &mut CapVec<ExprId>, alloc: Alloc<'_>)
+{
     let result = visit_expr_children(body, expr, |child| {
         with alloc = alloc { out.push(child); }
         Ok::<(), core::convert::Infallible>(())

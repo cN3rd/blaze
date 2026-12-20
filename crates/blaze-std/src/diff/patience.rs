@@ -28,7 +28,8 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
     new: &[T],
     budget: usize,
     storage: A,
-) -> Result<Vec<Op, A>, DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<Op, A>, DiffError> {
     let mut ops = Vec::new_in(storage);
     let mut remaining = budget;
     let mut stack = LinearGuard::new(cap::Vec::<PatienceItem>::new(), move |v| v.drop_with(alloc));
@@ -156,7 +157,8 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
     remaining: &mut usize,
     budget: usize,
     storage: A,
-) -> Result<cap::Vec<(usize, usize)>, DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<(usize, usize)>, DiffError> {
     let cost = old.len().saturating_add(new.len());
     if cost > *remaining {
         return Err(DiffError::BudgetExceeded { steps: budget });

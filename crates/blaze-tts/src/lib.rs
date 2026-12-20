@@ -120,7 +120,8 @@ pub fn synthesize_text_to_wav(
     prosody: ProsodyOpts,
     synth: SynthOpts,
     format: WavFormat,
-) -> Result<WavBuffer, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WavBuffer, TtsError> {
     let plan = LinearGuard::new(plan_utterance(text, prosody)?, |v| v.drop_with(alloc));
     let track = LinearGuard::new(synthesize_klatt(&plan, synth)?, |v| v.drop_with(alloc));
     drop(plan);

@@ -190,7 +190,7 @@ impl<'f> World<'f> {
 }
 
 /// Which of `records` do not read back with their own bytes in a fresh reader.
-fn unreadable(w: &mut World<'_>, records: impl Iterator<Item = u32>) -> Result<cap::Vec<u32>, String> using alloc: Alloc<'_> {
+fn unreadable(w: &mut World<'_>, records: impl Iterator<Item = u32>, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, String> {
     let r = w.open(Plant::None)?;
     let mut found = cap::Vec::new();
     found.extend_from_iter(records.filter(|&n| r.get(&key(n)).map(|it| it.bytes.to_vec()) != Some(value(n))));
@@ -198,7 +198,7 @@ fn unreadable(w: &mut World<'_>, records: impl Iterator<Item = u32>) -> Result<c
 }
 
 /// Which of `records` still read in a fresh reader.
-pub(super) fn readable(w: &mut World<'_>, records: impl Iterator<Item = u32>) -> Result<cap::Vec<u32>, String> using alloc: Alloc<'_> {
+pub(super) fn readable(w: &mut World<'_>, records: impl Iterator<Item = u32>, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, String> {
     let r = w.open(Plant::None)?;
     let mut found = cap::Vec::new();
     found.extend_from_iter(records.filter(|&n| r.get(&key(n)).is_some()));
@@ -222,7 +222,7 @@ fn live_bytes(w: &mut World<'_>, records: impl Iterator<Item = u32>, extra: &[Ke
 }
 
 /// What the history showed: each claim broken, in words. Empty: every claim held.
-fn history(plant: Plant, root: &Frame) -> Result<cap::Vec<String>, String> using alloc: Alloc<'_> {
+fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<String>, String> {
     let mut w = World { sim: Sim::new(41, Faults::default()), next: 0, plant, root };
     let mut problems = cap::Vec::new();
     // 1. The program's records, their index named by two roots of two lives; a plain root's

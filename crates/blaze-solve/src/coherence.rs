@@ -205,7 +205,8 @@ fn has_ty_var<T: Tys>(
     work: &mut cap::Vec<(Ty, u32)>,
     t: Ty,
     fuel: &mut fold::WalkFuel,
-) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, SolveError> {
     let mut found = false;
     fold::visit_with_fuel(tys, work, t, fuel, |_, k, depth| {
         if found {
@@ -254,7 +255,8 @@ fn orphan_walk_inner<T: Tys, F: Facts, L: Log + ?Sized>(
     self_ty: Ty,
     args: List,
     in_crate: InCrate,
-) -> Result<Walk, Stop> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Walk, Stop> {
     // Charge before expanding each batch. A wide fundamental ADT can leave
     // siblings pending at every level, even when the input is a small DAG.
     let mut fuel = fold::WalkFuel(fold::MAX_WALK);
@@ -722,7 +724,8 @@ fn fresh_header<'a, T: Tys>(
 /// Leaves `tys` as it found it.
 pub fn orphan_check<T: Tys, F: Facts>(
     tys: &mut T, facts: &Ask<'_, F>, reads: &mut impl Log, impl_: Def,
-) -> Result<Orphan, Stop> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Orphan, Stop> {
     let h = facts.impl_header(reads, impl_)?;
     if h.flags.has(ImplFlags::SCOPED) {
         if is_coherent_or_intrinsic(facts, reads, h.trait_)? {

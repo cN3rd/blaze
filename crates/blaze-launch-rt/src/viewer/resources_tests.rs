@@ -12,7 +12,8 @@ fn push_old_lsof_record<'t>(
     state: &'t str,
     sockets: &mut Vec<OldLsofRow<'t>>,
     files: &mut Vec<&'t str>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if ty == "IPv4" || ty == "IPv6" {
         let (local, remote) = name.split_once("->").unwrap_or((name, ""));
         let port = local.rsplit(':').next().and_then(|p| p.parse::<u16>().ok()).unwrap_or(0);

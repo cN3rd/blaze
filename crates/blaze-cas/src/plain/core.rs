@@ -2595,7 +2595,7 @@ impl Merge {
     }
 
     /// Start the one walk of the input runs.
-    fn start(&mut self, maps: &[Verified]) -> Result<(), StoreError> using alloc: blaze_own::Alloc<'_> {
+    fn start(&mut self, maps: &[Verified], alloc: blaze_own::Alloc<'_>) -> Result<(), StoreError> {
         for (i, cursor) in self.cursors.iter().enumerate() {
             let mapped = maps.get(cursor.map.widen_to::<usize>()).ok_or(StoreError::Other { what: "missing merge mapping" })?;
             if mapped.seg().count > 0 {
@@ -3080,7 +3080,7 @@ enum Change<A: Allocator + Clone> {
 
 impl<A: Allocator + Clone> Change<A> {
     /// Only terminal outcomes relinquish the files carried across a flip retry.
-    fn discard_staged(&mut self, unused: &mut CapVec<FileName>) using alloc: blaze_own::Alloc<'_> {
+    fn discard_staged(&mut self, unused: &mut CapVec<FileName>, alloc: blaze_own::Alloc<'_>) {
         match self {
             Change::Commit { segs, .. } => unused.extend_from_iter(segs.iter_mut().filter_map(|item| item.staged.take())),
             Change::Adopt { segs } => unused.extend_from_iter(segs.iter_mut().filter_map(|(_, staged)| staged.take())),
@@ -7978,7 +7978,8 @@ impl<A: Allocator + Clone> Plain<A> {
         has_pointers: bool,
         entry_at: impl Fn(usize) -> Option<(Entry, &'b [u8])> + Sync,
         par: &P,
-    ) -> CapVec<CommittedCheck> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> CapVec<CommittedCheck> {
         let mut statuses = CapVec::with_capacity(count);
         statuses.resize(count, CommittedCheck::Keep);
         if count == 0 || self.maps.is_empty() {
@@ -8130,7 +8131,8 @@ impl<A: Allocator + Clone> Plain<A> {
         par: &P,
         out: &mut CapVec<NextCommit<A>>,
         skipped: &mut CapVec<(usize, ContentId, Tag)>,
-    ) -> Result<(), StoreError> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<(), StoreError> {
         let track_skipped = !self.released && self.cfg.liveness == Liveness::Reached;
         let header_u64 = HEADER.widen_to::<u64>();
         let entry_u64 = ENTRY.widen_to::<u64>();
@@ -9382,7 +9384,7 @@ impl<A: Allocator + Clone> Plain<A> {
     /// a pruning run from the oldest prunable row (bounded by [`SLICE_BYTES`]); else, or when
     /// nothing is old enough to prune, the tiered merge ([`Tiers`]) of the first namespace that
     /// needs one.
-    fn plan(&self) -> (CapVec<Segment>, bool) using alloc: blaze_own::Alloc<'_> {
+    fn plan(&self, alloc: blaze_own::Alloc<'_>) -> (CapVec<Segment>, bool) {
         let current = self.manifest.generation;
         // Merging never reads a published segment, nor one not here.
         if !self.over_budget() {
@@ -10067,7 +10069,7 @@ impl<A: Allocator + Clone> Plain<A> {
     /// ([`Plain::build`]) and holds a pointer only at its newest value (`copy_live`), so no row
     /// the merge skipped moves past a pointer's newest value.
     #[blaze::max_complexity(O(N log N))]
-    fn plan_tiered(&self) -> CapVec<Segment> using alloc: blaze_own::Alloc<'_> {
+    fn plan_tiered(&self, alloc: blaze_own::Alloc<'_>) -> CapVec<Segment> {
         let tiers = self.tiers();
         let segs = &self.manifest.segments;
         let mut out = CapVec::new();
@@ -10155,7 +10157,7 @@ impl<A: Allocator + Clone> Plain<A> {
     /// highest dead ratio (tie-broken by most dead bytes). When under budget, bounds the scan by
     /// index bytes (`SWEEP_INDEX_BYTES`) with a floor of `SWEEP_SEGMENTS_MIN` sweepable segments
     /// so a single large live closed segment never blinds GC to sparse segments behind it.
-    fn plan_reached(&mut self, now_ns: u64, over_or_evict: bool) -> Result<(CapVec<Segment>, bool), StoreError> using alloc: blaze_own::Alloc<'_> {
+    fn plan_reached(&mut self, now_ns: u64, over_or_evict: bool, alloc: blaze_own::Alloc<'_>) -> Result<(CapVec<Segment>, bool), StoreError> {
         let merge = self.plan_tiered();
         self.ensure_reach(now_ns, false)?;
         let (owner, has_foreign_roots) = match self.reach_cache.as_ref() {
@@ -10727,7 +10729,7 @@ impl<A: Allocator + Clone> Plain<A> {
     /// The walk: one find for each root, each index and each key they name (index pages
     /// probed; no payload read but the roots' and the indexes' own); nothing when the store
     /// lost nothing (the caller asks only then).
-    pub(crate) fn holed_roots(&self) -> CapVec<String> using alloc: blaze_own::Alloc<'_> {
+    pub(crate) fn holed_roots(&self, alloc: blaze_own::Alloc<'_>) -> CapVec<String> {
         let reads: &[Namespace] = &self.cfg.reads;
         let held = |key: &[u8; 32]| self.find_in(reads, &Key(ContentId(*key))).is_some();
         let mut direct_holed = CapVec::<usize>::new();
@@ -10761,7 +10763,7 @@ impl<A: Allocator + Clone> Plain<A> {
 
     /// Expands `direct_holed` indices in `roots` to full fate groups (`fate_head`) so losing a
     /// segment reached by a child shard drops the entire answer group atomically.
-    fn expand_holed_roots(&self, roots: &[Root], direct_holed: &[usize]) -> CapVec<String> using alloc: blaze_own::Alloc<'_> {
+    fn expand_holed_roots(&self, roots: &[Root], direct_holed: &[usize], alloc: blaze_own::Alloc<'_>) -> CapVec<String> {
         let mut out = CapVec::new();
         if direct_holed.is_empty() {
             return out;
@@ -11555,7 +11557,7 @@ impl<A: Allocator + Clone> Plain<A> {
     }
 
     /// File IDs already accounted for by the manifest, sorted once per directory listing.
-    fn known_files(&self) -> CapVec<(u64, bool)> using alloc: blaze_own::Alloc<'_> {
+    fn known_files(&self, alloc: blaze_own::Alloc<'_>) -> CapVec<(u64, bool)> {
         let mut files = CapVec::new();
         files.extend_from_iter(self.manifest.segments.iter().map(|seg| (seg.id, false)));
         files.extend_from_iter(self.manifest.retired.iter().map(|row| (row.id, row.log)));
@@ -11620,7 +11622,7 @@ impl<A: Allocator + Clone> Plain<A> {
         }
     }
 
-    fn plan_compact(&mut self, work: CompactWork<A>, effects: &mut EffectList) using alloc: blaze_own::Alloc<'_> {
+    fn plan_compact(&mut self, work: CompactWork<A>, effects: &mut EffectList, alloc: blaze_own::Alloc<'_>) {
         let now_ns = work.now_ns;
         let expired = self.has_unlinkable_retired(now_ns);
         let over = self.over_budget();
@@ -16453,7 +16455,7 @@ fn is_strictly_sorted_keys(bytes: &[u8]) -> bool {
 
 /// `keys` sorted and each once, as the 32-byte array a root's or an index's record holds: in
 /// `alloc`, scratch of the one put that copies it into its batch.
-fn sorted_keys(keys: &[Key]) -> CapVec<u8> using alloc: blaze_own::Alloc<'_> {
+fn sorted_keys(keys: &[Key], alloc: blaze_own::Alloc<'_>) -> CapVec<u8> {
     let mut bytes = CapVec::with_capacity(keys.len().saturating_mul(32));
     let mut strictly_sorted = true;
     let mut prev: Option<&[u8; 32]> = None;

@@ -138,7 +138,8 @@ fn read_absolute<'f>(
     fs: &Fs,
     raw: &str,
     out: &mut Bytes<'_>,
-) -> Result<Guarded<'f, String>, CliError> using alloc: Alloc<'f> {
+    alloc: Alloc<'f>,
+) -> Result<Guarded<'f, String>, CliError> {
     let trimmed = raw.trim_end_matches('/');
     let Some((folder, leaf)) = trimmed.rsplit_once('/') else {
         return Err(CliError::Text { what: "inspect target path has no folder" });
@@ -163,7 +164,8 @@ fn read_target_source<'f>(
     fs: &Fs,
     path_arg: Option<&str>,
     out: &mut Bytes<'_>,
-) -> Result<(Guarded<'f, String>, bool), CliError> using alloc: Alloc<'f> {
+    alloc: Alloc<'f>,
+) -> Result<(Guarded<'f, String>, bool), CliError> {
     let Some(raw) = path_arg else {
         let root = fs.root();
         let entry = read_dir_entry(cx, &root, out)?;
@@ -208,7 +210,8 @@ fn load_workspace_context<'f>(
     source: &str,
     edition: edition::PackageEdition,
     frame: &'f Frame,
-) -> Result<Scratch<'f, ContextFile<'f>>, CliError> using alloc: Alloc<'f> {
+    alloc: Alloc<'f>,
+) -> Result<Scratch<'f, ContextFile<'f>>, CliError> {
     let mut loaded = Scratch::new();
     let mut seen = guard(Set::<&str>::new(), alloc);
     // Deduplication and the view share each immutable path in the request frame.
@@ -448,7 +451,7 @@ fn find_crate_src_dir(rel: &str) -> Option<&str> {
     None
 }
 
-fn workspace_crate_folder<'f>(ident: &str) -> Guarded<'f, String> using alloc: Alloc<'f> {
+fn workspace_crate_folder<'f>(ident: &str, alloc: Alloc<'f>) -> Guarded<'f, String> {
     if ident == "bstd" {
         return guard(String::from_str("blaze-std"), alloc);
     }
@@ -459,7 +462,7 @@ fn workspace_crate_folder<'f>(ident: &str) -> Guarded<'f, String> using alloc: A
     out
 }
 
-fn join_rel<'f>(dir: &str, leaf: &str) -> Guarded<'f, String> using alloc: Alloc<'f> {
+fn join_rel<'f>(dir: &str, leaf: &str, alloc: Alloc<'f>) -> Guarded<'f, String> {
     if dir.is_empty() {
         return guard(String::from_str(leaf), alloc);
     }
@@ -471,7 +474,7 @@ fn join_rel<'f>(dir: &str, leaf: &str) -> Guarded<'f, String> using alloc: Alloc
     out
 }
 
-fn clean_rel_path<'f>(raw: &str) -> Guarded<'f, String> using alloc: Alloc<'f> {
+fn clean_rel_path<'f>(raw: &str, alloc: Alloc<'f>) -> Guarded<'f, String> {
     // Source-provided paths must never redirect a probe through a parent.
     if raw.starts_with('/') || raw.contains('\\') || raw.split('/').any(|seg| seg == "..") {
         return guard(String::new(), alloc);

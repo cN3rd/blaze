@@ -313,7 +313,8 @@ struct VerifyFrame {
 /// Verifies `module` once and mints a [`VerifiedGpuAir`] proof token.
 pub fn verify_module(
     module: &AirGpuModule,
-) -> Result<VerifiedGpuAir, GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedGpuAir, GpuAirVerifyError> {
     if module.func_count() == 0 {
         return Err(GpuAirVerifyError::EmptyModule);
     }
@@ -631,7 +632,7 @@ fn table_lengths_fit(module: &AirGpuModule) -> bool {
     .all(|&len| u32::try_from(len).is_ok())
 }
 
-fn verify_tables(module: &AirGpuModule) -> Result<(), GpuAirVerifyError> using alloc: Alloc<'_> {
+fn verify_tables(module: &AirGpuModule, alloc: Alloc<'_>) -> Result<(), GpuAirVerifyError> {
     if !table_lengths_fit(module) {
         return Err(GpuAirVerifyError::InvalidTypeOrTable {
             what: "GPU AIR table exceeds the 32-bit ID space",
@@ -797,7 +798,8 @@ fn push_region_frame(
     require_pure: bool,
     region_seen: &mut [bool],
     stack: &mut CompactVec<VerifyFrame>,
-) -> Result<(), GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GpuAirVerifyError> {
     if region.index() >= module.region_count() {
         return Err(GpuAirVerifyError::InvalidRegion { region });
     }
@@ -2251,7 +2253,8 @@ fn visit_edges(
 fn verify_events(
     module: &AirGpuModule,
     node_region: &[u32],
-) -> Result<(), GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GpuAirVerifyError> {
     // Reject the reserved count even for a table supplied with no operations.
     if module.events.event_count() == u32::MAX {
         return Err(GpuAirVerifyError::InvalidTypeOrTable {
@@ -2763,7 +2766,8 @@ pub fn verify_safe_gpu_air(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     policy: GpuSafetyPolicy,
-) -> Result<VerifiedSafeGpuAir, GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedSafeGpuAir, GpuAirVerifyError> {
     if !verified.matches_module(module) {
         return Err(GpuAirVerifyError::ProofMismatch);
     }
@@ -3111,7 +3115,8 @@ fn push_safe_frame(
     ctrl_uniformity: Uniformity,
     module: &AirGpuModule,
     policy: GpuSafetyPolicy,
-) -> Result<(), GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GpuAirVerifyError> {
     if stack.len() >= MAX_REGION_DEPTH {
         return Err(GpuAirVerifyError::NestingTooDeep { limit: MAX_REGION_DEPTH });
     }
@@ -3130,7 +3135,8 @@ fn check_val_pod(
     module: &AirGpuModule,
     region: RegionId,
     val: ValId,
-) -> Result<(), GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GpuAirVerifyError> {
     let mut ty = module.val_ty(val).ok_or(GpuAirVerifyError::OutOfScopeValue { region, val })?;
     let mut seen = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
     if matches!(ty, AirGpuTy::Tuple { .. }) {

@@ -111,7 +111,7 @@ fn expanded(def: &MacroDefinition<'static>, input: &str) -> (Expansion<'static>,
 /// The old item text of `stream` (blaze-scope resolve.rs `render_with`, `$crate` aside): each
 /// token as `write_token` writes it, invisible delimiters not at all, a space between two
 /// unless `glued_in_text`.
-fn render(stream: &TokenStream<'_>, out: &mut CapString) using alloc: Alloc<'_> {
+fn render(stream: &TokenStream<'_>, out: &mut CapString, alloc: Alloc<'_>) {
     let mut prev: Option<TokenKind> = None;
     for token in stream.tokens() {
         if matches!(token.kind, TokenKind::Open(blaze_expand::Delim::Invisible) | TokenKind::Close(blaze_expand::Delim::Invisible)) {

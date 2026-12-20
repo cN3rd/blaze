@@ -20,7 +20,7 @@ use blaze_zir::body::form::{BodyRange, NameIdx, RowIdx};
 
 /// `text` with its string escapes applied, pushed onto `out`; `None` for an escape the lexer
 /// would not have accepted.
-fn cook(text: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
+fn cook(text: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '\\' {
@@ -62,19 +62,19 @@ fn cook(text: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
 
 impl Conv<'_, '_, '_, '_, '_> {
     /// `text` appended to the body's `asm_text`: its range there.
-    pub(super) fn asm_text_push(&mut self, text: &str) -> Result<(u32, u32), Refused> using alloc: Alloc<'_> {
+    pub(super) fn asm_text_push(&mut self, text: &str, alloc: Alloc<'_>) -> Result<(u32, u32), Refused> {
         let first = len(self.out.asm_text.len())?;
         self.out.asm_text.push_str(text);
         Ok((first, len(self.out.asm_text.len())? - first))
     }
 
-    fn asm_name(&mut self, n: NameIdx) -> Result<(u32, u32), Refused> using alloc: Alloc<'_> {
+    fn asm_name(&mut self, n: NameIdx, alloc: Alloc<'_>) -> Result<(u32, u32), Refused> {
         let text = self.v.name_text(n)?;
         self.asm_text_push(text)
     }
 
     /// `Expr::Asm { row }` as blaze-typeck's `Expr::Asm`.
-    pub(super) fn asm(&mut self, row: RowIdx, r: BodyRange) -> Result<tc::Expr, Refused> using alloc: Alloc<'_> {
+    pub(super) fn asm(&mut self, row: RowIdx, r: BodyRange, alloc: Alloc<'_>) -> Result<tc::Expr, Refused> {
         let form = self.v.asm_form(self.v.row(row)?)?;
         let Some(arch) = form.arch else {
             return self.refuse("inline assembly on a target other than aarch64 and x86_64 (no `asm!` rules tabled)", r);

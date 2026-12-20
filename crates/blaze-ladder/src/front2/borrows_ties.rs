@@ -109,7 +109,7 @@ impl<'a> TiesTable<'a> {
 
     /// [`TiesTable::gather`] past the head: `self_trait` the trait of a trait method (its
     /// implicit `Self: Trait<'params>` row), `None` for any other fn.
-    fn rows(&mut self, k: u128, self_trait: Option<tc::ItemKey>, clauses: &[tc::PClause], tys: tc::PTys<'_>, regions: &dyn RegionFacts) using alloc: Alloc<'_> {
+    fn rows(&mut self, k: u128, self_trait: Option<tc::ItemKey>, clauses: &[tc::PClause], tys: tc::PTys<'_>, regions: &dyn RegionFacts, alloc: Alloc<'_>) {
         let start = self.ties.len();
         if let Some(tk) = self_trait {
             match self.trait_count(tk, regions) {
@@ -197,7 +197,7 @@ impl<'a> TiesTable<'a> {
 
     /// The row for `(param, trait_)` of the fn whose rows start at `start` is unread: an
     /// existing one is turned unread, else an unread one is filed.
-    fn unread(&mut self, start: usize, param: u32, trait_: tc::ItemKey) using alloc: Alloc<'_> {
+    fn unread(&mut self, start: usize, param: u32, trait_: tc::ItemKey, alloc: Alloc<'_>) {
         if let Some(t) = self.ties.iter_mut().skip(start).find(|t| t.param == param && t.trait_ == trait_) {
             t.read = false;
             t.lo = t.hi;

@@ -472,7 +472,7 @@ fn section_count(section: usize, len: usize) -> Result<u32, FormError> {
     u32::try_from(len).map_err(|_| FormError::TooLarge { what: section_name(section) })
 }
 
-fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool) -> Result<Sealed<'a>, FormError> using alloc: Alloc<'a> {
+fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Result<Sealed<'a>, FormError> {
     e.is_x86_64 = is_x64;
     e.finish_emission()?;
     let lengths: [usize; SECTIONS] = [

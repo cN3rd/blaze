@@ -303,7 +303,7 @@ impl Bound {
     /// Appends one callee per found routine to an instance's function references `funcs` (in
     /// [`SoftFloat::ALL`]'s order, after the instance's own) and gives the emitter's table of
     /// their places.
-    pub fn bind<'b>(&'b self, funcs: &mut CapVec<Callee<'_>>) -> Result<Routines<'b>, CodeRecordError> using alloc: Alloc<'_> {
+    pub fn bind<'b>(&'b self, funcs: &mut CapVec<Callee<'_>>, alloc: Alloc<'_>) -> Result<Routines<'b>, CodeRecordError> {
         self.as_ref().bind(funcs)
     }
 
@@ -325,7 +325,7 @@ pub struct BoundRef<'a> {
 
 impl<'a> BoundRef<'a> {
     /// Appends one callee per found routine to `funcs` and returns the emitter's routine table.
-    pub fn bind(self, funcs: &mut CapVec<Callee<'_>>) -> Result<Routines<'a>, CodeRecordError> using alloc: Alloc<'_> {
+    pub fn bind(self, funcs: &mut CapVec<Callee<'_>>, alloc: Alloc<'_>) -> Result<Routines<'a>, CodeRecordError> {
         let mut places = RoutinePlaces::NONE;
         for r in SoftFloat::ALL {
             let Some(symbol) = self.symbols.get(routine_index(r)).copied().flatten() else { continue };

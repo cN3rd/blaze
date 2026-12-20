@@ -214,7 +214,7 @@ impl<'a> RingView<'a> {
 /// The slots of `workers` workers, reserved with `alloc` before the pool starts: none at a level
 /// that does not sample (`period` of `None`). 160 KiB a worker (the ring is inline). The Linux
 /// driver needs them for the rest of the process (`&'static`: a leaked vector).
-pub fn slots_in(workers: u32, period: Option<Period>) -> Result<cap::Vec<Slot>, SamplerError> using alloc: Alloc<'_> {
+pub fn slots_in(workers: u32, period: Option<Period>, alloc: Alloc<'_>) -> Result<cap::Vec<Slot>, SamplerError> {
     let n = if period.is_some() { idx(workers) } else { 0 };
     let mut slots = cap::Vec::<Slot>::try_with_capacity(n).map_err(|error| SamplerError::Reserve {
         bytes: crate::mem::allocation_bytes::<Slot>(error),
@@ -517,7 +517,7 @@ fn top<const N: usize>(rows: &mut [(u32, u64)], symbols: &impl Symbolize) -> ([O
     (out, other)
 }
 
-fn reserve<T>(rows: &mut cap::Vec<T>, more: usize) -> Result<(), TelemetryError> using alloc: Alloc<'_> {
+fn reserve<T>(rows: &mut cap::Vec<T>, more: usize, alloc: Alloc<'_>) -> Result<(), TelemetryError> {
     rows.try_reserve(more).map_err(|cause| TelemetryError::reservation::<T>("the sampler's fold", cause))
 }
 
@@ -540,7 +540,8 @@ fn fold_rings<'r>(
     symbols: &impl Symbolize,
     spans: &[SpanRow],
     sampler: SamplerRow,
-) -> Result<Profile, TelemetryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Profile, TelemetryError> {
     let mut entries = LinearGuard::new(cap::Vec::<Entry>::new(), move |v| v.drop_with(alloc));
     let mut on_cpu = 0u64;
     let mut parked = 0u64;

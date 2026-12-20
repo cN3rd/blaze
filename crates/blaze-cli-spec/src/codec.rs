@@ -151,7 +151,7 @@ pub fn decode_cache_in<'a>(
     Some(spec)
 }
 
-fn push_sanitized(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn push_sanitized(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for ch in s.chars() {
         if ch.is_control() {
             out.push(' ');

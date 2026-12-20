@@ -581,7 +581,7 @@ impl core::fmt::Debug for Trap {
 
 /// `slot`'s path, or the slot by number when `paths` has none for it (a placement with more
 /// slots than the build named: said as such, never guessed).
-fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32) using alloc: Alloc<'_> {
+fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32, alloc: Alloc<'_>) {
     match paths.get(blaze_own::blaze_int::idx(slot)) {
         Some(path) => out.push_str(path),
         None => {

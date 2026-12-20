@@ -143,8 +143,7 @@ pub fn encode_in<A: Allocator + Clone>(data: &[u8], opts: EncodeOpts, alloc: A) 
     Ok(out)
 }
 
-fn encode_blocks<A: Allocator>(bits: &mut Bits<'_, A>, data: &[u8], opts: EncodeOpts) -> Result<(), AllocFailure>
-using alloc: Alloc<'_>
+fn encode_blocks<A: Allocator>(bits: &mut Bits<'_, A>, data: &[u8], opts: EncodeOpts, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     let level = opts.level.clamp(1, 9);
     let magic = if opts.fault == Fault::Magic { *b"BZx" } else { *b"BZh" };
@@ -201,7 +200,7 @@ using alloc: Alloc<'_>
 
 /// The cyclic rotations of `s` sorted (prefix doubling): the last column and the row of the
 /// rotation that starts at 0.
-fn bwt(s: &[u8], last: &mut cap::Vec<u8>) -> Result<u32, AllocFailure> using alloc: Alloc<'_> {
+fn bwt(s: &[u8], last: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<u32, AllocFailure> {
     let n = s.len();
     let mut rows = scratch::<u32>(n, alloc)?;
     let mut rank = scratch::<u32>(n, alloc)?;
@@ -336,7 +335,8 @@ fn write_block<A: Allocator>(
     first: bool,
     ends_in_run: bool,
     opts: EncodeOpts,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     let fault = if first { opts.fault } else { Fault::None };
     let block = if fault == Fault::RunWithoutCount && ends_in_run {
         // Drop the count of the last run.

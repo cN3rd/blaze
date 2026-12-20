@@ -308,13 +308,13 @@ const JSON: WriteOptions =
 
 /// `report` as one line of JSON in `alloc`, without its newline: every field, nothing
 /// shortened.
-pub fn json(report: &Report) -> cap::String using alloc: Alloc<'_> {
+pub fn json(report: &Report, alloc: Alloc<'_>) -> cap::String {
     json_text(&report.to_value(alloc))
 }
 
 /// `report` as a `--message-format=json` line in `alloc`, without its newline:
 /// `{"reason":"blaze-report","report":{...}}`.
-pub fn json_message(report: &Report) -> cap::String using alloc: Alloc<'_> {
+pub fn json_message(report: &Report, alloc: Alloc<'_>) -> cap::String {
     let message = crate::data::map_of(
         [("reason", "blaze-report".to_value(alloc)), ("report", report.to_value(alloc))],
         alloc,
@@ -323,7 +323,7 @@ pub fn json_message(report: &Report) -> cap::String using alloc: Alloc<'_> {
 }
 
 // The JSON writer still produces its own allocator-bound string.
-fn json_text(value: &Value<Alloc<'_>>) -> cap::String using alloc: Alloc<'_> {
+fn json_text(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> cap::String {
     match blaze_json::to_string_in(value, JSON, alloc) {
         Ok(text) => cap::String::from_str(text.as_str()),
         Err(error) => {

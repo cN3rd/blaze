@@ -22,7 +22,7 @@ pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] value
 pub struct GuardedVec<'a, T>(Guard<'a, Vec<T>>);
 
 impl<'a, T> GuardedVec<'a, T> {
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
@@ -30,7 +30,7 @@ impl<'a, T> GuardedVec<'a, T> {
         with alloc = alloc { Self::new() }
     }
 
-    pub fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
+    pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::with_capacity(capacity), alloc))
     }
 
@@ -99,7 +99,7 @@ impl<'a, T> GuardedVec<'a, T> {
 }
 
 impl<'a, T: Clone> GuardedVec<'a, T> {
-    pub fn from_slice(values: &[T]) -> Self using alloc: Alloc<'a> {
+    pub fn from_slice(values: &[T], alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::from_slice(values), alloc))
     }
 
@@ -107,7 +107,7 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
         with alloc = alloc { Self::from_slice(values) }
     }
 
-    pub fn from_elem(value: T, len: usize) -> Self using alloc: Alloc<'a> {
+    pub fn from_elem(value: T, len: usize, alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::from_elem(value, len), alloc))
     }
 
@@ -199,7 +199,7 @@ impl<T: Eq> Eq for GuardedVec<'_, T> {}
 pub struct GuardedString<'a>(Guard<'a, String>);
 
 impl<'a> GuardedString<'a> {
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(String::new(), alloc))
     }
 
@@ -207,7 +207,7 @@ impl<'a> GuardedString<'a> {
         with alloc = alloc { Self::new() }
     }
 
-    pub fn from_str(text: &str) -> Self using alloc: Alloc<'a> {
+    pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
         Self(guard(String::from_str(text), alloc))
     }
 

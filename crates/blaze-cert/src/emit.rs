@@ -225,7 +225,8 @@ impl<'a> Emitter<'a> {
         env: EnvId,
         root: Pred,
         out: &mut CapVec<u8>,
-    ) -> Result<(), NotCertifiable> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), NotCertifiable> {
         let mut steps = [0u64; 8];
         let r = {
             let snap = tys.snapshot();
@@ -259,7 +260,8 @@ impl<'a> Emitter<'a> {
         root: Pred,
         out: &mut CapVec<u8>,
         steps: &mut [u64; 8],
-    ) -> Result<(), NotCertifiable> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), NotCertifiable> {
         self.frames.get_mut().clear();
         self.args.get_mut().clear();
         self.kids.get_mut().clear();

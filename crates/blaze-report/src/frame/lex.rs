@@ -65,7 +65,7 @@ pub(crate) struct Classes {
 /// scope enclosing a byte is headed. A kind is a unit struct implementing this and a line in
 /// [`highlighter`].
 pub(crate) trait Highlighter {
-    fn index(&self, text: &[u8], classes: &mut Classes) using alloc: Alloc<'_>;
+    fn index(&self, text: &[u8], classes: &mut Classes, alloc: Alloc<'_>);
 }
 
 /// Rust, from blaze-lex's tokens.
@@ -88,11 +88,11 @@ pub(crate) fn highlighter(path: &str) -> &'static dyn Highlighter {
 }
 
 impl Highlighter for Plain {
-    fn index(&self, _: &[u8], _: &mut Classes) using alloc: Alloc<'_> {}
+    fn index(&self, _: &[u8], _: &mut Classes, alloc: Alloc<'_>) {}
 }
 
 impl Highlighter for Toml {
-    fn index(&self, text: &[u8], classes: &mut Classes) using alloc: Alloc<'_> {
+    fn index(&self, text: &[u8], classes: &mut Classes, alloc: Alloc<'_>) {
         let runs = &mut classes.runs;
         let mut at = 0;
         let mut line = 0;
@@ -216,13 +216,13 @@ fn string_end(text: &[u8], at: usize, quote: u8, triple: bool) -> usize {
 }
 
 impl Classes {
-    pub(crate) fn of(kind: &dyn Highlighter, text: &[u8]) -> Classes using alloc: Alloc<'_> {
+    pub(crate) fn of(kind: &dyn Highlighter, text: &[u8], alloc: Alloc<'_>) -> Classes {
         let mut classes = Classes { runs: Vec::new(), headers: Vec::new() };
         kind.index(text.get(..index_of(u32::MAX)).unwrap_or(text), &mut classes);
         classes
     }
 
-    pub(crate) fn free(self) using alloc: Alloc<'_> {
+    pub(crate) fn free(self, alloc: Alloc<'_>) {
         self.runs.free();
         self.headers.free();
     }
@@ -242,7 +242,7 @@ impl Classes {
 }
 
 impl Highlighter for Rust {
-    fn index(&self, text: &[u8], classes: &mut Classes) using alloc: Alloc<'_> {
+    fn index(&self, text: &[u8], classes: &mut Classes, alloc: Alloc<'_>) {
         let source = valid(text);
         let mut tokens: Vec<(u32, u32, TokenKind)> = Vec::new();
         let mut at = 0u32;

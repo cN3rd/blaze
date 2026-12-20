@@ -51,7 +51,7 @@ impl CertVerifier for PinVerifier {
     }
 }
 
-fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> using alloc: Alloc<'_> {
+fn der_tlv(tag: u8, body: &[u8], alloc: Alloc<'_>) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len() + 4);
     out.push(tag);
     if let Ok(len) = u8::try_from(body.len()) {
@@ -68,7 +68,7 @@ fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> using alloc: Alloc<'_> {
     out
 }
 
-fn der_seq(parts: &[&[u8]]) -> Vec<u8> using alloc: Alloc<'_> {
+fn der_seq(parts: &[&[u8]], alloc: Alloc<'_>) -> Vec<u8> {
     let mut body = Vec::new();
     for p in parts {
         body.extend_from_slice(p);
@@ -76,14 +76,14 @@ fn der_seq(parts: &[&[u8]]) -> Vec<u8> using alloc: Alloc<'_> {
     der_tlv(0x30, &body)
 }
 
-fn der_bit_string(bytes: &[u8]) -> Vec<u8> using alloc: Alloc<'_> {
+fn der_bit_string(bytes: &[u8], alloc: Alloc<'_>) -> Vec<u8> {
     let mut body = Vec::with_capacity(bytes.len() + 1);
     body.push(0x00);
     body.extend_from_slice(bytes);
     der_tlv(0x03, &body)
 }
 
-fn make_test_identity(seed_byte: u8) -> (Vec<u8>, [u8; 67], [u8; 32]) using alloc: Alloc<'_> {
+fn make_test_identity(seed_byte: u8, alloc: Alloc<'_>) -> (Vec<u8>, [u8; 67], [u8; 32]) {
     let scalar = p256_scalar_from_random([seed_byte; 32]);
     let key = must_ok(P256SigningKey::from_scalar_be(&scalar), "valid P-256 scalar");
     let alg = &[0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
@@ -827,7 +827,7 @@ fn initial_padding_and_exhausted_clock() {
     assert!(pair.client_conn.is_drained());
 }
 
-fn retry_packet(odcid: &[u8], dcid: &[u8], scid: &[u8], token: &[u8]) -> Vec<u8> using alloc: Alloc<'_> {
+fn retry_packet(odcid: &[u8], dcid: &[u8], scid: &[u8], token: &[u8], alloc: Alloc<'_>) -> Vec<u8> {
     let mut packet = Vec::from_slice(&[0xff, 0, 0, 0, 1]);
     for cid in [dcid, scid] {
         packet.push(must_ok(u8::try_from(cid.len()), "value fits byte"));

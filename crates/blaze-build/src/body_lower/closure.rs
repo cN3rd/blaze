@@ -30,8 +30,8 @@ pub(super) enum CaptureReceiver {
 }
 
 impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
-    pub(super) fn closure(&mut self, expr: ExprId, which: FnTrait, owner_alloc: OwnerAlloc) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    pub(super) fn closure(&mut self, expr: ExprId, which: FnTrait, owner_alloc: OwnerAlloc, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let Expr::Closure { body, params, is_async, .. } = self.expr(expr)? else {
             return Err(malformed("an AIR closure entry with a non-closure expression"));
         };
@@ -216,7 +216,8 @@ using alloc: Alloc<'a> {
         expr: ExprId,
         receiver: CaptureReceiver,
         owner_alloc: OwnerAlloc,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let provider = self.captured_allocator(expr, |pat, source| {
             // A parameter named alloc (including &mut T) is not sufficient.
             // Prefer the declaration. Only checked-only entries without a
@@ -279,7 +280,8 @@ using alloc: Alloc<'a> {
         source: PlaceId,
         expr: ExprId,
         receiver: CaptureReceiver,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         let ty = self.place_row(source)?.ty;
         if crate::body_layout::is_canonical_alloc(
             self.adts.type_names(), self.ground_row(ty)?, self.subst.ground.view(),
@@ -305,7 +307,8 @@ using alloc: Alloc<'a> {
         &mut self,
         capture: blaze_typeck::EnvField,
         referent: AirTy,
-    ) -> Result<AirTy, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<AirTy, BuildError> {
         if let Some(ty) = capture.stored {
             return self.check_type(ty);
         }
@@ -367,8 +370,9 @@ using alloc: Alloc<'a> {
         &mut self,
         expr: ExprId,
         ty: AirTy,
+        alloc: Alloc<'a>,
     ) -> Result<(CalleeId, Operand), BuildError>
-using alloc: Alloc<'a> {
+{
         let PNode::Closure { owner, ordinal, .. } = self.node(ty)? else {
             return Err(malformed("an AIR closure call with a non-closure callee"));
         };

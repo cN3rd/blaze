@@ -618,7 +618,8 @@ struct FusibleChain {
 pub fn fuse_module(
     module: &AirGpuModule,
     verified: &VerifiedGpuAir,
-) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), FuseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), FuseError> {
     fuse_module_for_target(module, verified, &TargetMemHierarchy::apple_m4())
 }
 
@@ -631,7 +632,8 @@ pub fn fuse_module_for_target(
     module: &AirGpuModule,
     verified: &VerifiedGpuAir,
     target: &TargetMemHierarchy,
-) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), FuseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), FuseError> {
     if !verified.matches_module(module) {
         return Err(FuseError::Verify(GpuAirVerifyError::ProofMismatch));
     }
@@ -1420,7 +1422,7 @@ fn apply_event_node_remaps(module: &mut AirGpuModule, remap: &[NodeId]) {
     }
 }
 
-fn clone_module(src: &AirGpuModule) -> AirGpuModule using alloc: Alloc<'_> {
+fn clone_module(src: &AirGpuModule, alloc: Alloc<'_>) -> AirGpuModule {
     let mut dst = LinearGuard::new(AirGpuModule::new(), |m| m.drop_with(alloc));
     for &f in src.funcs.as_slice() {
         dst.funcs.push(f);

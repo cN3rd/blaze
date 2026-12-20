@@ -406,7 +406,7 @@ enum ScanOutput<'a, A: Allocator> {
 }
 
 impl<A: Allocator + Copy> ScanOutput<'_, A> {
-    fn push(&mut self, key: &[u8], values: Row<A>) -> Result<(), DbError> using alloc: Alloc<'_> {
+    fn push(&mut self, key: &[u8], values: Row<A>, alloc: Alloc<'_>) -> Result<(), DbError> {
         match self {
             Self::Read(rows) => rows.try_push(values)?,
             Self::Edit(rows) => {
@@ -423,7 +423,8 @@ fn decode_table_row<A: Allocator + Copy>(
     key: &[u8],
     raw: &[u8],
     provider: A,
-) -> Result<Row<A>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Row<A>, DbError> {
     let values = record::VerifiedRecord::parse(raw, provider, Some(table))?;
     if let Some(column) = table.pk_col_index {
         let pk = values.as_slice().get(usize::try_from(column)?)
@@ -446,7 +447,8 @@ fn primary_key_exists<D: BlockDriver, A: Allocator + Copy>(
     table: &CatalogTable<A>,
     key: &[u8],
     provider: A,
-) -> Result<bool, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, DbError> {
     let Some(raw) = btree::get(pager, table.root_pba, key)? else {
         return Ok(false);
     };
@@ -469,7 +471,8 @@ fn fetch_index_row<'k, D: BlockDriver, A: Allocator + Copy>(
     payload: &[u8],
     previous_unique: &mut Option<&'k [u8]>,
     provider: A,
-) -> Result<(&'k [u8], Row<A>), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(&'k [u8], Row<A>), DbError> {
     validate_index_payload(payload)?;
     let (prefix, suffix) = split_composite_index_key(key)?;
     let raw = btree::get(pager, table.root_pba, suffix)?.ok_or(DbError::CorruptRecord {
@@ -500,7 +503,8 @@ fn scan_with_access<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
     stats: &mut ExecStats,
     provider: A,
     mut out: ScanOutput<'_, A>,
-) -> Result<(), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DbError> {
     let empty_scope = RowScope::empty(provider);
     let empty_row: [Value<A>; 0] = [];
 
@@ -651,7 +655,8 @@ fn eval_range_bounds<A: Allocator + Copy, B: Allocator>(
     row: &[Value<A>],
     params: &[ParamBind<'_>],
     provider: A,
-) -> Result<Option<RangeKeys>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<RangeKeys>, DbError> {
     let (lo_key, lo_inc) = match lower {
         BoundExpr::None => (None, true),
         BoundExpr::Included(e) => {
@@ -700,7 +705,8 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
     desc: &Description<'_, B>,
     params: &[ParamBind<'_>],
     provider: A,
-) -> Result<ResultSet<A>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ResultSet<A>, DbError> {
     let mut stats = ExecStats::default();
     let mut scope = RowScope::empty(provider);
     let mut combined_rows = CapVec::new();
@@ -979,7 +985,8 @@ fn exec_insert<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
     desc: &Description<'_, B>,
     params: &[ParamBind<'_>],
     provider: A,
-) -> Result<ResultSet<A>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ResultSet<A>, DbError> {
     let (table_idx, _) = catalog.find_table(insert.table.text).ok_or(DbError::TableNotFound)?;
     let empty_scope = RowScope::empty(provider);
     let empty_row: [Value<A>; 0] = [];
@@ -1112,7 +1119,8 @@ fn exec_update<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
     desc: &Description<'_, B>,
     params: &[ParamBind<'_>],
     provider: A,
-) -> Result<ResultSet<A>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ResultSet<A>, DbError> {
     let mut stats = ExecStats::default();
     let (table_idx, _) = catalog.find_table(update.table.text).ok_or(DbError::TableNotFound)?;
     let access = plan::plan_table_access(catalog, table_idx, None, update.filter.as_ref(), provider);
@@ -1258,7 +1266,8 @@ fn exec_delete<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
     desc: &Description<'_, B>,
     params: &[ParamBind<'_>],
     provider: A,
-) -> Result<ResultSet<A>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ResultSet<A>, DbError> {
     let mut stats = ExecStats::default();
     let (table_idx, _) = catalog.find_table(delete.table.text).ok_or(DbError::TableNotFound)?;
     let access = plan::plan_table_access(catalog, table_idx, None, delete.filter.as_ref(), provider);
@@ -1350,7 +1359,8 @@ fn with_unique_entry<D: BlockDriver, A: Allocator + Copy, R>(
     root: PageRef,
     prefix: &[u8],
     visit: impl FnOnce(&mut Pager<D, A>, &[u8], &[u8]) -> Result<R, DbError>,
-) -> Result<Option<R>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<R>, DbError> {
     let upper = next_prefix_upper_bound(prefix)?;
     let end = match &upper {
         Some(u) => KeyBound::Excluded(u.as_slice()),
@@ -1376,7 +1386,8 @@ fn check_unique_indexes<D: BlockDriver, A: Allocator + Copy>(
     row: &[Value<A>],
     ignore_pk_key: Option<&[u8]>,
     provider: A,
-) -> Result<(), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DbError> {
     for ix in catalog.indexes.as_slice() {
         if !ix.unique || !ix.table_name.as_str().eq_ignore_ascii_case(table_name) {
             continue;
@@ -1412,7 +1423,8 @@ fn insert_secondary_indexes<D: BlockDriver, A: Allocator + Copy>(
     table_name: &str,
     row: &[Value<A>],
     pk_key: &[u8],
-) -> Result<(), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DbError> {
     for ix in catalog.indexes.as_mut_slice() {
         if !ix.table_name.as_str().eq_ignore_ascii_case(table_name) {
             continue;
@@ -1437,7 +1449,8 @@ fn delete_secondary_indexes<D: BlockDriver, A: Allocator + Copy>(
     table_name: &str,
     row: &[Value<A>],
     pk_key: &[u8],
-) -> Result<(), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DbError> {
     for ix in catalog.indexes.as_mut_slice() {
         if !ix.table_name.as_str().eq_ignore_ascii_case(table_name) {
             continue;
@@ -1490,7 +1503,8 @@ fn backfill_active<D: BlockDriver, A: Allocator + Copy>(
     pager: &mut Pager<D, A>,
     catalog: &mut Catalog<A>,
     index_idx: usize,
-) -> Result<(), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DbError> {
     let provider = pager.allocator();
     let (table_name, col_idx, unique) = {
         let ix = catalog.indexes.get(index_idx).ok_or(DbError::IndexNotFound)?;
@@ -1563,7 +1577,8 @@ fn retain_distinct<T, K: core::hash::Hash + Eq + ?Sized, A: Allocator + Copy>(
     items: &mut CapVec<T>,
     key: impl Fn(&T) -> &K,
     provider: A,
-) -> Result<(), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DbError> {
     let mut seen = HashSet::new_in(provider);
     let mut first = CapVec::new();
     for (i, item) in items.iter().enumerate() {
@@ -1587,7 +1602,8 @@ fn build_groups<A: Allocator + Copy, B: Allocator>(
     params: &[ParamBind<'_>],
     groups: &mut CapVec<CapVec<usize>>,
     provider: A,
-) -> Result<(), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DbError> {
     if group_by.is_empty() {
         groups.try_reserve_exact(1)?;
         groups.push(CapVec::new());
@@ -2209,7 +2225,8 @@ fn eval_aggregate<A: Allocator + Copy, B: Allocator>(
     group_indices: &[usize],
     params: &[ParamBind<'_>],
     provider: A,
-) -> Result<Value<A>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Value<A>, DbError> {
     if func_name == "count" && matches!(args, CallArgs::Star) {
         let cnt = i64::try_from(group_indices.len())?;
         return Ok(Value::Int(cnt));
@@ -2753,7 +2770,7 @@ fn unescape_sql_text<A: Allocator + Copy>(raw: &str, alloc: A) -> Result<String<
 }
 
 /// Decodes even-length hex digits from a `blaze-sql` `x'..'` blob literal.
-fn decode_hex_blob<A: Allocator + Copy>(hex: &str, provider: A) -> Result<ThinArcSlice<u8, A>, DbError> using alloc: Alloc<'_> {
+fn decode_hex_blob<A: Allocator + Copy>(hex: &str, provider: A, alloc: Alloc<'_>) -> Result<ThinArcSlice<u8, A>, DbError> {
     let mut bytes = hex.as_bytes();
     if bytes.len() % 2 != 0 {
         return Err(DbError::CorruptRecord { reason: "odd-length hex blob literal" });

@@ -839,7 +839,7 @@ impl<'a, D: blaze_core::Driver> CacheAnswers<'a, '_, '_, D> {
 }
 
 impl<D: blaze_core::Driver> Answers for CacheAnswers<'_, '_, '_, D> {
-    fn answer<'s>(&'s mut self, suite: SuiteId, test: TestId, entered: &[FnName], reads: &[ReadName], digests: &mut cap::Vec<(ReadName, ReadDigest)>) -> Result<(Address, AtAddress<'s>), RunError> using alloc: Alloc<'_> {
+    fn answer<'s>(&'s mut self, suite: SuiteId, test: TestId, entered: &[FnName], reads: &[ReadName], digests: &mut cap::Vec<(ReadName, ReadDigest)>, alloc: Alloc<'_>) -> Result<(Address, AtAddress<'s>), RunError> {
         self.drain_sink();
         self.cache.answer(suite, test, entered, reads, digests)
     }
@@ -2312,7 +2312,8 @@ mod pool_tests {
             _entered: &[FnName],
             _reads: &[ReadName],
             _digests: &mut cap::Vec<(ReadName, ReadDigest)>,
-        ) -> Result<(Address, AtAddress<'s>), RunError> using alloc: Alloc<'_> {
+            alloc: Alloc<'_>,
+        ) -> Result<(Address, AtAddress<'s>), RunError> {
             Ok((Address(test.0), AtAddress::EMPTY))
         }
     }
@@ -3192,7 +3193,7 @@ pub(crate) struct Launched<'c, 'h, 'l, 'a, 'p, 's, 'n, 'q> {
 /// Formats the D177 `__BLAZE_PROVIDER` environment value (`1:<64-hex-seed>:os`) for a harnessed
 /// test, deriving the 32-byte seed purely from the test's item key (covered by `TestId`, rule 21)
 /// while keeping wall clock on `:os` so `SystemTime::now()` remains `NotKept::Clock`.
-fn format_test_provider<'a>(test: LibKey) -> Covariant<'a, cap::String> using alloc: Alloc<'a> {
+fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> Covariant<'a, cap::String> {
     let seed = ContentId::of("blaze test provider seed 1", &test.0.0).0;
     let mut out = Covariant::new(cap::String::with_capacity(2 + 64 + 3), alloc);
     out.push_str("1:");
@@ -6567,7 +6568,8 @@ mod should_panic_tests {
             _entered: &[FnName],
             _reads: &[ReadName],
             _digests: &mut cap::Vec<(ReadName, ReadDigest)>,
-        ) -> Result<(Address, AtAddress<'s>), RunError> using alloc: Alloc<'_> {
+            alloc: Alloc<'_>,
+        ) -> Result<(Address, AtAddress<'s>), RunError> {
             Ok((Address(test.0), AtAddress::EMPTY))
         }
     }

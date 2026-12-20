@@ -25,14 +25,14 @@ impl DropWith<Alloc<'_>> for Graph {
 }
 
 impl Graph {
-    fn edge<N, E>(&mut self, from: usize, to: usize) -> Result<(), Exit<N, E>>
-    using alloc: Alloc<'_> {
+    fn edge<N, E>(&mut self, from: usize, to: usize, alloc: Alloc<'_>) -> Result<(), Exit<N, E>>
+{
         append(self.succs.get_mut(from).ok_or(Exit::LIMIT)?, to)?;
         append(self.preds.get_mut(to).ok_or(Exit::LIMIT)?, from)
     }
 
-    fn populate<F: EffectFacts>(&mut self, body: AirBodyView<'_>, cfg: &Reachable) -> Step<(), F>
-    using alloc: Alloc<'_> {
+    fn populate<F: EffectFacts>(&mut self, body: AirBodyView<'_>, cfg: &Reachable, alloc: Alloc<'_>) -> Step<(), F>
+{
         let n = body.blocks.len();
         if self.succs.try_reserve(n).is_err() || self.preds.try_reserve(n).is_err() {
             return Err(Exit::LIMIT);
@@ -103,7 +103,8 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
     cfg: &Reachable,
     safe: &mut [bool],
     summary: &[LocalSummary],
-) -> Step<Option<Span>, F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<Option<Span>, F> {
     let n = body.blocks.len();
     if n == 0 || facts.has_termination_measure() {
         return Ok(None);

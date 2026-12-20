@@ -216,7 +216,7 @@ impl Machine<'_, '_, '_, '_> {
         expr
     }
 
-    fn format_args_in(&mut self, newline: bool, input: Range, r: Range) -> Result<ExprId, Why> using alloc: Alloc<'_> {
+    fn format_args_in(&mut self, newline: bool, input: Range, r: Range, alloc: Alloc<'_>) -> Result<ExprId, Why> {
         let pe = crate::body::parser_edition(self.edition);
         let start = input.start.checked_add(1).ok_or(Why::NonStringTemplate)?;
         let end = input.end.checked_sub(1).ok_or(Why::NonStringTemplate)?;
@@ -297,7 +297,7 @@ impl Machine<'_, '_, '_, '_> {
         with alloc = self.scratch_allocator() { self.f_string_expr_in(tok_range, r) }
     }
 
-    fn f_string_expr_in(&mut self, tok_range: Range, r: Range) -> ExprId using alloc: Alloc<'_> {
+    fn f_string_expr_in(&mut self, tok_range: Range, r: Range, alloc: Alloc<'_>) -> ExprId {
         if self.format_depth() >= MAX_FORMAT_DEPTH {
             self.unhandled(SyntaxKind::F_STRING, tok_range, Why::TooDeep);
             return self.put_expr(Expr::Missing, r);
@@ -448,7 +448,7 @@ impl Machine<'_, '_, '_, '_> {
     /// `{` of an escape `\u{e9}` is no brace, and `\x7b` is one. The pieces keep the record's
     /// ranges in the template's SOURCE (front2 fmt_template.rs unescapes them), through the
     /// value's map back to the source.
-    fn format_args_of(&mut self, template: Range, raw: bool, written: &[(Node, Range)], r: Range) -> Result<ExprId, Why> using alloc: Alloc<'_> {
+    fn format_args_of(&mut self, template: Range, raw: bool, written: &[(Node, Range)], r: Range, alloc: Alloc<'_>) -> Result<ExprId, Why> {
         let tv = template_value(template.get(self.text()).ok_or(Why::NonStringTemplate)?, raw, alloc);
         let base = template.start;
         if let Some(bad) = &tv.bad {
@@ -600,7 +600,8 @@ impl Machine<'_, '_, '_, '_> {
         args: &mut cap::Vec<(Node, Range)>,
         text: &str,
         wr: Range,
-    ) -> u32 using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> u32 {
         let spelled = text.strip_prefix("r#").unwrap_or(text);
         let hash = crate::body::form::Name::of(spelled).0;
         if let Some(&at) = names.get(&hash) {

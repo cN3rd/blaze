@@ -38,7 +38,8 @@ fn validate_const_root<A: Allocator + Copy>(
     rhs: ExprId,
     target: VarId,
     root: ExprId,
-) -> Result<bool, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, AlgebraError> {
     let Some(value) = g.node(root)?.as_const() else { return Ok(true) };
     if !value.is_finite() {
         return Ok(false);
@@ -122,7 +123,8 @@ fn polynomial_in<A: Allocator + Copy>(
     g: &ExprGraph<A>,
     root: ExprId,
     target: VarId,
-) -> Result<bool, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, AlgebraError> {
     #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
     enum Form {
         Coefficient,
@@ -165,7 +167,8 @@ fn solve_candidate<A: Allocator + Copy>(
     lhs: ExprId,
     rhs: ExprId,
     target: VarId,
-) -> Result<Solution, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Solution, AlgebraError> {
     for side in [lhs, rhs] {
         if g.node(side)?.as_const().is_some_and(|v| !v.is_finite()) {
             return Ok(Solution::Unsupported);
@@ -510,7 +513,8 @@ pub fn solve_linear_system<A: Allocator + Copy>(
     a_row_major: &[ExprId],
     b: &[ExprId],
     n: usize,
-) -> Result<Option<cap::Vec<ExprId>>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<cap::Vec<ExprId>>, AlgebraError> {
     if n == 0 || n > MAX_LINEAR_DIM || a_row_major.len() != n * n || b.len() != n {
         return Ok(None);
     }

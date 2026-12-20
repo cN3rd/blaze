@@ -540,7 +540,8 @@ pub fn sep_by<'a, T>(
     sep: &'static str,
     out: &mut Vec<T>,
     mut item: impl FnMut(&'a str) -> Result<(T, &'a str), ParseError>,
-) -> Result<&'a str, ParseIn<ParseError>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<&'a str, ParseIn<ParseError>> {
     // Check identity in constant time so a long list never rescans its tails.
     // A parser may return a literal empty string when it consumes everything.
     let is_suffix = |input: &str, tail: &str| {

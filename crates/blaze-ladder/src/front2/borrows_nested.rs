@@ -173,7 +173,7 @@ pub fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Cova
 
 /// Order (start, end, length, expression) by strict containment depth in O(n log n).
 /// Reuse the first two columns for depth and descending end rank.
-fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)]) using alloc: Alloc<'_> {
+fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)], alloc: Alloc<'_>) {
     if rows.is_empty() {
         return;
     }
@@ -1031,7 +1031,8 @@ fn non_local_bound(
     known: &[(Origin, Origin)],
     late: Origin,
     direction: BoundDirection,
-) -> Option<Need> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<Need> {
     #[derive(Clone, Copy, Default)]
     struct Vertex {
         outgoing: Option<usize>,

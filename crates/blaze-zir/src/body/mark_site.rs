@@ -208,7 +208,8 @@ pub(crate) fn marks_in(
 pub fn column_of_copy(
     text: &str,
     marked: &[(u32, TextMark)],
-) -> Result<Vec<u8>, blaze_expand::origin_column::ColumnError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, blaze_expand::origin_column::ColumnError> {
     let mut column = blaze_expand::origin_column::OriginColumn::new_in(alloc);
     for (i, &(start, mark)) in marked.iter().enumerate() {
         let bad = blaze_expand::origin_column::ColumnError::Mark { mark: start };

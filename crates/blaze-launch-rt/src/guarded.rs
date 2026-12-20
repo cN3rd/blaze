@@ -73,7 +73,7 @@ pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
 }
 
 #[cfg(unix)]
-pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Arguments<'_>) using alloc: Alloc<'_> {
+pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Arguments<'_>, alloc: Alloc<'_>) {
     struct Writer<'a, 'b> {
         text: &'a mut blaze_own::cap::String,
         alloc: Alloc<'b>,

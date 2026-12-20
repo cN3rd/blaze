@@ -192,7 +192,7 @@ fn root<'u>(v: &View<'u, '_>, mut r: Range<usize>) -> Option<(&'u str, bool)> {
     None
 }
 
-fn comparator(v: &View<'_, '_>, method: usize) -> Option<()> using alloc: Alloc<'_> {
+fn comparator(v: &View<'_, '_>, method: usize, alloc: Alloc<'_>) -> Option<()> {
     let mut open = method.checked_add(1)?;
     if v.colons(open) {
         open = scope_track::matching_angle_close(v, open + 2)? + 1;

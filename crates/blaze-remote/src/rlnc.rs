@@ -320,7 +320,7 @@ impl Drop for Decoder<'_> {
     }
 }
 
-fn zeroed(len: usize) -> Result<Vec<u8>, Error> using alloc: Alloc<'_> {
+fn zeroed(len: usize, alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
     Vec::try_from_elem(0, len).map_err(|cause| match cause {
         AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => Error::Capacity,
     })

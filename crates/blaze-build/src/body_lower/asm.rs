@@ -19,7 +19,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         options: u16,
         clobbers: List,
         arch: blaze_typeck::AsmArch,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let arch = match arch {
             blaze_typeck::AsmArch::Aarch64 => AsmArch::Aarch64,
             blaze_typeck::AsmArch::X86_64 => AsmArch::X86_64,
@@ -179,8 +180,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     }
 
     /// Keep a projected output's address components at the time its operand is evaluated.
-    fn asm_output_place(&mut self, place: PlaceId, expr: ExprId) -> Result<PlaceId, BuildError>
-    using alloc: Alloc<'a> {
+    fn asm_output_place(&mut self, place: PlaceId, expr: ExprId, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
+{
         let snapshot = |this: &mut Self, source: PlaceId| {
             let ty = this.place_row(source)?.ty;
             let saved = this.temp(ty, expr)?;
@@ -228,7 +229,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         Ok(base)
     }
 
-    fn asm_sym(&mut self, expr: ExprId) -> Result<u32, BuildError> using alloc: Alloc<'a> {
+    fn asm_sym(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<u32, BuildError> {
         let ty = self.check_type(self.raw_ty(expr)?)?;
         let (kind, place) = if let PNode::FnDef(item, args) = self.node(ty)? {
             let id = self.item(item, ref_kind::FN)?;
@@ -250,7 +251,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         Ok(reference)
     }
 
-    fn asm_const(&mut self, mut expr: ExprId) -> Result<(u32, u32), BuildError> using alloc: Alloc<'a> {
+    fn asm_const(&mut self, mut expr: ExprId, alloc: Alloc<'a>) -> Result<(u32, u32), BuildError> {
         while let Expr::Paren(inner) = self.expr(expr)? {
             expr = inner;
         }

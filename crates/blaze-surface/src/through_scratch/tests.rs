@@ -111,7 +111,8 @@ fn reference_walk<'w, W: Sources<'w>>(
     sources: &mut W,
     source: Def,
     plant: Plant,
-) -> Result<Option<Passed>, Through<W::Stop>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<Passed>, Through<W::Stop>> {
     let first = sources.node(source).map_err(Through::Stop)?;
     let Node::Edges { .. } = first else {
         let Node::Value(v) = first else { unreachable!("matched above") };
@@ -210,7 +211,7 @@ pub(super) fn draw(tape: &Tape) -> ScratchVec<'static, Spec> {
     }
 }
 
-fn draw_graph(tape: &Tape) -> ScratchVec<'static, Spec> using alloc: Alloc<'static> {
+fn draw_graph(tape: &Tape, alloc: Alloc<'static>) -> ScratchVec<'static, Spec> {
     let n = 1 + small(tape, 300, "sources");
     let mut graph: ScratchVec<'static, Spec> = ScratchVec::new_in(alloc);
     for i in 0..n {
@@ -363,7 +364,7 @@ fn merge_joins_visibility_independently_of_the_canonical_def() {
     }
 }
 
-fn imports(i: u32, targets: &[u32]) -> Spec using alloc: Alloc<'static> {
+fn imports(i: u32, targets: &[u32], alloc: Alloc<'static>) -> Spec {
     let mut chain = ScratchVec::new_in(alloc);
     chain.push(item(i));
     let mut edges = ScratchVec::new_in(alloc);
@@ -462,7 +463,7 @@ fn each_edge_is_found_once() {
     }
 }
 
-fn check_ring(ring: u32) using alloc: Alloc<'static> {
+fn check_ring(ring: u32, alloc: Alloc<'static>) {
     let value = Passed { def: Def::module(item(300_000)), vis: Visibility::Public, state: BindingState::Determined };
     let mut graph: ScratchVec<'static, Spec> = ScratchVec::new_in(alloc);
     for i in 0..ring {

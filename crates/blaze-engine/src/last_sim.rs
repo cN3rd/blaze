@@ -421,7 +421,7 @@ impl LastAnswer for SimLast {
         }
     }
 
-    fn readers(&self, cell: u32) -> Result<cap::Vec<u32>, LastError> using alloc: Alloc<'_> {
+    fn readers(&self, cell: u32, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {
         let found = SimLast::range(&self.readers, cell);
         self.touched_readers.fetch_add(sat_u64(found.len()), Ordering::Relaxed);
         let mut out = cap::Vec::with_capacity(found.len());
@@ -431,7 +431,7 @@ impl LastAnswer for SimLast {
         Ok(out)
     }
 
-    fn file_tasks(&self, file: u32) -> Result<cap::Vec<u32>, LastError> using alloc: Alloc<'_> {
+    fn file_tasks(&self, file: u32, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {
         let found = SimLast::range(&self.by_file, file);
         let mut out = cap::Vec::with_capacity(found.len());
         for (_, one) in found.iter() {
@@ -440,11 +440,11 @@ impl LastAnswer for SimLast {
         Ok(out)
     }
 
-    fn owed(&self) -> Result<cap::Vec<Planned>, LastError> using alloc: Alloc<'_> {
+    fn owed(&self, alloc: Alloc<'_>) -> Result<cap::Vec<Planned>, LastError> {
         Ok(cap::Vec::from_slice(&self.owed))
     }
 
-    fn owed_cells(&self) -> Result<cap::Vec<(u32, Serial)>, LastError> using alloc: Alloc<'_> {
+    fn owed_cells(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(u32, Serial)>, LastError> {
         let mut out = cap::Vec::with_capacity(self.owed_cells.len());
         for (cell, at) in self.owed_cells.iter() {
             out.push((*cell, Serial(*at)));
@@ -452,7 +452,7 @@ impl LastAnswer for SimLast {
         Ok(out)
     }
 
-    fn with_findings(&self) -> Result<cap::Vec<(u32, u32)>, LastError> using alloc: Alloc<'_> {
+    fn with_findings(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(u32, u32)>, LastError> {
         let mut out = cap::Vec::with_capacity(self.findings.len());
         for task in self.findings.iter() {
             out.push((*task, self.found_row(*task).map_or(0, |row| row.findings)));

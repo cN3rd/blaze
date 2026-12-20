@@ -660,8 +660,8 @@ impl CheckedArithTable {
     }
 
     /// Replace a previous analysis of the same expression.
-    pub fn try_push(&mut self, entry: CheckedArithEntry) -> Result<(), CheckedArithInsertError>
-    using alloc: Alloc<'_> {
+    pub fn try_push(&mut self, entry: CheckedArithEntry, alloc: Alloc<'_>) -> Result<(), CheckedArithInsertError>
+{
         if entry.ptr_bits().is_some() && entry.ptr_bits() != self.target_ptr_bits {
             return Err(CheckedArithInsertError::TargetMismatch);
         }

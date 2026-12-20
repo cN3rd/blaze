@@ -76,7 +76,8 @@ type Text = Covariant<'static, String>;
 fn workspace_patterns(
     workspace: Option<Item<'_, '_, '_>>,
     key: &str,
-) -> Result<Scratch<'static, Text>, CliError> using alloc: Alloc<'static> {
+    alloc: Alloc<'static>,
+) -> Result<Scratch<'static, Text>, CliError> {
     let mut patterns = Scratch::new();
     if let Some(list) = workspace.and_then(|table| table.get(key)) {
         let invalid = || CliError::UsageText(crate::format_usage_text(&format_args!(
@@ -97,7 +98,8 @@ type WorkspacePaths = Scratch<'static, (Text, Text)>;
 
 fn workspace_paths(
     workspace: Option<Item<'_, '_, '_>>,
-) -> WorkspacePaths using alloc: Alloc<'static> {
+    alloc: Alloc<'static>,
+) -> WorkspacePaths {
     let mut paths = Scratch::new();
     if let Some(deps) = workspace.and_then(|table| table.get("dependencies")) {
         for dep in deps.children() {
@@ -114,7 +116,7 @@ fn workspace_paths(
 }
 
 /// Resolves a manifest path relative to its directory and refuses paths outside the checkout.
-fn resolve_dir(base: &str, path: &str) -> Option<Text> using alloc: Alloc<'static> {
+fn resolve_dir(base: &str, path: &str, alloc: Alloc<'static>) -> Option<Text> {
     if path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') || path.contains(['\\', '\0']) {
         return None;
     }
@@ -160,7 +162,8 @@ impl WorkspaceGraph {
         dir: &str,
         root: Item<'_, '_, '_>,
         inherited_paths: &WorkspacePaths,
-    ) -> Result<(), CliError> using alloc: Alloc<'static> {
+        alloc: Alloc<'static>,
+    ) -> Result<(), CliError> {
         let Some(package) = root.get("package") else {
             return Ok(());
         };
@@ -216,7 +219,7 @@ impl WorkspaceGraph {
         Ok(())
     }
 
-    fn changed_packages(&self, paths: &[Text]) -> PackageSet using alloc: Alloc<'static> {
+    fn changed_packages(&self, paths: &[Text], alloc: Alloc<'static>) -> PackageSet {
         let mut changed = self.empty_set();
         for path in paths {
             let mut dir = path.as_str().trim_start_matches("./");
@@ -234,11 +237,11 @@ impl WorkspaceGraph {
         changed
     }
 
-    fn empty_set(&self) -> PackageSet using alloc: Alloc<'static> {
+    fn empty_set(&self, alloc: Alloc<'static>) -> PackageSet {
         Covariant::new(Vec::from_elem(false, self.packages.len()), alloc)
     }
 
-    fn traverse(&self, seeds: &[bool], reverse: bool) -> PackageSet using alloc: Alloc<'static> {
+    fn traverse(&self, seeds: &[bool], reverse: bool, alloc: Alloc<'static>) -> PackageSet {
         let mut pending = Scratch::new();
         for (i, &selected) in seeds.iter().enumerate() {
             if selected {
@@ -327,7 +330,8 @@ impl Expr<'_> {
         &self,
         graph: &WorkspaceGraph,
         changed: &[bool],
-    ) -> PackageSet using alloc: Alloc<'static> {
+        alloc: Alloc<'static>,
+    ) -> PackageSet {
         match self {
             Self::Pattern(pattern) => {
                 let mut selected = graph.empty_set();
@@ -365,7 +369,7 @@ struct SelectorParser<'a> {
 }
 
 impl<'a> SelectorParser<'a> {
-    fn parse(spec: &'a str) -> Result<(Expr<'a>, bool), CliError> using alloc: Alloc<'static> {
+    fn parse(spec: &'a str, alloc: Alloc<'static>) -> Result<(Expr<'a>, bool), CliError> {
         let mut parser = Self {
             rest: spec,
             input_len: spec.len(),
@@ -414,7 +418,7 @@ impl<'a> SelectorParser<'a> {
 
     /// Intersection binds more tightly than union and difference. Hyphens inside bare names
     /// are literal, so use spaces or call boundaries to separate a difference.
-    fn expression(&mut self, min_precedence: u8) -> Result<Expr<'a>, CliError> using alloc: Alloc<'static> {
+    fn expression(&mut self, min_precedence: u8, alloc: Alloc<'static>) -> Result<Expr<'a>, CliError> {
         let mut left = self.atom()?;
         loop {
             self.rest = self.rest.trim_start();
@@ -439,7 +443,7 @@ impl<'a> SelectorParser<'a> {
         Ok(left)
     }
 
-    fn atom(&mut self) -> Result<Expr<'a>, CliError> using alloc: Alloc<'static> {
+    fn atom(&mut self, alloc: Alloc<'static>) -> Result<Expr<'a>, CliError> {
         self.node()?;
         if self.eat('(') {
             let grouped = self.expression(0)?;
@@ -508,7 +512,8 @@ fn expand_member_patterns(
     raw_members: &[Text],
     excludes: &[MemberPattern<'_>],
     indices: &mut Map<Text, usize>,
-) -> Result<Scratch<'static, MemberDir>, CliError> using alloc: Alloc<'static> {
+    alloc: Alloc<'static>,
+) -> Result<Scratch<'static, MemberDir>, CliError> {
     let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
     let mut member_dirs = Scratch::new();
     for raw in raw_members.iter() {
@@ -551,7 +556,8 @@ fn load_workspace_graph(
     cx: &Cx,
     root: &Dir<ReadWrite>,
     read_buf: &mut Bytes<'_>,
-) -> Result<WorkspaceGraph, CliError> using alloc: Alloc<'static> {
+    alloc: Alloc<'static>,
+) -> Result<WorkspaceGraph, CliError> {
     let virtual_tree = crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing());
     let tree = virtual_tree.as_deref();
     let root_toml = if let Some(tree) = tree {
@@ -725,7 +731,8 @@ fn add_member_dir(
     indices: &mut Map<Text, usize>,
     dir: Text,
     required: bool,
-) -> Result<(), CliError> using alloc: Alloc<'static> {
+    alloc: Alloc<'static>,
+) -> Result<(), CliError> {
     if dir.is_empty() {
         return Ok(());
     }
@@ -752,7 +759,7 @@ struct MemberPattern<'a> {
     parts: Scratch<'static, Pattern<'a, Alloc<'static>>>,
 }
 
-fn member_pattern<'a>(raw: &'a str) -> Result<MemberPattern<'a>, CliError> using alloc: Alloc<'static> {
+fn member_pattern<'a>(raw: &'a str, alloc: Alloc<'static>) -> Result<MemberPattern<'a>, CliError> {
     let mut parts = Scratch::new();
     if raw.starts_with('/') || raw.as_bytes().get(1) == Some(&b':') || raw.contains(['\\', '\0']) {
         return Err(CliError::Usage("package selector: workspace member patterns must be checkout-relative"));
@@ -782,7 +789,8 @@ impl MemberPattern<'_> {
         cx: &Cx,
         root: &Dir<ReadWrite>,
         tree: Option<&SourceTree>,
-    ) -> Result<Covariant<'static, Vec<Text>>, CliError> using alloc: Alloc<'static> {
+        alloc: Alloc<'static>,
+    ) -> Result<Covariant<'static, Vec<Text>>, CliError> {
         let mut dirs = Covariant::new(Vec::new(), alloc);
         dirs.push(Covariant::new(String::new(), alloc));
         for part in self.parts.iter() {
@@ -832,7 +840,7 @@ impl MemberPattern<'_> {
     }
 }
 
-fn join_dir(mut base: Text, name: &str) -> Text using alloc: Alloc<'static> {
+fn join_dir(mut base: Text, name: &str, alloc: Alloc<'static>) -> Text {
     if !base.is_empty() {
         base.push('/');
     }
@@ -872,7 +880,7 @@ impl<'a> CheckoutGitFiles<'a> {
 }
 
 impl GitFiles for CheckoutGitFiles<'_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Some(path) = Self::plain_path(rel) else {
             return false;
         };
@@ -902,7 +910,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         }
     }
 
-    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Ok(count) = usize::try_from(len) else {
             return false;
         };
@@ -936,7 +944,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         }
     }
 
-    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>) -> Result<(), LinkUnread> using alloc: Alloc<'_> {
+    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), LinkUnread> {
         let Some(path) = Self::plain_path(rel) else {
             return Err(LinkUnread::NotALink);
         };
@@ -1001,7 +1009,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         })
     }
 
-    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>) using alloc: Alloc<'a> {
+    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
         let trimmed = rel.trim_start_matches("./").trim_end_matches('/');
         let listed = if trimmed.is_empty() || trimmed == "." {
             match self.root.own_entries(self.cx) {

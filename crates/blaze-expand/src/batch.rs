@@ -14,13 +14,13 @@ use crate::{Call, ExpandCx, ExpandError, Expanded, Prepared, expand_prepared};
 /// A driver may use threads only when it can establish that the specific work,
 /// its allocators, and the transfer of its results are safe across workers.
 pub trait BatchPar {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) using alloc: Alloc<'_>;
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>, alloc: Alloc<'_>);
 }
 
 pub struct SerialPar;
 
 impl BatchPar for SerialPar {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) using alloc: Alloc<'_> {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>, alloc: Alloc<'_>) {
         out.extend_from_iter((0..n).map(f));
     }
 }
@@ -44,7 +44,8 @@ pub fn expand_batch_prepared<'a, C: ExpandCx + Sync, P: BatchPar, A: Fn(usize) -
     cx: &C,
     par: &P,
     item_alloc: A,
-) -> BatchResults<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> BatchResults<'a> {
     expand_batch_prepared_with_plant(calls, cx, par, item_alloc, BatchPlant::None)
 }
 
@@ -54,7 +55,8 @@ pub fn expand_batch_prepared_with_plant<'a, C: ExpandCx + Sync, P: BatchPar, A: 
     par: &P,
     item_alloc: A,
     plant: BatchPlant,
-) -> BatchResults<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> BatchResults<'a> {
     let mut out = guard(Vec::<Result<Expanded<'a>, ExpandError>>::with_capacity(calls.len().min(4096)), alloc);
     par.map(calls.len(), |index| {
         let call = calls.get(index).ok_or(crate::StreamError::TooLarge { table: crate::error::Table::Tokens })?;
@@ -95,7 +97,7 @@ mod tests {
     struct Shuffled<'a>(&'a Tape);
 
     impl BatchPar for Shuffled<'_> {
-        fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) using alloc: Alloc<'_> {
+        fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>, alloc: Alloc<'_>) {
             let mut order = guard(Vec::<usize>::with_capacity(n), alloc);
             order.0.extend_from_iter(0..n);
             let mut slots = guard(Vec::<Option<T>>::with_capacity(n), alloc);

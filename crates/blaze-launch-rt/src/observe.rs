@@ -1405,7 +1405,7 @@ pub mod test_reads {
             }
         }
 
-        fn try_record_op(&mut self, op: Op<'_>) -> Result<Allowed, AllocFailure> using alloc: Alloc<'_> {
+        fn try_record_op(&mut self, op: Op<'_>, alloc: Alloc<'_>) -> Result<Allowed, AllocFailure> {
             // Release the temporary table of borrows before mutating recorder state.
             let class = {
                 let mut refs = keep(Vec::new());

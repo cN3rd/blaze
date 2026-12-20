@@ -83,18 +83,18 @@ impl core::error::Error for PatternError {}
 // Standalone patterns preserve their syntax-only error contract. A walk can
 // also report allocator refusal, including while parsing each component.
 trait ParseError: From<PatternError> {
-    fn push<T>(out: &mut cap::Vec<T>, value: T) -> Result<(), Self> using alloc: Alloc<'_>;
+    fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self>;
 }
 
 impl ParseError for PatternError {
-    fn push<T>(out: &mut cap::Vec<T>, value: T) -> Result<(), Self> using alloc: Alloc<'_> {
+    fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self> {
         out.push(value);
         Ok(())
     }
 }
 
 impl ParseError for WalkError {
-    fn push<T>(out: &mut cap::Vec<T>, value: T) -> Result<(), Self> using alloc: Alloc<'_> {
+    fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self> {
         out.try_push(value).map_err(|failure| Self::Alloc(failure.why))
     }
 }
@@ -144,7 +144,8 @@ impl Class {
     fn parse<E: ParseError>(
         inside: &[char],
         out: &mut cap::Vec<Class>,
-    ) -> Result<Range<usize>, E> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Range<usize>, E> {
         let start = out.len();
         let mut remaining = inside;
         while let Some((&first, tail)) = remaining.split_first() {
@@ -228,7 +229,8 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
         pattern: &str,
         tokens: &mut cap::Vec<Token>,
         classes: &mut cap::Vec<Class>,
-    ) -> Result<bool, E> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, E> {
         let mut chars = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
         for ch in pattern.chars() {
             E::push(&mut chars, ch)?;
@@ -423,7 +425,7 @@ pub trait Tree {
     /// link); names that are not UTF-8 are left out.
     /// Allocate the listing and its names in the supplied capability. The walker
     /// consumes the entries from the back to preserve sorted DFS order.
-    fn list(&self, path: &str) -> Result<cap::Vec<DirEntry>, Self::Error> using alloc: Alloc<'_>;
+    fn list(&self, path: &str, alloc: Alloc<'_>) -> Result<cap::Vec<DirEntry>, Self::Error>;
 }
 
 /// A directory entry, with directory status determined without following links.
@@ -566,7 +568,7 @@ impl WalkPath {
         Prefix { len: self.text.len(), id: self.id }
     }
 
-    fn descend(&mut self, parent: Prefix, name: &str) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn descend(&mut self, parent: Prefix, name: &str, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         self.text.truncate(parent.len);
         // A bare drive selects that drive's working directory. Adding a
         // separator here would silently change C:foo into C:/foo.
@@ -603,7 +605,8 @@ impl WalkPath {
 pub fn glob_in<T: Tree>(
     tree: &T,
     pattern: &str,
-) -> Result<cap::Vec<GlobEntry<T::Error>>, WalkError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<GlobEntry<T::Error>>, WalkError> {
     let (scope_str, rest, has_root) = split_root(pattern);
     // In C:**/file the globstar starts a component. Keep syntax error
     // positions relative to the original pattern, including the drive.

@@ -161,7 +161,7 @@ fn per_box<A: Allocator + Copy, const BYTES: usize>(alloc: A) -> f64 {
 
 /// Same allocation loop as the direct baseline, with the allocator supplied by the caller.
 #[inline(never)]
-fn per_cap_box<const BYTES: usize>() -> f64 using alloc: Alloc<'_> {
+fn per_cap_box<const BYTES: usize>(alloc: Alloc<'_>) -> f64 {
     let start = Instant::now();
     for _ in 0..BOXES {
         let b = cap::Box::new(black_box([7u8; BYTES]));

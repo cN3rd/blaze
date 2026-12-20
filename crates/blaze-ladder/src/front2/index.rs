@@ -48,8 +48,7 @@ impl core::fmt::Display for LangTwice {
 }
 
 /// The lang items by name, and the deterministic reverse map by key (for O(1) `lang_name_of`).
-fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Covariant<'n, Vec<usize>>, solved: Option<&'n Names<'n>>) -> IndexOwned<'n>
-using alloc: Alloc<'n>
+fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Covariant<'n, Vec<usize>>, solved: Option<&'n Names<'n>>, alloc: Alloc<'n>) -> IndexOwned<'n>
 {
     let mut langs = Covariant::new(Map::with_capacity(found.len()), alloc);
     let mut lang_by_key = Covariant::new(Map::with_capacity(found.len()), alloc);
@@ -65,7 +64,7 @@ using alloc: Alloc<'n>
     IndexOwned { langs, lang_by_key, scope, obligations: Obligations::default(), graph_order: solved.map(|s| s.graph().order()) }
 }
 
-fn copy_scope<'a>(scope: &[usize]) -> Covariant<'a, Vec<usize>> using alloc: Alloc<'a> {
+fn copy_scope<'a>(scope: &[usize], alloc: Alloc<'a>) -> Covariant<'a, Vec<usize>> {
     let mut copy = Covariant::new(Vec::from_slice(scope), alloc);
     copy.sort_unstable();
     dedup_sorted(&mut copy);
@@ -76,8 +75,8 @@ fn copy_scope<'a>(scope: &[usize]) -> Covariant<'a, Vec<usize>> using alloc: All
 fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
     names: S,
     lang_crates: &[usize],
+    alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, Map<&'n str, (LibKey, usize)>>, LangTwice>
-using alloc: Alloc<'a>
 {
     let mut langs = Covariant::new(Map::new(), alloc);
     let mut twice: Option<LangTwice> = None;

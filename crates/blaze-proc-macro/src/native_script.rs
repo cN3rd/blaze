@@ -250,7 +250,7 @@ fn signal_name(_signal: i32) -> &'static str {
 /// The primary sysroot directory granted read-only to the sandbox: on `Sysroot::LinuxHost` this
 /// is narrowed to `<sysroot>/include` (never blanket `/usr` or unhashed sibling directories) so
 /// Landlock read grants match `resolve_linux_sysroot`'s `sdk_digest` 1:1 (Rule 21).
-fn sysroot_primary_read<'a>(c: &CInputs<'_>) -> Guarded<'a, CapString> using alloc: Alloc<'a> {
+fn sysroot_primary_read<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
     let mut out = guard(CapString::from_str(c.sysroot), alloc);
     if c.sysroot_kind == Sysroot::LinuxHost {
         out.0.push_str("/include");
@@ -505,7 +505,8 @@ fn scan_stream_chunk<'n>(
     max_needle: usize,
     tail: &mut CapVec<u8>,
     bridge: &mut CapVec<u8>,
-) -> Option<&'n str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<&'n str> {
     if max_needle == 0 || data.is_empty() {
         return None;
     }
@@ -570,7 +571,8 @@ fn build_stdout_pairs<'a, 's>(
     fact_paths: FactStdoutPaths<'s>,
     shown_out: &'s str,
     shown_package: &'s str,
-) -> Scratch<'a, (&'s str, &'s str)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Scratch<'a, (&'s str, &'s str)> {
     let mut pairs = Scratch::new();
     pairs.extend_from_slice(shown);
     pairs.push((c.out_dir, shown_out));
@@ -614,7 +616,7 @@ fn build_stdout_pairs<'a, 's>(
 /// Host-specific path prefixes forbidden in kept `OUT_DIR` files on `Sysroot::LinuxHost` so
 /// path-independent keys can never cache machine-specific C toolchain, `clang.cfg`, or Nix/host
 /// sysroot paths (Rule 25).
-fn build_forbidden_hosts<'a, 's>(c: &CInputs<'s>, linux_cfg_dir: Option<&'s str>) -> Scratch<'a, &'s str> using alloc: Alloc<'a> {
+fn build_forbidden_hosts<'a, 's>(c: &CInputs<'s>, linux_cfg_dir: Option<&'s str>, alloc: Alloc<'a>) -> Scratch<'a, &'s str> {
     let mut forbidden_hosts = Scratch::new();
     if matches!(c.sysroot_kind, Sysroot::LinuxHost | Sysroot::Pinned { .. }) {
         if !c.shelf.dir.is_empty() {
@@ -1594,7 +1596,8 @@ fn build_script_roots_and_mounts<'a, 's>(
     all_glob: &'s [blaze_roots::Glob<'s>],
     out_dir: &'s str,
     key: ContentId,
-) -> Result<ScriptRootsMounts<'a, 's>, ScriptRootsError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ScriptRootsMounts<'a, 's>, ScriptRootsError> {
     let tree = RootKind::Tree { tree: Digest(key.0) };
     let mut roots = Scratch::new();
     let mut spellings = Scratch::new();
@@ -1691,7 +1694,7 @@ impl RootFiles for OutDir<'_> {
         Err(Fault::Files(FilesError { op: FilesOp::Seen, root, code: 0 }))
     }
 
-    fn read_output(&self, _: RelPath<'_>, _: u32, _: &mut CapVec<u8>) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn read_output(&self, _: RelPath<'_>, _: u32, _: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), Fault> {
         Err(self.refused(FilesOp::ReadOutput, None))
     }
 
@@ -1942,13 +1945,13 @@ pub fn run_script<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nat
     with alloc = alloc { run_script_in(script) }
 }
 
-fn push_exec<'s>(out: &mut CapVec<&'s str>, path: &'s str) using alloc: Alloc<'_> {
+fn push_exec<'s>(out: &mut CapVec<&'s str>, path: &'s str, alloc: Alloc<'_>) {
     if !out.iter().any(|existing| *existing == path) {
         out.push(path);
     }
 }
 
-fn run_script_in<'a>(script: &NativeScript<'_>) -> Result<NativeScriptRun<'a>, NativeScriptError> using alloc: Alloc<'a> {
+fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<NativeScriptRun<'a>, NativeScriptError> {
     let c = &script.c;
     let program = || script.program.to_owned();
     let (shown_out, shown_package) = shown_folders(script.env, script.program)?;

@@ -328,7 +328,8 @@ impl SymPool {
     fn intern(
         &mut self,
         node: SymNode,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         self.charge(1)?;
         if let Some(&id) = self.ids.get(&node) {
             return Ok(id);
@@ -346,7 +347,8 @@ impl SymPool {
     fn mk_const(
         &mut self,
         v: i64,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         self.intern(SymNode::Const(v))
     }
 
@@ -371,7 +373,8 @@ impl SymPool {
         const_acc: &mut i64,
         terms: &mut CompactVec<LinearTerm>,
         depth: u16,
-    ) -> Result<(), TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TvRejection> {
         if depth >= MAX_CFG_DEPTH {
             return Err(TvRejection::DepthExceeded);
         }
@@ -429,7 +432,8 @@ impl SymPool {
         &mut self,
         const_part: i64,
         terms: &mut CompactVec<LinearTerm>,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         terms.sort_unstable_by(|a, b| a.base.cmp(&b.base));
         let mut acc: Option<SymId> = None;
         let len = terms.len();
@@ -463,7 +467,8 @@ impl SymPool {
     fn mk_linear(
         &mut self,
         inputs: &[LinearTerm],
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         let mut const_acc = 0i64;
         let mut terms = LinearGuard::new(
             CompactVec::new(),
@@ -479,7 +484,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if let (Some(x), Some(y)) = (self.as_const(a), self.as_const(b)) {
             return self.mk_const(x.wrapping_add(y));
         }
@@ -490,7 +496,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if a == b {
             return self.mk_const(0);
         }
@@ -504,7 +511,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if let (Some(x), Some(y)) = (self.as_const(a), self.as_const(b)) {
             return self.mk_const(x.wrapping_mul(y));
         }
@@ -532,7 +540,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if let Some(sh) = self.shift(b) {
             // Canonicalize `a << k` to `a * (1 << k)` so strength reduction `x * 8 <-> x << 3`
             // and `(x << 1) + x <-> x * 3` normalize to identical canonical forms!
@@ -547,7 +556,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if let (Some(x), Some(sh)) = (self.as_const(a), self.shift(b)) {
             return self.mk_const(x >> sh);
         }
@@ -561,7 +571,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if self.as_const(b) == Some(1) {
             return Ok(a);
         }
@@ -577,7 +588,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if a == b {
             return Ok(a);
         }
@@ -601,7 +613,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if a == b {
             return Ok(a);
         }
@@ -625,7 +638,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if a == b {
             return self.mk_const(0);
         }
@@ -646,7 +660,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if a == b {
             return self.mk_const(0);
         }
@@ -660,7 +675,8 @@ impl SymPool {
         &mut self,
         a: SymId,
         b: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if a == b {
             return self.mk_const(1);
         }
@@ -676,7 +692,8 @@ impl SymPool {
         guard: Option<SymId>,
         id: SymId,
         depth: u16,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if depth >= MAX_CFG_DEPTH {
             return Err(TvRejection::DepthExceeded);
         }
@@ -712,7 +729,8 @@ impl SymPool {
         cond: SymId,
         then_val: SymId,
         else_val: SymId,
-    ) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymId, TvRejection> {
         if then_val == else_val {
             return self.simplify_under_guard(guard, then_val, 0);
         }
@@ -739,7 +757,8 @@ fn add_linear_term(
     terms: &mut CompactVec<LinearTerm>,
     base: SymId,
     coeff: i64,
-) -> Result<(), TvRejection> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TvRejection> {
     for t in terms.as_mut_slice() {
         if t.base == base {
             t.coeff = t.coeff.wrapping_add(coeff);
@@ -754,7 +773,8 @@ fn add_linear_term(
 fn push_ub(
     ubs: &mut CompactVec<GuardedUb>,
     item: GuardedUb,
-) -> Result<(), TvRejection> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TvRejection> {
     ubs.try_push(item).map_err(|_| TvRejection::AllocFailure)
 }
 
@@ -768,7 +788,8 @@ fn lower_cfg(
     env: &mut CompactVec<Option<SymId>>,
     pool: &mut SymPool,
     ubs: &mut CompactVec<GuardedUb>,
-) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SymId, TvRejection> {
     if depth >= MAX_CFG_DEPTH {
         return Err(TvRejection::DepthExceeded);
     }
@@ -854,7 +875,8 @@ fn eval_sym_op(
     env: &[Option<SymId>],
     pool: &mut SymPool,
     ubs: &mut CompactVec<GuardedUb>,
-) -> Result<SymId, TvRejection> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SymId, TvRejection> {
     match op {
         IrOp::Param(idx) => {
             if idx >= param_count {
@@ -1154,7 +1176,7 @@ fn valid_structure(ir: &FuncIr<'_>) -> bool {
 
 /// A path-local environment cannot detect overlapping sibling blocks or
 /// instructions omitted from every block (including omitted UB operations).
-fn check_instruction_ownership(ir: &FuncIr<'_>) -> Result<(), TvRejection> using alloc: Alloc<'_> {
+fn check_instruction_ownership(ir: &FuncIr<'_>, alloc: Alloc<'_>) -> Result<(), TvRejection> {
     let mut owned = CompactVec::try_from_elem(false, ir.insts.len())
         .map_err(|_| TvRejection::AllocFailure)?;
     let result = check_block_ranges(ir, owned.as_mut_slice());
@@ -1184,7 +1206,8 @@ fn check_block_ranges(ir: &FuncIr<'_>, owned: &mut [bool]) -> Result<(), TvRejec
 pub fn validate_transform(
     before: &FuncIr<'_>,
     after: &FuncIr<'_>,
-) -> Result<ValidatedTransformProof, TvRejection> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ValidatedTransformProof, TvRejection> {
     validate_transform_planted(before, after, NoPlant)
 }
 
@@ -1193,7 +1216,8 @@ pub fn validate_transform_planted(
     before: &FuncIr<'_>,
     after: &FuncIr<'_>,
     plant: impl Planted<FormalPlant>,
-) -> Result<ValidatedTransformProof, TvRejection> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ValidatedTransformProof, TvRejection> {
     if before.param_count != after.param_count {
         return Err(TvRejection::ArityMismatch {
             before: before.param_count,
@@ -1230,7 +1254,8 @@ fn check_refinement(
     pool: &mut SymPool,
     src_ubs: &mut CompactVec<GuardedUb>,
     dst_ubs: &mut CompactVec<GuardedUb>,
-) -> Result<(), TvRejection> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TvRejection> {
     let src_ret = {
         let mut src_env = LinearGuard::new(
             CompactVec::try_from_elem(None, before.insts.len()).map_err(|_| TvRejection::AllocFailure)?,
@@ -1285,7 +1310,8 @@ fn check_refinement(
 pub fn eval_ir(
     ir: &FuncIr<'_>,
     args: &[i64],
-) -> EvalOutcome using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> EvalOutcome {
     if args.len() != usize::from(ir.param_count)
         || !valid_structure(ir)
         || check_instruction_ownership(ir).is_err()

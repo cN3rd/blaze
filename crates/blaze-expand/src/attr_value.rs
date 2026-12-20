@@ -117,7 +117,8 @@ fn read_piece<'s, 'a>(
     work: &mut Vec<Piece>,
     words: &mut Option<Words<'s, 'a>>,
     bump: Bump<'a>,
-) -> Result<(), AttrLiteralError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), AttrLiteralError<'a>> {
     let tokens = stream.tokens();
     let Piece { start, end, depth, top } = piece;
     let at = |i: usize| u32::try_from(i).unwrap_or(u32::MAX);

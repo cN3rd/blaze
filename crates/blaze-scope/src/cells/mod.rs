@@ -1309,7 +1309,7 @@ struct SolverScratch<'a, N> {
 }
 
 impl<'a, N: crate::Name> SolverScratch<'a, N> {
-    fn new() -> SolverScratch<'a, N> using alloc: Alloc<'a> {
+    fn new(alloc: Alloc<'a>) -> SolverScratch<'a, N> {
         SolverScratch {
             edges: GuardedVec::new_in(alloc),
             quiet: QuietScratch::new_in(alloc),
@@ -1438,7 +1438,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         root: ItemKey,
         deps: Option<&'a dyn DepNames<N>>,
         plant: CellPlant,
-    ) -> Result<Cells<'a, N>, CellError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Cells<'a, N>, CellError> {
         let info = facts.module(root).map_err(|error| CellError::Facts { module: root, error })?;
         let mut cells = Cells {
             alloc,

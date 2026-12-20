@@ -140,7 +140,7 @@ pub struct Promote<'a> {
 }
 
 impl<'a> Promote<'a> {
-    pub fn new(slots: u32, heat: heat::Config, config: Config) -> Result<Promote<'a>, Error> using alloc: Alloc<'a> {
+    pub fn new(slots: u32, heat: heat::Config, config: Config, alloc: Alloc<'a>) -> Result<Promote<'a>, Error> {
         if config.align == 0 || !config.align.is_power_of_two() {
             return Err(Error::Config { what: "the alignment is not a power of two", value: config.align });
         }
@@ -296,7 +296,7 @@ impl<'a> Promote<'a> {
     }
 
     /// The ready batch's order, as indices into `ready` (see the module's documentation).
-    fn order(&self) -> Option<GuardedVec<'a, usize>> using alloc: Alloc<'a> {
+    fn order(&self, alloc: Alloc<'a>) -> Option<GuardedVec<'a, usize>> {
         let count = self.ready.len();
         // The head stays at its leader's original index. Keep each cluster's
         // density with its tail so sorting never dereferences a table index.

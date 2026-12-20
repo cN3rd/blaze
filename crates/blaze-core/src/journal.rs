@@ -266,8 +266,7 @@ impl Stamp {
     }
 
     /// Little-endian, `BYTES` long, as an image keeps it.
-    pub fn encode(&self, out: &mut cap::Vec<u8>) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_>
+    pub fn encode(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         out.try_reserve(Self::BYTES)?;
         out.try_extend_from_slice(&self.ino.to_le_bytes())?;

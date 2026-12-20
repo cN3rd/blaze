@@ -40,7 +40,7 @@ fn held_agrees(tape: &Tape, held: Held) -> Result<(), Broke> {
     }
 }
 
-fn check_held(tape: &Tape, held: Held) -> Result<(), Broke> using alloc: Alloc<'static> {
+fn check_held(tape: &Tape, held: Held, alloc: Alloc<'static>) -> Result<(), Broke> {
     let count = 2 + tape.index(3, "worlds");
     let mut worlds: ScratchVec<'static, ScratchVec<'static, Spec>> = ScratchVec::new_in(alloc);
     for _ in 0..count {
@@ -91,7 +91,7 @@ fn ring(chain: u32, repeat: u32) -> ScratchVec<'static, Spec> {
 
 const NODES: u32 = 9;
 
-fn ring_graph(chain: u32, repeat: u32) -> ScratchVec<'static, Spec> using alloc: Alloc<'static> {
+fn ring_graph(chain: u32, repeat: u32, alloc: Alloc<'static>) -> ScratchVec<'static, Spec> {
     let mut graph: ScratchVec<'static, Spec> = ScratchVec::new_in(alloc);
     for i in 0..NODES {
         let mut edges: ScratchVec<'static, GlobEdge> = ScratchVec::new_in(alloc);

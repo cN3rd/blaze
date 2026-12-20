@@ -2938,7 +2938,7 @@ fn run(cx: &Cx, job: &ScriptJob<'_>, scratch: &Frame, checkout: &mut crate::engi
 /// Rebases a package-relative sandbox read subject (`file:`, `stat:`, `dir:`, `git:`) under
 /// `prefix` (checkout-relative external package dir) so `collect_reads` tracks the real checkout
 /// leaf path.
-fn rebase_read_subject<'a>(prefix: &str, subject: &str) -> Option<crate::guarded::Guarded<'a, blaze_own::cap::String>> using alloc: Alloc<'a> {
+fn rebase_read_subject<'a>(prefix: &str, subject: &str, alloc: Alloc<'a>) -> Option<crate::guarded::Guarded<'a, blaze_own::cap::String>> {
     let mut out = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
     if let Some((tag, rel)) = subject.split_once(':') {
         match tag {

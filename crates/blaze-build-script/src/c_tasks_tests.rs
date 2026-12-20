@@ -33,7 +33,7 @@ fn roots() -> GuestRoots<'static> {
     GuestRoots { package: "/package", out: OUT, builds: "/target/debug/build", deps: "/deps", sysroot: "/sdk" }
 }
 
-pub(crate) fn request<'a>(argv: &[&str], state: u32) -> CRequest<'a> using alloc: Alloc<'a> {
+pub(crate) fn request<'a>(argv: &[&str], state: u32, alloc: Alloc<'a>) -> CRequest<'a> {
     let len = argv.iter().map(|arg| arg.len()).sum::<usize>() + argv.len().saturating_sub(1);
     let mut out = GuardedString::with_capacity(len);
     for (at, arg) in argv.iter().enumerate() {
@@ -219,7 +219,7 @@ impl Area for AreaOf<'_> {
         self.0.borrow_mut().put(bytes)
     }
 
-    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed> using alloc: Alloc<'_> {
+    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed> {
         into.clear();
         into.extend_from_slice(self.0.borrow().bytes(file).ok_or(StoreFailed)?);
         Ok(())
@@ -238,7 +238,7 @@ struct Store {
 }
 
 impl CStore for Store {
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> using alloc: Alloc<'_> {
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<bool, StoreFailed> {
         self.gets += 1;
         into.clear();
         match self.held.iter().find(|(k, _)| *k == key) {

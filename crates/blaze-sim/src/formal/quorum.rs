@@ -349,7 +349,8 @@ impl QuorumSystem {
         nodes: NodeSet,
         read: &[NodeSet],
         write: &[NodeSet],
-    ) -> Result<QuorumSystem, QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<QuorumSystem, QuorumError> {
         let read_quorums =
             CompactVec::try_from_slice(read).map_err(|_| QuorumError::AllocFailure)?;
         let write_quorums = match CompactVec::try_from_slice(write) {
@@ -369,7 +370,8 @@ impl QuorumSystem {
         r: u8,
         w: u8,
         max_quorums: usize,
-    ) -> Result<QuorumSystem, QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<QuorumSystem, QuorumError> {
         let nodes = NodeSet::all_first(n)?;
         if r == 0 || r > n {
             return Err(QuorumError::InvalidThreshold { n, threshold: r });
@@ -412,7 +414,8 @@ impl QuorumSystem {
     pub fn majority(
         n: u8,
         max_quorums: usize,
-    ) -> Result<QuorumSystem, QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<QuorumSystem, QuorumError> {
         if n == 0 {
             return Err(QuorumError::InvalidThreshold { n: 0, threshold: 1 });
         }
@@ -429,7 +432,8 @@ impl QuorumSystem {
     pub fn grid(
         rows: u8,
         cols: u8,
-    ) -> Result<QuorumSystem, QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<QuorumSystem, QuorumError> {
         let total = match rows.checked_mul(cols) {
             Some(t) if rows > 0 && cols > 0 && t <= MAX_NODES => t,
             Some(_) | None => return Err(QuorumError::InvalidGrid { rows, cols }),
@@ -477,7 +481,8 @@ impl QuorumSystem {
         n: u8,
         f: u8,
         max_quorums: usize,
-    ) -> Result<QuorumSystem, QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<QuorumSystem, QuorumError> {
         if f >= n {
             return Err(QuorumError::InvalidThreshold { n, threshold: 0 });
         }
@@ -489,7 +494,8 @@ impl QuorumSystem {
     pub fn push_read(
         &mut self,
         quorum: NodeSet,
-    ) -> Result<(), QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), QuorumError> {
         self.read_quorums
             .try_push(quorum)
             .map_err(|_| QuorumError::AllocFailure)
@@ -499,7 +505,8 @@ impl QuorumSystem {
     pub fn push_write(
         &mut self,
         quorum: NodeSet,
-    ) -> Result<(), QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), QuorumError> {
         self.write_quorums
             .try_push(quorum)
             .map_err(|_| QuorumError::AllocFailure)
@@ -698,7 +705,8 @@ fn generate_k_subsets(
     n: u8,
     k: u8,
     out: &mut CompactVec<NodeSet>,
-) -> Result<(), QuorumError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), QuorumError> {
     let mut storage = [0u8; 128];
     let combo = storage.get_mut(..usize::from(k))
         .ok_or(QuorumError::InvalidThreshold { n, threshold: k })?;

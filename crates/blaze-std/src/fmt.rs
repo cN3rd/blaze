@@ -547,8 +547,9 @@ pub fn format_into<A: FmtArgs, F: FmtInput<A>>(
     out: &mut cap::String,
     fmt: F,
     args: A,
+    alloc: Alloc<'_>,
 ) -> Result<(), FmtError>
-using alloc: Alloc<'_> {
+{
     let mut writer = CapStringWriter { buf: out, alloc, failure: None };
     let result = format_to(&mut writer, fmt, args);
     match writer.failure {
@@ -558,8 +559,8 @@ using alloc: Alloc<'_> {
 }
 
 /// Allocate the result through the caller's capability. Free any partial result on error.
-pub fn format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A) -> Result<cap::String, FmtError>
-using alloc: Alloc<'_> {
+pub fn format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, alloc: Alloc<'_>) -> Result<cap::String, FmtError>
+{
     let mut buf = LinearGuard::new(cap::String::new(), |s| {
         with alloc = alloc { s.free() }
     });
@@ -568,14 +569,14 @@ using alloc: Alloc<'_> {
 }
 
 /// Print to the supplied output capability.
-pub fn print<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A) -> Result<(), PrintError>
-using out: &Out, cx: &Cx {
+pub fn print<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, out: &Out, cx: &Cx) -> Result<(), PrintError>
+{
     out.print(cx, fmt, args)
 }
 
 /// Print to the supplied output capability and append a line feed.
-pub fn println<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A) -> Result<(), PrintError>
-using out: &Out, cx: &Cx {
+pub fn println<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, out: &Out, cx: &Cx) -> Result<(), PrintError>
+{
     out.println(cx, fmt, args)
 }
 
@@ -659,7 +660,7 @@ mod tests {
         assert_eq!(text.as_str(), "123/1234/12345/123456/1234567/12345678");
     }
 
-    fn check_owned(used: impl Fn() -> usize) using alloc: Alloc<'_> {
+    fn check_owned(used: impl Fn() -> usize, alloc: Alloc<'_>) {
         let before = used();
         let mut text: crate::cap::String = success(format(SPEC_2, (9, "λ")));
         assert_eq!(text.as_str(), "x=9, y=\"λ\"");

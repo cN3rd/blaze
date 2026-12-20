@@ -190,7 +190,7 @@ impl CleanLine<'_> {
 }
 
 /// Strip ANSI CSI/OSC escape sequences so colored `--help` output parses cleanly.
-fn strip_ansi_in<'s>(s: &'s str) -> CleanLine<'s> using alloc: Alloc<'_> {
+fn strip_ansi_in<'s>(s: &'s str, alloc: Alloc<'_>) -> CleanLine<'s> {
     if !s.chars().any(char::is_control) {
         return CleanLine::Borrowed(s);
     }
@@ -227,7 +227,7 @@ pub fn is_help_invocation(cmd_source: &str) -> bool {
 
 /// Extract clean base command name from the user's invocation
 /// (e.g. `"git switch --help"` -> `"git switch"`).
-fn extract_command_name_in(cmd_source: &str, usage: &[String]) -> String using alloc: Alloc<'_> {
+fn extract_command_name_in(cmd_source: &str, usage: &[String], alloc: Alloc<'_>) -> String {
     let mut toks = cmd_source.split_whitespace();
     if let Some(first) = toks.next() {
         let mut out = String::new();
@@ -393,7 +393,7 @@ fn last_mut<T>(#[blaze::consumes] items: &mut Vec<T>) -> Option<&mut T> {
     items.get_mut_at(items.len().checked_sub(1)?)
 }
 
-fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str]) -> Option<HelpDoc<'a>> using alloc: Alloc<'a> {
+fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) -> Option<HelpDoc<'a>> {
     if raw_lines.len() < 4 {
         return None;
     }
@@ -608,7 +608,7 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str]) -> Option<HelpDoc<'a
 }
 
 /// Curated practical TLDR-style examples for common CLIs when their `--help` omits an `EXAMPLES` block.
-pub fn curated_examples_for_in(command: &str) -> Vec<HelpExample> using alloc: Alloc<'_> {
+pub fn curated_examples_for_in(command: &str, alloc: Alloc<'_>) -> Vec<HelpExample> {
     let pairs: &[(&str, &str)] = match command {
         "git" => &[
             ("git status", "Inspect modified, staged, and untracked files"),

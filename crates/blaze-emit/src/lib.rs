@@ -220,8 +220,8 @@ pub mod aarch64_spectre {
     ///
     /// - `Off`: 0 bytes.
     /// - `Slh` / `Strict`: `BTI c` (`0xD503_245F`).
-    pub fn emit_indirect_target_pad(code: &mut cap::Vec<u8>, policy: SpectrePolicy) -> usize
-    using alloc: Alloc<'_> {
+    pub fn emit_indirect_target_pad(code: &mut cap::Vec<u8>, policy: SpectrePolicy, alloc: Alloc<'_>) -> usize
+{
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh | SpectrePolicy::Strict => {
@@ -236,8 +236,8 @@ pub mod aarch64_spectre {
     /// - `Off`: 0 bytes (100% zero overhead).
     /// - `Slh`: `BTI c; SB` (8 bytes).
     /// - `Strict`: `BTI c; MSR SSBS, #0; SB` (12 bytes).
-    pub fn emit_tenant_entry_barrier(code: &mut cap::Vec<u8>, policy: SpectrePolicy) -> usize
-    using alloc: Alloc<'_> {
+    pub fn emit_tenant_entry_barrier(code: &mut cap::Vec<u8>, policy: SpectrePolicy, alloc: Alloc<'_>) -> usize
+{
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh => {
@@ -258,8 +258,8 @@ pub mod aarch64_spectre {
     ///
     /// - `Off` / `Slh`: 0 bytes.
     /// - `Strict`: `MSR SSBS, #1; SB` (8 bytes).
-    pub fn emit_tenant_exit_barrier(code: &mut cap::Vec<u8>, policy: SpectrePolicy) -> usize
-    using alloc: Alloc<'_> {
+    pub fn emit_tenant_exit_barrier(code: &mut cap::Vec<u8>, policy: SpectrePolicy, alloc: Alloc<'_>) -> usize
+{
         match policy {
             SpectrePolicy::Off | SpectrePolicy::Slh => 0,
             SpectrePolicy::Strict => {
@@ -283,7 +283,8 @@ pub mod aarch64_spectre {
         rn: u8,
         rm: u8,
         cond: u8,
-    ) -> usize using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> usize {
         push_word(code, encode_csel_x(rd, rn, rm, cond));
         4 + emit_csdb_if_enabled(code, policy)
     }
@@ -292,8 +293,8 @@ pub mod aarch64_spectre {
     ///
     /// - `Off`: 0 bytes (100% zero overhead).
     /// - `Slh` / `Strict`: `CSDB` (`0xD503_229F`, 4 bytes).
-    pub fn emit_csdb_if_enabled(code: &mut cap::Vec<u8>, policy: SpectrePolicy) -> usize
-    using alloc: Alloc<'_> {
+    pub fn emit_csdb_if_enabled(code: &mut cap::Vec<u8>, policy: SpectrePolicy, alloc: Alloc<'_>) -> usize
+{
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh | SpectrePolicy::Strict => {

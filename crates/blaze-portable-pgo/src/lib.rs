@@ -715,7 +715,8 @@ impl FusedIterator for VerifiedBranchIter<'_> {}
 /// BLAKE3 integrity trailer.
 pub fn encode_blzpgo(
     pgo: &PortablePgo<'_>,
-) -> Result<Vec<u8>, PortablePgoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, PortablePgoError> {
     let body_count = pgo.bodies.len();
     let call_count = pgo.calls.len();
     let indirect_count = pgo.indirects.len();
@@ -1523,7 +1524,7 @@ fn alloc_vec<'id, T, A: Allocator>(
 }
 
 #[inline]
-fn push_row<T: Copy>(rows: &mut Vec<T>, row: T) -> Result<(), PortablePgoError> using alloc: Alloc<'_> {
+fn push_row<T: Copy>(rows: &mut Vec<T>, row: T, alloc: Alloc<'_>) -> Result<(), PortablePgoError> {
     let Ok(()) = rows.try_push(row) else {
         return Err(PortablePgoError::AllocFailure);
     };
@@ -1857,7 +1858,8 @@ fn compute_wire_len(
 fn push_bytes(
     out: &mut Vec<u8>,
     bytes: &[u8],
-) -> Result<(), PortablePgoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PortablePgoError> {
     let Ok(()) = out.try_extend_from_slice(bytes) else {
         return Err(PortablePgoError::AllocFailure);
     };
@@ -1868,7 +1870,8 @@ fn push_bytes(
 fn push_body_key(
     out: &mut Vec<u8>,
     key: PortableBodyKey,
-) -> Result<(), PortablePgoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PortablePgoError> {
     push_bytes(out, &key.item_body_digest)?;
     push_bytes(out, &key.cfg_shape_digest)
 }
@@ -1877,7 +1880,8 @@ fn push_body_key(
 fn push_source_bucket(
     out: &mut Vec<u8>,
     source: PgoSourceBucket,
-) -> Result<(), PortablePgoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PortablePgoError> {
     push_bytes(out, &[source.tag(), 0, 0, 0])?;
     push_bytes(out, &source.id().to_le_bytes())
 }

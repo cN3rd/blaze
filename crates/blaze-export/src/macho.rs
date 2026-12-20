@@ -445,7 +445,8 @@ pub(crate) fn chained_fixups<'n, F: Sync>(
     segs: &[ChainSeg],
     rows: ImportRows,
     imports: &[ChainImport<'n>],
-) -> Result<(CapVec<u8>, CapVec<(u64, u64)>), ChainError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(CapVec<u8>, CapVec<(u64, u64)>), ChainError> {
     chained_fixups_par(fixups, slot, segs, rows, imports, &SequentialExportRunner)
 }
 
@@ -459,7 +460,8 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
     rows: ImportRows,
     imports: &[ChainImport<'n>],
     runner: &R,
-) -> Result<(CapVec<u8>, CapVec<(u64, u64)>), ChainError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(CapVec<u8>, CapVec<(u64, u64)>), ChainError> {
     let slot_ref = &slot;
     let imports_len = usize_to_u64(imports.len());
     let mut encoded = LinearGuard::new(CapVec::try_from_elem(None, fixups.len())
@@ -801,7 +803,8 @@ fn dead_strip_libraries<'n>(
     laid: &Laid<'_, '_>,
     kept: &[u32],
     native: Option<&'n Merged<'_>>,
-) -> CapVec<&'n str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<&'n str> {
     let mut out = CapVec::new();
     let Some(m) = native else {
         return out;
@@ -850,7 +853,8 @@ fn dead_strip_libraries<'n>(
 #[cfg(not(feature = "native"))]
 fn dead_strip_libraries<'n>(
     _laid: &Laid<'_, '_>, _kept: &[u32], _native: Option<&'n Merged<'_>>,
-) -> CapVec<&'n str> using alloc: Alloc<'_> { CapVec::new() }
+    alloc: Alloc<'_>,
+) -> CapVec<&'n str> { CapVec::new() }
 
 /// The chained fixups blob, and each fixup slot's encoded value by image offset: the
 /// program's imports are named with the platform's `_` and bind to libSystem (ordinal 1) when
@@ -865,7 +869,8 @@ fn chained_par<'n, R: ExportRunner>(
     is_dylib: bool,
     segs: &[Seg],
     runner: &R,
-) -> Result<(CapVec<u8>, CapVec<(u64, u64)>, CapVec<u32>, CapVec<Option<u32>>, CapVec<&'n str>), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(CapVec<u8>, CapVec<(u64, u64)>, CapVec<u32>, CapVec<Option<u32>>, CapVec<&'n str>), ExportError> {
     let mut chain_segs = LinearGuard::new(CapVec::try_with_capacity(segs.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause })?, move |v| v.drop_with(alloc));
     for seg in segs {
         chain_segs.push(ChainSeg { vm: seg.vm, vm_size: seg.vm_size, fixups: seg.fixups });
@@ -1049,7 +1054,7 @@ fn sanitized_info(name: &str) -> (usize, bool) {
 /// Writes `laid` as a Mach-O executable into `out` (its contents replaced): the file, whole,
 /// signed. `identifier` is the signature's; `seed` joins the content in the file's `LC_UUID`
 /// (the profile's digest, or zeros). Returns the UUID.
-pub fn write(laid: &Laid<'_, '_>, eh: &EhSections, identifier: &str, seed: &[u8; 32], out: &mut CapVec<u8>) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+pub fn write(laid: &Laid<'_, '_>, eh: &EhSections, identifier: &str, seed: &[u8; 32], out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<[u8; 16], ExportError> {
     write_native(laid, eh, None, &[], identifier, seed, out)
 }
 
@@ -1066,7 +1071,8 @@ pub fn write_native(
     identifier: &str,
     seed: &[u8; 32],
     out: &mut CapVec<u8>,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     let mut times = ExportLinkTimes::default();
     write_native_par(laid, eh, native, symbol_names, identifier, seed, out, &SequentialExportRunner, &mut times)
 }
@@ -1084,7 +1090,8 @@ pub fn write_native_par<R: ExportRunner>(
     out: &mut CapVec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     write_native_with_producer_par(laid, eh, native, symbol_names, identifier, DEFAULT_PRODUCER, seed, out, runner, times)
 }
 
@@ -1100,7 +1107,8 @@ pub fn write_native_with_producer_par<R: ExportRunner>(
     out: &mut CapVec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     write_image_par(laid, None, eh, native, symbol_names, identifier, producer, OutputKind::Executable, seed, out, runner, times)
 }
 
@@ -1119,7 +1127,8 @@ pub(crate) fn write_native_with_producer_direct_par_into_sink<R: ExportRunner, S
     runner: &R,
     times: &mut ExportLinkTimes,
     plant: impl Planted<Plant>,
-) -> Result<Result<[u8; 16], ExportError>, S::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<[u8; 16], ExportError>, S::Error> {
     write_image_par_into_sink(
         laid, Some((members, text_plan)), eh, debug_line_bytes, native, symbol_names, identifier, producer,
         OutputKind::Executable, seed, sink, runner, times, plant,
@@ -1142,7 +1151,8 @@ pub fn write_dylib_par<R: ExportRunner>(
     out: &mut CapVec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     write_image_par(
         laid,
         None,
@@ -1175,7 +1185,8 @@ pub(crate) fn write_dylib_direct_par<R: ExportRunner>(
     out: &mut CapVec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     write_image_par(
         laid,
         Some((members, text_plan)),
@@ -1208,7 +1219,8 @@ fn write_image_par<R: ExportRunner>(
     out: &mut CapVec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     let mut sink = ContiguousSink(VecImageSink::new(out, alloc));
     match write_image_par_into_sink(laid, text_emit, eh, &[], native, symbol_names, identifier, producer, kind, seed, &mut sink, runner, times, NoPlant) {
         Ok(image) => image,
@@ -1231,7 +1243,8 @@ fn write_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     runner: &R,
     times: &mut ExportLinkTimes,
     plant: impl Planted<Plant>,
-) -> Result<Result<[u8; 16], ExportError>, S::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<[u8; 16], ExportError>, S::Error> {
     match plan_and_write_image_par(laid, text_emit, eh, debug_line_bytes, native, symbol_names, identifier, producer, kind, seed, sink, runner, times, plant) {
         Ok(image) => image,
         Err(error) => Ok(Err(error)),
@@ -1253,7 +1266,8 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     runner: &R,
     times: &mut ExportLinkTimes,
     plant: impl Planted<Plant>,
-) -> Result<Result<Result<[u8; 16], ExportError>, S::Error>, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<Result<[u8; 16], ExportError>, S::Error>, ExportError> {
     let t_write = runner.now_ns();
     if producer.as_bytes().contains(&0) {
         return Err(ExportError::InvalidExportName { what: "producer string" });
@@ -2033,7 +2047,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
 }
 
 /// The segments in load-command order with `__LINKEDIT` last, as the chained fixups count them.
-fn segs_with_linkedit(segs: &[Seg], end: u64) -> CapVec<Seg> using alloc: Alloc<'_> {
+fn segs_with_linkedit(segs: &[Seg], end: u64, alloc: Alloc<'_>) -> CapVec<Seg> {
     let mut all = CapVec::with_capacity(segs.len() + 1);
     all.extend_from_slice(segs);
     all.push(Seg { name: "__LINKEDIT", vm: end, vm_size: 0, file: 0, file_size: 0, prot: VM_PROT_READ, flags: 0, fixups: false });
@@ -2086,7 +2100,7 @@ pub fn macho_aux_digest(
 }
 
 #[inline]
-fn mark_dirty_pages(start: usize, len: usize, page_bytes: usize, dirty_pages: &mut CapVec<usize>) using alloc: Alloc<'_> {
+fn mark_dirty_pages(start: usize, len: usize, page_bytes: usize, dirty_pages: &mut CapVec<usize>, alloc: Alloc<'_>) {
     if len == 0 || page_bytes == 0 {
         return;
     }
@@ -2336,7 +2350,8 @@ fn patch_macho_in_place(
     plan: &DeltaPlan<'_>,
     uuid_seed: Option<&[u8; 32]>,
     observe: &mut impl FnMut(PatchEvent),
-) -> Result<PatchOutcome, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PatchOutcome, ExportError> {
     let parsed = match inspect_macho_for_patch(existing_image, plan.text_at, plan.text_len) {
         Ok(p) => p,
         Err(reason) => return Ok(PatchOutcome::NeedFullLink { reason }),
@@ -2484,7 +2499,7 @@ mod par_tests {
     use blaze_own::FixedString;
     use super::super::{check, export::export_records_par_vec, input::ElfLinkMode};
 
-    fn encode_test_record<'a>(record: Emitted<'_>) -> crate::TestResult<RecordBytes<'a>> using alloc: Alloc<'a> {
+    fn encode_test_record<'a>(record: Emitted<'_>, alloc: Alloc<'a>) -> crate::TestResult<RecordBytes<'a>> {
         Ok(encoded(&seal(record)?, alloc))
     }
 
@@ -2539,7 +2554,7 @@ mod par_tests {
         }
     }
 
-    fn assert_macho_parallel_determinism() -> crate::TestResult using alloc: Alloc<'_> {
+    fn assert_macho_parallel_determinism(alloc: Alloc<'_>) -> crate::TestResult {
         let main_sym = Symbol::of_name("main");
         let pers_sym = Symbol::of_name("personality");
         let ro_sym = Symbol::of_name("ro_table");
@@ -2691,11 +2706,11 @@ mod par_tests {
         }
     }
 
-    fn assert_macho_delta_matches_rebuild() -> crate::TestResult using alloc: Alloc<'_> {
+    fn assert_macho_delta_matches_rebuild(alloc: Alloc<'_>) -> crate::TestResult {
         use super::super::eh_out::{eh_room, eh_sections};
         use super::super::layout::{Member, lay_out};
 
-        fn make_fn_record<'a>(imm: u16, extra_nops: usize, call_target: Option<Symbol>) -> crate::TestResult<RecordBytes<'a>> using alloc: Alloc<'a> {
+        fn make_fn_record<'a>(imm: u16, extra_nops: usize, call_target: Option<Symbol>, alloc: Alloc<'a>) -> crate::TestResult<RecordBytes<'a>> {
             let mut r = Emitted::new_in(alloc);
             r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes()); // stp fp, lr, [sp, #-16]!
             r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes()); // mov fp, sp
@@ -2727,7 +2742,8 @@ mod par_tests {
             main_sym: Symbol,
             names: &[(Symbol, &str)],
             seed: &[u8; 32],
-        ) -> crate::TestResult<(Laid<'a, 'r>, [u8; 32], CapVec<u8>)> using alloc: Alloc<'a> {
+            alloc: Alloc<'a>,
+        ) -> crate::TestResult<(Laid<'a, 'r>, [u8; 32], CapVec<u8>)> {
             let mut members = LinearGuard::new(CapVec::with_capacity(recs.len()), |v| v.free());
             for (s, b) in syms.iter().zip(recs.iter()) {
                 members.push(Member {
@@ -2961,7 +2977,7 @@ mod par_tests {
         Ok(())
     }
 
-    fn expect_patch_skip(result: Result<DeltaPlan<'_>, PatchSkipReason>) -> PatchSkipReason using alloc: Alloc<'_> {
+    fn expect_patch_skip(result: Result<DeltaPlan<'_>, PatchSkipReason>, alloc: Alloc<'_>) -> PatchSkipReason {
         match result {
             Err(reason) => reason,
             Ok(plan) => {

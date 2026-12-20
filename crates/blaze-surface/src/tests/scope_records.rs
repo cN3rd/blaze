@@ -55,7 +55,7 @@ pub(super) fn bindings(tape: &Tape) -> ScratchVec<'static, ScopeEntry<&'static s
     }
 }
 
-fn draw_bindings(tape: &Tape) -> ScratchVec<'static, ScopeEntry<&'static str>> using alloc: Alloc<'static> {
+fn draw_bindings(tape: &Tape, alloc: Alloc<'static>) -> ScratchVec<'static, ScopeEntry<&'static str>> {
     let mut out = ScratchVec::new_in(alloc);
     for ns in SPACES {
         for name in NAMES {
@@ -141,7 +141,7 @@ fn the_oracle_catches_an_unsorted_scope() {
 }
 
 /// A drawn path of every kind.
-fn path<'alloc>(tape: &Tape) -> Path<'alloc, &'static str> using alloc: Alloc<'alloc> {
+fn path<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> Path<'alloc, &'static str> {
     let kind = match tape.below(6, "path kind") {
         0 => PathKind::Plain,
         1 => PathKind::Crate,
@@ -163,7 +163,7 @@ fn site(tape: &Tape) -> UseSite {
 
 /// A drawn scope with every list filled: bindings, an error of each shape, textual
 /// definitions, marks, traits and expanded `#[macro_export]`s.
-fn full_scope<'alloc>(tape: &Tape) -> ScopeBuilder<'alloc, &'static str> using alloc: Alloc<'alloc> {
+fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc, &'static str> {
     let mut out = LinearGuard::new(ScopeBuilder::new(key(200)), |builder| builder.drop_with(alloc));
     out.bindings.extend_from_slice(&bindings(tape));
     for _ in 0..tape.below(6, "errors") {

@@ -342,7 +342,8 @@ pub fn locate<E>(
 pub fn assemble(
     launcher: &[u8],
     payload: &[u8],
-) -> Result<Vec<u8>, BundleError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, BundleError> {
     let file_len = bundle_size("launcher length", launcher.len())?;
     let layout = macho_layout(file_len, |offset, bytes| {
         let offset = usize::try_from(offset)

@@ -348,7 +348,8 @@ impl Executor for Scripted<'_> {
         &self,
         _request: &SpawnRequest,
         _files: &dyn Files,
-    ) -> Result<SpawnAnswer, SpawnRefused> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SpawnAnswer, SpawnRefused> {
         let decoded = SpawnAnswer::decode(self.answer);
         match decoded {
             Ok(answer) => Ok(answer),

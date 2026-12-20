@@ -1675,7 +1675,8 @@ fn deliver<'a>(
     data: Vec<u8, SharedAlloc<'a>>,
     events: &mut cap::VecDeque<Event<'a>>,
     request: RequestId,
-) -> Result<(), Kind<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Kind<'a>> {
     if data.is_empty() {
         return Ok(());
     }

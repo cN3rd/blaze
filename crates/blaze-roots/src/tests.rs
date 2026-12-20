@@ -340,7 +340,7 @@ fn roots_and_read_list_handle_more_than_255_roots_and_enforce_cap() {
     with alloc = heap() { check_many_roots() }
 }
 
-fn check_many_roots() using alloc: Alloc<'_> {
+fn check_many_roots(alloc: Alloc<'_>) {
     let Ok(glob) = Glob::new("**") else { panic!("glob") };
     let globs = [glob];
     let mut list = LinearGuard::new(CapVec::with_capacity(300), |v| v.drop_with(alloc));

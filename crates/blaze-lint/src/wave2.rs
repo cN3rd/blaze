@@ -71,7 +71,8 @@ pub(super) fn token(
     in_use: bool,
     function_end: Option<usize>,
     out: &mut Vec<SyntaxFinding>,
-) -> Result<(), crate::LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), crate::LintError> {
     let mut checks = MASKS[class] & active;
     while checks != 0 {
         let at = crate::index(checks.trailing_zeros());

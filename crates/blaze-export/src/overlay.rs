@@ -413,7 +413,8 @@ pub fn encode_overlay(
     base_binary_uuid: [u8; 16],
     base_generation: u64,
     entries: &[OverlayEntryIn<'_>],
-) -> Result<CapVec<u8>, OverlayCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CapVec<u8>, OverlayCodecError> {
     let entry_count = u32::try_from(entries.len())
         .map_err(|cause| OverlayCodecError::Integer { what: "entry count", cause })?;
     let rows = CapVec::try_from_slice(entries)
@@ -774,7 +775,8 @@ fn plan_overlay<'a>(
     slots: &SlotTable<'_>,
     image_base_addr: u64,
     overlay_exec_base: u64,
-) -> Result<OverlayPlan<'a>, OverlayApplyError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<OverlayPlan<'a>, OverlayApplyError> {
     let measure = measure_overlay_slab(manifest, slots)?;
     let x86 = manifest.platform.is_x86_64();
     let entries = manifest.entries();

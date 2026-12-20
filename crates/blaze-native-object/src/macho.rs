@@ -119,7 +119,7 @@ struct Table {
 }
 
 /// Reads one Mach-O arm64 relocatable object in place.
-pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: Alloc<'a> {
+pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadError> {
     fits(bytes)?;
     if u32_at(bytes, 0)? != MH_MAGIC_64 {
         return Err(ReadError::WrongFormat { want: Platform::MacosArm64 });
@@ -300,7 +300,7 @@ pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: A
 }
 
 /// An offset/count pair in a load command, bounded before recording the occupied bytes.
-fn auxiliary_table(bytes: &[u8], field: usize, stride: usize, ranges: &mut Vec<(usize, usize)>) -> Result<(), ReadError> using alloc: Alloc<'_> {
+fn auxiliary_table(bytes: &[u8], field: usize, stride: usize, ranges: &mut Vec<(usize, usize)>, alloc: Alloc<'_>) -> Result<(), ReadError> {
     let start = index(u64::from(u32_at(bytes, field)?), field)?;
     let count = index(u64::from(u32_at(bytes, field + 4)?), field + 4)?;
     let end = offset(start, count, stride, field)?;
@@ -324,7 +324,8 @@ fn read_section<'a>(
     vm_ranges: &mut Vec<(u64, u64, usize)>,
     vm: core::ops::Range<u64>,
     file: core::ops::Range<usize>,
-) -> Result<(), ReadError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ReadError> {
     let name = trim_nul(slice(bytes, at, 16)?);
     let segment = trim_nul(slice(bytes, at + 16, 16)?);
     let addr = u64_at(bytes, at + 32)?;
@@ -505,7 +506,7 @@ fn raw_at(bytes: &[u8], at: usize) -> Result<Raw, ReadError> {
 }
 
 /// One section's relocation table, ADDEND and SUBTRACTOR pairs folded into one [`Reloc`] each.
-fn read_relocs(bytes: &[u8], table: Table, sections: &[Section<'_>], addresses: &[u64], nsyms: usize, relocs: &mut Vec<Reloc>) -> Result<(), ReadError> using alloc: Alloc<'_> {
+fn read_relocs(bytes: &[u8], table: Table, sections: &[Section<'_>], addresses: &[u64], nsyms: usize, relocs: &mut Vec<Reloc>, alloc: Alloc<'_>) -> Result<(), ReadError> {
     let section = sections.get(index(u64::from(table.section), table.reloff)?).ok_or(ReadError::Malformed {
         what: "mach-o relocation table names no section", at: at32(table.reloff),
     })?;
@@ -752,7 +753,7 @@ fn point_of(reloc: &Reloc, symbols: &[Symbol<'_>], what: &'static str) -> Result
 
 /// The rows of one `__LD,__compact_unwind` section; `Malformed`'s `at` here is the row's
 /// offset in the section.
-fn read_compact_unwind(section: &Section<'_>, sections: &[Section<'_>], relocs: &[Reloc], symbols: &[Symbol<'_>], unwind: &mut Vec<UnwindRow>) -> Result<(), ReadError> using alloc: Alloc<'_> {
+fn read_compact_unwind(section: &Section<'_>, sections: &[Section<'_>], relocs: &[Reloc], symbols: &[Symbol<'_>], unwind: &mut Vec<UnwindRow>, alloc: Alloc<'_>) -> Result<(), ReadError> {
     if section.bytes.len() % COMPACT_UNWIND_ROW != 0 {
         return Err(ReadError::Malformed { what: "__compact_unwind's size is not a multiple of 32", at: 0 });
     }

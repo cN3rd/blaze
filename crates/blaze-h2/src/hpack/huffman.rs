@@ -143,7 +143,7 @@ pub fn encoded_len(input: &[u8]) -> usize {
 }
 
 /// Appends `input` Huffman-coded to `out`, padded with the leading ones of EOS.
-pub fn encode(input: &[u8], out: &mut Vec<u8>) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+pub fn encode(input: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     out.try_reserve(encoded_len(input))?;
     let mut acc: u64 = 0;
     let mut bits: u32 = 0;
@@ -168,7 +168,7 @@ pub fn encode(input: &[u8], out: &mut Vec<u8>) -> Result<(), AllocFailure> using
 }
 
 /// Appends the decoding of `input` to `out`, or says why it is no Huffman string.
-pub fn decode(input: &[u8], out: &mut Vec<u8>) -> Result<(), super::Halt> using alloc: Alloc<'_> {
+pub fn decode(input: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), super::Halt> {
     decode_bounded(input, out, u64::MAX)?;
     Ok(())
 }
@@ -178,7 +178,8 @@ pub(super) fn decode_bounded(
     input: &[u8],
     out: &mut Vec<u8>,
     budget: u64,
-) -> Result<u64, super::Halt> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u64, super::Halt> {
     let mut decoded = 0u64;
     let mut acc: u64 = 0;
     let mut bits: u32 = 0;

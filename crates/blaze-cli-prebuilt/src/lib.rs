@@ -473,7 +473,8 @@ fn format_github_attestation_url(
 fn push_len16_str(
     out: &mut CapVec<u8>,
     s: &str,
-) -> Result<(), StreamDriverError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), StreamDriverError> {
     let bytes = s.as_bytes();
     let len = u16::try_from(bytes.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
     out.try_extend_from_slice(&len.to_le_bytes())
@@ -519,7 +520,8 @@ pub fn copy_fixed_url(raw: &str) -> Result<FixedString<MAX_URL_BYTES>, StreamDri
 pub fn encode_prebuilt_envelope<'a>(
     hdr: &PrebuiltEnvelopeHeader,
     payload: &[u8],
-) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> {
     let entries = hdr.manifest.entries();
     let entry_count =
         u16::try_from(entries.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
@@ -1118,7 +1120,8 @@ pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 /// Encodes a [`MonorepoIndex`] into canonical, BLAKE3-authenticated `BZMI01` wire bytes.
 fn encode_monorepo_index<'a>(
     index: &MonorepoIndex<'_>,
-) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> {
     let entries = index.entries();
     let count = u32::try_from(entries.len()).map_err(|_| StreamDriverError::InvalidMonorepoIndex)?;
     let mut out = guard(
@@ -1291,7 +1294,8 @@ fn is_lan_peer_url(url: &str) -> bool {
 pub fn collect_configured_peers<'a>(
     cli_peers: &[&str],
     env_peers: Option<&str>,
-) -> Result<Scratch<'a, ConfiguredSwarmPeer>, StreamDriverError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, ConfiguredSwarmPeer>, StreamDriverError> {
     let mut out = Scratch::new();
     let mut next_id = 1u32;
 
@@ -1851,7 +1855,7 @@ struct PendingFetches<'a> {
 }
 
 impl<'a> PendingFetches<'a> {
-    fn new(launching: bool) -> Self using alloc: Alloc<'a> {
+    fn new(launching: bool, alloc: Alloc<'a>) -> Self {
         Self {
             queues: core::array::from_fn(|_| guard(blaze_hash::cap::OrderMap::new(), alloc)),
             launching,

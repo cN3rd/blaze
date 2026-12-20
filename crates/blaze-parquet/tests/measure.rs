@@ -36,7 +36,7 @@ fn best(runs: usize, mut f: impl FnMut() -> Result<(), ParquetError>) -> Result<
 
 /// The bytes `values` take in blaze-columns' own encodings (`ints_size` / `encode_strs` at
 /// their record policies), for comparison: each value read in place, no page decoded.
-fn columns_bytes(values: &Values<Global>) -> Result<usize, EncError> using alloc: Alloc<'_> {
+fn columns_bytes(values: &Values<Global>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     match values {
         Values::Bool(it) => Ok(it.len().div_ceil(8)),
         Values::I32(it) => integer_bytes(it.iter().map(|v| u64::from(u32::from_ne_bytes(v.to_ne_bytes())))),
@@ -52,7 +52,7 @@ fn columns_bytes(values: &Values<Global>) -> Result<usize, EncError> using alloc
     }
 }
 
-fn integer_bytes(values: impl Iterator<Item = u64>) -> Result<usize, EncError> using alloc: Alloc<'_> {
+fn integer_bytes(values: impl Iterator<Item = u64>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut all = cap::Vec::new();
     if let Err(error) = all.try_extend_from_iter(values) {
         all.free();
@@ -63,7 +63,7 @@ fn integer_bytes(values: impl Iterator<Item = u64>) -> Result<usize, EncError> u
     size
 }
 
-fn string_bytes<'a>(strings: impl Iterator<Item = &'a [u8]>) -> Result<usize, EncError> using alloc: Alloc<'_> {
+fn string_bytes<'a>(strings: impl Iterator<Item = &'a [u8]>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut strs = cap::Vec::new();
     if let Err(error) = strs.try_extend_from_iter(strings) {
         strs.free();
@@ -80,7 +80,7 @@ fn string_bytes<'a>(strings: impl Iterator<Item = &'a [u8]>) -> Result<usize, En
 
 /// A batch's bytes in blaze-columns' encodings: each column's values, a list's offsets as
 /// integers, a nullable column's validity as a bitmap.
-fn batch_columns_bytes(batch: &Batch<Global>) -> Result<usize, EncError> using alloc: Alloc<'_> {
+fn batch_columns_bytes(batch: &Batch<Global>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut total = 0;
     for column in batch.columns() {
         total += columns_bytes(column.buffer())?;

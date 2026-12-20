@@ -31,7 +31,7 @@ impl Unquoted<'_> {
     /// Releases any owned buffer via the active `using alloc: Alloc<'_>` capability.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         match self {
             Unquoted::Borrowed(_) => {}
             Unquoted::Owned(text) => text.free(),
@@ -82,8 +82,7 @@ impl<'a> DropWith<Arena<'a>> for Unquoted<'_> {
     }
 }
 
-fn unescape_into(body: &str, first: usize, out: &mut CapString) -> Result<(), ParseIn<ParseError>>
-using alloc: Alloc<'_>
+fn unescape_into(body: &str, first: usize, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), ParseIn<ParseError>>
 {
     let bad = |at: usize| ParseIn::Invalid(ParseError { at, expected: "an escape (`\\n \\r \\t \\\\ \\0 \\\" \\' \\xNN \\u{N}`)" });
     let prefix = body.get(1..first).ok_or_else(|| bad(first))?;
@@ -156,8 +155,7 @@ using alloc: Alloc<'_>
 /// A `"`-quoted string with Rust's escapes (`\n \r \t \\ \0 \" \' \xNN \u{N..}`, the forms
 /// [`Writes::escaped`](crate::Writes::escaped) writes): borrowed when it has none, else
 /// unescaped into a zero-stored-allocator [`CapString`] via `using alloc: Alloc<'_>`.
-pub fn parse_quoted<'a>(text: &'a str) -> Result<(Unquoted<'a>, &'a str), ParseIn<ParseError>>
-using alloc: Alloc<'_>
+pub fn parse_quoted<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<(Unquoted<'a>, &'a str), ParseIn<ParseError>>
 {
     let (close, escape) = quoted_span(text).map_err(ParseIn::Invalid)?;
     let rest = &text[close + 1..];

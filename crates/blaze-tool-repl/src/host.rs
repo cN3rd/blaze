@@ -188,7 +188,8 @@ fn pipe_error(alloc: SharedAlloc<'static>, args: fmt::Arguments<'_>) -> std::io:
 pub fn locate_sibling_blaze<'a>(
     host: &bstd::host::Host,
     env: Option<&Env>,
-) -> Result<Guarded<'a, String>, Guarded<'a, String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, String>, Guarded<'a, String>> {
     let exe = host.exe()
         .map_err(|e| format_scratch(alloc, format_args!("locating sibling tool: {e}")))?;
     let bh = blaze_home(env).map_err(|e| format_scratch(alloc, format_args!("reading BLAZE_HOME: {e}")))?;
@@ -364,7 +365,8 @@ pub fn run_sibling_blaze_capture(
 pub fn parse_store_usage_json_to_table(
     json_text: &str,
     tty_view: Option<&str>,
-) -> Result<TableValue, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TableValue, CompactString> {
     let limits = bstd::json::Limits {
         most_bytes: MAX_SESSION_FRAME_BYTES,
         most_depth: 8,
@@ -452,7 +454,8 @@ pub fn collect_store_usage_via_blaze(
     env: Option<&Env>,
     query: &StoreUsageQuery,
     format: OutputFormat,
-) -> Result<TableValue, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TableValue, CompactString> {
     let depth_s = format_scratch(alloc, format_args!("{}", query.depth));
     let top_s = format_scratch(alloc, format_args!("{}", query.top.max(1)));
     let by_s = query.by.as_str();
@@ -507,7 +510,8 @@ pub mod pkg_selector {
         max_bytes: usize,
         read_buf: &mut Bytes<'_>,
         ignore: W,
-    ) -> Option<Guarded<'a, CompactString>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Option<Guarded<'a, CompactString>> {
         match try_read_utf8_bounded(cx, root, rel_path, max_bytes, read_buf) {
             Ok(text) => text,
             Err(err) => {
@@ -523,7 +527,8 @@ pub mod pkg_selector {
         rel_path: &str,
         max_bytes: usize,
         read_buf: &mut Bytes<'_>,
-    ) -> Result<Option<Guarded<'a, CompactString>>, CliError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<Guarded<'a, CompactString>>, CliError> {
         let path = Path::new(rel_path)?;
         read_buf.clear();
         let probe = max_bytes.checked_add(1).ok_or(CliError::Usage("invalid file read limit"))?;
@@ -547,7 +552,8 @@ pub mod pkg_selector {
         cx: &Cx,
         root: &Dir<ReadWrite>,
         root_toml: &str,
-    ) -> Result<Vec<String>, CliError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<String>, CliError> {
         Document::with_parsed(root_toml, Limits::CARGO, alloc, |doc| {
             let Some(ws) = doc.root().get("workspace") else {
                 return Ok(Vec::new());

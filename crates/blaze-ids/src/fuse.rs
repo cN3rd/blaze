@@ -214,7 +214,7 @@ impl<A: Allocator> Fuse8<A> {
 
     /// Sets the fingerprints so each of `keys` (distinct) is in it; false when its hashes
     /// under this seed do not peel.
-    fn fill(&mut self, keys: &[u64]) -> bool using alloc: Alloc<'_> {
+    fn fill(&mut self, keys: &[u64], alloc: Alloc<'_>) -> bool {
         let slots = self.fingerprints.len();
         // alloc: a build's scratch, once per seed tried
         let mut hashes = LinearGuard::new(CapVec::with_capacity(keys.len()), |v| v.drop_with(alloc));

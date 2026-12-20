@@ -161,7 +161,7 @@ pub fn type_name_text<A: Allocator + Copy>(tys: PTys<'_>, ty: PTy, names: &dyn T
 }
 
 /// Writes `t`'s leaves straight into `out`, or puts its pieces in `seq` in reading order.
-fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<Piece>) -> Result<(), TypeNameError> using alloc: blaze_own::Alloc<'_> {
+fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<Piece>, alloc: blaze_own::Alloc<'_>) -> Result<(), TypeNameError> {
     let past = TypeNameError::PastTable { ty: t };
     let list = |l| tys.list(l).map_err(|_| past);
     let not = |what| Err(TypeNameError::NotGround { ty: t, what });
@@ -357,7 +357,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
 }
 
 /// `<a, b>` after a path, nothing for no arguments.
-fn args(seq: &mut Vec<Piece>, list: &[PTy]) using alloc: blaze_own::Alloc<'_> {
+fn args(seq: &mut Vec<Piece>, list: &[PTy], alloc: blaze_own::Alloc<'_>) {
     if list.is_empty() {
         return;
     }

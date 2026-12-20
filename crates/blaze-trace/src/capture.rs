@@ -485,7 +485,7 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
     }
 
     /// Freeze one prefix per lane for both passes. Never chase a moving tail.
-    fn snapshot<'a>(&'a self, ops: &mut CapVec<&'a Op<A>>) using alloc: Alloc<'_> {
+    fn snapshot<'a>(&'a self, ops: &mut CapVec<&'a Op<A>>, alloc: Alloc<'_>) {
         let mut cur = self.lanes.load(Ordering::Acquire);
         while !cur.is_null() {
             // SAFETY: every published node and chunk lives until exclusive Capture teardown.

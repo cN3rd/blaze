@@ -588,7 +588,8 @@ fn build_param_fact_check_fn<'a>(
     func: &CicFn<'a>,
     param_idx: u32,
     kind: ParamFactKind,
-) -> CicFn<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> CicFn<'a> {
     let mut synth = CicFn::new_in(func.name.as_str(), crate::cic_ir::CicTy::Bool, alloc);
     for p in func.params.as_slice() {
         synth.add_param(p.name, p.ty);
@@ -804,7 +805,7 @@ fn compute_cert_fingerprint(name: &str, export_text: &str) -> u64 {
     h ^ (h >> 31)
 }
 
-pub(crate) fn sanitize_ident<'a>(raw: &str) -> Guarded<'a, String> using alloc: Alloc<'a> {
+pub(crate) fn sanitize_ident<'a>(raw: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
     let mut storage = guard(String::with_capacity(raw.len().max(1)), alloc);
     let out = storage.get_mut();
     for ch in raw.chars() {
@@ -1436,7 +1437,8 @@ fn prove_open_goal<'a>(
     budget: &mut NormBudget,
     depth: u32,
     bool_splits: u32,
-) -> Option<ExprId> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<ExprId> {
     if depth > 40 || !budget.tick() {
         return None;
     }
@@ -1739,7 +1741,8 @@ fn try_bool_case_split<'a>(
     budget: &mut NormBudget,
     depth: u32,
     bool_splits: u32,
-) -> Option<ExprId> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<ExprId> {
     let bool_ty = env.mk_const(prelude.ty_bool, &[]);
     let b_false = prelude.mk_bool(env, false);
     let b_true = prelude.mk_bool(env, true);
@@ -1812,7 +1815,8 @@ fn try_unpack_word_var<'a>(
     budget: &mut NormBudget,
     depth: u32,
     bool_splits: u32,
-) -> Option<ExprId> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<ExprId> {
     let word_ty = env.mk_const(prelude.ty_word, &[]);
     let nat_ty = env.mk_const(prelude.ty_nat, &[]);
     let word_rec_n = find_recursor_for(env, prelude.ty_word)?;
@@ -1875,7 +1879,8 @@ fn try_nat_peel_or_induction<'a>(
     budget: &mut NormBudget,
     depth: u32,
     bool_splits: u32,
-) -> Option<ExprId> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<ExprId> {
     let nat_ty = env.mk_const(prelude.ty_nat, &[]);
 
     // Find a `Nat`-typed local FVar.
@@ -1941,7 +1946,8 @@ fn peel_nat_proof<'a>(
     budget: &mut NormBudget,
     depth: u32,
     bool_splits: u32,
-) -> Option<ExprId> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<ExprId> {
     let nat_ty = env.mk_const(prelude.ty_nat, &[]);
     let zero_c = env.mk_const(prelude.nat_zero, &[]);
     let succ_c = env.mk_const(prelude.nat_succ, &[]);
@@ -2022,7 +2028,8 @@ fn try_nat_structural_induction<'a>(
     budget: &mut NormBudget,
     depth: u32,
     bool_splits: u32,
-) -> Option<ExprId> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<ExprId> {
     let nat_ty = env.mk_const(prelude.ty_nat, &[]);
     let zero_c = env.mk_const(prelude.nat_zero, &[]);
     let succ_c = env.mk_const(prelude.nat_succ, &[]);
@@ -2195,7 +2202,8 @@ fn collect_tail_hyps<'a>(
     hyps: &[LocalHyp],
     start: usize,
     fv_id: u32,
-) -> Option<Guarded<'a, Vec<(usize, ExprId)>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Guarded<'a, Vec<(usize, ExprId)>>> {
     let mut out = guard(Vec::<(usize, ExprId)>::new(), alloc);
     for (i, h) in hyps.iter().enumerate().skip(start) {
         // A later hypothesis may depend on the split variable only through
@@ -2219,7 +2227,8 @@ fn collect_split_base_hyps<'a>(
     hyps: &[LocalHyp],
     tail_hyps: &[(usize, ExprId)],
     split_idx: usize,
-) -> Guarded<'a, Vec<LocalHyp>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, Vec<LocalHyp>> {
     let mut out = guard(Vec::new(), alloc);
     for (i, &hyp) in hyps.iter().enumerate() {
         if i != split_idx && !tail_hyps.iter().any(|&(ti, _)| ti == i) {

@@ -17,7 +17,8 @@ pub(crate) fn read(
     checked: &Checked<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-) -> Result<Vec<ObjectRead>, BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<ObjectRead>, BuildError> {
     let expressions = checked.callees.column::<0>();
     let count = if expressions.is_empty() { 0 } else { body.exprs.len() };
     let mut rows = scratch(Vec::from_elem(usize::MAX, count), alloc);

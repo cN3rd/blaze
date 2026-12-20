@@ -83,7 +83,8 @@ impl ByteCas {
         &mut self,
         digest: Digest,
         #[blaze::consumes] bytes: Vec<u8>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         match sorted_map_try_insert(&mut self.entries, digest, bytes) {
             Ok(Some(old)) => {
                 old.drop_with(alloc);
@@ -112,7 +113,8 @@ fn reference_compute(
     spec: &TaskSpec,
     required_blobs: &[Digest],
     cas: &ByteCas,
-) -> (Vec<u8>, Digest) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (Vec<u8>, Digest) {
     let mut hasher = blaze_blake3::Hasher::new();
     hasher.update(b"blaze-compute-quic/oracle/v1\0");
     hasher.update(&spec.task_id);
@@ -1148,7 +1150,8 @@ fn enqueue_net(
     deliver_at_ms: u64,
     seq_counter: &mut u64,
     #[blaze::consumes] msg: NetMessage,
-) -> Result<(), OracleBroken> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), OracleBroken> {
     let seq = *seq_counter;
     let Some(next) = seq.checked_add(1) else {
         msg.drop_with(alloc);
@@ -1191,7 +1194,8 @@ fn build_worker_response(
     worker: &mut SimWorker,
     req: &TaskSliceRequest,
     task_refs: &[TaskRecordRef],
-) -> Result<SignedSliceResponse, OracleBroken> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SignedSliceResponse, OracleBroken> {
     let mut records = LinearGuard::new(
         Vec::<TaskResultRecord>::try_with_capacity(req.tasks.len())?,
         |v| v.drop_with_alloc_elems(alloc),
@@ -1282,7 +1286,8 @@ fn process_cluster_actions(
     queue: &mut Vec<ScheduledEvent>,
     seq_counter: &mut u64,
     allow_faults: bool,
-) -> Result<(), OracleBroken> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), OracleBroken> {
     actions.as_mut_slice().reverse();
     let mut act_guard = LinearGuard::new(actions, |v| v.drop_with_alloc_elems(alloc));
 

@@ -257,7 +257,7 @@ impl<'a> Snippet<'a> {
     }
 
     #[inline]
-    fn flush_reversed_into(&mut self, rev_block: &mut cap::Vec<RevInst>) using alloc: Alloc<'_> {
+    fn flush_reversed_into(&mut self, rev_block: &mut cap::Vec<RevInst>, alloc: Alloc<'_>) {
         while let Some(inst) = self.insts.0.pop() {
             rev_block.push(inst);
         }
@@ -1044,7 +1044,8 @@ fn allocate_fast<'a>(
     func: &mut MFunc<'a>,
     opts: MRaOpts<'_>,
     forward: Option<bool>,
-) -> Result<(MRaOut, TpdeRaStats), MRaError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(MRaOut, TpdeRaStats), MRaError> {
     func.check_build().map_err(MRaError::InputMalformed)?;
     if !func.is_ssa {
         return Err(MRaError::NotInSsa);

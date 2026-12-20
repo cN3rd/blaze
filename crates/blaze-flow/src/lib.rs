@@ -87,8 +87,9 @@ fn count64(count: usize) -> u64 {
 // Register cleanup immediately so errors release every completed column.
 fn guarded<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] value: T,
+    alloc: Alloc<'a>,
 ) -> LinearGuard<T, impl FnOnce(T) + 'a>
-using alloc: Alloc<'a> {
+{
     LinearGuard::new(value, move |value| value.drop_with(alloc))
 }
 

@@ -102,7 +102,8 @@ pub(super) fn add_macro_side<'a>(
     build_scripts: &mut usize,
     refused: &mut GuardedVec<'a, RefusedCrate<'a>>,
     built_for_macro: &mut GuardedVec<'a, usize>,
-) -> Result<(), UnitsError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), UnitsError<'a>> {
     let units = graph.units.as_slice();
     let mut macros = guard(Vec::new(), alloc);
     for (at, u) in units.iter().enumerate() {
@@ -282,7 +283,8 @@ fn add_side_externs<'a>(deps: &mut GuardedVec<'a, (&'a str, usize)>, side: SideS
 fn side_toolchain<'a>(
     view: ToolchainView<'a>,
     out: &mut GuardedVec<'a, UnitCrate<'a>>,
-) -> Result<Option<(SideSysroot, Guarded<'a, Vec<(&'a str, Option<&'a str>)>>)>, UnitsError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<(SideSysroot, Guarded<'a, Vec<(&'a str, Option<&'a str>)>>)>, UnitsError<'a>> {
     let (Some(rows), Some(target_cfg)) = (view.units(MACRO_TARGET), view.cfg(MACRO_TARGET)) else { return Ok(None) };
     let mut cfg_base = guard(Vec::new(), alloc);
     cfg_base.0.extend_from_iter(target_cfg);

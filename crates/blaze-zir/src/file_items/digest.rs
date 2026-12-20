@@ -219,7 +219,7 @@ pub(crate) struct Scratch<'a> {
 
 impl<'a> Scratch<'a> {
     /// Empty: nothing is allocated until the first digest.
-    pub(crate) fn new() -> Scratch<'a> using alloc: Alloc<'a> {
+    pub(crate) fn new(alloc: Alloc<'a>) -> Scratch<'a> {
         Scratch {
             bytes: vector(alloc),
             by_bytes: vector(alloc),
@@ -237,7 +237,8 @@ fn sibling_keys<C: Compress>(
     out: &mut Outline<'_>,
     scratch: &mut Guarded<'_, Vec<u8>>,
     siblings: &mut Map<ContentId, u32, BuildKeyHasher>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut from = 0usize;
     while from < out.items.len() {
         let to = from.saturating_add(BATCH).min(out.items.len());
@@ -274,7 +275,8 @@ fn key_batch<C: Compress>(
     batch: core::ops::Range<usize>,
     scratch: &mut Guarded<'_, Vec<u8>>,
     siblings: &mut Map<ContentId, u32, BuildKeyHasher>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let bytes = own.bytes;
     let mut keyed = [Keyed { tag: 0, by: By::Position }; BATCH];
     let Some(rows) = out.items.get(batch.clone()) else { return };
@@ -357,7 +359,8 @@ fn entry_digests<C: Compress>(
     scratch: &mut Guarded<'_, Vec<u8>>,
     held: &mut Vec<u8>,
     by_bytes: &[bool],
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     scratch.clear();
     let mut batch = Batch {
         entries: [0; BATCH],

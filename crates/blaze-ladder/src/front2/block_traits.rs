@@ -181,7 +181,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
 
     /// The traits `row`, an item of a block of the body `owner`, brings into scope there,
     /// appended to `out` (checker keys, unsorted).
-    fn row(&self, owner: ItemKey, row: &Row<'n>, out: &mut Vec<ItemKey>) -> Result<(), LocalGap> using alloc: Alloc<'_> {
+    fn row(&self, owner: ItemKey, row: &Row<'n>, out: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Result<(), LocalGap> {
         match row.kind {
             LocalKind::Trait => return self.declared(row, out),
             LocalKind::Use => {}
@@ -294,7 +294,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
     /// whose module the library did not make ([`LocalKind::unplaced`]), a trait alias
     /// ([`LOCAL_TRAIT_ALIAS`]), and a name the module does not read as a trait
     /// ([`LOCAL_TRAIT`]).
-    fn declared(&self, row: &Row<'n>, out: &mut Vec<ItemKey>) -> Result<(), LocalGap> using alloc: Alloc<'_> {
+    fn declared(&self, row: &Row<'n>, out: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Result<(), LocalGap> {
         let Some(module) = row.module else { return Err(Self::gap(row, row.kind.unplaced())) };
         let segments = [row.name];
         let w = Written { kind: PathKind::Plain, segments: &segments };
@@ -312,7 +312,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
     }
 
     /// The traits a glob row `use <w>::*;` brings into scope.
-    fn glob(&self, row: &Row<'n>, w: Written<'_, &str>, krate: usize, at: LibKey, out: &mut Vec<ItemKey>) -> Result<(), LocalGap> using alloc: Alloc<'_> {
+    fn glob(&self, row: &Row<'n>, w: Written<'_, &str>, krate: usize, at: LibKey, out: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Result<(), LocalGap> {
         let target = if w.segments.is_empty() {
             // `self::*`, `super::*`, `crate::*`: the module the head names. `self` and `super`
             // as the names library reads a path's head: a block's module is passed over (the
@@ -351,7 +351,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
 
     /// The traits the rows of block `scope` of `body` and of every block around it bring in,
     /// appended to `out`; the innermost refusal, if any.
-    fn chain(&self, owner: ItemKey, body: &BodyLocals<'n>, scope: u32, out: &mut Vec<ItemKey>) -> Option<LocalGap> using alloc: Alloc<'_> {
+    fn chain(&self, owner: ItemKey, body: &BodyLocals<'n>, scope: u32, out: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Option<LocalGap> {
         let mut refused = None;
         let mut here = Some(scope);
         // A chain is at most as long as the body's blocks.
@@ -369,7 +369,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
 }
 
 /// Appends `list` to `keys` unless the last kept list is equal: its range.
-fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &[ItemKey]) -> At using alloc: Alloc<'_> {
+fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &[ItemKey], alloc: Alloc<'_>) -> At {
     if let Some((s, e)) = *last {
         if keys.as_slice().get(s..e) == Some(list) {
             return At::Traits { start: s, end: e };
@@ -391,7 +391,7 @@ pub fn of<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey,
     }
 }
 
-fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, module_traits: &[ItemKey]) -> BlockTraits using alloc: Alloc<'static> {
+fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, module_traits: &[ItemKey], alloc: Alloc<'static>) -> BlockTraits {
     let mut out = BlockTraits::module(alloc);
     let body = locals.body(owner);
     if body.is_none() && locals.head(owner).is_none() {

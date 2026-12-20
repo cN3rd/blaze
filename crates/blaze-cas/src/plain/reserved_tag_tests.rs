@@ -55,7 +55,7 @@ fn look_alike() -> Key {
 }
 
 /// The targets' keys, sorted by their bytes, concatenated: an index's payload in form.
-fn targets_as_keys() -> Vec<u8> using alloc: Alloc<'_> {
+fn targets_as_keys(alloc: Alloc<'_>) -> Vec<u8> {
     let mut named = Vec::with_capacity(TARGETS.len());
     named.extend_from_iter(TARGETS.map(key));
     named.sort_unstable_by(|a, b| a.0.0.cmp(&b.0.0));

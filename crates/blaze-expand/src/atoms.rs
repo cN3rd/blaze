@@ -349,7 +349,7 @@ pub struct Built<'b> {
 impl Built<'_> {
     /// Appends to `out` the rows of a stream whose tokens were interned as `interned` (the
     /// ids [`AtomsBuilder::intern`] gave, in the stream's order).
-    pub fn rows(&self, interned: &[u32], out: &mut CapVec<u8>) using alloc: Alloc<'_> {
+    pub fn rows(&self, interned: &[u32], out: &mut CapVec<u8>, alloc: Alloc<'_>) {
         // An unknown id must produce a row that every table rejects.
         for &id in interned {
             let mapped = self.ids.get(wide(id)).copied().unwrap_or(u32::MAX);
@@ -433,7 +433,7 @@ impl<'b> AtomsBuilder<'b> {
     }
 
     /// Twice the slots (16 at first), every atom placed again.
-    fn grow(&mut self) -> Result<(), AtomsError> using alloc: Alloc<'_> {
+    fn grow(&mut self, alloc: Alloc<'_>) -> Result<(), AtomsError> {
         let current = self.made.0.len().max(self.slots.0.len());
         let slots = current.checked_mul(2).and_then(usize::checked_next_power_of_two)
             .ok_or(AtomsError::TooLarge)?.max(16);
@@ -465,7 +465,7 @@ impl<'b> AtomsBuilder<'b> {
         }
     }
 
-    fn intern_bytes_in(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> using alloc: Alloc<'_> {
+    fn intern_bytes_in(&mut self, kind: TokenKind, text: &[u8], alloc: Alloc<'_>) -> Result<u32, AtomsError> {
         let (word, suffix_len) = word_of(kind);
         let word = match self.plant {
             AtomPlant::None => word,
@@ -492,7 +492,7 @@ impl<'b> AtomsBuilder<'b> {
     }
 
     /// Interns every token of `stream`, appending each one's id to `interned` in order.
-    pub fn intern_stream(&mut self, stream: &TokenStream<'_>, interned: &mut CapVec<u32>) -> Result<(), AtomsError> using alloc: Alloc<'_> {
+    pub fn intern_stream(&mut self, stream: &TokenStream<'_>, interned: &mut CapVec<u32>, alloc: Alloc<'_>) -> Result<(), AtomsError> {
         interned.try_reserve(stream.len())?;
         let old_ids = interned.len();
         let old_atoms = self.len();

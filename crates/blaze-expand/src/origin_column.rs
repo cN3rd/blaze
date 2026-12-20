@@ -425,7 +425,7 @@ impl<'a> OriginColumn<'a> {
 
     /// The column's bytes ([`OriginsRef::open`] reads them), appended to `out`. The mark table is
     /// built in this column's allocator, sorted by bytes, each once.
-    pub fn write(&self, out: &mut Vec<u8>) -> Result<(), ColumnError> using alloc: Alloc<'_> {
+    pub fn write(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ColumnError> {
         let start = out.len();
         let mut pending = LinearGuard::new(out, |bytes: &mut Vec<u8>| bytes.truncate(start));
         let output = alloc;
@@ -436,7 +436,7 @@ impl<'a> OriginColumn<'a> {
         Ok(())
     }
 
-    pub(crate) fn write_in(&self, mut put: impl FnMut(&[u8])) -> Result<(), ColumnError> using alloc: Alloc<'_> {
+    pub(crate) fn write_in(&self, mut put: impl FnMut(&[u8]), alloc: Alloc<'_>) -> Result<(), ColumnError> {
         let mut storage = guard(Vec::<[u8; MARK]>::new(), alloc);
         let marks = &mut storage.0;
         // Collapse runs before materializing the 84-byte keys. Unmarked rows need no key.

@@ -177,7 +177,8 @@ fn bounded_deadline(cx: &Cx, clock: &WaitClock<'_>, limit: Duration) -> Deadline
 pub(crate) fn encode_expansions_v2<'a>(
     expansions: &blaze_own::cap::BTreeMap<LibKey, &str>,
     origins: &blaze_own::cap::BTreeMap<LibKey, &[u8]>,
-) -> Option<crate::guarded::Scratch<'a, u8>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<crate::guarded::Scratch<'a, u8>> {
     let count = u32::try_from(expansions.len()).ok()?;
     let table_len = expansions.len().checked_mul(EXPANSIONS_V2_ROW)?.checked_add(EXPANSIONS_V2_HEADER)?;
     let mut cursor = u32::try_from(table_len).ok()?;

@@ -284,7 +284,7 @@ fn elf_sysv_hash(name: &[u8]) -> u32 {
     h
 }
 
-pub(crate) fn sym(out: &mut Vec<u8>, name: u32, info: u8, shndx: u16, value: u64) using alloc: Alloc<'_> {
+pub(crate) fn sym(out: &mut Vec<u8>, name: u32, info: u8, shndx: u16, value: u64, alloc: Alloc<'_>) {
     bytes::u32(out, name);
     bytes::u8(out, info);
     bytes::u8(out, 0); // STV_DEFAULT
@@ -317,7 +317,7 @@ pub(crate) struct Shdr {
 }
 
 impl Shdr {
-    pub(crate) fn write(&self, out: &mut Vec<u8>) using alloc: Alloc<'_> {
+    pub(crate) fn write(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
         bytes::u32(out, self.name);
         bytes::u32(out, self.kind);
         bytes::u64(out, self.flags);
@@ -447,7 +447,7 @@ fn u32_of(n: usize, what: &'static str) -> Result<u32, ExportError> {
     u32::try_from(n).map_err(|cause| ExportError::Integer { cause, what, len: usize_to_u64(n) })
 }
 
-pub(crate) fn phdr(out: &mut Vec<u8>, kind: u32, flags: u32, offset: u64, vaddr: u64, filesz: u64, memsz: u64, align: u64) using alloc: Alloc<'_> {
+pub(crate) fn phdr(out: &mut Vec<u8>, kind: u32, flags: u32, offset: u64, vaddr: u64, filesz: u64, memsz: u64, align: u64, alloc: Alloc<'_>) {
     bytes::u32(out, kind);
     bytes::u32(out, flags);
     bytes::u64(out, offset);
@@ -489,7 +489,7 @@ fn meta_bases(file: u64, addr: u64, page: u64, tls_align: u64) -> Result<(u64, u
 
 /// Writes `laid` as an AArch64 ELF executable into `out` (its contents replaced). `seed` joins the
 /// content in the build id (the profile's digest, or zeros). Returns the build id.
-pub fn write(laid: &Laid<'_, '_>, eh: &EhSections, seed: &[u8; 32], out: &mut Vec<u8>) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+pub fn write(laid: &Laid<'_, '_>, eh: &EhSections, seed: &[u8; 32], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<[u8; 16], ExportError> {
     write_for(ElfArch::Aarch64, laid, eh, seed, out)
 }
 
@@ -500,7 +500,8 @@ pub fn write_for(
     eh: &EhSections,
     seed: &[u8; 32],
     out: &mut Vec<u8>,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     let mut times = ExportLinkTimes::default();
     write_image_par(arch, laid, None, eh, None, DEFAULT_PRODUCER, ElfKind::Executable(ElfLinkMode::DynamicGlibc), seed, out, &SequentialExportRunner, &mut times)
 }
@@ -516,7 +517,8 @@ pub fn write_native(
     native: Option<&MergedElf<'_>>,
     seed: &[u8; 32],
     out: &mut Vec<u8>,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     let mut times = ExportLinkTimes::default();
     write_native_par(laid, eh, native, seed, out, &SequentialExportRunner, &mut times)
 }
@@ -533,7 +535,8 @@ pub fn write_native_par<R: ExportRunner>(
     out: &mut Vec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     write_native_with_producer_par(laid, eh, native, DEFAULT_PRODUCER, seed, out, runner, times)
 }
 
@@ -548,7 +551,8 @@ pub fn write_native_with_producer_par<R: ExportRunner>(
     out: &mut Vec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     write_native_with_producer_for_par(ElfArch::Aarch64, laid, eh, native, producer, seed, out, runner, times)
 }
 
@@ -560,7 +564,8 @@ pub fn write_for_with_mode(
     eh: &EhSections,
     seed: &[u8; 32],
     out: &mut Vec<u8>,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     let mut times = ExportLinkTimes::default();
     write_image_par(
         arch,
@@ -589,7 +594,8 @@ pub fn write_native_with_producer_for_par<R: ExportRunner>(
     out: &mut Vec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     write_image_par(
         arch,
         laid,
@@ -620,7 +626,8 @@ pub(crate) fn write_native_with_producer_for_direct_par_into_sink<R: ExportRunne
     runner: &R,
     times: &mut ExportLinkTimes,
     plant: impl Planted<Plant>,
-) -> Result<Result<([u8; 16], u64), ExportError>, S::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<([u8; 16], u64), ExportError>, S::Error> {
     write_image_par_into_sink(
         arch, laid, Some((members, text_plan)), eh, debug_line_bytes, native, producer,
         ElfKind::Executable(mode), seed, sink, runner, times, plant,
@@ -639,7 +646,8 @@ pub fn write_dylib_par<R: ExportRunner>(
     out: &mut Vec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     write_dylib_for_par(ElfArch::Aarch64, laid, eh, native, soname, exports, producer, seed, out, runner, times)
 }
 
@@ -658,7 +666,8 @@ pub fn write_dylib_for_par<R: ExportRunner>(
     out: &mut Vec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     write_image_par(
         arch,
         laid,
@@ -689,7 +698,8 @@ pub(crate) fn write_dylib_for_direct_par<R: ExportRunner>(
     out: &mut Vec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     write_image_par(
         arch,
         laid,
@@ -717,7 +727,8 @@ fn write_image_par<R: ExportRunner>(
     out: &mut Vec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<[u8; 16], ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 16], ExportError> {
     let mut sink = ContiguousSink(VecImageSink::new(out, alloc));
     match write_image_par_into_sink(arch, laid, text_emit, eh, &[], native, producer, kind, seed, &mut sink, runner, times, NoPlant) {
         Ok(image) => image.map(|(id, _)| id),
@@ -739,7 +750,8 @@ fn write_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     runner: &R,
     times: &mut ExportLinkTimes,
     plant: impl Planted<Plant>,
-) -> Result<Result<([u8; 16], u64), ExportError>, S::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<([u8; 16], u64), ExportError>, S::Error> {
     match plan_and_write_image_par(arch, laid, text_emit, eh, debug_line_bytes, native, producer, kind, seed, sink, runner, times, plant) {
         Ok(image) => image,
         Err(error) => Ok(Err(error)),
@@ -760,7 +772,8 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     runner: &R,
     times: &mut ExportLinkTimes,
     plant: impl Planted<Plant>,
-) -> Result<Result<Result<([u8; 16], u64), ExportError>, S::Error>, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<Result<([u8; 16], u64), ExportError>, S::Error>, ExportError> {
     let page = arch.page();
     let interp = arch.interp();
     let reloc_arch = if arch == ElfArch::X86_64 && plant.has(Plant::WrongElfRelocArch) {

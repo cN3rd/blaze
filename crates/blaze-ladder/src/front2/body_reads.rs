@@ -353,7 +353,8 @@ fn provisional_pending_assoc_cycle(
     body: &Body<'_>,
     done: &tc::Checked<'_>,
     used: &[ItemKey],
-) -> Option<blaze_id::ItemKey> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<blaze_id::ItemKey> {
     const MOST_WALK: u32 = 1 << 16;
     let matches_pending = |trait_: ItemKey, name: tc::Name| -> Option<blaze_id::ItemKey> {
         for &ck in used {

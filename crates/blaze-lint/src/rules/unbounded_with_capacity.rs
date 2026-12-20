@@ -340,7 +340,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
     }
 }
 
-fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize) using alloc: Alloc<'_> {
+fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, alloc: Alloc<'_>) {
     let mut counts = Counts::new();
     let mut shadows: Vec<(usize, Place<'u>, Option<bool>)> = Vec::new();
     // A binding takes effect after its initializer, a guard after the

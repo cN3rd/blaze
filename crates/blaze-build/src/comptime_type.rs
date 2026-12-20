@@ -91,7 +91,8 @@ impl Entry {
         name: Name,
         payload: SynthVariantFields<'_>,
         resolve: &mut impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<(), Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Error> {
         let start = column(self.fields.len())?;
         let mut field = |name, id| -> Result<(), Error> {
             let ty = resolve(id).ok_or(Error::MissingFieldType(id))?;
@@ -187,7 +188,8 @@ impl<'w> ComptimeTypes<'w> {
         occupied: &dyn Fn(ItemKey) -> bool,
         key: ItemKey,
         row: Option<usize>,
-    ) -> Result<(), Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Error> {
         if crate::synthetic_item::is_synthetic_item_key(key)
             || occupied(key) || index.contains_key(&key)
         {
@@ -205,7 +207,8 @@ impl<'w> ComptimeTypes<'w> {
         key: ComptimeTypeKey,
         def: ComptimeTypeDef<'_>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
         let edition = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
         resolver.register_comptime_type(key, def, edition.rust(), edition.default_extensions())
             .map_err(Error::Resolver)?;
@@ -228,7 +231,8 @@ impl<'w> ComptimeTypes<'w> {
         def: impl FnOnce(&'d ComptimeTypeResolver, &ResolvedNominalComptimeType)
             -> Result<ComptimeTypeDef<'d>, Error>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
         let edition = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
         // Infer the private import from typeck's public digest signature.
         fn blank_key<K: Default>(_: fn(K, &[&str]) -> [u8; 32]) -> K { K::default() }
@@ -261,7 +265,8 @@ impl<'w> ComptimeTypes<'w> {
         result: &ResolvedComptimeType,
         def: ComptimeTypeDef<'_>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
         let previous = resolver.nominal_types().digest(id).ok_or(SynthTypeError::MissingDigest { id })?;
         let incoming = def.canonicalize(key)?;
         if previous != incoming {
@@ -301,7 +306,8 @@ impl<'w> ComptimeTypes<'w> {
         comptime_args_digest: [u8; 32],
         def: ComptimeTypeDef<'_>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
         let blaze = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
         let (ty, function) = match result {
             ResolvedComptimeType::Struct(s) => {
@@ -338,7 +344,8 @@ impl<'w> ComptimeTypes<'w> {
         key: ComptimeTypeKey,
         def: ComptimeTypeDef<'_>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
         self.materialize(key, def, None, resolve)
     }
 
@@ -348,7 +355,8 @@ impl<'w> ComptimeTypes<'w> {
         def: ComptimeTypeDef<'_>,
         checked: Option<ContentId>,
         mut resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
         let (id, _) = self.nominal.intern(key, def)?;
         let digest = self.nominal.digest(id).ok_or(SynthTypeError::MissingDigest { id })?;
         // AIR hashes the function, arguments and definition in its own domain.

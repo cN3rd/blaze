@@ -80,7 +80,7 @@ fn zigzag_dec(v: u32) -> u32 {
 
 // Match blaze_leb128's one-byte and wide-store paths for the capability buffer.
 #[inline]
-fn append_delta(out: &mut Vec<u8>, value: u32) -> Result<(), blaze_own::AllocFailure> using alloc: Alloc<'_> {
+fn append_delta(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) -> Result<(), blaze_own::AllocFailure> {
     if value < 128 {
         return out.try_push(value.to_le_bytes()[0]).map_err(|err| err.why);
     }
@@ -99,7 +99,7 @@ fn append_delta(out: &mut Vec<u8>, value: u32) -> Result<(), blaze_own::AllocFai
 /// 5 transposed delta+zigzag+varint streams]` (`d_start`, `len`, `tag`, `d_value`, `d_mark`) so
 /// monotonic token positions and constant mark runs crush 10–15× under zstd. Returns `Ok(false)` if
 /// `column` is empty or does not have standard `OriginColumn` geometry (falls back to `FLAG_ZSTD`).
-fn try_encode_col_delta(column: &[u8], out: &mut Vec<u8>) -> Result<bool, blaze_own::AllocFailure> using alloc: Alloc<'_> {
+fn try_encode_col_delta(column: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<bool, blaze_own::AllocFailure> {
     if column.len() < COL_HEAD {
         return Ok(false);
     }
@@ -469,7 +469,7 @@ impl<'s> ExpansionRecord<'s> {
     }
 
     /// Writes the raw (uncompressed, `FLAG_RAW`) record of `text` with `column` to `out`.
-    pub fn write_raw(text: &str, column: &[u8], out: &mut Vec<u8>) -> Result<(), ExpansionRecordsError> using alloc: Alloc<'_> {
+    pub fn write_raw(text: &str, column: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ExpansionRecordsError> {
         let head = head_with_flags(text, column, FLAG_RAW)?;
         let padded = pad4(text.len());
         let additional = RECORD_HEAD.checked_add(padded).and_then(|n| n.checked_add(column.len()))
@@ -491,7 +491,8 @@ impl<'s> ExpansionRecord<'s> {
         raw_buf: &mut Vec<u8>,
         comp_buf: &mut Vec<u8>,
         out: &mut Vec<u8>,
-    ) -> Result<(), ExpansionRecordsError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ExpansionRecordsError> {
         fits(text.len(), "an expansion's text")?;
         fits(column.len(), "an expansion's column")?;
         let padded = pad4(text.len());
@@ -527,7 +528,7 @@ impl<'s> ExpansionRecord<'s> {
     }
 
     /// The record of `text` with `column`, appended to `out` (zstd-compressed when smaller).
-    pub fn write(text: &str, column: &[u8], out: &mut Vec<u8>) -> Result<(), ExpansionRecordsError> using alloc: Alloc<'_> {
+    pub fn write(text: &str, column: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ExpansionRecordsError> {
         let mut encoder = blaze_zstd::ZstdEncoder::try_new_in(alloc).map_err(ExpansionRecordsError::Zstd)?;
         let mut raw_buf = guard(Vec::new(), alloc);
         let mut comp_buf = guard(Vec::new(), alloc);
@@ -722,7 +723,8 @@ fn compress_one<'a>(
     raw_buf: &mut Vec<u8>,
     comp_buf: &mut Vec<u8>,
     out: &mut Vec<u8>,
-) -> Result<ContentId, ExpansionRecordsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ContentId, ExpansionRecordsError> {
     ExpansionRecord::write_with_encoder(text, column, encoder, raw_buf, comp_buf, out)?;
     Ok(record_key(out))
 }

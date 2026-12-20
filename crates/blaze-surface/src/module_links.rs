@@ -264,7 +264,7 @@ impl<'n> LinksBuilder<'n> {
 
     /// The cell `(ns, name)` (its key `cell`) is the definition `def`.
     #[expect(clippy::too_many_arguments, reason = "one row's fields, each named at the call")]
-    pub fn def(&mut self, cell: [u8; CELL], ns: Namespace, name: &'n str, def: Def, vis: Visibility, origin: Origin, expansion: u16) using alloc: Alloc<'_> {
+    pub fn def(&mut self, cell: [u8; CELL], ns: Namespace, name: &'n str, def: Def, vis: Visibility, origin: Origin, expansion: u16, alloc: Alloc<'_>) {
         self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis, origin, expansion, order: 0, first: 0, written: None });
     }
 
@@ -282,7 +282,8 @@ impl<'n> LinksBuilder<'n> {
         segments: I,
         origin: Origin,
         expansion: u16,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let written = Some(self.take_path(kind, segments));
         self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis: Visibility::Public, origin, expansion, order: 0, first: 0, written });
     }
@@ -290,13 +291,13 @@ impl<'n> LinksBuilder<'n> {
     /// A `Textual` row: `name`'s last `macro_rules!` in the module's textual sequence, at place
     /// `order` there; `first` is the place of its first one (a child whose mark is at or before
     /// it sees none of them).
-    pub fn textual(&mut self, cell: [u8; CELL], name: &'n str, def: Def, expansion: u16, order: u32, first: u32) using alloc: Alloc<'_> {
+    pub fn textual(&mut self, cell: [u8; CELL], name: &'n str, def: Def, expansion: u16, order: u32, first: u32, alloc: Alloc<'_>) {
         let row = NameRow { cell, ns: Namespace::Macros, name, to: To::Def(def), vis: Visibility::Public, origin: Origin::Declared, expansion, order, first, written: None };
         self.names.push(row);
     }
 
     /// A `Textual` mark row: `child`'s `mod` line falls after the first `len` entries.
-    pub fn mark(&mut self, child: ItemKey, len: u32) using alloc: Alloc<'_> {
+    pub fn mark(&mut self, child: ItemKey, len: u32, alloc: Alloc<'_>) {
         let row = NameRow {
             cell: mark_cell(child),
             ns: Namespace::Types,
@@ -324,23 +325,24 @@ impl<'n> LinksBuilder<'n> {
         vis: Visibility,
         origin: Origin,
         expansion: u16,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let to = self.take_path(kind, segments);
         self.names.push(NameRow { cell, ns, name, to, vis, origin, expansion, order: 0, first: 0, written: None });
     }
 
     /// A glob link whose source the writer knows by identity (a module or an enum).
-    pub fn glob_def(&mut self, source: Def, vis: Visibility, expansion: u16) using alloc: Alloc<'_> {
+    pub fn glob_def(&mut self, source: Def, vis: Visibility, expansion: u16, alloc: Alloc<'_>) {
         self.globs.push(GlobRow { to: To::Def(source), vis, expansion });
     }
 
     /// A glob link as written: `use kind segments::*`.
-    pub fn glob_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I, vis: Visibility, expansion: u16) using alloc: Alloc<'_> {
+    pub fn glob_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I, vis: Visibility, expansion: u16, alloc: Alloc<'_>) {
         let to = self.take_path(kind, segments);
         self.globs.push(GlobRow { to, vis, expansion });
     }
 
-    fn take_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I) -> To using alloc: Alloc<'_> {
+    fn take_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I, alloc: Alloc<'_>) -> To {
         let at = self.segs.len();
         self.segs.extend_from_iter(segments);
         To::Path { kind, at, len: self.segs.len() - at }
@@ -355,8 +357,7 @@ impl<'n> LinksBuilder<'n> {
         }
     }
 
-    fn write_record<'o>(&self) -> Result<RecordBytes<'o>, BuildError>
-        using alloc: Alloc<'o>
+    fn write_record<'o>(&self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError>
     {
         let mut order: ScratchVec<'o, usize> = ScratchVec::with_capacity_in(self.names.len(), alloc);
         for i in 0..self.names.len() {
@@ -458,7 +459,8 @@ impl<'n> LinksBuilder<'n> {
         tail: &mut ScratchVec<'o, u8>,
         interned: &mut Map<&'n str, (u32, u32)>,
         spans: &mut ScratchVec<'o, (u32, u32)>,
-    ) -> Result<(u32, u32), BuildError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(u32, u32), BuildError> {
         let To::Path { at, len, .. } = to else { return Ok((0, 0)) };
         spans.clear();
         for &s in self.segs[at..at + len].iter() {
@@ -476,7 +478,7 @@ impl<'n> LinksBuilder<'n> {
     }
 
     /// The text of a path link's segments, length-prefixed, for its digest.
-    fn path_part(&self, scratch: &mut ScratchVec<'_, u8>, to: To) -> Result<(), BuildError> using alloc: Alloc<'_> {
+    fn path_part(&self, scratch: &mut ScratchVec<'_, u8>, to: To, alloc: Alloc<'_>) -> Result<(), BuildError> {
         if let To::Path { at, len, .. } = to {
             scratch.extend_from_slice(&len32(len, "ModuleLinks path")?.to_le_bytes());
             for &s in self.segs[at..at + len].iter() {
@@ -498,14 +500,14 @@ fn len32(n: usize, table: &'static str) -> Result<u32, BuildError> {
     u32::try_from(n).map_err(|_| BuildError::TooLarge { table })
 }
 
-fn text_part(scratch: &mut ScratchVec<'_, u8>, text: &str) -> Result<(), BuildError> using alloc: Alloc<'_> {
+fn text_part(scratch: &mut ScratchVec<'_, u8>, text: &str, alloc: Alloc<'_>) -> Result<(), BuildError> {
     scratch.extend_from_slice(&len32(text.len(), "ModuleLinks name")?.to_le_bytes());
     scratch.extend_from_slice(text.as_bytes());
     Ok(())
 }
 
 /// `text` in the tail, written once: its (offset, length).
-fn intern<'n>(tail: &mut ScratchVec<'_, u8>, interned: &mut Map<&'n str, (u32, u32)>, text: &'n str) -> Result<(u32, u32), BuildError> using alloc: Alloc<'_> {
+fn intern<'n>(tail: &mut ScratchVec<'_, u8>, interned: &mut Map<&'n str, (u32, u32)>, text: &'n str, alloc: Alloc<'_>) -> Result<(u32, u32), BuildError> {
     if let Some(&span) = interned.get(&text) {
         return Ok(span);
     }
@@ -883,8 +885,7 @@ impl<'a> ImportsBuilder<'a> {
         }
     }
 
-    fn write_record<'o>(&mut self) -> Result<RecordBytes<'o>, BuildError>
-        using alloc: Alloc<'o>
+    fn write_record<'o>(&mut self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError>
     {
         self.rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         for pair in self.rows.windows(2) {
@@ -1097,7 +1098,7 @@ mod tests {
     #[test]
     fn a_cell_is_found_absent_or_refused_when_torn() {
         // As in the scope writer, shorten the module's name lifetime to a local borrow.
-        fn with_local_name<'n>(table: LinksBuilder<'static>, name: &'n str) -> LinksBuilder<'n> using alloc: Alloc<'_> {
+        fn with_local_name<'n>(table: LinksBuilder<'static>, name: &'n str, alloc: Alloc<'_>) -> LinksBuilder<'n> {
             let mut table: LinksBuilder<'n> = table;
             table.path(cell(1), Namespace::Values, name, PathKind::SelfMod, ["inner", name], Visibility::Public, Origin::Import, 0);
             table

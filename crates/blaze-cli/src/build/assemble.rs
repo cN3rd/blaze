@@ -308,7 +308,8 @@ impl AssemblePayload<'_> {
 /// so straggler functions and vtable-heavy records launch at `t = 0 ms`.
 pub(super) fn lpt_assemble_dispatch_order<'a>(
     inputs: &[AssembleRowInput<'_>],
-) -> crate::guarded::Scratch<'a, usize> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> crate::guarded::Scratch<'a, usize> {
     let mut order = crate::guarded::Scratch::with_capacity(inputs.len());
     for idx in 0..inputs.len() {
         order.push(idx);

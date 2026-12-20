@@ -64,7 +64,7 @@ impl<'a> OwnedLits<'a> {
         }
     }
 
-    fn append(&mut self, literal: &str) -> Result<Range, BuildError> using alloc: Alloc<'_> {
+    fn append(&mut self, literal: &str, alloc: Alloc<'_>) -> Result<Range, BuildError> {
         let what = "literal spelling table exceeds u32 offsets";
         let start = self.text.len();
         let end = start.checked_add(literal.len()).ok_or(BuildError::Malformed { what })?;
@@ -79,7 +79,8 @@ impl<'a> OwnedLits<'a> {
     pub fn from_body(
         zir: &ZirBody<'_, '_>,
         tc_body: &TypeckBody,
-    ) -> Result<Self, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Self, BuildError> {
         let view = zir.view();
         let mut lits = Self::empty(alloc);
 

@@ -53,7 +53,8 @@ pub(crate) fn check_at(
     cands: &mut Vec<Cand>,
     fix_buf: &mut Vec<u8>,
     i: usize,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if !view.scope.blaze_edition {
         return Ok(());
     }

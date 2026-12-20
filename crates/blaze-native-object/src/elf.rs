@@ -140,13 +140,13 @@ struct Shdr {
 }
 
 /// Reads one ELF64 AArch64 relocatable object in place.
-pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: Alloc<'a> {
+pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadError> {
     read_for(Platform::LinuxArm64, bytes)
 }
 
 /// Reads one ELF64 relocatable object in place for `platform` (`EM_AARCH64` for
 /// [`Platform::LinuxArm64`], `EM_X86_64` for [`Platform::LinuxX86_64`]).
-pub fn read_for<'a>(platform: Platform, bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: Alloc<'a> {
+pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadError> {
     fits(bytes)?;
     if slice(bytes, 0, 4)? != MAGIC_BYTES {
         return Err(ReadError::WrongFormat { want: platform });
@@ -524,7 +524,8 @@ fn read_group<'a>(
     symbols: &[Symbol<'a>],
     section_of: &[Option<u32>],
     sections: &[Section<'a>],
-) -> Result<Group<'a>, ReadError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Group<'a>, ReadError> {
     if Some(index(u64::from(h.link), h.at + 40)?) != symtab {
         return Err(ReadError::Malformed { what: "SHT_GROUP's sh_link is not the symbol table", at: at32(h.at + 40) });
     }
@@ -599,7 +600,7 @@ fn reloc_kind_for(platform: Platform, code: u32) -> Option<RelocKind> {
 }
 
 /// Validate every `SHT_RELA` entry, lowering only those whose target is kept.
-fn read_relas(platform: Platform, bytes: &[u8], h: &Shdr, symtab: Option<usize>, symbols: &[Symbol<'_>], section_of: &[Option<u32>], sections: &[Section<'_>], headers: &[Shdr], relocs: &mut Vec<Reloc>) -> Result<(), ReadError> using alloc: Alloc<'_> {
+fn read_relas(platform: Platform, bytes: &[u8], h: &Shdr, symtab: Option<usize>, symbols: &[Symbol<'_>], section_of: &[Option<u32>], sections: &[Section<'_>], headers: &[Shdr], relocs: &mut Vec<Reloc>, alloc: Alloc<'_>) -> Result<(), ReadError> {
     let target = index(u64::from(h.info), h.at + 44)?;
     if target == 0 {
         return Err(ReadError::Malformed { what: "SHT_RELA targets the null section", at: at32(h.at + 44) });

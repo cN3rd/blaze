@@ -89,7 +89,7 @@ fn big_endian_32_target() -> CTarget<'static> {
 }
 
 /// Joins preprocessed tokens into a single space-separated string for crisp assertions.
-fn render_tokens(pp: &Preprocessor) -> CompactString using alloc: Alloc<'_> {
+fn render_tokens(pp: &Preprocessor, alloc: Alloc<'_>) -> CompactString {
     let mut out = CompactString::new();
     for (i, &tok) in pp.tokens().iter().enumerate() {
         if i > 0 {
@@ -103,7 +103,8 @@ fn render_tokens(pp: &Preprocessor) -> CompactString using alloc: Alloc<'_> {
 fn push_u64_decimal(
     out: &mut CompactString,
     mut v: u64,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if v == 0 {
         out.push('0');
         return;
@@ -123,7 +124,8 @@ fn make_request<'r>(
     headers: &[&'r str],
     includes: &[&'r str],
     defines: &[Define<'r>],
-) -> Request<'r> using alloc: Alloc<'r> {
+    alloc: Alloc<'r>,
+) -> Request<'r> {
     let mut request = Request::new("test_mod", alloc);
     for &header in headers {
         request.headers.push(must_ok(RelPath::new(header), "valid relpath"));
@@ -2092,7 +2094,8 @@ fn sim_deterministic_include_dag_and_read_lists() {
                 b_bytes: &[u8],
                 out_tokens: &mut CompactString,
                 out_reads: &mut CompactString,
-            ) -> Result<(), Broke> using alloc: Alloc<'_> {
+                alloc: Alloc<'_>,
+            ) -> Result<(), Broke> {
                 let req = make_request(&["root.h"], &["inc"], &[]);
                 let mut pp = LinearGuard::new(
                     Preprocessor::new(),

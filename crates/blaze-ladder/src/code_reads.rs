@@ -772,7 +772,7 @@ pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>, scratch: All
     Ok(())
 }
 
-fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: TermChildren<'a>, mut remaining: usize) -> Result<(), Stop> using alloc: Alloc<'_> {
+fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: TermChildren<'a>, mut remaining: usize, alloc: Alloc<'_>) -> Result<(), Stop> {
     // Charge each handle's entire arity before descent. Every non-root handle,
     // child ordinal and sequence insertion consumes an already charged edge.
     let mut frames = guard(CapVec::new(), alloc);

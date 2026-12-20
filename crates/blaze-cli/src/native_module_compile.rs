@@ -4155,10 +4155,11 @@ fn scan_host_feature_rows<'a, 'tc>(
     tc_packs: &[PackView<'a>],
     tc_cfg: &[(&str, Option<&str>)],
     arena: &'a Arena,
+    alloc: Alloc<'a>,
 ) -> Result<
     crate::guarded::Scratch<'a, blaze_build_script::probe::Row>,
     crate::guarded::Guarded<'a, blaze_own::cap::String>,
-> using alloc: Alloc<'a> {
+> {
     use blaze_build_script::probe_ask::{Needs, feature_rows};
     use blaze_scope::lib_features::{LibFeatures, LibFeaturesOpts};
 

@@ -190,7 +190,8 @@ impl BuchiAutomaton {
         &mut self,
         accept_mask: u64,
         is_initial: bool,
-    ) -> Result<BuchiState, BuchiError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<BuchiState, BuchiError> {
         if self.state_count == u16::MAX {
             return Err(BuchiError::TooManyStates);
         }
@@ -215,7 +216,8 @@ impl BuchiAutomaton {
         guard: PropGuard,
         to: BuchiState,
         accept_mask: u64,
-    ) -> Result<(), BuchiError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), BuchiError> {
         if from.0 >= self.state_count {
             return Err(BuchiError::InvalidState { state: from, state_count: self.state_count });
         }
@@ -232,7 +234,8 @@ impl BuchiAutomaton {
     pub fn negate_always_eventually_response(
         req_bit: u8,
         resp_bit: u8,
-    ) -> Result<BuchiAutomaton, BuchiError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<BuchiAutomaton, BuchiError> {
         Self::negate_weakly_fair_response(req_bit, resp_bit, &[])
     }
 
@@ -243,7 +246,8 @@ impl BuchiAutomaton {
         req_bit: u8,
         resp_bit: u8,
         fair_bits: &[u8],
-    ) -> Result<BuchiAutomaton, BuchiError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<BuchiAutomaton, BuchiError> {
         let req = PropMask::bit(req_bit)?;
         let resp = PropMask::bit(resp_bit)?;
         let fair_len = u8::try_from(fair_bits.len()).map_err(|_| {
@@ -302,7 +306,8 @@ impl BuchiAutomaton {
     /// Builds the 2-state negation Büchi automaton for `GF prop` (accepts iff `FG !prop`).
     pub fn negate_always_eventually(
         prop_bit: u8,
-    ) -> Result<BuchiAutomaton, BuchiError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<BuchiAutomaton, BuchiError> {
         let prop = PropMask::bit(prop_bit)?;
         let mut aut = LinearGuard::new(
             BuchiAutomaton::new(1)?,
@@ -386,7 +391,8 @@ pub trait TransitionSystem {
         &self,
         state: &Self::State,
         out: &mut CompactVec<Self::State>,
-    ) -> Result<(), BuchiError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<(), BuchiError>;
 }
 
 /// Explicit exploration bounds for [`check_liveness`].
@@ -542,7 +548,8 @@ impl<S> ProductGraph<S> {
         &mut self,
         cand: ProdState<S>,
         max_states: usize,
-    ) -> Result<Option<usize>, BuchiError> using alloc: Alloc<'_>
+        alloc: Alloc<'_>,
+    ) -> Result<Option<usize>, BuchiError>
     where
         S: Eq,
     {
@@ -587,7 +594,8 @@ impl<S> ProductGraph<S> {
         system: &T,
         automaton: &BuchiAutomaton,
         config: BuchiConfig,
-    ) -> Result<bool, BuchiError> using alloc: Alloc<'_>
+        alloc: Alloc<'_>,
+    ) -> Result<bool, BuchiError>
     where
         S: Clone + Eq,
     {
@@ -645,7 +653,8 @@ impl<S> ProductGraph<S> {
     fn build_lasso(
         &self,
         cycle_entry: usize,
-    ) -> Result<LassoCounterexample<S>, BuchiError> using alloc: Alloc<'_>
+        alloc: Alloc<'_>,
+    ) -> Result<LassoCounterexample<S>, BuchiError>
     where
         S: Clone,
     {
@@ -685,7 +694,8 @@ pub fn check_liveness<T: TransitionSystem>(
     system: &T,
     neg_property: &BuchiAutomaton,
     config: BuchiConfig,
-) -> Result<LivenessOutcome<T::State>, BuchiError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<LivenessOutcome<T::State>, BuchiError> {
     let mut graph = LinearGuard::new(
         ProductGraph::<T::State>::new(),
         move |g: ProductGraph<T::State>| g.drop_with(alloc),
@@ -840,7 +850,8 @@ impl TransitionSystem for TraceLassoSystem<'_> {
         &self,
         state: &Self::State,
         out: &mut CompactVec<Self::State>,
-    ) -> Result<(), BuchiError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), BuchiError> {
         let index = state.0.saturating_add(1);
         let next = if let Some(&mask) = self.props.get(index) {
             (index, mask)
@@ -863,7 +874,8 @@ pub fn check_trace_lasso(
     loop_start: usize,
     neg_property: &BuchiAutomaton,
     config: BuchiConfig,
-) -> Result<bool, BuchiError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, BuchiError> {
     let (Some(&initial), Some(&mask)) = (props.first(), props.get(loop_start)) else {
         return Err(BuchiError::InvalidLoopStart { loop_start, trace_len: props.len() });
     };

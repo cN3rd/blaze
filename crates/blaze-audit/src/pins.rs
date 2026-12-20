@@ -105,7 +105,7 @@ impl SourcePins {
     }
 
     /// `pin` recorded, replacing the one of its url and commit.
-    pub fn set_git(&mut self, pin: GitPin) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    pub fn set_git(&mut self, pin: GitPin, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         match self.git.binary_search_by(|it| (it.url.as_str(), it.commit.as_str()).cmp(&(&pin.url, &pin.commit))) {
             Ok(at) => {
                 if let Some(existing) = self.git.get_mut(at) {
@@ -119,8 +119,8 @@ impl SourcePins {
 
     /// The `[git]` table of `blaze.lock` at `path` (for errors): every value a strong digest
     /// under a whole commit. `bad` makes an error of what is wrong, naming the file and fix.
-    pub fn parse_git(&mut self, value: Item<'_, '_, '_>, bad: &impl Fn(String) -> String) -> Result<(), String>
-    using alloc: Alloc<'_> {
+    pub fn parse_git(&mut self, value: Item<'_, '_, '_>, bad: &impl Fn(String) -> String, alloc: Alloc<'_>) -> Result<(), String>
+{
         if !value.is_table() {
             return Err(bad(format!("has `git`, which is not a table{}", place(&value))));
         }
@@ -219,7 +219,7 @@ impl SourcePins {
     }
 
     /// What moved from `old` to `self`, one line each, as `blaze lock` says a pin's move.
-    pub fn moves(&self, old: &SourcePins) -> Result<Vec<String>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn moves(&self, old: &SourcePins, alloc: Alloc<'_>) -> Result<Vec<String>, AllocFailure> {
         let mut said = crate::scratch(alloc);
         for pin in self.git.iter() {
             match old.git(&pin.url, &pin.commit) {

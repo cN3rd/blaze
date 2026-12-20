@@ -620,8 +620,7 @@ fn hash_lock_entries(hash: &mut crate::ProofHash, order: &[&CapLockEntry]) {
     }
 }
 
-fn sorted_entries<'a>(entries: &'a [CapLockEntry]) -> Vec<&'a CapLockEntry>
-using alloc: Alloc<'_>
+fn sorted_entries<'a>(entries: &'a [CapLockEntry], alloc: Alloc<'_>) -> Vec<&'a CapLockEntry>
 {
     let mut order = Vec::<&CapLockEntry>::with_capacity(entries.len());
     for entry in entries {
@@ -634,8 +633,8 @@ using alloc: Alloc<'_>
 fn build_sorted_index<'a>(
     entries: &'a [CapLockEntry],
     in_new_lock: bool,
+    alloc: Alloc<'_>,
 ) -> Result<Vec<&'a CapLockEntry>, CapEscalationError>
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
@@ -677,8 +676,8 @@ using alloc: Alloc<'_>
 pub fn verify_lock_transition(
     old_lock: &[CapLockEntry],
     new_lock: &[CapLockEntry],
+    alloc: Alloc<'_>,
 ) -> Result<CapLockDiff, CapEscalationError>
-using alloc: Alloc<'_>
 {
     verify_lock_transition_with_approvals(old_lock, new_lock, &[])
 }
@@ -692,8 +691,8 @@ pub fn verify_lock_transition_with_approvals(
     old_lock: &[CapLockEntry],
     new_lock: &[CapLockEntry],
     approvals: &[CapEscalationApproval],
+    alloc: Alloc<'_>,
 ) -> Result<CapLockDiff, CapEscalationError>
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let old_order = LinearGuard::new(build_sorted_index(old_lock, false)?, |v| v.drop_with(cap));
@@ -852,20 +851,17 @@ using alloc: Alloc<'_>
     })
 }
 
-fn push_u16(out: &mut Vec<u8>, v: u16)
-using alloc: Alloc<'_>
+fn push_u16(out: &mut Vec<u8>, v: u16, alloc: Alloc<'_>)
 {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-fn push_u32(out: &mut Vec<u8>, v: u32)
-using alloc: Alloc<'_>
+fn push_u32(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>)
 {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-fn push_str(out: &mut Vec<u8>, s: &str) -> Result<(), CapLockCodecError>
-using alloc: Alloc<'_>
+fn push_str(out: &mut Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<(), CapLockCodecError>
 {
     let len = u32::try_from(s.len())
         .map_err(|cause| CapLockCodecError::StringLengthOverflow { len: s.len(), cause })?;
@@ -876,8 +872,7 @@ using alloc: Alloc<'_>
 
 /// Deterministically encodes `entries` into canonical `BZCLK01` binary format sorted by
 /// `crate_name`.
-pub fn encode_cap_lock(entries: &[CapLockEntry]) -> Result<Vec<u8>, CapLockCodecError>
-using alloc: Alloc<'_>
+pub fn encode_cap_lock(entries: &[CapLockEntry], alloc: Alloc<'_>) -> Result<Vec<u8>, CapLockCodecError>
 {
     let cap = alloc;
     let count = entries.len();
@@ -958,8 +953,7 @@ using alloc: Alloc<'_>
 /// Rejects oversized inputs, invalid magic/version, truncated or trailing bytes, invalid UTF-8,
 /// unknown capability mask bits, invalid `unsafe_digest` tags, duplicate crates, and
 /// non-canonical entry ordering.
-pub fn decode_cap_lock(bytes: &[u8]) -> Result<Vec<CapLockEntry>, CapLockCodecError>
-using alloc: Alloc<'_>
+pub fn decode_cap_lock(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<CapLockEntry>, CapLockCodecError>
 {
     let cap = alloc;
     if bytes.len() > MAX_CAP_LOCK_BYTES {

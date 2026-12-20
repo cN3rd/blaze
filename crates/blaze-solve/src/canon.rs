@@ -212,7 +212,7 @@ fn header(tag: u32, arity: u32) -> u32 {
     tag | (arity << 8)
 }
 
-fn push_wide<#[blaze::linear] W: WorkBuffer<u32>>(out: &mut W, value: u128) using alloc: Alloc<'_> {
+fn push_wide<#[blaze::linear] W: WorkBuffer<u32>>(out: &mut W, value: u128, alloc: Alloc<'_>) {
     let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = value.to_le_bytes();
     out.push(u32::from_le_bytes([a, b, c, d]));
     out.push(u32::from_le_bytes([e, f, g, h]));
@@ -316,7 +316,8 @@ impl<'a> Canon<'a> {
 
     pub(crate) fn term_into<T: Tys, #[blaze::linear] W: WorkBuffer<u32>>(
         &mut self, tys: &T, out: &mut W, root: Ty,
-    ) -> Result<(), SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), SolveError> {
         with alloc = self.work.1 {
             self.work.0.try_push((root, false)).map_err(|e| SolveError::Allocation(e.why))?;
         }
@@ -394,7 +395,8 @@ impl<'a> Canon<'a> {
     /// Writes the list `l` as its terms then a `T_LIST` header.
     fn list<T: Tys, #[blaze::linear] W: WorkBuffer<u32>>(
         &mut self, tys: &T, out: &mut W, l: List,
-    ) -> Result<(), SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), SolveError> {
         for i in 0..l.len {
             self.term_into(tys, out, tys.list_get(l, i))?;
         }
@@ -413,7 +415,8 @@ impl<'a> Canon<'a> {
 
     pub(crate) fn pred_into<T: Tys, #[blaze::linear] W: WorkBuffer<u32>>(
         &mut self, tys: &T, out: &mut W, p: Pred,
-    ) -> Result<(), SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), SolveError> {
         let two = |c: &mut Canon<'a>, out: &mut W, a: Ty, b: Ty, tag: u32| -> Result<(), SolveError> {
             c.term_into(tys, out, a)?;
             c.term_into(tys, out, b)?;
@@ -490,7 +493,8 @@ impl<'a> Canon<'a> {
 /// Writes one level `k` (its children already written).
 fn emit<T: Tys, #[blaze::linear] W: WorkBuffer<u32>>(
     tys: &T, out: &mut W, t: Ty,
-) -> Result<(), SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SolveError> {
     // The largest record is an enum constant: header, type code, def and value.
     out.try_reserve(2 + 4 + 4).map_err(SolveError::Allocation)?;
     match tys.kind(t) {
@@ -667,7 +671,8 @@ pub(crate) fn goal_input<T: Tys>(
     out: &mut cap::Vec<u32>,
     mode: TypingMode,
     goal: Goal,
-) -> Result<(), SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SolveError> {
     c.clear();
     out.clear();
     out.try_reserve(3).map_err(SolveError::Allocation)?;
@@ -1307,7 +1312,8 @@ impl<'a> Responses<'a> {
         certainty: Certainty,
         via: Via,
         input_universe: u32,
-    ) -> Result<RespId, SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<RespId, SolveError> {
         c.clear();
         tmp.clear();
         let values = crate::error::row(vals.len())?;
@@ -1357,7 +1363,8 @@ impl<'a> Responses<'a> {
         r: RespId,
         orig: &[Ty],
         goals: &mut cap::Vec<RespGoal>,
-    ) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, SolveError> {
         if self.row(r)?.identity {
             return Ok(true);
         }
@@ -1384,7 +1391,8 @@ impl<'a> Responses<'a> {
         r: RespId,
         orig: &[Ty],
         goals: &mut cap::Vec<RespGoal>,
-    ) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, SolveError> {
         let w = self.words_of(r);
         d.reset();
         let n = crate::index(*w.first().ok_or(bad_word(0))?);

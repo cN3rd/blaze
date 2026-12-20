@@ -118,13 +118,13 @@ pub struct RpcPlanError {
     pub message: &'static str,
 }
 
-fn rpc_push_safety<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, safety: &'r blaze_api::ASafetyPolicy<'a>) using alloc: blaze_own::Alloc<'a> {
+fn rpc_push_safety<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, safety: &'r blaze_api::ASafetyPolicy<'a>, alloc: blaze_own::Alloc<'a>) {
     if safety.allow_all_unsafe {
         argv.push("--allow-unsafe");
     }
 }
 
-fn rpc_push_debug<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, debug: blaze_api::DebugOpts) using alloc: blaze_own::Alloc<'a> {
+fn rpc_push_debug<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, debug: blaze_api::DebugOpts, alloc: blaze_own::Alloc<'a>) {
     if debug.stats {
         argv.push("--stats");
     }

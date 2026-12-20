@@ -3002,7 +3002,8 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
         entered: &[FnName],
         reads: &[ReadName],
         digests: &mut Vec<(ReadName, ReadDigest)>,
-    ) -> Result<(Address, AtAddress<'s>), RunError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(Address, AtAddress<'s>), RunError> {
         let suite = self.resolve_suite(suite, test);
         let Some(Some(slot)) = usize::try_from(suite.0).ok().and_then(|i| self.suites.get_mut(i)) else {
             return Ok((Address(ContentId::of(ADDRESS_DOMAIN, &test.0).0), AtAddress::EMPTY));
@@ -3149,7 +3150,8 @@ fn classify_closed_entry(
     name: &[u8],
     ids: &RunIds<'_>,
     crates_out: &mut Vec<CrateFactRow>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let check_item = |item: ItemKey| -> Option<CrateFactRow> {
         match ids.grain(item)? {
             crate::run_ids::Grain::Toolchain | crate::run_ids::Grain::Dependency => {
@@ -3189,7 +3191,8 @@ fn collect_workspace_crate_facts(
     name: &[u8],
     ids: &RunIds<'_>,
     crates_out: &mut Vec<CrateFactRow>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut record = |item: ItemKey| {
         if matches!(ids.grain(item), Some(crate::run_ids::Grain::Workspace)) {
             let Some(read) = ids.crate_fact(item) else { return };
@@ -3346,7 +3349,8 @@ fn encode_suite_state(
     kept_reads: &[usize],
     csr: &ItemToFnsCsr<'_>,
     out: &mut Vec<u8>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.extend_from_slice(&STATE_MAGIC);
     out.extend_from_slice(&STATE_VERSION.to_le_bytes());
     out.extend_from_slice(&cert);
@@ -3664,7 +3668,8 @@ pub(crate) fn encode_verified(
     closed_pairs: &[([u8; 32], [u8; 32])],
     workspace_pairs: &[([u8; 32], [u8; 32])],
     out: &mut Vec<u8>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let closed_count = closed_pairs.len().min(MOST_VERIFIED_PERSISTED);
     let workspace_count = workspace_pairs.len().min(MOST_VERIFIED_PERSISTED);
     let header_len = 4 + 4 + 32 + 32 + 4 + 4;

@@ -377,8 +377,7 @@ where
 /// read as that block's entries (the Reference, items.extern: an extern block's items may be
 /// macro invocations; ring's `prefixed_extern!` writes `extern "C" { prefixed_item! { .. } }`,
 /// each `prefixed_item!` one `#[link_name = ..] fn`), never as the module's items.
-fn expand_met<'n, 'b>(c: &CrateNames<'n>, by_place: &dyn Fn(At, ItemIndex) -> Option<ItemKey>, inputs: &[Spot], gather: &mut Gather<'b, '_>, walked: &mut Vec<ItemKey>) -> Result<(), LinksError<'b>>
-using alloc: Alloc<'_>
+fn expand_met<'n, 'b>(c: &CrateNames<'n>, by_place: &dyn Fn(At, ItemIndex) -> Option<ItemKey>, inputs: &[Spot], gather: &mut Gather<'b, '_>, walked: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Result<(), LinksError<'b>>
 where
     'n: 'b,
 {

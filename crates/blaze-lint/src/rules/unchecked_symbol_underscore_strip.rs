@@ -72,7 +72,7 @@ impl<'u> Context<'u> {
         else { 0 }
     }
 
-    pub(crate) fn observe(&mut self, v: &View<'u, '_>, i: usize) using alloc: Alloc<'_> {
+    pub(crate) fn observe(&mut self, v: &View<'u, '_>, i: usize, alloc: Alloc<'_>) {
         while self.pending.last().is_some_and(|&(start, _)| start <= i) {
             if let Some((_, end)) = self.pending.pop() {
                 self.gated_end = self.gated_end.max(end);

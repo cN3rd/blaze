@@ -535,7 +535,8 @@ fn compute_closure_id<P: CodeGraphProvider>(
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
     max_nodes: usize,
-) -> Result<[u8; 32], CodeIdError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 32], CodeIdError> {
     let mut visited = guard(Set::new(), alloc);
     let mut worklist = guard(Vec::new(), alloc);
     let mut reached = guard(Vec::new(), alloc);
@@ -670,7 +671,8 @@ fn enqueue_symbol(
     max_nodes: usize,
     visited: &mut Set<[u8; 32]>,
     worklist: &mut Vec<[u8; 32]>,
-) -> Result<(), CodeIdError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodeIdError> {
     if symbol == [0; 32] {
         return Err(CodeIdError::MissingNode { symbol });
     }

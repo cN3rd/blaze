@@ -201,7 +201,7 @@ impl<'f> World<'f> {
     }
 }
 
-fn commit(w: &mut World<'_>, p: &mut Proc<'_, '_>) using alloc: Alloc<'_> {
+fn commit(w: &mut World<'_>, p: &mut Proc<'_, '_>, alloc: Alloc<'_>) {
     let now = w.sim.wall_ns();
     match p.store.commit(&[], now, &mut p.effects) {
         Ok(()) => p.step = Step::Committing,
@@ -213,7 +213,7 @@ fn commit(w: &mut World<'_>, p: &mut Proc<'_, '_>) using alloc: Alloc<'_> {
 }
 
 /// `p`'s next step, its store ready.
-fn next_step(w: &mut World<'_>, p: &mut Proc<'_, '_>) using alloc: Alloc<'_> {
+fn next_step(w: &mut World<'_>, p: &mut Proc<'_, '_>, alloc: Alloc<'_>) {
     if let Some(why) = p.store.broken() {
         w.errors.push(format!("a command's store broke: {why}"));
         p.step = Step::Done;
@@ -285,7 +285,7 @@ fn next_step(w: &mut World<'_>, p: &mut Proc<'_, '_>) using alloc: Alloc<'_> {
 
 /// `jobs` run at once, each a process of its own, until each is done; or, at completion `cut`
 /// (counted over the whole history), every process dies there. Whether the cut came.
-fn wave(w: &mut World<'_>, jobs: &[Job], cut: Option<u64>) -> bool using alloc: Alloc<'_> {
+fn wave(w: &mut World<'_>, jobs: &[Job], cut: Option<u64>, alloc: Alloc<'_>) -> bool {
     // process() takes consecutive ids, and cfg() assigns each a TAGS-wide range.
     let first_range = w.next + 1;
     let mut procs = cap::Vec::with_capacity(jobs.len());
@@ -400,7 +400,7 @@ fn rooted(w: &World<'_>, r: &Store<'_>) ->Result<BTreeSet<Key>, String> {
 }
 
 /// The oracle's first claim: what does not read back of what an unexpired root names.
-fn unreadable(w: &mut World<'_>, out: &mut cap::Vec<String>) using alloc: Alloc<'_> {
+fn unreadable(w: &mut World<'_>, out: &mut cap::Vec<String>, alloc: Alloc<'_>) {
     let r = match reader(w) {
         Ok(r) => r,
         Err(why) => return out.push(why),
@@ -479,7 +479,7 @@ fn dead_records() -> Vec<u32> {
 }
 
 /// `commands` commands of checkouts, `per_wave` at a time, every one folding a slice.
-fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame) -> Outcome using alloc: Alloc<'_> {
+fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, alloc: Alloc<'_>) -> Outcome {
     let mut w = World::new(seed, plant, root);
     let mut rng = Rng(seed);
     let mut versions = [[0u32; blaze_int::idx(SLOTS)]; blaze_int::Cast::<u64, usize>::narrow_or_stop(CHECKOUTS)];
@@ -618,11 +618,11 @@ fn a_commit_a_slice_lands_under_carries_its_records_forward_and_a_skipped_carry_
 
 /// Twelve commands of two checkouts that each change half their records, then a wave of two
 /// folding commands cut at completion `at` (`None`: not cut).
-fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Frame) -> (cap::Vec<String>, bool) using alloc: Alloc<'_> {
+fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Frame, alloc: Alloc<'_>) -> (cap::Vec<String>, bool) {
     let mut w = World::new(17, plant, root);
     let mut rng = Rng(17);
     let mut versions = [[0u32; blaze_int::idx(SLOTS)]; 2];
-    fn jobs_of(rng: &mut Rng, versions: &mut [[u32; blaze_int::idx(SLOTS)]; 2], fold: bool) -> cap::Vec<Job> using alloc: Alloc<'_> {
+    fn jobs_of(rng: &mut Rng, versions: &mut [[u32; blaze_int::idx(SLOTS)]; 2], fold: bool, alloc: Alloc<'_>) -> cap::Vec<Job> {
         let mut jobs = cap::Vec::with_capacity(2);
         for (c, checkout) in (0..2u64).zip(versions.iter_mut()) {
             for slot in 0..blaze_int::idx(SLOTS) {

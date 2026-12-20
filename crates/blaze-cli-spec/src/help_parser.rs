@@ -14,7 +14,7 @@ enum Section {
 }
 
 /// Strip ANSI escape sequences (`\x1b[...m`) and backspace overstrikes (`c\bc`) into `alloc`.
-pub fn strip_ansi_and_overstrike_in(raw: &str) -> String using alloc: Alloc<'_> {
+pub fn strip_ansi_and_overstrike_in(raw: &str, alloc: Alloc<'_>) -> String {
     let mut out = String::new();
     let mut chars = raw.chars().peekable();
     while let Some(ch) = chars.next() {
@@ -62,7 +62,7 @@ pub fn parse_help_output_in<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> C
     with alloc = alloc { parse_help(command, raw) }
 }
 
-fn parse_help<'a>(command: &str, raw: &str) -> CliSpec<'a> using alloc: Alloc<'a> {
+fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
     let clean = strip_ansi_and_overstrike_in(raw);
     let mut spec = CliSpec::empty_in(command, SpecSource::Help, alloc);
     let mut section = Section::Unknown;
@@ -122,7 +122,7 @@ fn parse_help<'a>(command: &str, raw: &str) -> CliSpec<'a> using alloc: Alloc<'a
 
 // Mark duplicates while keys can borrow the parsed text. Release the index
 // before compacting so that discarded owners can be consumed in a single pass.
-pub(crate) fn deduplicate(spec: &mut CliSpec<'_>) using alloc: Alloc<'_> {
+pub(crate) fn deduplicate(spec: &mut CliSpec<'_>, alloc: Alloc<'_>) {
     let mut seen = BTreeSet::new();
     let mut keep = Vec::with_capacity(spec.flags.len().max(spec.subcommands.len()).min(4096));
     for flag in spec.flags.iter() {
@@ -150,7 +150,8 @@ pub(crate) fn deduplicate(spec: &mut CliSpec<'_>) using alloc: Alloc<'_> {
 pub(crate) fn compact<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] items: &mut Vec<T>,
     keep: impl Fn(usize, &T) -> bool,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let mut end = 0;
     let mut i = 0;
     while let Some(item) = items.as_slice().get(i) {
@@ -199,7 +200,8 @@ fn parse_flag_line(
     lines: &[&str],
     idx: &mut usize,
     out: &mut Vec<FlagSpec>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let trimmed = line.trim_start();
     let base_indent = line.len() - trimmed.len();
     let (spec_part, mut desc) = split_spec_and_desc(trimmed);
@@ -254,7 +256,8 @@ fn parse_flag_spec_chunk(
     spec_part: &str,
     desc: &str,
     out: &mut Vec<FlagSpec>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     if spec_part.starts_with("- ") || spec_part.starts_with("-- ") {
         return false;
     }
@@ -384,7 +387,7 @@ pub(super) fn is_valid_short_flag(s: &str) -> bool {
     rest.len() == 1 && rest.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '?' | '.'))
 }
 
-fn parse_subcommand_line(trimmed: &str) -> Option<SubcommandSpec> using alloc: Alloc<'_> {
+fn parse_subcommand_line(trimmed: &str, alloc: Alloc<'_>) -> Option<SubcommandSpec> {
     let (left, desc) = split_spec_and_desc(trimmed);
     if desc.is_empty() {
         return None;
@@ -406,7 +409,7 @@ fn parse_subcommand_line(trimmed: &str) -> Option<SubcommandSpec> using alloc: A
     })
 }
 
-fn collapse_spaces(s: &str) -> String using alloc: Alloc<'_> {
+fn collapse_spaces(s: &str, alloc: Alloc<'_>) -> String {
     let mut out = String::new();
     let mut prev_ws = false;
     for ch in s.trim().chars() {

@@ -178,7 +178,7 @@ fn u16_at(b: &[u8], at: usize) -> u16 {
 /// One program header: (type, flags, offset, vaddr, filesz, memsz).
 type Phdr = (u32, u32, u64, u64, u64, u64);
 
-fn phdrs(file: &[u8]) -> cap::Vec<Phdr> using alloc: Alloc<'_> {
+fn phdrs(file: &[u8], alloc: Alloc<'_>) -> cap::Vec<Phdr> {
     let phoff = offset(u64_at(file, 32));
     let phnum = usize::from(u16_at(file, 56));
     let mut out = cap::Vec::with_capacity(phnum);
@@ -198,7 +198,7 @@ fn offset_of(ph: &[Phdr], v: u64) -> usize {
 }
 
 /// The dynamic section's entries.
-fn dynamic(file: &[u8], ph: &[Phdr]) -> cap::Vec<(u64, u64)> using alloc: Alloc<'_> {
+fn dynamic(file: &[u8], ph: &[Phdr], alloc: Alloc<'_>) -> cap::Vec<(u64, u64)> {
     let Some(d) = ph.iter().find(|p| p.0 == PT_DYNAMIC) else { panic!("missing PT_DYNAMIC") };
     let mut at = offset(d.2);
     let mut out = cap::Vec::new();

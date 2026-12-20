@@ -290,7 +290,8 @@ fn run_on<H: Hook>(
     h: &mut H,
     root: Node,
     ctx: u8,
-) -> Result<Node, H::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Node, H::Error> {
     st.stack.clear();
     st.out.clear();
     for memo in &mut st.memo {
@@ -414,7 +415,7 @@ fn run_on<H: Hook>(
 
 /// Pushes `f`'s exit and its children's entries, last child first.
 #[inline]
-fn descend(st: &mut Stacks<'_>, tys: &Tys<'_>, vo: &mut dyn VarianceOf, f: Frame) using alloc: Alloc<'_> {
+fn descend(st: &mut Stacks<'_>, tys: &Tys<'_>, vo: &mut dyn VarianceOf, f: Frame, alloc: Alloc<'_>) {
     let n = f.node;
     let Some(base) = crate::ids::row(st.out.len()) else { panic!("blaze-ty: a fold's result stack is full (rule 18)") };
     st.stack.push(Frame { op: EXIT, base, ..f });

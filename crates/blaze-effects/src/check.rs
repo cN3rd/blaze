@@ -470,7 +470,8 @@ pub fn chain<'s, I: Copy + Ord + 's>(
     first: Witness<I>,
     word: usize,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Vec<Step<I>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<Step<I>> {
     match try_chain(root, first, word, summary) {
         Ok(steps) => steps,
         Err(error) => allocation_failed(error.why, alloc),
@@ -483,7 +484,8 @@ pub fn try_chain<'s, I: Copy + Ord + 's>(
     first: Witness<I>,
     word: usize,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<Vec<Step<I>>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<Step<I>>, WitnessAllocError> {
     collect_chain(Step { body: root, witness: first }, word, summary, core::convert::identity)
 }
 
@@ -492,7 +494,8 @@ fn collect_chain<'s, I: Copy + Ord + 's, T: Copy>(
     word: usize,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
     project: impl Fn(Step<I>) -> T,
-) -> Result<Vec<T>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<T>, WitnessAllocError> {
     let mut steps = guard(Vec::<T>::new(), alloc);
     let mut seen = guard(BTreeSet::new(), alloc);
     while seen.try_insert(step.body)? {
@@ -607,7 +610,8 @@ pub fn build_witness_diagnostic<'s, I: Copy + Ord + 's>(
     word: EffectSet,
     first: Option<Witness<I>>,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<WitnessDiagnostic<I>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     let steps = if let (Some(witness), Some(index)) = (first, word.first()) {
         collect_chain(Step { body: root, witness }, index, summary, StructuredStep::from_step)?
     } else {
@@ -624,7 +628,8 @@ pub fn diagnose_violation<'s, I: Copy + Ord + 's>(
     violation: Violation<I>,
     edition: EffectEdition,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<WitnessDiagnostic<I>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     let fix = violation.suggested_fix_for_edition(edition);
     diagnose_with_fix(root, violation, fix, summary)
 }
@@ -637,7 +642,8 @@ pub fn diagnose_violation_for_declared<'s, I: Copy + Ord + 's>(
     observed: EffectSet,
     edition: EffectEdition,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<WitnessDiagnostic<I>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     let fix = violation.suggested_fix_for_declared(declared, observed, edition);
     diagnose_with_fix(root, violation, fix, summary)
 }
@@ -647,7 +653,8 @@ fn diagnose_with_fix<'s, I: Copy + Ord + 's>(
     violation: Violation<I>,
     fix: RowFixAction,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<WitnessDiagnostic<I>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     // A legacy violation may lead with a capability that the intrinsic repair omits.
     // Its site cannot witness a different word.
     let words = match fix {
@@ -681,7 +688,8 @@ pub fn diagnose_edition_error<'s, I: Copy + Ord + 's>(
     err: EditionCheckError<I>,
     edition: EffectEdition,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<Option<WitnessDiagnostic<I>>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<WitnessDiagnostic<I>>, WitnessAllocError> {
     match err {
         EditionCheckError::MalformedMark(_) => Ok(None),
         EditionCheckError::Intrinsic(v) => diagnose_violation(root, v, edition, summary).map(Some),
@@ -721,7 +729,8 @@ pub struct ArgViolation<I> {
 pub fn check_bound_args<'s, I: Copy + Ord + 's>(
     args: &[BoundArg<I>],
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<Vec<ArgViolation<I>>, I> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<ArgViolation<I>>, I> {
     match try_check_bound_args(args, summary) {
         Ok(out) => Ok(out),
         Err(BoundArgError::Unsolved(i)) => Err(i),
@@ -740,7 +749,8 @@ pub enum BoundArgError<I> {
 pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
     args: &[BoundArg<I>],
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<Vec<ArgViolation<I>>, BoundArgError<I>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<ArgViolation<I>>, BoundArgError<I>> {
     let mut out = guard(Vec::new(), alloc);
     let mut judged = guard(BTreeMap::<I, Judged<I>>::new(), alloc);
     // Canonicalize before lookup so even the first missing summary is deterministic.

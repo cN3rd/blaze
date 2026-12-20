@@ -239,7 +239,7 @@ fn try_scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Result<Scra
 
 impl<'a, T> Scratch<'a, T> {
     /// Collect a column using the grant that will release it.
-    pub fn from_iter(values: impl IntoIterator<Item = T>) -> Self using alloc: Alloc<'a> {
+    pub fn from_iter(values: impl IntoIterator<Item = T>, alloc: Alloc<'a>) -> Self {
         let mut column = scratch(alloc);
         column.extend_from_iter(values);
         column

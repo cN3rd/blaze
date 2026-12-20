@@ -108,19 +108,19 @@ struct BinWriter<'a> {
 }
 
 impl BinWriter<'_> {
-    fn u8(&mut self, v: u8) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn u8(&mut self, v: u8, alloc: Alloc<'_>) -> Result<(), EcsError> {
         self.out.try_push(v).map_err(|r| EcsError::Alloc(r.why))
     }
 
-    fn u32(&mut self, v: u32) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn u32(&mut self, v: u32, alloc: Alloc<'_>) -> Result<(), EcsError> {
         self.out.try_extend_from_slice(&v.to_le_bytes()).map_err(EcsError::Alloc)
     }
 
-    fn u64(&mut self, v: u64) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn u64(&mut self, v: u64, alloc: Alloc<'_>) -> Result<(), EcsError> {
         self.out.try_extend_from_slice(&v.to_le_bytes()).map_err(EcsError::Alloc)
     }
 
-    fn count(&mut self, len: usize) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn count(&mut self, len: usize, alloc: Alloc<'_>) -> Result<(), EcsError> {
         self.u32(usize_to_u32(len).ok_or(EcsError::EntityCapacityExceeded)?)
     }
 
@@ -129,8 +129,9 @@ impl BinWriter<'_> {
         world: &World<'_>,
         records: &[ComponentRecord],
         blob: &[u8],
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         self.count(records.len())?;
         for &(ent_code, cid, tick, enabled, start, end) in records {
             self.u32(ent_code)?;
@@ -142,14 +143,14 @@ impl BinWriter<'_> {
         Ok(())
     }
 
-    fn bytes(&mut self, data: &[u8]) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn bytes(&mut self, data: &[u8], alloc: Alloc<'_>) -> Result<(), EcsError> {
         let len = usize_to_u32(data.len())
             .ok_or(EcsError::InvalidSnapshot { reason: "byte slice exceeds u32" })?;
         self.u32(len)?;
         self.out.try_extend_from_slice(data).map_err(EcsError::Alloc)
     }
 
-    fn str(&mut self, s: &str) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn str(&mut self, s: &str, alloc: Alloc<'_>) -> Result<(), EcsError> {
         self.bytes(s.as_bytes())
     }
 }
@@ -215,8 +216,8 @@ impl<'b> BinReader<'b> {
 }
 
 /// Serialize `world` into a deterministic self-contained binary snapshot.
-pub(crate) fn save_world_snapshot(world: &World<'_>) -> Result<cap::Vec<u8>, EcsError>
-using alloc: Alloc<'_> {
+pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, EcsError>
+{
     let builtins = builtin_list(world.builtins());
     let mut user_entities = guard(cap::Vec::<Entity>::new(), alloc);
     let mut user_map = guard(BTreeMap::<Entity, u32>::new(), alloc);
@@ -512,8 +513,9 @@ using alloc: Alloc<'_> {
 pub(crate) fn restore_world_snapshot<'a>(
     world: &mut World<'a>,
     bytes: &[u8],
+    alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
-using alloc: Alloc<'a> {
+{
     let mut r = BinReader::new(bytes);
     let magic = r.take(8)?;
     if magic != SNAPSHOT_MAGIC {
@@ -713,8 +715,9 @@ fn replay_relations<'a>(
     users: &[Entity],
     records: &[Record<'_>],
     scopes: &BTreeMap<u32, u32>,
+    alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
-using alloc: Alloc<'a> {
+{
     let ids = builtin_list(dst.builtins());
     let decode = |code| decode_entity_ref(code, &ids, users);
     for record in records {

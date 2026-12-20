@@ -638,7 +638,8 @@ fn hash_abi_type_inner<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-) -> Result<[u8; 32], HotSigError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 32], HotSigError> {
     let mut h = Hasher::new(HOT_ABI_TY_DOMAIN);
     let mut work = scratch(Vec::new(), alloc);
     work.try_push(root).map_err(|err| HotSigError::Alloc(err.why))?;

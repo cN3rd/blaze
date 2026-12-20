@@ -103,7 +103,7 @@ impl TableIndices {
         }
     }
 
-    fn set(&mut self, bucket: usize, entry: usize) -> Result<(), TableError> using alloc: Alloc<'_> {
+    fn set(&mut self, bucket: usize, entry: usize, alloc: Alloc<'_>) -> Result<(), TableError> {
         match self {
             Self::U32(indices) => {
                 if let Ok(compact) = u32::try_from(entry) {

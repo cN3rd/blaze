@@ -113,7 +113,7 @@ fn file_record<'a>(
     Ok(record)
 }
 
-pub(super) fn put_member(bytes: &mut CapVec<u8>, name: Name, claim: Option<Claim>) using alloc: Alloc<'_> {
+pub(super) fn put_member(bytes: &mut CapVec<u8>, name: Name, claim: Option<Claim>, alloc: Alloc<'_>) {
     put_flat_name(bytes, name);
     bytes.push(u8::from(claim.is_some()));
     match claim {
@@ -1578,7 +1578,7 @@ impl<T: Copy> ReaderColumns<T> {
         LinearGuard::new(value, move |v: Self| (v.values, v.blooms).drop_with(alloc))
     }
 
-    fn append(&mut self, id: CellId, values: &[T], blooms: &[ModBloom]) -> Option<MergedReaderSpan> using alloc: Alloc<'_> {
+    fn append(&mut self, id: CellId, values: &[T], blooms: &[ModBloom], alloc: Alloc<'_>) -> Option<MergedReaderSpan> {
         if values.is_empty() {
             return None;
         }
@@ -1644,7 +1644,8 @@ fn merge_one_reader_names(
     bloom_edits: Option<&SMap<'_, (CellId, Name), Option<ModBloom>>>,
     scratch: &mut ReaderColumns<Name>,
     arena: &mut ReaderColumns<Name>,
-) -> Result<Option<MergedReaderSpan>, PagesError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<MergedReaderSpan>, PagesError> {
     scratch.values.clear();
     scratch.blooms.clear();
 
@@ -1719,7 +1720,8 @@ fn merge_one_reader_ids(
     tasks: &TaskTable<'_>,
     scratch: &mut CompactReaderScratch,
     arena: &mut ReaderColumns<TaskId>,
-) -> Result<Option<MergedReaderSpan>, PagesError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<MergedReaderSpan>, PagesError> {
     scratch.edit_ids.clear();
     scratch.bloom_overrides.clear();
     scratch.out_ids.clear();
@@ -2409,7 +2411,8 @@ fn merge_page<'a>(
     bits: u8,
     index: u32,
     out_alloc: SharedAlloc<'a>,
-) -> Result<(SVec<'a, u8>, PageMetadata<'a>), PagesError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(SVec<'a, u8>, PageMetadata<'a>), PagesError> {
     let edit_caps: [usize; SECTIONS] = [
         change.rows.len(),
         change.cells.len(),

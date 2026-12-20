@@ -27,7 +27,7 @@ fn mask(n: u8) -> Option<u32> {
 
 /// Appends `value` with an `n`-bit prefix (`n` in 1..=8) to `out`, the bits above the prefix in
 /// the first byte taken from `flags`.
-pub fn put_int(out: &mut Vec<u8>, flags: u8, n: u8, value: u32) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+pub fn put_int(out: &mut Vec<u8>, flags: u8, n: u8, value: u32, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     let mask = mask(n).ok_or(AllocFailure::CapacityOverflow {
         what: "HPACK prefix width", len: 0, additional: usize::from(n),
     })?;

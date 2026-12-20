@@ -26,7 +26,8 @@ pub(crate) fn lookup_bv(ce: &BvCounterexample<'_>, name: &str) -> Option<u64> {
 // These strings move directly into the report fields consumed by blaze-tool-prove.
 pub(crate) fn format_counterexample<'a>(
     counterexample: &BvCounterexample<'_>,
-) -> Guarded<'a, String> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, String> {
     let mut out = guard(String::new(), alloc);
     for (name, width, value) in counterexample.bv_values.as_slice() {
         if !out.is_empty() {
@@ -57,7 +58,8 @@ pub(crate) trait ProofKind<'a> {
         summary: Guarded<'a, String>,
         evidence: Option<(VerifiedArtifact<'a>, Guarded<'a, String>)>,
         counterexample: Option<Guarded<'a, String>>,
-    ) -> Self::Report using alloc: Alloc<'a>;
+        alloc: Alloc<'a>,
+    ) -> Self::Report;
 }
 
 impl<'a> ProofKind<'a> for crate::backend_and_runtime_proofs::BackendRuntimeKind {
@@ -70,7 +72,8 @@ impl<'a> ProofKind<'a> for crate::backend_and_runtime_proofs::BackendRuntimeKind
         summary: Guarded<'a, String>,
         evidence: Option<(VerifiedArtifact<'a>, Guarded<'a, String>)>,
         counterexample: Option<Guarded<'a, String>>,
-    ) -> Self::Report using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::backend_and_runtime_proofs::BackendRuntimeReport {
             name: Guarded::from_str(name),
@@ -94,7 +97,8 @@ impl<'a> ProofKind<'a> for crate::flow_soundness_proofs::FlowSoundnessKind {
         summary: Guarded<'a, String>,
         evidence: Option<(VerifiedArtifact<'a>, Guarded<'a, String>)>,
         counterexample: Option<Guarded<'a, String>>,
-    ) -> Self::Report using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::flow_soundness_proofs::FlowSoundnessReport {
             name: Guarded::from_str(name),
@@ -118,7 +122,8 @@ impl<'a> ProofKind<'a> for crate::lang_safety::LangPropertyKind {
         summary: Guarded<'a, String>,
         evidence: Option<(VerifiedArtifact<'a>, Guarded<'a, String>)>,
         counterexample: Option<Guarded<'a, String>>,
-    ) -> Self::Report using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::lang_safety::LangPropertyReport {
             name: Guarded::from_str(name),
@@ -142,7 +147,8 @@ impl<'a> ProofKind<'a> for crate::memory_and_array_proofs::MemoryArrayKind {
         summary: Guarded<'a, String>,
         evidence: Option<(VerifiedArtifact<'a>, Guarded<'a, String>)>,
         counterexample: Option<Guarded<'a, String>>,
-    ) -> Self::Report using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::memory_and_array_proofs::MemoryArrayReport {
             name: Guarded::from_str(name),
@@ -161,7 +167,8 @@ pub(crate) fn failed_report<'a, K: ProofKind<'a>>(
     kind: K,
     summary: Guarded<'a, String>,
     counterexample: Option<Guarded<'a, String>>,
-) -> K::Report using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> K::Report {
     kind.report(name, false, summary, None, counterexample)
 }
 
@@ -171,7 +178,8 @@ pub(crate) fn prove_invariant<'a, K: ProofKind<'a>>(
     success: impl FnOnce(u32, u32, u32) -> Guarded<'a, String>,
     violation: impl FnOnce(&str, &str) -> Guarded<'a, String>,
     budget: impl FnOnce(&str, u32) -> Guarded<'a, String>,
-) -> K::Report using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> K::Report {
     let name = sys.name();
     let (phase, ce) = match prove_coinductive_invariant(sys, BvOpts::default_fast(), alloc) {
         CoindVerdict::Proved { init_cert, step_cert, envelope, verified, .. } => {
@@ -195,7 +203,8 @@ pub(crate) fn expect_step_violation<'a, K: ProofKind<'a>>(
     kind: K,
     caught: &str,
     expected: &str,
-) -> K::Report using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> K::Report {
     let name = sys.name();
     match prove_coinductive_invariant(sys, BvOpts::default_fast(), alloc) {
         CoindVerdict::StepViolated(ce) => {
@@ -219,7 +228,8 @@ pub(crate) fn seal_and_audit_bv_proof<'a, K: ProofKind<'a>>(
     impl_bytes: &[u8],
     bv: &BvBuilder<'a>,
     detail: &str,
-) -> K::Report using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> K::Report {
     let opts = BvOpts { max_conflicts: 200_000, max_vars: 250_000, verify_fresh: true };
     let cert = match prove_bv(bv, opts, alloc) {
         BvVerdict::Proved(c) => c,

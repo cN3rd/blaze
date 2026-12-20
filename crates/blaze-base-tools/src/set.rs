@@ -151,7 +151,7 @@ impl fmt::Display for WrongMachine<'_> {
 
 impl core::error::Error for WrongMachine<'_> {}
 
-fn concat(parts: &[&str]) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+fn concat(parts: &[&str], alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let mut out = guard(String::new(), alloc);
     for part in parts {
         out.try_push_str(part)?;
@@ -161,7 +161,7 @@ fn concat(parts: &[&str]) -> Result<String, AllocFailure> using alloc: Alloc<'_>
 
 impl<'t> BaseSet<'t> {
     /// The set of `row`, held in `alloc`: refused by name while its digest is `PENDING`.
-    pub fn from_row(row: &Row<'t, '_>) -> Result<Self, BaseSetError<'t>> using alloc: Alloc<'_> {
+    pub fn from_row(row: &Row<'t, '_>, alloc: Alloc<'_>) -> Result<Self, BaseSetError<'t>> {
         let platform = row.platform;
         // Rows are publicly constructible and mutable after parsing. Validate path
         // components before they reach Program or an archive consumer.
@@ -206,7 +206,7 @@ impl<'t> BaseSet<'t> {
     }
 
     /// `platform`'s set in `file`.
-    pub fn from_file(file: &PinsFile<'t, '_>, platform: Platform) -> Result<Self, BaseSetError<'t>> using alloc: Alloc<'_> {
+    pub fn from_file(file: &PinsFile<'t, '_>, platform: Platform, alloc: Alloc<'_>) -> Result<Self, BaseSetError<'t>> {
         let row = file.row(platform).ok_or(BaseSetError::NoRow { platform })?;
         BaseSet::from_row(row)
     }
@@ -254,7 +254,7 @@ impl<'t> BaseSet<'t> {
 
     /// The set's folder's name on the toolchain shelf: `base-tools-<digest>`, so two sets never
     /// share one and the name says which bytes are in it.
-    pub fn folder_name(&self) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+    pub fn folder_name(&self, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
         concat(&["base-tools-", blaze_hex::encode_array_str(&self.digest.0, &mut [0; 64])])
     }
 
@@ -270,7 +270,7 @@ impl<'t> BaseSet<'t> {
 
 impl BaseSet<'static> {
     /// `platform`'s set in the checked-in `pins/base-tools.json` ([`blaze_pins::BASE_TOOLS_JSON`]).
-    pub fn checked_in(platform: Platform) -> Result<Self, BaseSetError<'static>> using alloc: Alloc<'_> {
+    pub fn checked_in(platform: Platform, alloc: Alloc<'_>) -> Result<Self, BaseSetError<'static>> {
         let file = PinsFile::parse(blaze_pins::BASE_TOOLS_JSON, alloc)?;
         BaseSet::from_file(&file, platform)
     }
@@ -289,12 +289,12 @@ impl<'s> Program<'s> {
 
     /// Its path as the step's key and records spell it: `/tools/bin/<name>`, the same on every
     /// machine (rule 25).
-    pub fn guest_path(&self) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+    pub fn guest_path(&self, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
         concat(&[GUEST_BIN, "/", self.name])
     }
 
     /// Its path on this machine, which the sandbox starts: `<root>/bin/<name>`.
-    pub fn host_path(&self, root: &HostRoot<'_>) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+    pub fn host_path(&self, root: &HostRoot<'_>, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
         concat(&[root.path(), "/bin/", self.name])
     }
 }

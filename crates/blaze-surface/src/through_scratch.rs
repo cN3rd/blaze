@@ -206,7 +206,7 @@ impl<'w> Walk<'_, '_, 'w> {
 
     /// Numbers `key` as the next slot and keeps its node as the world handed it (nothing of it
     /// copied); `None` past u32 (never reached: the walk stops at MAX_REACHED first).
-    fn add(&mut self, key: ItemKey, node: Node<'w>) -> Option<u32> using alloc: Alloc<'_> {
+    fn add(&mut self, key: ItemKey, node: Node<'w>, alloc: Alloc<'_>) -> Option<u32> {
         let scratch = &mut *self.scratch;
         let slot = u32::try_from(scratch.keys.len()).ok()?;
         scratch.keys.push(key);
@@ -249,7 +249,8 @@ fn walk_sources<'w, W: Sources<'w>>(
     sources: &mut W,
     source: Def,
     scratch: &mut ThroughScratch<'_>,
-) -> Result<Option<Passed>, Through<W::Stop>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<Passed>, Through<W::Stop>> {
     let first = sources.node(source).map_err(Through::Stop)?;
     if let Node::Value(v) = first {
         return Ok(v);

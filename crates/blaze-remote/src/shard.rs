@@ -96,7 +96,7 @@ impl Entry {
         self.len
     }
 
-    fn encode(&self, out: &mut cap::Vec<u8>) using alloc: Alloc<'_> {
+    fn encode(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) {
         out.extend_from_slice(&self.key);
         out.extend_from_slice(&self.value.0);
         out.extend_from_slice(&self.segment.digest().0.0);

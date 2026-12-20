@@ -291,7 +291,7 @@ const _: () = assert!(core::mem::size_of::<Event>() == pump::EVENT_BYTES);
 
 /// `event`'s bytes as it lies in memory (`#[repr(C)]`, no padding: the page reads them so),
 /// appended to `into`.
-fn push_event(into: &mut CapVec<u8>, event: &Event) using alloc: Alloc<'_> {
+fn push_event(into: &mut CapVec<u8>, event: &Event, alloc: Alloc<'_>) {
     into.push(event.kind);
     into.push(event.flags);
     into.extend_from_slice(&event.cpu.to_ne_bytes());
@@ -304,7 +304,7 @@ fn push_event(into: &mut CapVec<u8>, event: &Event) using alloc: Alloc<'_> {
 }
 
 impl Ring for Mapped {
-    fn drain_into(&mut self, most: usize, into: &mut CapVec<u8>) -> usize using alloc: Alloc<'_> {
+    fn drain_into(&mut self, most: usize, into: &mut CapVec<u8>, alloc: Alloc<'_>) -> usize {
         self.0.ring().drain(most, |event| with alloc = alloc { push_event(into, &event) })
     }
 
@@ -1018,7 +1018,7 @@ fn unmask(masked: &[u8], mask: [u8; 4], into: &mut [u8]) -> usize {
 }
 
 /// A server-to-client (unmasked) RFC 6455 frame (`0x81` text, `0x82` binary), appended to `out`.
-fn push_ws_frame(out: &mut CapVec<u8>, sent: usize, fin_opcode: u8, payload: &[u8]) -> bool using alloc: Alloc<'_> {
+fn push_ws_frame(out: &mut CapVec<u8>, sent: usize, fin_opcode: u8, payload: &[u8], alloc: Alloc<'_>) -> bool {
     let len = payload.len();
     let header = if len <= 125 { 2 } else if len <= 65535 { 4 } else { 10 };
     let room = MOST_QUEUED.saturating_sub(out.len().saturating_sub(sent));
@@ -1180,7 +1180,7 @@ fn escape_json(s: &str) -> String {
 }
 
 /// Appends live host CPU, cache, memory and NUMA topology to the response.
-pub fn host_topology_json(out: &mut CapString) using alloc: Alloc<'_> {
+pub fn host_topology_json(out: &mut CapString, alloc: Alloc<'_>) {
     #[cfg(target_os = "macos")]
     {
         use blaze_sys::posix::thread::sysctl_bytes;

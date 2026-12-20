@@ -608,7 +608,7 @@ impl<'x, 'm, 'a> OnCStore<'x, 'm, 'a> {
 
 impl CStore for OnCStore<'_, '_, '_> {
     // The build-script trait supplies its own growable output buffer.
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> using alloc: Alloc<'_> {
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<bool, StoreFailed> {
         into.clear();
         if let Some(bytes) = self.pending.as_ref().and_then(|entries| entries.0.get(&key)) {
             into.extend_from_slice(bytes.as_slice());
@@ -1086,7 +1086,7 @@ struct ProducerIndex<'a, 'p> {
 }
 
 impl<'a, 'p> ProducerIndex<'a, 'p> {
-    fn new(producers: &Producers<'p>) -> Self using alloc: Alloc<'a> {
+    fn new(producers: &Producers<'p>, alloc: Alloc<'a>) -> Self {
         Self {
             scripts: producers.scripts.iter(),
             done: producers.done.iter(),
@@ -1510,8 +1510,7 @@ impl<'b> CheckoutHasher<'b> {
 /// `target`, and `.blaze`, refusing symlinks that escape `pkg_dir`, directory cycles, and
 /// invalid path components), sorts relative file paths, and computes a content-addressed BLAKE3
 /// digest over `(rel_path, executable, len, file_bytes)`.
-fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s Frame) -> Result<CheckoutWalk<'a>, CTaskWhy<'s>>
-using alloc: Alloc<'a>
+fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s Frame, alloc: Alloc<'a>) -> Result<CheckoutWalk<'a>, CTaskWhy<'s>>
 {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
     let real_pkg = std::fs::canonicalize(pkg_dir).map_err(|e| lay(format_args!("{pkg_dir}: {e}")))?;
@@ -1661,8 +1660,7 @@ using alloc: Alloc<'a>
 
 /// Populates staging folder `part_str` from `pkg_dir` using `walk.files`, re-hashing the exact
 /// bytes written to verify they still match `walk.digest` (rule 21, rule 80).
-fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk<'_>, scratch: &'s Frame) -> Result<(), CTaskWhy<'s>>
-using alloc: Alloc<'_>
+fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk<'_>, scratch: &'s Frame, alloc: Alloc<'_>) -> Result<(), CTaskWhy<'s>>
 {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
     if walk.files.is_empty() {

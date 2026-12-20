@@ -162,7 +162,8 @@ pub(crate) fn box_pointer_offset<A: Allocator + Copy>(
     layouts: &mut Layouts<A>,
     cx: &mut LayoutCx<'_, '_>,
     fields: &mut CapVec<PTy>,
-) -> Result<u64, BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u64, BuildError> {
     let bad = || BuildError::Malformed { what: "an owned box without its wrapped pointer field" };
     let mut offset = 0u64;
     for _ in 0..16 {

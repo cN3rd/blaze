@@ -187,7 +187,8 @@ fn validate_lts(lts: &Lts<'_>) -> Result<(), StutterError> {
 pub fn verify_stuttering_simulation(
     impl_lts: &Lts<'_>,
     spec_lts: &Lts<'_>,
-) -> Result<StutterOutcome, StutterError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<StutterOutcome, StutterError> {
     let mut fuel = WORK_LIMIT;
     charge(&mut fuel, impl_lts.labels.len())?;
     charge(&mut fuel, spec_lts.labels.len())?;
@@ -404,7 +405,8 @@ fn matches_path(
     seen: &mut [bool],
     queue: &mut CompactVec<StateId>,
     fuel: &mut u32,
-) -> Result<bool, StutterError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, StutterError> {
     // The previous queue contains exactly the marked states, even on early success.
     charge(fuel, 1)?;
     let overflow = StutterError::Domain(FormalError::SizeOverflow);

@@ -82,7 +82,7 @@ impl Top100World {
     }
 
     #[blaze::consumes]
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.adts.free();
         self.deref_impls.free();
         self.copy_args_none.free();

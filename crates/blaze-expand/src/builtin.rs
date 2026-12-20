@@ -106,7 +106,7 @@ impl Args<'_> {
     /// The `,`-separated arguments, each an expression (rustc's `get_exprs_from_tts`) without
     /// the invisible groups around it, a trailing `,` taken: the parser's list
     /// ([`Words::list`]), so `f::<A, B>()` is one argument.
-    fn split<'b>(&self) -> Result<Guarded<'b, Vec<core::ops::Range<usize>>>, ExtentError> using alloc: Alloc<'b> {
+    fn split<'b>(&self, alloc: Alloc<'b>) -> Result<Guarded<'b, Vec<core::ops::Range<usize>>>, ExtentError> {
         let words = Words::new(self.stream, alloc);
         let mut pieces = words.list(Prefix::Expr, 0..self.stream.len())?;
         for piece in pieces.0.iter_mut() {
@@ -186,7 +186,8 @@ fn eager<'a>(
     which: BuiltinFn,
     out: &mut Out<'_, 'a>,
     rec: &mut Recorder<'_, '_, impl ExpandCx>,
-) -> Result<Step, ExpandError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Step, ExpandError> {
     let call = out.call;
     let input = call.input();
     let end = if matches!(which, BuiltinFn::FormatArgs | BuiltinFn::FormatArgsNl | BuiltinFn::ConstFormatArgs)
@@ -425,7 +426,7 @@ fn concat_bytes(
     }
 }
 
-fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_, '_>) -> Result<(), ExpandError> using alloc: Alloc<'_> {
+fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_, '_>, alloc: Alloc<'_>) -> Result<(), ExpandError> {
     let mut value = Buf::new_in(alloc);
     let words = Words::new(args.stream, alloc);
     // Syntax errors anywhere in the argument list take priority over the first

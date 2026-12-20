@@ -112,7 +112,7 @@ fn int_bits(n: i32) -> u64 {
 }
 
 /// Opens a frame: its length is patched by [`close`].
-fn open(out: &mut Vec<u8>, body: usize, limits: WireLimits) -> Result<usize, WireError> using alloc: Alloc<'_> {
+fn open(out: &mut Vec<u8>, body: usize, limits: WireLimits, alloc: Alloc<'_>) -> Result<usize, WireError> {
     let start = out.len();
     out.reserve(frame_size(len64(body), start, limits)?);
     out.extend_from_slice(&[0; 4]);
@@ -132,12 +132,12 @@ fn close(out: &mut Vec<u8>, start: usize, limits: WireLimits) -> Result<(), Wire
     Ok(())
 }
 
-fn head(out: &mut Vec<u8>, tag: u64, fields: u64) using alloc: Alloc<'_> {
+fn head(out: &mut Vec<u8>, tag: u64, fields: u64, alloc: Alloc<'_>) {
     field(out, major::ARRAY, fields + 1);
     field(out, major::UINT, tag);
 }
 
-fn maybe(out: &mut Vec<u8>, bytes: Option<&[u8]>) using alloc: Alloc<'_> {
+fn maybe(out: &mut Vec<u8>, bytes: Option<&[u8]>, alloc: Alloc<'_>) {
     match bytes {
         None => field(out, major::ARRAY, 0),
         Some(bytes) => {
@@ -147,11 +147,11 @@ fn maybe(out: &mut Vec<u8>, bytes: Option<&[u8]>) using alloc: Alloc<'_> {
     }
 }
 
-fn field(out: &mut Vec<u8>, major: u8, n: u64) using alloc: Alloc<'_> {
+fn field(out: &mut Vec<u8>, major: u8, n: u64, alloc: Alloc<'_>) {
     out.extend_from_slice(Head::new(major, n).as_bytes());
 }
 
-fn byte_string(out: &mut Vec<u8>, bytes: &[u8]) using alloc: Alloc<'_> {
+fn byte_string(out: &mut Vec<u8>, bytes: &[u8], alloc: Alloc<'_>) {
     field(out, major::BYTES, len64(bytes.len()));
     out.extend_from_slice(bytes);
 }
@@ -244,7 +244,7 @@ fn answer_body_len(answer: &Answer<'_>, limits: WireLimits) -> Result<usize, Wir
 }
 
 /// `call` as one frame at the end of `out`; on an error `out` is as it was.
-pub fn write_call(call: &Call<'_>, out: &mut Vec<u8>, limits: WireLimits) -> Result<(), WireError> using alloc: Alloc<'_> {
+pub fn write_call(call: &Call<'_>, out: &mut Vec<u8>, limits: WireLimits, alloc: Alloc<'_>) -> Result<(), WireError> {
     let start = open(out, call_body_len(call, limits)?, limits)?;
     match *call {
         Call::Hello { protocol } => {
@@ -569,7 +569,7 @@ const SYS_ERRORS: [SysError; 10] = [
 ];
 
 /// `answer` as one frame at the end of `out`; on an error `out` is as it was.
-pub fn write_answer(answer: &Answer<'_>, out: &mut Vec<u8>, limits: WireLimits) -> Result<(), WireError> using alloc: Alloc<'_> {
+pub fn write_answer(answer: &Answer<'_>, out: &mut Vec<u8>, limits: WireLimits, alloc: Alloc<'_>) -> Result<(), WireError> {
     let start = open(out, answer_body_len(answer, limits)?, limits)?;
     match *answer {
         Answer::Hello { protocol } => {

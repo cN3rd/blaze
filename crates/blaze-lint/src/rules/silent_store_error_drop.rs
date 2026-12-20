@@ -53,7 +53,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    pub(crate) fn free(self) using alloc: Alloc<'_> {
+    pub(crate) fn free(self, alloc: Alloc<'_>) {
         self.active.free();
         self.restore.free();
         self.scopes.free();
@@ -62,7 +62,7 @@ impl<'u> Bindings<'u> {
         self.declarations.free();
     }
 
-    fn advance(&mut self, v: &View<'u, '_>, through: usize) using alloc: Alloc<'_> {
+    fn advance(&mut self, v: &View<'u, '_>, through: usize, alloc: Alloc<'_>) {
         while self.next <= through && self.next < v.len() {
             let at = self.next;
             self.next += 1;
@@ -302,7 +302,8 @@ impl<'u> Bindings<'u> {
 
     pub(crate) fn check_word(
         &mut self, v: &View<'u, '_>, i: usize, brace: Option<usize>, sink: &mut Sink<'_, '_>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         self.advance(v, i);
         match v.path_ident(i) {
             Some("ok") => {

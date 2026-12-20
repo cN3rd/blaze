@@ -95,7 +95,8 @@ impl Layout {
 /// the output so a rejected sequence leaves any earlier columns intact.
 pub fn encode_to<T: crate::Native + Into<u64>>(
     values: &[T], #[blaze::consumes] out: &mut Vec<u8>,
-) -> Result<usize, EliasFanoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, EliasFanoError> {
     let n = values.len();
     let count = len32(n, "Elias-Fano offsets")?;
     let mut universe = 0u64;
@@ -139,13 +140,15 @@ pub fn encode_to<T: crate::Native + Into<u64>>(
 
 pub fn encode_u32_to(
     values: &[u32], #[blaze::consumes] out: &mut Vec<u8>,
-) -> Result<usize, EliasFanoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, EliasFanoError> {
     encode_to(values, out)
 }
 
 pub fn encode_u64_to(
     values: &[u64], #[blaze::consumes] out: &mut Vec<u8>,
-) -> Result<usize, EliasFanoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, EliasFanoError> {
     encode_to(values, out)
 }
 
@@ -363,7 +366,8 @@ impl<'a> EliasFanoView<'a> {
 /// Validate and append all offsets, returning the number appended.
 pub fn decode(
     bytes: &[u8], #[blaze::consumes] out: &mut Vec<u64>,
-) -> Result<usize, EliasFanoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, EliasFanoError> {
     let view = EliasFanoView::from_bytes(bytes)?;
     out.try_reserve(view.len()).map_err(EncError::Alloc)?;
     for value in view.values() {

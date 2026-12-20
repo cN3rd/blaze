@@ -183,7 +183,8 @@ impl Loaded {
         place: Place,
         statics: &BTreeMap<u32, Static>,
         externs: &mut BTreeMap<Box<str>, Option<u64>>,
-    ) -> Result<Guarded<'a, cap::Vec<Bound>>, String> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Guarded<'a, cap::Vec<Bound>>, String> {
         if refs.len() != record.numbered() {
             // alloc: an error
             return Err(format!(
@@ -265,7 +266,8 @@ impl Loaded {
         data: &mut Data,
         placed: &mut BTreeMap<[u8; 32], u64>,
         scratch: &mut crate::table::SharedBuffer<u8>,
-    ) -> Result<Guarded<'a, cap::Vec<u64>>, String> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Guarded<'a, cap::Vec<u64>>, String> {
         // alloc: one record's data addresses, for the length of its placement
         let mut addresses = guard(cap::Vec::try_with_capacity(record.data.len())
             .map_err(|why| format!("data addresses of `{}`: {why}", record.name))?, alloc);

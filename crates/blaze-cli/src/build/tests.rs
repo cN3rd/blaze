@@ -2194,7 +2194,7 @@ fn lir_stub_write_before_publish_crash_resume_and_gc_dst() {
     }
 }
 
-fn run_lir_stub_write_before_publish_dst() using alloc: Alloc<'static> {
+fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
     use core::time::Duration;
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Lent, Liveness, Namespace, Settings as StoreSettings};
@@ -2940,7 +2940,7 @@ fn export_walk_blzlir02_survives_mid_walk_concurrent_gc_without_missing_built_li
     }
 }
 
-fn run_export_walk_concurrent_gc_dst() using alloc: Alloc<'static> {
+fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
     use core::time::Duration;
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Lent, Liveness, Settings as StoreSettings};

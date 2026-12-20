@@ -255,7 +255,7 @@ impl<'a> Datum<'a> {
         with alloc = self.names.alloc { self.seal_in() }
     }
 
-    fn seal_in(mut self) -> Result<SealedDatum<'a>, DatumError> using alloc: Alloc<'a> {
+    fn seal_in(mut self, alloc: Alloc<'a>) -> Result<SealedDatum<'a>, DatumError> {
         let (place, align) = (self.place, self.align);
         let Datum { bytes, targets, words, names, .. } = &mut self;
         if u32::try_from(names.text.len()).is_err() {

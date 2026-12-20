@@ -103,8 +103,7 @@ impl<'a> DropWith<Alloc<'a>> for ThresholdPolicy {
 
 impl ThresholdPolicy {
     /// Constructs a validated M-of-N threshold policy from `authorized_keys`.
-    pub fn new(threshold: u8, authorized_keys: &[[u8; 32]]) -> Result<Self, ThresholdError>
-    using alloc: Alloc<'_>
+    pub fn new(threshold: u8, authorized_keys: &[[u8; 32]], alloc: Alloc<'_>) -> Result<Self, ThresholdError>
     {
         validate_policy_parts(threshold, authorized_keys)?;
         let cap = alloc;
@@ -587,8 +586,8 @@ pub fn compute_merkle_root(leaf_hashes: &[[u8; 32]]) -> [u8; 32] {
 pub fn build_inclusion_proof(
     leaf_hashes: &[[u8; 32]],
     leaf_idx: usize,
+    alloc: Alloc<'_>,
 ) -> Result<InclusionProof, TlogError>
-using alloc: Alloc<'_>
 {
     let n = leaf_hashes.len();
     if n == 0 || leaf_idx >= n {
@@ -627,8 +626,8 @@ using alloc: Alloc<'_>
 pub fn build_consistency_proof(
     leaf_hashes: &[[u8; 32]],
     old_size: usize,
+    alloc: Alloc<'_>,
 ) -> Result<ConsistencyProof, TlogError>
-using alloc: Alloc<'_>
 {
     let new_size = leaf_hashes.len();
     if old_size > new_size {
@@ -818,8 +817,8 @@ pub fn sign_tree_head(
     tree_size: u64,
     root_hash: [u8; 32],
     signing_keys: &[&Ed25519SigningKey],
+    alloc: Alloc<'_>,
 ) -> SignedTreeHead
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let size_bytes = tree_size.to_le_bytes();

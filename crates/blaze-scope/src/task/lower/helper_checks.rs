@@ -156,7 +156,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
     /// end) that are neither built in nor a tool's and not in `sent`, each once at its first
     /// place. A variant or a field a false `cfg` removes is passed over with what it holds (rustc
     /// strips it before the derive sees the item).
-    fn member_checks(&mut self, idx: ItemIndex, item: &Item, sent: &[&'t str]) using alloc: Alloc<'_> {
+    fn member_checks(&mut self, idx: ItemIndex, item: &Item, sent: &[&'t str], alloc: Alloc<'_>) {
         let mut seen = guard(Set::new(), alloc);
         for &name in sent {
             seen.0.insert(name);

@@ -54,7 +54,7 @@ impl Locals {
         Self { modules: Vec::new(), ranges: Vec::new(), extern_aliases: 0 }
     }
 
-    pub(crate) fn free(self) using alloc: Alloc<'_> {
+    pub(crate) fn free(self, alloc: Alloc<'_>) {
         self.modules.free();
         self.ranges.free();
     }
@@ -83,7 +83,7 @@ impl Locals {
             .is_some_and(|&(k, _, end)| k == key && i < end)
     }
 
-    fn bind_both(&mut self, module: usize, key: u8, start: usize, end: usize) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn bind_both(&mut self, module: usize, key: u8, start: usize, end: usize, alloc: Alloc<'_>) -> Result<(), LintError> {
         for namespace in [Namespace::Type, Namespace::Value] {
             self.ranges.try_push(((module, namespace, key), start, end))?;
         }
@@ -92,7 +92,8 @@ impl Locals {
 
     fn bind_pattern(
         &mut self, view: &View<'_, '_>, module: usize, from: usize, to: usize, start: usize, end: usize,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         let mut outcome = Ok(());
         each_pattern_name(view, from, to, |at| {
             let key = Self::key(view.path_ident(at));
@@ -111,7 +112,7 @@ impl Locals {
         outcome
     }
 
-    pub(crate) fn collect(view: &View<'_, '_>) -> Result<Self, LintError> using alloc: Alloc<'_> {
+    pub(crate) fn collect(view: &View<'_, '_>, alloc: Alloc<'_>) -> Result<Self, LintError> {
         let local = super::local_macro_masks(view)?;
         let mut names = Self::new();
         let mut scopes = Vec::new();
@@ -132,7 +133,8 @@ impl Locals {
     fn populate(
         &mut self, view: &View<'_, '_>, local: &super::LocalMacros, scopes: &mut Vec<(usize, usize)>,
         imports: &mut Vec<(usize, usize, u8, usize, usize)>,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         module_scopes(view, &mut self.modules)?;
         let mut in_use = false;
         for i in code_tokens(view, local) {
@@ -555,7 +557,8 @@ fn type_plan(view: &View<'_, '_>, i: usize, range: Span, text: &'static str) -> 
 
 pub(super) fn check_at(
     view: &View<'_, '_>, cands: &mut Vec<Cand>, i: usize, in_use: bool, locals: &Locals,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let (kind, replacement) = match view.path_ident(i) {
         Some("Vec") if owns_vec(view, i) => (0, "bstd::cap::Vec"),
         Some("GuardedVec" | "CapVec") => (1, "bstd::cap::Vec"),

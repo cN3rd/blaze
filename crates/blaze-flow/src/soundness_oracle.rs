@@ -31,7 +31,8 @@ type Guarded<'a, T> = LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>;
 
 fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
     #[blaze::consumes] value: T,
-) -> Guarded<'a, T> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, T> {
     fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] (value, alloc): (T, Alloc<'_>)) {
         value.drop_with(alloc);
     }
@@ -412,7 +413,8 @@ pub fn resolve_cells<A: Allocator>(
     flow: &Flow<A>,
     place: Place,
     runtime_index_choices: &[u8],
-) -> Vec<ResolvedCells> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<ResolvedCells> {
     if place.index() >= flow.places.len() || flow.validate().is_err() {
         return Vec::new();
     }
@@ -425,7 +427,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
     layouts: &[LocalLayout; MAX_TRACKED_LOCALS],
     place: Place,
     runtime_index_choices: &[u8],
-) -> Guarded<'a, Vec<ResolvedCells>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, Vec<ResolvedCells>> {
     let mut out = guard(Vec::new());
     let row = flow.place(place);
     let li = row.local.index();
@@ -1043,7 +1046,8 @@ fn check_dest_deref_prefix<A: Allocator>(
     causes: &[ConflictCause; MAX_TRACKED_LOANS],
     stmt: Stmt,
     dest: Place,
-) -> Option<UbKind> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<UbKind> {
     let mut cur = dest;
     let mut saw_deref = false;
     while let Some(parent) = flow.place(cur).parent {
@@ -1090,7 +1094,8 @@ fn push_branch_capped(
     out: &mut Vec<BranchState>,
     branch: &BranchState,
     cap: usize,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if out.len() < cap {
         out.push(*branch);
     }
@@ -1111,7 +1116,8 @@ fn apply_operand_frontier<A: Allocator>(
     frontier: &mut Vec<BranchState>,
     next_frontier: &mut Vec<BranchState>,
     branch_cap: usize,
-) -> Option<(UbKind, Option<u8>)> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<(UbKind, Option<u8>)> {
     let (place, is_move, deep) = match input {
         Input::Operand(Operand::Copy(p)) => (p, false, true),
         Input::Operand(Operand::Move(p)) => (p, true, true),
@@ -1192,7 +1198,8 @@ fn apply_dest_frontier<A: Allocator>(
     frontier: &mut Vec<BranchState>,
     next_frontier: &mut Vec<BranchState>,
     branch_cap: usize,
-) -> Option<(UbKind, Option<u8>)> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<(UbKind, Option<u8>)> {
     let dest_row = flow.place(dest);
     let dest_li = dest_row.local.index();
     let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, dest, &[]);
@@ -1279,7 +1286,8 @@ fn build_trace<'a>(
     parent_idx: usize,
     final_step: TraceStep,
     kind: UbKind,
-) -> ConcreteUbTrace<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> ConcreteUbTrace<'a> {
     let mut path = guard(Vec::new());
     path.0.push(final_step);
     let mut cur = parent_idx;
@@ -1309,7 +1317,8 @@ pub fn explore_concrete_ub<'a, A: Allocator>(
 fn explore<'a, A: Allocator>(
     flow: &Flow<A>,
     max_states: usize,
-) -> Option<ConcreteUbTrace<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<ConcreteUbTrace<'a>> {
     if max_states == 0 || flow.validate().is_err() {
         return None;
     }
@@ -1966,7 +1975,8 @@ fn enqueue_unique(
     causes: &[ConflictCause; MAX_TRACKED_LOANS],
     parent_idx: usize,
     step: TraceStep,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if nodes.len() >= max_states {
         return;
     }
@@ -2190,7 +2200,8 @@ fn build_projection_pool<'a>(
     b: &mut FlowBuilder<Alloc<'a>>,
     root: Place,
     mode: u32,
-) -> Guarded<'a, Vec<Place>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, Vec<Place>> {
     let mut pool = guard(Vec::with_capacity(8));
     match mode {
         0 => {
@@ -2437,7 +2448,8 @@ fn generate_structured_safe_or_boundary_flow<'a>(
 /// move/borrow/write/drop/activate across a `Switch` diamond.
 fn generate_adversarial_pair_flow<'a>(
     rng: &mut SplitMix64,
-) -> Flow<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Flow<Alloc<'a>> {
     let mut b = FlowBuilder::new_in(8, 2, alloc);
     let p_data = b.local(1);
     let p_disc = b.local(2);
@@ -2593,7 +2605,8 @@ fn generate_adversarial_pair_flow<'a>(
 /// (`Assign`, `Move`, `Copy`, `Borrow(Shared|Mut|TwoPhase)`, `Activate`, `Drop`, `Switch`).
 fn generate_freeform_multiblock_flow<'a>(
     rng: &mut SplitMix64,
-) -> Flow<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Flow<Alloc<'a>> {
     let mut b = FlowBuilder::new_in(9, 2, alloc);
     let p_data = b.local(1);
     let p_disc = b.local(2);
@@ -2737,7 +2750,8 @@ fn generate_freeform_multiblock_flow<'a>(
 pub fn run_soundness_hunter_suite<'a>(
     seed: u64,
     count: u32,
-) -> HunterSummary<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> HunterSummary<'a> {
     let mut summary = HunterSummary {
         gallery_checked: 0,
         gallery_ub_caught_by_both: 0,

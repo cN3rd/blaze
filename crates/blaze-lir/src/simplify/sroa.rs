@@ -3130,7 +3130,7 @@ impl<'a, A: Allocator + Copy> Out<'a, A> {
 
     /// A value of `ty` whose bits nothing wrote, made once per block: `iconst 0` for a
     /// scalar integer (the evaluator runs it), `uninit` otherwise.
-    fn undef(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32 using alloc: blaze_own::Alloc<'_>
+    fn undef(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32, alloc: blaze_own::Alloc<'_>) -> u32
 {
         if let Some(&(_, at)) = cache.iter().find(|it| it.0 == ty.0) {
             return at;
@@ -3142,7 +3142,7 @@ impl<'a, A: Allocator + Copy> Out<'a, A> {
     }
 
     /// A zero-byte scalar of `ty`, made once per block.
-    fn zero_scalar(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32 using alloc: blaze_own::Alloc<'_>
+    fn zero_scalar(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32, alloc: blaze_own::Alloc<'_>) -> u32
 {
         if let Some(&(_, at)) = cache.iter().find(|it| it.0 == ty.0) {
             return at;
@@ -3170,7 +3170,7 @@ impl<'a, A: Allocator + Copy> Out<'a, A> {
     }
 
     /// A zero-byte scalar or native 128-bit vector of `ty` (from `memset(_, 0, _)`), made once per block.
-    fn zero(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32 using alloc: blaze_own::Alloc<'_>
+    fn zero(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32, alloc: blaze_own::Alloc<'_>) -> u32
 {
         if let Some(&(_, at)) = cache.iter().find(|it| it.0 == ty.0) {
             return at;

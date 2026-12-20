@@ -62,12 +62,12 @@ impl<'a> DropWith<Alloc<'a>> for EGraph {
 
 impl EGraph {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
     /// Initializes one equivalence class per node in `graph` seeded with its HBM cost.
-    pub fn from_graph(graph: &ComputeGraph) -> Option<Self> using alloc: Alloc<'_> {
+    pub fn from_graph(graph: &ComputeGraph, alloc: Alloc<'_>) -> Option<Self> {
         let n = graph.nodes().len();
         if u32::try_from(n).is_err() {
             return None;
@@ -171,7 +171,7 @@ impl EGraph {
 
 /// Runs bounded algebraic equality saturation, cost-based extraction, and dead intermediate
 /// elimination on `graph`.
-pub fn optimize_graph(graph: &mut ComputeGraph) -> RewriteStats using alloc: Alloc<'_> {
+pub fn optimize_graph(graph: &mut ComputeGraph, alloc: Alloc<'_>) -> RewriteStats {
     let hbm_before = graph.estimated_hbm_bytes();
     let n = graph.nodes().len();
 
@@ -509,7 +509,8 @@ fn eliminate_dead_intermediates(
     graph: &mut ComputeGraph,
     reachable: &mut [bool],
     stack: &mut Vec<u32>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     reachable.fill(false);
     stack.clear();
 
@@ -784,8 +785,8 @@ pub struct LaxFieldEval;
 
 impl LaxFieldEval {
     /// Deterministically generates one [`LaxVal`] input buffer of length `len` from `seed`.
-    pub fn random_input(len: usize, mut seed: u64) -> Result<Vec<LaxVal>, LaxEvalError>
-    using alloc: Alloc<'_> {
+    pub fn random_input(len: usize, mut seed: u64, alloc: Alloc<'_>) -> Result<Vec<LaxVal>, LaxEvalError>
+{
         let mut out =
             Vec::try_with_capacity(check_lax_elems(len)?).map_err(LaxEvalError::Allocation)?;
         for _ in 0..len {
@@ -807,7 +808,8 @@ impl LaxFieldEval {
     pub fn eval_graph_with_inputs(
         graph: &ComputeGraph,
         inputs: &[&[LaxVal]],
-    ) -> Result<Vec<Vec<LaxVal>>, LaxEvalError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<Vec<LaxVal>>, LaxEvalError> {
         let nodes = graph.nodes();
         if graph.outputs().is_empty() {
             return Err(LaxEvalError::InvalidGraph);
@@ -845,7 +847,8 @@ impl LaxFieldEval {
     pub fn eval_graph(
         graph: &ComputeGraph,
         seed: u64,
-    ) -> Result<Vec<Vec<LaxVal>>, LaxEvalError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<Vec<LaxVal>>, LaxEvalError> {
         let owned = LinearGuard::new(
             build_seeded_lax_inputs(graph, seed)?,
             move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
@@ -868,7 +871,8 @@ impl LaxFieldEval {
         rhs: &ComputeGraph,
         trials: u32,
         base_seed: u64,
-    ) -> LaxVerifyResult using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LaxVerifyResult {
         if lhs.outputs().len() != rhs.outputs().len() || lhs.outputs().is_empty() {
             return LaxVerifyResult::ShapeMismatch;
         }
@@ -961,7 +965,8 @@ impl LaxFieldEval {
         candidate: ComputeNode,
         trials: u32,
         base_seed: u64,
-    ) -> LaxVerifyResult using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LaxVerifyResult {
         let nodes = graph.nodes();
         let Some(orig_node) = nodes.get(target_id.index()).copied() else {
             return LaxVerifyResult::EvalFailed(LaxEvalError::InvalidGraph);
@@ -1073,7 +1078,8 @@ impl LaxFieldEval {
         root: AbstractExprId,
         slot_shapes: &[Shape],
         inputs: &[&[LaxVal]],
-    ) -> Result<(Shape, Vec<LaxVal>), LaxEvalError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(Shape, Vec<LaxVal>), LaxEvalError> {
         eval_abstract_expr_iter(pool, root, slot_shapes, inputs)
     }
 
@@ -1087,7 +1093,8 @@ impl LaxFieldEval {
         slot_shapes: &[Shape],
         trials: u32,
         base_seed: u64,
-    ) -> LaxVerifyResult using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LaxVerifyResult {
         let target_trials = trials.max(1);
         let max_attempts = target_trials.saturating_mul(4).max(8);
         let mut passed = 0u32;
@@ -1215,7 +1222,8 @@ fn eval_lax_softmax(
     rows: usize,
     cols: usize,
     axis: u8,
-) -> Result<Vec<LaxVal>, LaxEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<LaxVal>, LaxEvalError> {
     if rows.checked_mul(cols) != Some(src.len()) {
         return Err(LaxEvalError::InvalidGraph);
     }
@@ -1277,7 +1285,8 @@ fn eval_lax_matmul(
     n: usize,
     k: usize,
     transpose_rhs: bool,
-) -> Result<Vec<LaxVal>, LaxEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<LaxVal>, LaxEvalError> {
     if m.checked_mul(k) != Some(vl.len()) || n.checked_mul(k) != Some(vr.len()) {
         return Err(LaxEvalError::InvalidGraph);
     }
@@ -1306,7 +1315,8 @@ fn eval_abstract_expr_iter(
     root: AbstractExprId,
     slot_shapes: &[Shape],
     inputs: &[&[LaxVal]],
-) -> Result<(Shape, Vec<LaxVal>), LaxEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Shape, Vec<LaxVal>), LaxEvalError> {
     enum EvalWork {
         Visit { id: AbstractExprId, depth: usize },
         Finish(AbstractExpr),
@@ -1579,7 +1589,8 @@ fn eval_abstract_expr_iter(
 fn build_seeded_lax_inputs(
     graph: &ComputeGraph,
     seed: u64,
-) -> Result<Vec<Vec<LaxVal>>, LaxEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<Vec<LaxVal>>, LaxEvalError> {
     build_seeded_lax_inputs_pair(graph, graph, seed)
 }
 
@@ -1587,7 +1598,8 @@ fn build_seeded_lax_inputs_pair(
     lhs: &ComputeGraph,
     rhs: &ComputeGraph,
     seed: u64,
-) -> Result<Vec<Vec<LaxVal>>, LaxEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<Vec<LaxVal>>, LaxEvalError> {
     let mut max_slots = 0usize;
     for g in [lhs, rhs] {
         for (idx, node) in g.nodes().iter().enumerate() {
@@ -1632,7 +1644,8 @@ fn eval_lax_node(
     values: &[Vec<LaxVal>],
     node: &ComputeNode,
     inputs: &[&[LaxVal]],
-) -> Result<Vec<LaxVal>, LaxEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<LaxVal>, LaxEvalError> {
     match node.op {
         ComputeOp::Input { slot, shape, .. } => {
             let expected = lax_input_len(shape)?;
@@ -1819,7 +1832,8 @@ fn eval_lax_reduce(
     map_op: Option<ElemOp>,
     reduce_op: MonoidOp,
     axis: u8,
-) -> Result<Vec<LaxVal>, LaxEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<LaxVal>, LaxEvalError> {
     let rank = usize::from(in_shape.rank);
     let ax = usize::from(axis);
     let outer_dims = in_shape.dims.get(..ax).ok_or(LaxEvalError::InvalidGraph)?;
@@ -1898,7 +1912,8 @@ fn eval_lax_stencil2d(
     radius: u8,
     boundary: BoundaryMode,
     fused_map: Option<ElemOp>,
-) -> Result<Vec<LaxVal>, LaxEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<LaxVal>, LaxEvalError> {
     let diam = u32::from(radius) * 2 + 1;
     let area_p = low_u16_from_u32((diam * diam) % u32::from(LAX_FIELD_P));
     let inv_area_p = LaxVal::new(area_p, 1).inv_p().ok_or(LaxEvalError::ZeroDenominator)?;
@@ -2090,7 +2105,7 @@ impl Default for AbstractExprPool {
 
 impl AbstractExprPool {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
@@ -2118,7 +2133,8 @@ impl AbstractExprPool {
     pub fn intern(
         &mut self,
         expr: AbstractExpr,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         let canon = match expr {
             AbstractExpr::Add(a, b) if b < a => AbstractExpr::Add(b, a),
             AbstractExpr::Mul(a, b) if b < a => AbstractExpr::Mul(b, a),
@@ -2150,7 +2166,7 @@ impl AbstractExprPool {
     }
 
     #[inline]
-    pub fn var(&mut self, slot: u16) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+    pub fn var(&mut self, slot: u16, alloc: Alloc<'_>) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::Var(slot))
     }
 
@@ -2159,7 +2175,8 @@ impl AbstractExprPool {
         &mut self,
         a: AbstractExprId,
         b: AbstractExprId,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::Add(a, b))
     }
 
@@ -2168,7 +2185,8 @@ impl AbstractExprPool {
         &mut self,
         a: AbstractExprId,
         b: AbstractExprId,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::Sub(a, b))
     }
 
@@ -2177,7 +2195,8 @@ impl AbstractExprPool {
         &mut self,
         a: AbstractExprId,
         b: AbstractExprId,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::Mul(a, b))
     }
 
@@ -2186,7 +2205,8 @@ impl AbstractExprPool {
         &mut self,
         a: AbstractExprId,
         factor: f32,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::Scale(a, factor.to_bits()))
     }
 
@@ -2194,7 +2214,8 @@ impl AbstractExprPool {
     pub fn exp(
         &mut self,
         a: AbstractExprId,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::Exp(a))
     }
 
@@ -2204,7 +2225,8 @@ impl AbstractExprPool {
         lhs: AbstractExprId,
         rhs: AbstractExprId,
         transpose_rhs: bool,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::MatMul { lhs, rhs, transpose_rhs })
     }
 
@@ -2213,7 +2235,8 @@ impl AbstractExprPool {
         &mut self,
         input: AbstractExprId,
         axis: u8,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::Softmax { input, axis })
     }
 
@@ -2223,7 +2246,8 @@ impl AbstractExprPool {
         input: AbstractExprId,
         op: MonoidOp,
         axis: u8,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::Reduce { input, op, axis })
     }
 
@@ -2233,7 +2257,8 @@ impl AbstractExprPool {
         lhs: AbstractExprId,
         rhs: AbstractExprId,
         axis: u8,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::Concat { lhs, rhs, axis })
     }
 
@@ -2241,7 +2266,8 @@ impl AbstractExprPool {
     pub fn rms_norm(
         &mut self,
         input: AbstractExprId,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::RmsNorm(input))
     }
 
@@ -2249,7 +2275,8 @@ impl AbstractExprPool {
     pub fn silu(
         &mut self,
         input: AbstractExprId,
-    ) -> Option<AbstractExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<AbstractExprId> {
         self.intern(AbstractExpr::Silu(input))
     }
 
@@ -2257,7 +2284,8 @@ impl AbstractExprPool {
     /// output's [`AbstractExprId`] (if any).
     pub fn from_compute_graph(
         graph: &ComputeGraph,
-    ) -> (Self, Option<AbstractExprId>) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> (Self, Option<AbstractExprId>) {
         let mut pool = Self::new();
         let nodes = graph.nodes();
         let mut map: Vec<Option<AbstractExprId>> = Vec::new();
@@ -2359,7 +2387,8 @@ impl AbstractExprPool {
         roots: &[AbstractExprId],
         allowed: u32,
         mut visit: impl FnMut(AbstractExprId) -> Result<(), blaze_own::AllocFailure>,
-    ) -> Result<(u64, u32, u32), ExprWalkError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(u64, u32, u32), ExprWalkError> {
         let mut variables = 0u64;
         let mut operators = 0u32;
         let mut first_extra = 0u32;
@@ -2397,14 +2426,14 @@ impl AbstractExprPool {
     }
 
     /// Returns a 64-bit mask of all `Var(slot)` inputs (`slot < 64`) reachable from `root`.
-    pub fn collect_var_mask(&self, root: AbstractExprId) -> Result<u64, ExprWalkError>
-    using alloc: Alloc<'_> {
+    pub fn collect_var_mask(&self, root: AbstractExprId, alloc: Alloc<'_>) -> Result<u64, ExprWalkError>
+{
         Ok(self.summarize(&[root], u32::MAX, |_| Ok(()))?.0)
     }
 
     /// Returns a bitmask of all non-`Var` operator families present in `root`.
-    pub fn collect_op_mask(&self, root: AbstractExprId) -> Result<u32, ExprWalkError>
-    using alloc: Alloc<'_> {
+    pub fn collect_op_mask(&self, root: AbstractExprId, alloc: Alloc<'_>) -> Result<u32, ExprWalkError>
+{
         Ok(self.summarize(&[root], u32::MAX, |_| Ok(()))?.1)
     }
 
@@ -2412,7 +2441,8 @@ impl AbstractExprPool {
     pub fn collect_non_var_subexprs(
         &self,
         root: AbstractExprId,
-    ) -> Result<CompactVec<AbstractExprId>, ExprWalkError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CompactVec<AbstractExprId>, ExprWalkError> {
         let mut out = LinearGuard::new(
             CompactVec::new(),
             |v: CompactVec<AbstractExprId>| v.drop_with(alloc),
@@ -2503,7 +2533,8 @@ pub fn discover_fusion_pattern(
 /// Convenience helper extracting a [`FusionPattern`] directly from a [`ComputeGraph`].
 pub fn discover_graph_fusion_pattern(
     graph: &ComputeGraph,
-) -> Option<FusionPattern> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<FusionPattern> {
     let (pool, root) = AbstractExprPool::from_compute_graph(graph);
     let found = root.and_then(|r| discover_fusion_pattern(&pool, r));
     pool.drop_with(alloc);
@@ -2563,7 +2594,7 @@ impl<'a> DropWith<Alloc<'a>> for PrefixPruner {
 
 impl PrefixPruner {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
@@ -2571,7 +2602,8 @@ impl PrefixPruner {
     pub fn new(
         pool: &AbstractExprPool,
         target: AbstractExprId,
-    ) -> Result<Self, ExprWalkError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, ExprWalkError> {
         let mut required_subexprs = LinearGuard::new(
             CompactVec::new(),
             |v: CompactVec<AbstractExprId>| v.drop_with(alloc),
@@ -2611,7 +2643,8 @@ impl PrefixPruner {
         pool: &AbstractExprPool,
         prefix: &[AbstractExprId],
         remaining_ops: u8,
-    ) -> Result<PruneDecision, ExprWalkError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<PruneDecision, ExprWalkError> {
         // 1. Every input variable required by the target must be present in the prefix's inputs.
         let (prefix_vars, _, extra) = pool.summarize(prefix, self.allowed_op_mask, |_| Ok(()))?;
         let missing_vars = self.required_vars & !prefix_vars;

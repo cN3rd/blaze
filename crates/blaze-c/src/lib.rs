@@ -135,7 +135,8 @@ pub(crate) fn narrow(value: usize) -> Option<u32> {
 /// Keep scratch live across fallible steps and release it on every exit.
 fn scoped<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] value: T,
-) -> LinearGuard<T, impl FnOnce(T)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> LinearGuard<T, impl FnOnce(T)> {
     LinearGuard::new(value, move |value| value.drop_with(alloc))
 }
 

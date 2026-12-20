@@ -1388,7 +1388,8 @@ impl<D: blaze_core::Driver> blaze_fetch::auth::CredentialProcess for CoreCredent
         extra_env: &[(&str, &str)],
         timeout_ms: u64,
         max_output_bytes: usize,
-    ) -> Result<blaze_fetch::auth::ProcessOutput, blaze_fetch::auth::ProcessFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<blaze_fetch::auth::ProcessOutput, blaze_fetch::auth::ProcessFailure> {
         use core::time::Duration;
 
         use blaze_core::wait::Deadline;

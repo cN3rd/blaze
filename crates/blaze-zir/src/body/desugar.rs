@@ -291,7 +291,7 @@ impl Machine<'_, '_, '_, '_> {
         }
     }
 
-    fn pipe_op_in(&mut self, lhs: ExprId, rhs: ExprId, r: Range) -> Result<Expr, BadRow> using alloc: Alloc<'_> {
+    fn pipe_op_in(&mut self, lhs: ExprId, rhs: ExprId, r: Range, alloc: Alloc<'_>) -> Result<Expr, BadRow> {
         let view = self.out.view(self.text());
         let stage = view.expr(rhs)?;
         let mut method = None;
@@ -417,7 +417,8 @@ impl Machine<'_, '_, '_, '_> {
         rhs: ExprId,
         allowed: Option<ExprId>,
         invalid: &mut Vec<ExprId>,
-    ) -> Result<(), BadRow> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), BadRow> {
         let limit = view.exprs.len();
         let bad = BadRow { column: "pipe expression tree", tag: u16::MAX };
         // Only a whole place can discard a value. Index expressions and
@@ -607,7 +608,8 @@ impl Machine<'_, '_, '_, '_> {
         flags: &[PatId],
         r: Range,
         out: &mut Vec<u32>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         for &flag in flags {
             let lhs = self.hygienic_local(flag, r);
             let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
@@ -882,7 +884,7 @@ impl Machine<'_, '_, '_, '_> {
         with alloc = self.scratch_allocator() { self.coroutine_fn_in(kind, pats, body, r) }
     }
 
-    fn coroutine_fn_in(&mut self, kind: CoroutineKind, pats: &[u32], body: ExprId, r: Range) -> (ExprId, List) using alloc: Alloc<'_> {
+    fn coroutine_fn_in(&mut self, kind: CoroutineKind, pats: &[u32], body: ExprId, r: Range, alloc: Alloc<'_>) -> (ExprId, List) {
         let mut stmts = crate::scratch::vector::<StmtId>(alloc);
         let mut params = crate::scratch::vector::<u32>(alloc);
         for (n, &orig) in pats.iter().enumerate() {
@@ -971,7 +973,7 @@ impl Machine<'_, '_, '_, '_> {
         }
     }
 
-    fn destructuring_assign_in(&mut self, lhs: ExprId, rhs: ExprId) -> Option<Expr> using alloc: Alloc<'_> {
+    fn destructuring_assign_in(&mut self, lhs: ExprId, rhs: ExprId, alloc: Alloc<'_>) -> Option<Expr> {
         let mut nodes = crate::scratch::vector::<Assignee>(alloc);
         nodes.push(self.assignee(lhs, Within::Other)?);
         let mut i = 0;

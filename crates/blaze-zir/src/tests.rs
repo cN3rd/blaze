@@ -614,7 +614,8 @@ fn expanding_begins_once_for_lexed_and_folded_paths() -> Result<(), std::string:
 
         fn expand_body<'out>(
             &mut self, _: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut<'out>,
-        ) -> body::Expansion using alloc: Alloc<'out> {
+            alloc: Alloc<'out>,
+        ) -> body::Expansion {
             panic!("a path is not a macro call")
         }
     }
@@ -1327,7 +1328,8 @@ fn item_body_feed_matches_eager_outlined_and_text_inputs() -> Result<(), std::st
     impl body::Expand for Calls {
         fn expand_body<'out>(
             &mut self, call: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut<'out>,
-        ) -> body::Expansion using alloc: Alloc<'out> {
+            alloc: Alloc<'out>,
+        ) -> body::Expansion {
             assert_eq!(call.path, "add::one");
             assert!(matches!(call.input, body::CallInput::Text("({a [b]})")));
             self.0 += 1;
@@ -2618,7 +2620,8 @@ mod effects {
         impl body::Expand for NoCalls {
             fn expand_body<'out>(
                 &mut self, _: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut<'out>,
-            ) -> body::Expansion using alloc: Alloc<'out> {
+                alloc: Alloc<'out>,
+            ) -> body::Expansion {
                 body::Expansion::Unsupported
             }
         }

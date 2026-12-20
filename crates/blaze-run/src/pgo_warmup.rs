@@ -83,7 +83,8 @@ fn plan_pgo_warmup_impl<'a>(
     already_placed: &dyn Fn(&[u8; 32]) -> bool,
     budget: WarmupBudget,
     #[cfg(test)] plant: WarmupPlant,
-) -> GuardedVec<'a, WarmupCandidate> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> GuardedVec<'a, WarmupCandidate> {
     #[cfg(test)]
     let ignore_cap = plant == WarmupPlant::IgnoreCap;
     #[cfg(not(test))]

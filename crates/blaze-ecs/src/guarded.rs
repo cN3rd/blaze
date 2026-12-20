@@ -88,8 +88,9 @@ pub(crate) fn guard_flatmap_linear_key<'a, K: DropWith<Alloc<'a>>, V>(
 pub(crate) fn push_linear<T: for<'b> DropWith<Alloc<'b>>>(
     #[blaze::consumes] vec: &mut cap::Vec<T>,
     #[blaze::consumes] value: T,
+    alloc: Alloc<'_>,
 ) -> Result<(), EcsError>
-using alloc: Alloc<'_> {
+{
     push_linear_in(vec, value)
 }
 
@@ -100,8 +101,9 @@ using alloc: Alloc<'_> {
 pub(crate) fn push_linear_in<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] vec: &mut cap::Vec<T>,
     #[blaze::consumes] value: T,
+    alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
-using alloc: Alloc<'a> {
+{
     if let Err(refused) = vec.try_push(value) {
         refused.value.drop_with(alloc);
         return Err(EcsError::Alloc(refused.why));
@@ -117,8 +119,9 @@ pub(crate) fn insert_linear_key<'a, K: Ord + DropWith<Alloc<'a>>, V>(
     #[blaze::consumes] map: &mut CapFlatMap<K, V>,
     #[blaze::consumes] key: K,
     value: V,
+    alloc: Alloc<'a>,
 ) -> Result<Option<V>, EcsError>
-using alloc: Alloc<'a> {
+{
     if let Some(slot) = map.get_mut(&key) {
         let prev = core::mem::replace(slot, value);
         key.drop_with(alloc);
@@ -141,8 +144,9 @@ pub(crate) fn insert_linear_val<'a, K: Ord, V: DropWith<Alloc<'a>>>(
     #[blaze::consumes] map: &mut CapFlatMap<K, V>,
     key: K,
     #[blaze::consumes] value: V,
+    alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
-using alloc: Alloc<'a> {
+{
     match map.try_insert(key, value) {
         Ok(Some(prev)) => {
             prev.drop_with(alloc);

@@ -250,7 +250,7 @@ pub fn parse_max_complexity_attr(body: &str) -> Option<ComplexityClass> {
 
 /// Analyzes `text` using [`ComplexityConfig::DEFAULT`].
 /// Free the returned vector with the same `using alloc: Alloc<'_>` capability.
-pub fn analyze_complexity(text: &str) -> Vec<ComplexityFinding> using alloc: Alloc<'_> {
+pub fn analyze_complexity(text: &str, alloc: Alloc<'_>) -> Vec<ComplexityFinding> {
     analyze_complexity_with(text, ComplexityConfig::DEFAULT)
 }
 
@@ -263,7 +263,8 @@ pub(crate) fn run_for_pass(
     rules: &RuleSet,
     cost: &mut Cost,
     cands: &mut Vec<Cand>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Fast-path gate: if the item has no loop keyword and no `max_complexity` identifier,
     // none of the three checks can possibly fire — zero allocations.
     let mut has_loop = false;
@@ -524,12 +525,12 @@ impl Locals<'_> {
         self.active.get(name).copied()
     }
 
-    fn push(&mut self, mut var: LocalVar) using alloc: Alloc<'_> {
+    fn push(&mut self, mut var: LocalVar, alloc: Alloc<'_>) {
         var.previous = self.active.insert(text_slice(self.text, var.name_span), self.stack.len());
         self.stack.push(var);
     }
 
-    fn leave(&mut self, depth: u32) using alloc: Alloc<'_> {
+    fn leave(&mut self, depth: u32, alloc: Alloc<'_>) {
         while self.stack.last().is_some_and(|v| v.scope_depth >= depth) {
             let Some(var) = self.stack.pop() else { break };
             let name = text_slice(self.text, var.name_span);
@@ -620,14 +621,15 @@ fn is_zero_int_tok(text: &str, tok: Tok) -> bool {
 pub fn analyze_complexity_with(
     text: &str,
     config: ComplexityConfig,
-) -> Vec<ComplexityFinding> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<ComplexityFinding> {
     analyze_unit(text, config, &[], false)
 }
 
 /// An outlined local function contributes its attributes and name to the
 /// caller's callee table. Its body, including its private declarations, is
 /// visible only to its own unit. Keep modules and impls for qualified calls.
-fn child_declarations(text: &str, hole: Span, line: u32, toks: &mut Vec<Tok>) using alloc: Alloc<'_> {
+fn child_declarations(text: &str, hole: Span, line: u32, toks: &mut Vec<Tok>, alloc: Alloc<'_>) {
     let mut pos = hole.start;
     let mut depth = 0usize;
     let mut after_fn = false;
@@ -661,7 +663,8 @@ fn analyze_unit(
     config: ComplexityConfig,
     holes: &[Span],
     read_callees: bool,
-) -> Vec<ComplexityFinding> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<ComplexityFinding> {
     let mut out = Vec::<ComplexityFinding>::new();
     let Ok(end) = u32::try_from(text.len()) else { return out };
     if text.is_empty() {
@@ -934,7 +937,8 @@ fn discover_functions<'t>(
     fns: &mut Vec<FnItem<'t>>,
     callees: &mut Vec<CalleeEntry<'t>>,
     out: &mut Vec<ComplexityFinding>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let n = toks.len();
     let mut i = 0usize;
     let mut owners = Vec::<Owner<'_>>::with_capacity(8);
@@ -1055,7 +1059,8 @@ fn scan_fn_outer_attrs(
     fn_idx: usize,
     fn_name: Span,
     out: &mut Vec<ComplexityFinding>,
-) -> (Option<ComplexityClass>, u8, bool) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (Option<ComplexityClass>, u8, bool) {
     let mut cur = fn_idx;
     let mut comptime = false;
     // 1. Step backward over item qualifiers.
@@ -1198,7 +1203,8 @@ fn analyze_function(
     item: FnItem<'_>,
     config: ComplexityConfig,
     out: &mut Vec<ComplexityFinding>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let sig_start = item.sig_start.widen_to::<usize>();
     let body_open = item.body_open.widen_to::<usize>();
     let body_close = item.body_close.widen_to::<usize>();
@@ -1595,7 +1601,8 @@ fn parse_fn_signature(
     config: ComplexityConfig,
     locals: &mut Locals<'_>,
     using_stack: &mut Vec<UsingAllocFrame>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if at < body_open && toks[at].kind == TokenKind::Lt {
         at = skip_angle_group(toks, at, body_open);
     }
@@ -1889,7 +1896,8 @@ fn parse_let_binding(
     brace_depth: u32,
     config: ComplexityConfig,
     locals: &mut Locals<'_>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut at = let_idx + 1;
     if at < body_close && is_ident(text, toks[at], "mut") {
         at += 1;
@@ -2366,7 +2374,8 @@ fn handle_method_call(
     reservations: &mut Vec<(u32, usize)>,
     loop_pushes: &mut PushPaths,
     out: &mut Vec<ComplexityFinding>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let method = tok_str(text, toks[method_idx]);
     let reserve = matches!(method, "reserve" | "reserve_exact" | "try_reserve" | "try_reserve_exact" | "reserve_in");
     let shift_insert = matches!(method, "insert_shift" | "try_insert_shift"
@@ -2567,7 +2576,7 @@ impl PushPaths {
         self.groups.range((group, 0)..=(group, usize::MAX)).map(|(&(_, var), _)| var)
     }
 
-    fn record(&mut self, group: u32, var: usize) using alloc: Alloc<'_> {
+    fn record(&mut self, group: u32, var: usize, alloc: Alloc<'_>) {
         let _previous = self.groups.insert((group, var), ());
         if self.receivers(group).nth(1).is_some() {
             let _was_new = self.interleaved.insert(group);
@@ -2577,7 +2586,7 @@ impl PushPaths {
 
     // Both joins commute. Fold the smaller set of (declaration, allocator)
     // pairs into the larger to bound total moves by O(pushes log pushes).
-    fn merge(&mut self, mut other: Self, join: Join) using alloc: Alloc<'_> {
+    fn merge(&mut self, mut other: Self, join: Join, alloc: Alloc<'_>) {
         if self.declarations.len() < other.declarations.len() {
             swap_linear(self, &mut other);
         }
@@ -2600,7 +2609,7 @@ impl PushPaths {
         other.free();
     }
 
-    fn retire(&mut self, parent_open: usize) using alloc: Alloc<'_> {
+    fn retire(&mut self, parent_open: usize, alloc: Alloc<'_>) {
         while let Some(&(var, group)) = self.declarations.last() {
             if var < parent_open {
                 break;
@@ -2610,7 +2619,7 @@ impl PushPaths {
         }
     }
 
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.groups.free();
         self.declarations.free();
         self.interleaved.free();
@@ -2628,7 +2637,8 @@ struct Fork {
 // join. Delimiter jumps skip parenthesized and bracketed conditions.
 fn index_branch_ends(
     text: &str, toks: &[Tok], match_pos: &[u32], ends: &mut Vec<(usize, usize)>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let end = toks.len();
     ends.resize(end + 1, (0, 0));
     for i in (0..end).rev() {
@@ -2672,7 +2682,7 @@ impl PushWalk {
         Self { seen: PushPaths::new(), forks: Vec::new(), outer: Vec::new() }
     }
 
-    fn enter(&mut self) using alloc: Alloc<'_> {
+    fn enter(&mut self, alloc: Alloc<'_>) {
         let before = replace_linear(&mut self.seen, PushPaths::new());
         self.outer.push((before, self.forks.len()));
     }
@@ -2684,7 +2694,8 @@ impl PushWalk {
         match_pos: &[u32],
         i: usize,
         ends: &mut Vec<(usize, usize)>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let is_match = is_ident(text, toks[i], "match");
         let has_else = toks[i].kind == TokenKind::OpenBrace
             && match_delim(match_pos, i).and_then(|close| toks.get(close + 1))
@@ -2733,7 +2744,8 @@ impl PushWalk {
         parent: Option<usize>,
         item: FnItem<'_>,
         out: &mut Vec<ComplexityFinding>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let Some((before, floor)) = self.outer.pop() else { return };
         // Malformed, overlapping delimiters cannot prove mutual exclusion.
         while self.forks.len() > floor {
@@ -2770,7 +2782,7 @@ impl PushWalk {
         }
     }
 
-    fn free(mut self) using alloc: Alloc<'_> {
+    fn free(mut self, alloc: Alloc<'_>) {
         while let Some((paths, _)) = self.outer.pop() {
             paths.free();
         }
@@ -2916,7 +2928,8 @@ fn check_callee_complexity(
     declared: ComplexityClass,
     item: FnItem<'_>,
     out: &mut Vec<ComplexityFinding>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let tok = toks[ident_idx];
     let name = tok_str(text, tok);
     // Reject keywords and macro invocations.

@@ -632,7 +632,7 @@ pub fn stream<A: Allocator + Clone>(
     Ok(out)
 }
 
-fn block_bytes(block: Block, out: &mut cap::Vec<u8>) -> Result<(), IpcError> using alloc: Alloc<'_> {
+fn block_bytes(block: Block, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), IpcError> {
     out.try_extend_from_slice(&block.offset.widen_to::<u64>().to_le_bytes())?;
     out.try_extend_from_slice(&block.metadata.to_le_bytes())?;
     out.try_extend_from_slice(&[0; 4])?;

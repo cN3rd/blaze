@@ -74,7 +74,8 @@ impl ActionExecution {
     pub fn ok_in(
         summary: &str,
         wall_ms: u64,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         Self {
             ok: true,
             exit_code: 0,
@@ -87,7 +88,8 @@ impl ActionExecution {
         exit_code: i32,
         summary: &str,
         wall_ms: u64,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         Self {
             ok: false,
             exit_code,
@@ -97,7 +99,7 @@ impl ActionExecution {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.summary.free();
     }
 }
@@ -174,25 +176,29 @@ pub trait PipelineHost {
     fn changed_files(
         &mut self,
         git_ref: Option<&str>,
-    ) -> Result<CompactVec<CompactString>, CompactString> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<CompactVec<CompactString>, CompactString>;
 
     /// Execute ONE parallel batched `check` covering `spec.packages`.
     fn execute_check(
         &mut self,
         spec: &CheckSpec<Alloc<'_>>,
-    ) -> ActionExecution using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> ActionExecution;
 
     /// Execute ONE parallel batched `build` covering `spec.packages`.
     fn execute_build(
         &mut self,
         spec: &BuildSpec<Alloc<'_>>,
-    ) -> ActionExecution using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> ActionExecution;
 
     /// Execute ONE parallel batched `test` covering `spec.packages`.
     fn execute_test(
         &mut self,
         spec: &TestSpec<Alloc<'_>>,
-    ) -> ActionExecution using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> ActionExecution;
 
     /// Inspect `$BLAZE_HOME` and store disk usage read-only, returning a typed [`TableValue`]
     /// (`path`, `kind`, `bytes`, `human`, `pct`, `records`, `reclaimable_bytes`), optionally
@@ -201,25 +207,29 @@ pub trait PipelineHost {
         &mut self,
         query: &StoreUsageQuery,
         format: OutputFormat,
-    ) -> Result<TableValue, CompactString> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<TableValue, CompactString>;
 
     /// Load `.blaze/profile.txt`, `.blaze/start.txt`, and logical core count for `runs.last()`
     /// and `runs.spans()`.
     fn load_run_telemetry(
         &mut self,
-    ) -> Result<RunTelemetry, CompactString> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<RunTelemetry, CompactString>;
 
     /// Load layered `tools/orc/kpis.tab` + `~/.blaze/orc/kpis.tab` for `runs.kpis(...)`.
     fn load_kpi_ledger(
         &mut self,
-    ) -> Result<KpiLedger, CompactString> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<KpiLedger, CompactString>;
 
     /// Execute randomized interleaved A/B pairs (`A, B, B, A, ...`) for `runs.ab(...)`, returning
     /// raw paired timing observations for pure sans-IO Bayes Factor `BF10` analysis.
     fn run_ab(
         &mut self,
         req: &AbRequest,
-    ) -> Result<CompactVec<AbPairObs>, CompactString> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<CompactVec<AbPairObs>, CompactString>;
 }
 
 // ---------------------------------------------------------------------------
@@ -234,16 +244,16 @@ pub struct RecordField {
 }
 
 impl RecordField {
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         self.clone_at(0)
     }
 
-    fn clone_at(&self, depth: usize) -> Self using alloc: Alloc<'_> {
+    fn clone_at(&self, depth: usize, alloc: Alloc<'_>) -> Self {
         Self { key: CompactString::from_str(self.key.as_str()), value: self.value.clone_at(depth) }
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.key.free();
         self.value.free();
     }
@@ -265,16 +275,16 @@ pub struct CapturedBinding {
 }
 
 impl CapturedBinding {
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         self.clone_at(0)
     }
 
-    fn clone_at(&self, depth: usize) -> Self using alloc: Alloc<'_> {
+    fn clone_at(&self, depth: usize, alloc: Alloc<'_>) -> Self {
         Self { name: CompactString::from_str(self.name.as_str()), value: self.value.clone_at(depth) }
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.name.free();
         self.value.free();
     }
@@ -308,7 +318,8 @@ impl CompiledClosureRef {
         env_bytes: &[u8],
         base_offset: u64,
         using_caps: &[&str],
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let bytes = CompactVec::from_slice(env_bytes);
         let mut caps = CompactVec::with_capacity(using_caps.len().min(MAX_PREALLOC));
         for &c in using_caps {
@@ -317,7 +328,7 @@ impl CompiledClosureRef {
         Self { code_id, env_bytes: bytes, base_offset, using_caps: caps }
     }
 
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         let env_bytes = self.env_bytes.clone_in();
         let mut using_caps = CompactVec::with_capacity(self.using_caps.len().min(MAX_PREALLOC));
         for c in self.using_caps.iter() {
@@ -327,7 +338,7 @@ impl CompiledClosureRef {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.env_bytes.free();
         self.using_caps.drop_with_alloc_elems(alloc);
     }
@@ -353,11 +364,11 @@ pub struct PersistedClosure {
 }
 
 impl PersistedClosure {
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         self.clone_at(0)
     }
 
-    fn clone_at(&self, depth: usize) -> Self using alloc: Alloc<'_> {
+    fn clone_at(&self, depth: usize, alloc: Alloc<'_>) -> Self {
         let mut params = CompactVec::with_capacity(self.params.len().min(MAX_PREALLOC));
         for p in self.params.iter() {
             params.push(CompactString::from_str(p.as_str()));
@@ -380,7 +391,7 @@ impl PersistedClosure {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.params.drop_with_alloc_elems(alloc);
         self.body_src.free();
         self.captures.drop_with_alloc_elems(alloc);
@@ -471,11 +482,11 @@ impl PipelineValue {
     }
 
     /// Host-built values beyond the evaluator's depth limit get a non-persistable marker.
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         self.clone_at(0)
     }
 
-    fn clone_at(&self, depth: usize) -> Self using alloc: Alloc<'_> {
+    fn clone_at(&self, depth: usize, alloc: Alloc<'_>) -> Self {
         if depth >= MAX_PIPELINE_DEPTH {
             return Self::EphemeralHandle {
                 kind: CompactString::from_str("limit"),
@@ -516,7 +527,7 @@ impl PipelineValue {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         // A host can supply an arbitrarily deep tree, even on a rejected binding.
         // Retain at most one unfinished container per level.
         let mut parents = CompactVec::new();
@@ -582,7 +593,7 @@ pub struct PipelineBinding {
 
 impl PipelineBinding {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.name.free();
         self.value.free();
     }
@@ -646,7 +657,8 @@ fn charge_value(
     depth: usize,
     remaining: &mut usize,
     catalog: &WorkspaceCatalog,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     if depth >= MAX_PIPELINE_DEPTH || !charge_bytes(remaining, core::mem::size_of::<PipelineValue>().max(96)) {
         return false;
     }
@@ -727,7 +739,8 @@ fn charge_binding(
     value: &PipelineValue,
     remaining: &mut usize,
     catalog: &WorkspaceCatalog,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     charge_bytes(remaining, 24)
         && charge_text(name, remaining)
         && valid_binding_name(name)
@@ -741,7 +754,7 @@ pub struct PipelineEnv {
 }
 
 impl PipelineEnv {
-    fn fits_binding(&self, name: &str, value: &PipelineValue, catalog: &WorkspaceCatalog) -> bool using alloc: Alloc<'_> {
+    fn fits_binding(&self, name: &str, value: &PipelineValue, catalog: &WorkspaceCatalog, alloc: Alloc<'_>) -> bool {
         let mut remaining = MAX_PIPELINE_BYTES;
         charge_binding(name, value, &mut remaining, catalog) && self.bindings.iter().all(|b| {
             b.name.as_str() == name || charge_binding(b.name.as_str(), &b.value, &mut remaining, catalog)
@@ -775,7 +788,8 @@ impl PipelineEnv {
         &mut self,
         name: &str,
         value: PipelineValue,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         if let Some(slot) = self.bindings.as_mut_slice().iter_mut().find(|b| b.name.as_str() == name) {
             let entry = PipelineBinding { name: CompactString::from_str(name), value };
             let old = replace_linear(slot, entry);
@@ -787,14 +801,14 @@ impl PipelineEnv {
         }
     }
 
-    pub fn clear(&mut self) using alloc: Alloc<'_> {
+    pub fn clear(&mut self, alloc: Alloc<'_>) {
         while let Some(b) = self.bindings.pop() {
             b.free();
         }
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.bindings.drop_with_alloc_elems(alloc);
     }
 }
@@ -814,12 +828,12 @@ pub struct PipelineError {
 }
 
 impl PipelineError {
-    pub fn new_in(msg: &str) -> Self using alloc: Alloc<'_> {
+    pub fn new_in(msg: &str, alloc: Alloc<'_>) -> Self {
         Self { message: CompactString::from_str(msg) }
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.message.free();
     }
 }
@@ -855,7 +869,7 @@ pub struct PipelineOutcome {
 
 impl PipelineOutcome {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.rendered.free();
         self.bound_name.drop_with(alloc);
     }
@@ -889,7 +903,8 @@ impl fmt::Debug for PipelineOutcome {
 pub fn is_pipeline_snippet(
     raw: &str,
     env: &PipelineEnv,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     // Detection runs before staging limits. Check the prefix first and keep
     // malformed nested `let` chains off both the stack and the heap.
     let mut toks = TokenIter::new(raw).peekable();
@@ -920,7 +935,8 @@ pub fn is_pipeline_snippet(
 
 fn pipeline_tokens<'s>(
     src: &'s str,
-) -> Result<CompactVec<Tok<'s>>, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactVec<Tok<'s>>, PipelineError> {
     const MAX_TOKENS: usize = 65_536;
     // Closure bodies are captured as source and evaluated later. Reject incomplete
     // input before it can replace a binding or dispatch an earlier action.
@@ -1000,7 +1016,8 @@ impl<'s, 't> Parser<'s, 't> {
     fn expect_delim(
         &mut self,
         d: &str,
-    ) -> Result<(), PipelineError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), PipelineError> {
         if self.eat_punct(d) {
             Ok(())
         } else {
@@ -1026,7 +1043,8 @@ pub fn eval_pipeline<H: PipelineHost>(
     env: &mut PipelineEnv,
     host: &mut H,
     format: OutputFormat,
-) -> Result<PipelineOutcome, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineOutcome, PipelineError> {
     if raw.len() > crate::MAX_SESSION_FRAME_BYTES {
         return Err(PipelineError::new_in("pipeline source size limit exceeded"));
     }
@@ -1167,7 +1185,7 @@ const _: () = assert!(core::mem::size_of::<ActionLogRow>() == 56);
 
 impl ActionLogRow {
     #[blaze::consumes]
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.mode.free();
         self.summary.free();
     }
@@ -1183,7 +1201,8 @@ impl<'a> DropWith<Alloc<'a>> for ActionLogRow {
 
 fn build_action_report_table(
     log: &[ActionLogRow],
-) -> (TableValue, u32) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (TableValue, u32) {
     let cols = ["action", "status", "crates", "mode", "wall_ms", "summary", "exit_code"];
     let mut columns = CompactVec::with_capacity(cols.len().min(MAX_PREALLOC));
     for c in cols {
@@ -1223,7 +1242,8 @@ fn render_tab_member(
     value: &PipelineValue,
     catalog: &WorkspaceCatalog,
     depth: usize,
-) -> CompactString using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CompactString {
     if depth >= MAX_PIPELINE_DEPTH {
         return CompactString::from_str("\"pipeline value depth exceeded\"");
     }
@@ -1244,7 +1264,8 @@ fn render_record(
     fields: &[RecordField],
     catalog: &WorkspaceCatalog,
     depth: usize,
-) -> CompactString using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CompactString {
     let mut out = CompactString::new();
     if let Some(tag) = type_tag {
         out.push_str(tag.as_str());
@@ -1270,7 +1291,8 @@ pub fn render_pipeline_value(
     val: &PipelineValue,
     catalog: &WorkspaceCatalog,
     format: OutputFormat,
-) -> CompactString using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CompactString {
     render_at(val, catalog, format, 0)
 }
 
@@ -1279,7 +1301,8 @@ fn render_at(
     catalog: &WorkspaceCatalog,
     format: OutputFormat,
     depth: usize,
-) -> CompactString using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CompactString {
     match val {
         PipelineValue::Null => CompactString::from_str("null"),
         PipelineValue::Bool(true) => CompactString::from_str("true"),
@@ -1413,7 +1436,7 @@ enum LocalValue {
 
 impl LocalValue {
     #[blaze::consumes]
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::Pipeline(v) => v.free(),
             Self::CrateIdx(_) => {}
@@ -1441,7 +1464,7 @@ struct LocalBinding {
 
 impl LocalBinding {
     #[blaze::consumes]
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.name.free();
         self.value.free();
     }
@@ -1490,14 +1513,15 @@ impl<H: PipelineHost> EvalCtx<'_, H> {
         &mut self,
         name: &str,
         value: LocalValue,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         self.locals.push(
             LocalBinding { name: CompactString::from_str(name), value },
         );
     }
 
     // Captures are immutable across every invocation of one predicate or step.
-    fn push_captures(&mut self, cl: &PersistedClosure) -> usize using alloc: Alloc<'_> {
+    fn push_captures(&mut self, cl: &PersistedClosure, alloc: Alloc<'_>) -> usize {
         let base = self.locals.len();
         for cap in cl.captures.iter() {
             self.push_local(cap.name.as_str(), LocalValue::Pipeline(cap.value.clone_in()));
@@ -1505,7 +1529,7 @@ impl<H: PipelineHost> EvalCtx<'_, H> {
         base
     }
 
-    fn pop_locals(&mut self, target_len: usize) using alloc: Alloc<'_> {
+    fn pop_locals(&mut self, target_len: usize, alloc: Alloc<'_>) {
         while self.locals.len() > target_len {
             if let Some(b) = self.locals.pop() {
                 b.free();
@@ -1518,7 +1542,8 @@ impl<H: PipelineHost> EvalCtx<'_, H> {
 fn eval_expr<H: PipelineHost>(
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     // Callbacks re-enter through this same context, even for a fresh parser.
     if usize::from(ctx.depth) >= MAX_PIPELINE_DEPTH {
         return Err(PipelineError::new_in("pipeline expression depth limit exceeded"));
@@ -1538,7 +1563,8 @@ fn eval_expr<H: PipelineHost>(
 fn eval_or<H: PipelineHost>(
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let mut lhs = eval_and(p, ctx)?;
     while p.eat_punct("||") {
         let lb = match as_bool(&lhs) {
@@ -1585,7 +1611,8 @@ fn eval_or<H: PipelineHost>(
 fn eval_and<H: PipelineHost>(
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let mut lhs = eval_cmp(p, ctx)?;
     while p.eat_punct("&&") {
         let lb = match as_bool(&lhs) {
@@ -1632,7 +1659,8 @@ fn eval_and<H: PipelineHost>(
 fn eval_cmp<H: PipelineHost>(
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let lhs = eval_unary(p, ctx)?;
     let op = match p.peek() {
         Some(t) if t.kind == TokKind::Punct && matches!(t.text, "==" | "!=" | "<" | "<=" | ">" | ">=") => {
@@ -1657,7 +1685,8 @@ fn eval_cmp<H: PipelineHost>(
 fn eval_unary<H: PipelineHost>(
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let start = p.toks;
     while p.eat_punct("!") || p.eat_punct("-") {}
     let ops = start.get(..start.len() - p.toks.len())
@@ -1699,7 +1728,8 @@ fn eval_unary<H: PipelineHost>(
 fn eval_postfix<H: PipelineHost>(
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let mut val = eval_primary(p, ctx)?;
     while p.eat_punct(".") {
         val = eval_dot_step(val, p, ctx)?;
@@ -1710,7 +1740,8 @@ fn eval_postfix<H: PipelineHost>(
 fn eval_primary<H: PipelineHost>(
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let Some(tok) = p.bump() else {
         return Err(PipelineError::new_in("unexpected end of pipeline expression"));
     };
@@ -1985,7 +2016,8 @@ fn eval_enum_variant<H: PipelineHost>(
     variant: &str,
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     if let Some(q) = qualifier {
         let valid = match q {
             "EmitMode" => matches!(variant, "Jit" | "Precompiled" | "Bundle" | "Standalone"),
@@ -2067,7 +2099,8 @@ fn parse_record_body<H: PipelineHost>(
     type_tag: Option<&str>,
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     p.expect_delim("{")?;
     let mut fields: CompactVec<RecordField> = CompactVec::new();
     let mut keys = BTreeSet::new();
@@ -2122,7 +2155,8 @@ fn parse_record_body<H: PipelineHost>(
 fn parse_closure_literal<H: PipelineHost>(
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let mut params = CompactVec::new();
     while !p.peek().is_some_and(|t| t.kind == TokKind::Punct && t.text == "|") {
         let Some(id) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
@@ -2218,7 +2252,8 @@ fn eval_dot_step<H: PipelineHost>(
     recv: PipelineValue,
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     // Postfix chains stay in one eval_expr frame. Account for intermediate
     // tables before another transform can copy their rows and plan history.
     if !charge_value(&recv, 0, &mut ctx.remaining, ctx.catalog) {
@@ -2269,7 +2304,8 @@ fn eval_dot_step<H: PipelineHost>(
 fn parse_call_args<H: PipelineHost>(
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<CompactVec<PipelineValue>, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactVec<PipelineValue>, PipelineError> {
     p.expect_delim("(")?;
     let mut args = CompactVec::new();
     while !p.peek().is_some_and(|t| t.text == ")") {
@@ -2296,7 +2332,8 @@ fn eval_crate_field(
     idx: usize,
     field: &str,
     catalog: &WorkspaceCatalog,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let Some(krate) = catalog.get(idx) else {
         return Err(PipelineError::new_in("crate index out of bounds"));
     };
@@ -2325,7 +2362,8 @@ fn eval_crate_method<H: PipelineHost>(
     method: &str,
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let args = parse_call_args(p, ctx)?;
     let res = match method {
         "depends_on" => {
@@ -2356,7 +2394,8 @@ fn eval_row_field(
     columns: &[CompactString],
     cells: &[CellValue],
     col_name: &str,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let Some(pos) = columns.iter().position(|c| c.as_str() == col_name) else {
         let mut msg = CompactString::from_str("unknown table column `");
         msg.push_str(col_name);
@@ -2385,7 +2424,8 @@ fn eval_text_method<H: PipelineHost>(
     method: &str,
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let args = match parse_call_args(p, ctx) {
         Ok(a) => a,
         Err(e) => {
@@ -2433,7 +2473,8 @@ fn eval_crate_set_method<H: PipelineHost>(
     method: &str,
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     if method == "fixpoint" {
         return eval_fixpoint_call(Some(cs), p, ctx);
     }
@@ -2658,7 +2699,8 @@ fn eval_crate_set_method<H: PipelineHost>(
 
 fn filter_cycle_rows(
     table: TableValue,
-) -> TableValue using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> TableValue {
     let is_cycle_col = table.col_index("is_cycle");
     let mut columns = CompactVec::with_capacity(table.columns.len().min(MAX_PREALLOC));
     for c in table.columns.iter() {
@@ -2684,7 +2726,8 @@ fn filter_cycle_rows(
 fn eval_store_usage_call<H: PipelineHost>(
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     if ctx.in_pure_callback {
         return Err(PipelineError::new_in(
             "`store.usage(...)` cannot be called inside a pure `.where(...)` / `.fixpoint(...)` callback",
@@ -2715,7 +2758,8 @@ fn integer_option<T: Copy + TryFrom<i64, Error = core::num::TryFromIntError>>(
     value: &PipelineValue,
     requirement: &str,
     valid: impl FnOnce(T) -> bool,
-) -> Result<T, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<T, PipelineError> {
     let PipelineValue::Int(n) = value else {
         return Err(PipelineError::new_in(requirement));
     };
@@ -2738,7 +2782,8 @@ fn integer_option<T: Copy + TryFrom<i64, Error = core::num::TryFromIntError>>(
 
 fn decode_store_usage_query(
     val: &PipelineValue,
-) -> Result<StoreUsageQuery, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<StoreUsageQuery, PipelineError> {
     let PipelineValue::Record { type_tag, fields } = val else {
         return Err(PipelineError::new_in(
             "`store.usage(...)` expects an options record `.{ depth: 2, by: .Kind, top: 24 }`",
@@ -2793,7 +2838,8 @@ fn eval_runs_method_call<H: PipelineHost>(
     method: &str,
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     if ctx.in_pure_callback {
         return Err(PipelineError::new_in(
             "`runs.*` cannot be called inside a pure `.where(...)` / `.fixpoint(...)` callback",
@@ -2915,7 +2961,8 @@ fn eval_runs_method_call<H: PipelineHost>(
 
 fn decode_ab_request(
     val: &PipelineValue,
-) -> Result<AbRequest, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AbRequest, PipelineError> {
     let PipelineValue::Record { type_tag, fields } = val else {
         return Err(PipelineError::new_in(
             "`runs.ab(...)` expects an options record `.{ a: \"main\", b: \"HEAD\", cmd: \"...\", pairs: 6 }`",
@@ -3003,7 +3050,8 @@ fn eval_fixpoint_call<H: PipelineHost>(
     recv: Option<CrateSet>,
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let args = match parse_call_args(p, ctx) {
         Ok(a) => a,
         Err(e) => {
@@ -3095,7 +3143,8 @@ fn eval_reachable_from_call<H: PipelineHost>(
     recv: Option<CrateSet>,
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let args = match parse_call_args(p, ctx) {
         Ok(a) => a,
         Err(e) => {
@@ -3194,7 +3243,8 @@ fn eval_crate_where<H: PipelineHost>(
     cs: &CrateSet,
     cl: &PersistedClosure,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<CrateSet, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CrateSet, PipelineError> {
     let [param] = cl.params.as_slice() else {
         return Err(PipelineError::new_in("`.where(|c| ...)` closure must take 1 parameter"));
     };
@@ -3238,7 +3288,8 @@ fn eval_table_method<H: PipelineHost>(
     method: &str,
     p: &mut Parser<'_, '_>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     let args = match parse_call_args(p, ctx) {
         Ok(a) => a,
         Err(e) => {
@@ -3464,7 +3515,8 @@ fn eval_table_where<H: PipelineHost>(
     tb: &TableValue,
     cl: &PersistedClosure,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<TableValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TableValue, PipelineError> {
     let [param] = cl.params.as_slice() else {
         return Err(PipelineError::new_in("`Table.where(|r| ...)` closure must take 1 parameter"));
     };
@@ -3532,7 +3584,8 @@ fn eval_table_where<H: PipelineHost>(
 fn eval_snippet_expr<H: PipelineHost>(
     src: &str,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<PipelineValue, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PipelineValue, PipelineError> {
     if usize::from(ctx.depth) >= MAX_PIPELINE_DEPTH || !charge_bytes(&mut ctx.remaining, src.len()) {
         return Err(PipelineError::new_in("pipeline callback size or depth limit exceeded"));
     }
@@ -3564,7 +3617,7 @@ fn eval_snippet_expr<H: PipelineHost>(
 // Batched parallel DAG action dispatch (ONE invocation per action!)
 // ---------------------------------------------------------------------------
 
-fn batch_crate_count(count: usize) -> Result<u16, PipelineError> using alloc: Alloc<'_> {
+fn batch_crate_count(count: usize, alloc: Alloc<'_>) -> Result<u16, PipelineError> {
     u16::try_from(count).map_err(|_| PipelineError::new_in("action batch exceeds u16 crate count"))
 }
 
@@ -3572,7 +3625,8 @@ fn dispatch_check_batch<H: PipelineHost>(
     cs: &CrateSet,
     opt_rec: Option<&PipelineValue>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<(), PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PipelineError> {
     if ctx.in_pure_callback {
         return Err(PipelineError::new_in(
             "`.check(...)` cannot be called inside a pure predicate or fixpoint step",
@@ -3614,7 +3668,8 @@ fn dispatch_build_batch<H: PipelineHost>(
     cs: &CrateSet,
     opt_rec: Option<&PipelineValue>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<(), PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PipelineError> {
     if ctx.in_pure_callback {
         return Err(PipelineError::new_in(
             "`.build(...)` cannot be called inside a pure predicate or fixpoint step",
@@ -3657,7 +3712,8 @@ fn dispatch_test_batch<H: PipelineHost>(
     cs: &CrateSet,
     opt_rec: Option<&PipelineValue>,
     ctx: &mut EvalCtx<'_, H>,
-) -> Result<(), PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PipelineError> {
     if ctx.in_pure_callback {
         return Err(PipelineError::new_in(
             "`.test(...)` cannot be called inside a pure predicate or fixpoint step",
@@ -3699,7 +3755,7 @@ fn dispatch_test_batch<H: PipelineHost>(
     Ok(())
 }
 
-fn worker_count(value: &PipelineValue) -> Result<u32, PipelineError> using alloc: Alloc<'_> {
+fn worker_count(value: &PipelineValue, alloc: Alloc<'_>) -> Result<u32, PipelineError> {
     integer_option(value, "`workers` must be an integer >= 1 within u32 range", |n| n > 0)
 }
 
@@ -3707,7 +3763,8 @@ fn build_spec_from_value<'a>(
     cs: &CrateSet,
     catalog: &WorkspaceCatalog,
     opt_rec: Option<&PipelineValue>,
-) -> Result<BuildSpec<Alloc<'a>>, PipelineError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<BuildSpec<Alloc<'a>>, PipelineError> {
     let mut spec = BuildSpec::default_in(alloc);
     for &idx in cs.indices() {
         let krate = catalog.get(idx).ok_or_else(|| {
@@ -3840,7 +3897,8 @@ fn build_spec_from_value<'a>(
 fn decode_emit_from_pipeline_value(
     val: &PipelineValue,
     profile: Profile,
-) -> Result<EmitMode, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EmitMode, PipelineError> {
     match val {
         PipelineValue::Text(s) => {
             EmitMode::parse_cli_shorthand(s.as_str(), profile).map_err(|e| PipelineError::new_in(e))
@@ -3910,7 +3968,8 @@ fn build_test_spec_from_value<'a>(
     cs: &CrateSet,
     catalog: &WorkspaceCatalog,
     opt_rec: Option<&PipelineValue>,
-) -> Result<TestSpec<Alloc<'a>>, PipelineError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<TestSpec<Alloc<'a>>, PipelineError> {
     let mut spec = TestSpec::default_in(alloc);
     for &idx in cs.indices() {
         let krate = catalog.get(idx).ok_or_else(|| {
@@ -3994,7 +4053,8 @@ fn build_check_spec_from_value<'a>(
     cs: &CrateSet,
     catalog: &WorkspaceCatalog,
     opt_rec: Option<&PipelineValue>,
-) -> Result<CheckSpec<Alloc<'a>>, PipelineError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<CheckSpec<Alloc<'a>>, PipelineError> {
     let mut spec = CheckSpec::default_in(alloc);
     for &idx in cs.indices() {
         let krate = catalog.get(idx).ok_or_else(|| {
@@ -4096,7 +4156,7 @@ pub struct RestoredSession {
 
 impl RestoredSession {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.env.free();
     }
 }
@@ -4127,7 +4187,8 @@ pub fn encode_session_snapshot_json(
     catalog: &WorkspaceCatalog,
     edition: ReplEdition,
     turn: u64,
-) -> (CompactString, SnapshotSaveStats) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (CompactString, SnapshotSaveStats) {
     let mut root = Map::new_in(alloc);
     put_str(&mut root, "magic", SNAPSHOT_MAGIC, &alloc);
     root.insert(
@@ -4191,7 +4252,8 @@ pub fn encode_session_snapshot_json(
 pub fn decode_session_snapshot_json(
     json: &str,
     catalog: &WorkspaceCatalog,
-) -> Result<RestoredSession, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<RestoredSession, PipelineError> {
     if json.len() > crate::MAX_SESSION_FRAME_BYTES {
         return Err(PipelineError::new_in("session snapshot exceeds 4 MiB"));
     }
@@ -4313,7 +4375,8 @@ fn encode_pipeline_value<'a>(
     val: &PipelineValue,
     catalog: &WorkspaceCatalog,
     depth: usize,
-) -> Option<Value<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Value<Alloc<'a>>> {
     if depth >= MAX_PIPELINE_DEPTH {
         return None;
     }
@@ -4452,7 +4515,8 @@ fn encode_pipeline_value<'a>(
 
 fn decode_text_list<'a>(
     cursor: &Cursor<'_, '_, Alloc<'a>>,
-) -> Result<CompactVec<CompactString>, ShapeError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<CompactVec<CompactString>, ShapeError<Alloc<'a>>> {
     let items = CompactVec::<CompactString>::with_capacity(cursor.list()?.len().min(MAX_PREALLOC));
     let mut items = LinearGuard::new(items, |v| v.drop_with_alloc_elems(alloc));
     cursor.each(|item| {
@@ -4466,7 +4530,8 @@ fn decode_pipeline_value<'a>(
     c: &Cursor<'_, '_, Alloc<'a>>,
     catalog: &WorkspaceCatalog,
     depth: usize,
-) -> Result<PipelineValue, ShapeError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<PipelineValue, ShapeError<Alloc<'a>>> {
     if depth >= MAX_PIPELINE_DEPTH {
         return Err(c.invalid("bindings", &"pipeline value depth limit exceeded"));
     }
@@ -4756,7 +4821,8 @@ fn decode_pipeline_value<'a>(
 
 fn value_to_cell<B: Allocator>(
     v: &Value<B>,
-) -> Result<CellValue, &'static str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CellValue, &'static str> {
     match v {
         Value::Null => Ok(CellValue::Null),
         Value::Bool(b) => Ok(CellValue::Bool(*b)),
@@ -4788,7 +4854,8 @@ fn value_to_cell<B: Allocator>(
 
 fn as_bool(
     v: &PipelineValue,
-) -> Result<bool, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, PipelineError> {
     let PipelineValue::Bool(b) = v else {
         let mut msg = CompactString::from_str("expected Bool, found ");
         msg.push_str(v.type_name());
@@ -4801,7 +4868,8 @@ fn compare_pipeline_values(
     lhs: &PipelineValue,
     rhs: &PipelineValue,
     op: &str,
-) -> Result<bool, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, PipelineError> {
     match (lhs, rhs) {
         (PipelineValue::Bool(a), PipelineValue::Bool(b)) => match op {
             "==" => Ok(a == b),
@@ -4848,7 +4916,7 @@ fn compare_pipeline_values(
     }
 }
 
-fn cmp_ord_op(ord: core::cmp::Ordering, op: &str) -> Result<bool, PipelineError> using alloc: Alloc<'_> {
+fn cmp_ord_op(ord: core::cmp::Ordering, op: &str, alloc: Alloc<'_>) -> Result<bool, PipelineError> {
     Ok(match op {
         "==" => ord == core::cmp::Ordering::Equal,
         "!=" => ord != core::cmp::Ordering::Equal,
@@ -4860,7 +4928,7 @@ fn cmp_ord_op(ord: core::cmp::Ordering, op: &str) -> Result<bool, PipelineError>
     })
 }
 
-fn parse_f64_literal(s: &str) -> Option<f64> using alloc: Alloc<'_> {
+fn parse_f64_literal(s: &str, alloc: Alloc<'_>) -> Option<f64> {
     let parsed = if s.contains('_') {
         let mut clean = CompactString::new();
         for ch in s.chars() {
@@ -4882,7 +4950,8 @@ fn parse_f64_literal(s: &str) -> Option<f64> using alloc: Alloc<'_> {
 
 fn unescape_str_literal(
     lit: &str,
-) -> Result<CompactString, PipelineError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactString, PipelineError> {
     let inner = lit.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
         .ok_or_else(|| PipelineError::new_in("unterminated string literal"))?;
     let mut out = CompactString::new();
@@ -4957,7 +5026,8 @@ fn decode_hex_32(s: &str) -> Option<[u8; 32]> {
 
 fn decode_hex_bytes(
     s: &str,
-) -> Option<CompactVec<u8>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<CompactVec<u8>> {
     let bytes = s.as_bytes();
     if bytes.len() % 2 != 0 {
         return None;

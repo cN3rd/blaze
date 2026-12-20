@@ -149,7 +149,7 @@ fn trailing_trivia_at_a_part_boundary_allows_assembly() -> Result<(), std::strin
     Ok(())
 }
 
-fn huge_function<'a>() -> Guarded<'a, String> using alloc: Alloc<'a> {
+fn huge_function<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
     let mut text = guard(String::from_str("fn huge() {\n"), alloc);
     // Unindented lines deliberately attract speculative starts inside the body.
     for _ in 0..10_000 {
@@ -159,7 +159,7 @@ fn huge_function<'a>() -> Guarded<'a, String> using alloc: Alloc<'a> {
     text
 }
 
-fn large_file<'a>() -> Guarded<'a, String> using alloc: Alloc<'a> {
+fn large_file<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
     let mut text = guard(String::from_str(concat!(
         "//! Unicode crate docs: λ 🦀\n#![no_std]\n#![allow(dead_code)]\n",
         "use core::{fmt, mem as memory};\n",

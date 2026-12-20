@@ -227,8 +227,7 @@ fn parent_dir(exe_path: &str, sep: char) -> Option<&str> {
     }
 }
 
-fn join_path(out: &mut String, dir: &str, parts: &[&str], sep: char, suffix: &str)
-    using alloc: Alloc<'_>
+fn join_path(out: &mut String, dir: &str, parts: &[&str], sep: char, suffix: &str, alloc: Alloc<'_>)
 {
     out.clear();
     out.push_str(dir.trim_end_matches(['/', sep]));

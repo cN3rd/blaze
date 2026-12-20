@@ -164,7 +164,8 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         make: Make<'_>,
         size: u64,
         out: &mut impl Output,
-    ) -> Result<(), WriteError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), WriteError> {
         self.publish(path, make, Payload::Stream(size), out)
     }
 
@@ -175,7 +176,8 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         make: Make<'_>,
         payload: Payload<'_>,
         out: &mut impl Output,
-    ) -> Result<(), WriteError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), WriteError> {
         let size = match &payload {
             Payload::Stream(size) => *size,
             Payload::Complete(bytes) => bytes.len().widen_to::<u64>(),
@@ -352,7 +354,8 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         make: Make<'_>,
         bytes: &[u8],
         out: &mut impl Output,
-    ) -> Result<(), WriteError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), WriteError> {
         self.publish(path, make, Payload::Complete(bytes), out)
     }
 }
@@ -437,7 +440,7 @@ fn decimal(mut value: u64, buf: &mut [u8; 20]) -> &[u8] {
 }
 
 /// A pax record `<len> <key>=<value>\n`, whose length counts its own digits.
-fn pax_record(key: &[u8], value: &[u8], out: &mut cap::Vec<u8>) -> Result<(), WriteWhy> using alloc: Alloc<'_> {
+fn pax_record(key: &[u8], value: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), WriteWhy> {
     let limit = u64::from(u32::MAX);
     let over = |written| WriteWhy::Size { declared: limit, written };
     let rest = 3u64

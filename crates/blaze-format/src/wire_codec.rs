@@ -376,7 +376,8 @@ impl<'a> CheckedCodeFrame<'a> {
         &self,
         max_decoded_bytes: u64,
         out: &mut cap::Vec<u8>,
-    ) -> Result<WireHeader, WireCodecError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<WireHeader, WireCodecError> {
         out.clear();
         // Inspection verified the digest for raw and empty streams.
         if self.is_compressed() && self.header().uncompressed_len != 0 {
@@ -483,9 +484,9 @@ fn validate_method_flags(kind: PayloadKind, method: Method, flags: u8) -> Result
 // buffers. Those grow with their own allocator, which may differ from scratch.
 trait FrameOutput: core::ops::DerefMut<Target = [u8]> {
     fn clear(&mut self);
-    fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> using alloc: Alloc<'_>;
-    fn try_extend_from_slice(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> using alloc: Alloc<'_>;
-    fn try_resize_zeroed(&mut self, len: usize) -> Result<(), AllocFailure> using alloc: Alloc<'_>;
+    fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>;
+    fn try_extend_from_slice(&mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), AllocFailure>;
+    fn try_resize_zeroed(&mut self, len: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>;
 }
 
 impl<A: Allocator> FrameOutput for Vec<u8, A> {
@@ -493,15 +494,15 @@ impl<A: Allocator> FrameOutput for Vec<u8, A> {
         Vec::clear(self);
     }
 
-    fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         Vec::try_reserve(self, additional)
     }
 
-    fn try_extend_from_slice(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn try_extend_from_slice(&mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         Vec::try_extend_from_slice(self, bytes)
     }
 
-    fn try_resize_zeroed(&mut self, len: usize) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn try_resize_zeroed(&mut self, len: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         self.try_reserve(len.saturating_sub(self.len()))?;
         self.resize(len, 0);
         Ok(())
@@ -513,15 +514,15 @@ impl FrameOutput for cap::Vec<u8> {
         cap::Vec::clear(self);
     }
 
-    fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         cap::Vec::try_reserve(self, additional)
     }
 
-    fn try_extend_from_slice(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn try_extend_from_slice(&mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         cap::Vec::try_extend_from_slice(self, bytes)
     }
 
-    fn try_resize_zeroed(&mut self, len: usize) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn try_resize_zeroed(&mut self, len: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         self.try_resize(len, 0)
     }
 }
@@ -545,7 +546,8 @@ fn encode_frame(
     kind: PayloadKind,
     raw: &[u8],
     out: &mut impl FrameOutput,
-) -> Result<EncodedMeta, WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EncodedMeta, WireCodecError> {
     out.clear();
     let digest = payload_digest(kind, raw);
     let raw_len_u64 = usize_to_u64(raw.len());
@@ -739,7 +741,8 @@ fn decode_entropy(
     body: &[u8],
     len: usize,
     out: &mut impl FrameOutput,
-) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WireCodecError> {
     if method == Method::Rans4 {
         rans4_decode_into(body, len, out)
     } else {
@@ -753,7 +756,8 @@ fn decode_payload_inner(
     max_decoded_bytes: u64,
     out: &mut impl FrameOutput,
     plant: DecodePlant,
-) -> Result<WireHeader, WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WireHeader, WireCodecError> {
     out.clear();
     decode_frame(VerifiedWireHeader::parse(wire)?, max_decoded_bytes, out, plant)
 }
@@ -763,7 +767,8 @@ fn decode_frame(
     max_decoded_bytes: u64,
     out: &mut impl FrameOutput,
     plant: DecodePlant,
-) -> Result<WireHeader, WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WireHeader, WireCodecError> {
     let header = frame.header;
     let expected_len = header.decoded_len(max_decoded_bytes)?;
     let body = frame.body();
@@ -846,7 +851,7 @@ fn packed_byte_len(count: usize, bit_width: u8) -> Option<usize> {
     total_bits.checked_add(7).map(|b| b / 8)
 }
 
-fn pack_bits_u64(values: &[u64], bit_width: u8, out: &mut cap::Vec<u8>) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+fn pack_bits_u64(values: &[u64], bit_width: u8, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), WireCodecError> {
     if bit_width == 0 || values.is_empty() {
         return Ok(());
     }
@@ -1022,7 +1027,7 @@ fn choose_min_delta_u64(deltas: &[u64]) -> (u64, u8) {
     (min_delta, bit_width)
 }
 
-fn encode_fastlanes_u32(raw: &[u8], out: &mut cap::Vec<u8>) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+fn encode_fastlanes_u32(raw: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), WireCodecError> {
     let elem_count = raw.len() / 4;
     let tail_start = elem_count * 4;
     let mut vals = [0u32; FASTLANES_BLOCK];
@@ -1061,7 +1066,8 @@ fn decode_fastlanes_u32(
     body: &[u8],
     expected_bytes: usize,
     out: &mut impl FrameOutput,
-) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WireCodecError> {
     let elem_count = expected_bytes / 4;
     let tail_len = expected_bytes % 4;
     let mut adj = [0u64; FASTLANES_BLOCK - 1];
@@ -1133,7 +1139,7 @@ fn decode_fastlanes_u32(
     Ok(())
 }
 
-fn encode_fastlanes_u64(raw: &[u8], out: &mut cap::Vec<u8>) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+fn encode_fastlanes_u64(raw: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), WireCodecError> {
     let elem_count = raw.len() / 8;
     let tail_start = elem_count * 8;
     let mut vals = [0u64; FASTLANES_BLOCK];
@@ -1181,7 +1187,8 @@ fn decode_fastlanes_u64(
     body: &[u8],
     expected_bytes: usize,
     out: &mut impl FrameOutput,
-) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WireCodecError> {
     let elem_count = expected_bytes / 8;
     let tail_len = expected_bytes % 8;
     let mut adj = [0u64; FASTLANES_BLOCK - 1];
@@ -1287,7 +1294,8 @@ fn dict_bit_width(dict_len: usize) -> u8 {
 fn encode_dict_bitpack(
     raw: &[u8],
     out: &mut cap::Vec<u8>,
-) -> Result<bool, WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, WireCodecError> {
     let elem_count = raw.len() / 4;
     if elem_count == 0 {
         return Ok(false);
@@ -1345,7 +1353,8 @@ fn decode_dict_bitpack(
     body: &[u8],
     expected_bytes: usize,
     out: &mut impl FrameOutput,
-) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WireCodecError> {
     let elem_count = expected_bytes / 4;
     let tail_len = expected_bytes % 4;
     if elem_count == 0 {
@@ -1551,7 +1560,8 @@ fn transform_aarch64_inverse(
     transposed: &[u8],
     out: &mut impl FrameOutput,
     plant: DecodePlant,
-) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WireCodecError> {
     #[cfg(test)]
     let skip_bcj = plant == DecodePlant::SkipBcjInverse;
     #[cfg(not(test))]
@@ -1601,7 +1611,8 @@ fn transform_x86_64_inverse(
     encoded: &[u8],
     out: &mut impl FrameOutput,
     plant: DecodePlant,
-) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WireCodecError> {
     #[cfg(test)]
     let skip_bcj = plant == DecodePlant::SkipBcjInverse;
     #[cfg(not(test))]
@@ -1665,7 +1676,7 @@ fn rans_starts(frequencies: &[u32; 256]) -> [u32; 256] {
 }
 
 /// Encode `input` with canonical 4-way interleaved 12-bit rANS into `out` (cleared first).
-pub fn rans4_encode_into(input: &[u8], out: &mut cap::Vec<u8>) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+pub fn rans4_encode_into(input: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), WireCodecError> {
     out.clear();
     if let Err(err) = encode_rans_stream(input, out) {
         // Renormalization can fail after the state slots have been reserved.
@@ -1675,7 +1686,7 @@ pub fn rans4_encode_into(input: &[u8], out: &mut cap::Vec<u8>) -> Result<(), Wir
     Ok(())
 }
 
-fn encode_rans_stream(input: &[u8], out: &mut cap::Vec<u8>) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+fn encode_rans_stream(input: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), WireCodecError> {
     if input.is_empty() {
         return Ok(());
     }
@@ -1763,7 +1774,8 @@ fn rans4_decode_into(
     input: &[u8],
     len: usize,
     buf: &mut impl FrameOutput,
-) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WireCodecError> {
     buf.clear();
     let dst = &mut *buf;
     let result = rans4_decode_with(input, len, move || {
@@ -1890,7 +1902,7 @@ fn lz_hash4(bytes: &[u8], at: usize) -> usize {
     idx(v.wrapping_mul(0x9E37_79B1) >> (32 - LZ_HASH_BITS))
 }
 
-fn push_varint_u32(mut v: u32, out: &mut cap::Vec<u8>) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+fn push_varint_u32(mut v: u32, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), WireCodecError> {
     loop {
         let mut byte = v.to_le_bytes()[0] & 0x7F;
         v >>= 7;
@@ -1930,7 +1942,8 @@ fn read_varint_u32(bytes: &[u8], pos: &mut usize) -> Result<u32, WireCodecError>
 fn lz_rans4_encode(
     input: &[u8],
     out: &mut cap::Vec<u8>,
-) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WireCodecError> {
     out.clear();
     if input.is_empty() {
         return Ok(());
@@ -2111,7 +2124,7 @@ impl<'a> CheckedSubstream<'a> {
         }
     }
 
-    fn decode(self, buf: &'a mut cap::Vec<u8>) -> Result<&'a [u8], WireCodecError> using alloc: Alloc<'_> {
+    fn decode(self, buf: &'a mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<&'a [u8], WireCodecError> {
         match self {
             Self::Raw(bytes) => Ok(bytes),
             Self::Rans { wire, len } => {
@@ -2126,7 +2139,8 @@ fn lz_rans4_decode(
     body: &[u8],
     expected_len: usize,
     out: &mut impl FrameOutput,
-) -> Result<(), WireCodecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WireCodecError> {
     if expected_len == 0 {
         return Err(WireCodecError::Malformed { what: "LzRans4 requires non-empty output", at: 0 });
     }
@@ -2372,7 +2386,7 @@ mod tests {
 
     /// Synthesize a realistic AArch64 machine code stream (`CodeRecord`) with repeated prologues,
     /// `BL` calls to shared runtime helpers, `ADRP`+`ADD` page references, and `B` branches.
-    fn synthetic_aarch64_code(blocks: usize) -> Vec<u8> using alloc: Alloc<'_> {
+    fn synthetic_aarch64_code(blocks: usize, alloc: Alloc<'_>) -> Vec<u8> {
         let mut raw = Vec::with_capacity(blocks * 32);
         let mut pc = 0usize;
         for b in 0..blocks {
@@ -2396,7 +2410,7 @@ mod tests {
     }
 
     /// Synthesize a realistic x86-64 machine code stream with repeated `E8 CALL rel32` and `E9 JMP rel32`.
-    fn synthetic_x86_64_code(blocks: usize) -> Vec<u8> using alloc: Alloc<'_> {
+    fn synthetic_x86_64_code(blocks: usize, alloc: Alloc<'_>) -> Vec<u8> {
         let mut raw = Vec::with_capacity(blocks * 20);
         let helpers: [i32; 3] = [0x1_0000, 0x1_0200, 0x1_0400];
         for b in 0..blocks {
@@ -2418,7 +2432,7 @@ mod tests {
         raw
     }
 
-    fn round_trip_assert(kind: PayloadKind, raw: &[u8], wire: &mut Vec<u8>) -> EncodedMeta using alloc: Alloc<'_> {
+    fn round_trip_assert(kind: PayloadKind, raw: &[u8], wire: &mut Vec<u8>, alloc: Alloc<'_>) -> EncodedMeta {
         let meta = must_ok(encode_frame(kind, raw, wire), "encode_frame");
         assert_eq!(meta.raw_len, raw.len());
         assert_eq!(meta.wire_len, wire.len());

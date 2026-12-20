@@ -58,7 +58,8 @@ fn scratch<'a, T: 'a>(storage: Alloc<'a>) -> LinearGuard<cap::Vec<T>, impl FnOnc
 fn decode_hybrid<T>(
     out: &mut cap::Vec<T>, bytes: &[u8], width: u8, count: usize, name: &str,
     what: &'static str, mut convert: impl FnMut(u32) -> Result<T, ParquetError>,
-) -> Result<usize, ParquetError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, ParquetError> {
     let mut result = Ok(());
     let used = levels::decode(bytes, width, count, |value| {
         if result.is_ok() {
@@ -186,7 +187,8 @@ fn leaves<A: Allocator + Copy>(
     storage: A,
     out: &mut cap::Vec<Leaf>,
     fields: &mut cap::Vec<Field<A>>,
-) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParquetError> {
     let root = schema.first().ok_or_else(|| corrupt("", "a schema without a root"))?;
     let Ok(children) = root.num_children.unwrap_or(0).narrow::<usize>() else {
         return Err(corrupt("", "a root of negative children"));
@@ -397,7 +399,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
 
     /// Every row group's columns `columns`, a batch each. Release the result with
     /// the same allocation capability. Each batch owns its column buffers.
-    pub fn read(&self, columns: &[usize]) -> Result<cap::Vec<Batch<A>>, ParquetError> using alloc: Alloc<'_> {
+    pub fn read(&self, columns: &[usize], alloc: Alloc<'_>) -> Result<cap::Vec<Batch<A>>, ParquetError> {
         let mut out = scratch::<Batch<A>>(alloc);
         out.try_reserve_exact(self.row_groups().min(INITIAL_CAPACITY))
             .map_err(|why| allocation("", why))?;
@@ -424,7 +426,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
 
     /// The columns named `names`, a batch a row group. A name the file lacks is refused.
     /// Release the result with the same allocation capability as for [`Self::read`].
-    pub fn read_named(&self, names: &[&str]) -> Result<cap::Vec<Batch<A>>, ParquetError> using alloc: Alloc<'_> {
+    pub fn read_named(&self, names: &[&str], alloc: Alloc<'_>) -> Result<cap::Vec<Batch<A>>, ParquetError> {
         // Index the projection once and keep the first field matching each requested name.
         let mut requested = Dict::<u32, &str, A>::new_in(self.schema.alloc);
         let mut first = scratch(alloc);
@@ -829,7 +831,8 @@ fn decode<A: Allocator + Copy>(
     present: usize,
     leaf: Leaf,
     name: &str,
-) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParquetError> {
     let bad = |error| match error {
         delta::DeltaError::Truncated => corrupt(name, "truncated delta-encoded values"),
         delta::DeltaError::Corrupt(what) => corrupt(name, what),
@@ -1082,7 +1085,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
     }
 
     /// `count` levels of at most `max` into `out`, from the hybrid in `bytes`.
-    fn levels(&self, bytes: &[u8], max: u8, count: usize, out: &mut cap::Vec<u8>) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    fn levels(&self, bytes: &[u8], max: u8, count: usize, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), ParquetError> {
         out.clear();
         let used = decode_hybrid(out, bytes, levels::bit_width(max.into()), count, self.name,
             "levels that end early or say too much", |level| {
@@ -1109,7 +1112,8 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
         dict: Option<&Sink<A>>,
         defs: &mut cap::Vec<u8>,
         reps: &mut cap::Vec<u8>,
-    ) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ParquetError> {
         let name = self.name;
         let leaf = self.leaf;
         let v2 = counts.is_some();

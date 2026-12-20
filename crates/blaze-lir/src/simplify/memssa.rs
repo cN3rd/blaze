@@ -1326,7 +1326,8 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
         in_loop: &mut [bool],
         out_body: &mut blaze_own::cap::Vec<u32>,
         visits_left: &mut [u8],
-    ) -> Result<Option<(u32, u32)>, OpaqueLoop> using alloc: blaze_own::Alloc<'_>
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<Option<(u32, u32)>, OpaqueLoop>
     {
         out_body.clear();
         if self.loops.is_irreducible(header) {
@@ -1651,7 +1652,8 @@ fn clobber_slot_range(
     slot: u32,
     off: i64,
     len: i64,
-) using alloc: blaze_own::Alloc<'_>
+    alloc: blaze_own::Alloc<'_>,
+)
 {
     let Some(c_end) = off.checked_add(len) else {
         clear_partition(writes, Partition::NonEscapingSlot(slot));
@@ -1803,7 +1805,7 @@ fn clobber_heap_across_opaque_call<A: Allocator + Copy>(
 }
 
 #[inline]
-fn push_active_write(writes: &mut blaze_own::cap::Vec<ActiveWrite>, w: ActiveWrite) using alloc: blaze_own::Alloc<'_>
+fn push_active_write(writes: &mut blaze_own::cap::Vec<ActiveWrite>, w: ActiveWrite, alloc: blaze_own::Alloc<'_>)
 {
     if writes.len() >= MAX_ACTIVE_WRITES {
         let _ = writes.remove_swap(0);
@@ -1837,7 +1839,8 @@ fn scan_loop_modifications<A: Allocator + Copy>(
     heap_stores: &mut blaze_own::cap::Vec<MemLoc>,
     heap_bulk_bases: &mut blaze_own::cap::Vec<BaseObj>,
     clobbered_escaped_slots: &mut blaze_own::cap::Vec<u32>,
-) -> LoopModSummary using alloc: blaze_own::Alloc<'_>
+    alloc: blaze_own::Alloc<'_>,
+) -> LoopModSummary
 {
     heap_stores.clear();
     heap_bulk_bases.clear();
@@ -3038,7 +3041,8 @@ fn expose_slot_read(
     slot: u32,
     r_lo: i64,
     r_len: i64,
-) using alloc: blaze_own::Alloc<'_>
+    alloc: blaze_own::Alloc<'_>,
+)
 {
     let Some(r_hi) = r_lo.checked_add(r_len) else {
         clear_killed_partition(killed, Partition::NonEscapingSlot(slot));

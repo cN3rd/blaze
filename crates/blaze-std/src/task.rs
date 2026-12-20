@@ -1062,8 +1062,8 @@ pub fn join_all<T, E, F, I>(
     cx: &Cx,
     scratch: usize,
     tasks: I,
+    alloc: Alloc<'_>,
 ) -> Result<cap::Vec<T>, TaskError>
-using alloc: Alloc<'_>
 where
     T: Send,
     E: fmt::Display,

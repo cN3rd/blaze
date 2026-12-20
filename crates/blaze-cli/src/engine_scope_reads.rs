@@ -1000,7 +1000,8 @@ mod tests {
         specs: &[CrateSpec],
         trees: &[TreeSpec],
         sysroot: [u32; 5],
-    ) -> crate::guarded::Scratch<'a, u8> using alloc: blaze_own::Alloc<'a> {
+        alloc: blaze_own::Alloc<'a>,
+    ) -> crate::guarded::Scratch<'a, u8> {
         let mut str_heap = crate::guarded::Scratch::new();
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap_or(u32::MAX);

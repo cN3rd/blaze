@@ -25,7 +25,7 @@ fn number<I>(rows: &mut [Option<I>], make: fn(u32) -> I) {
     }
 }
 
-fn reachable<'a>(body: &BodyView<'_>, inline_fors: &[InlineForSite]) -> Result<Guarded<'a, Remap>, CheckError> using alloc: Alloc<'a> {
+fn reachable<'a>(body: &BodyView<'_>, inline_fors: &[InlineForSite], alloc: Alloc<'a>) -> Result<Guarded<'a, Remap>, CheckError> {
     // Dense numbering of each retained subset is bounded by its input column.
     index(body.exprs.len())?;
     index(body.pats.len())?;
@@ -136,7 +136,8 @@ fn reachable<'a>(body: &BodyView<'_>, inline_fors: &[InlineForSite]) -> Result<G
 fn append<T>(
     column: &mut Column<T>,
     rows: impl IntoIterator<Item = Result<T, CheckError>>,
-) -> Result<List, CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<List, CheckError> {
     let start = index(column.len())?;
     for row in rows {
         column.try_push(row?).map_err(|r| table_alloc(r.why))?;
@@ -161,19 +162,19 @@ impl CopyNodes<'_> {
         self.ids.pat(id)?.ok_or(CheckError::Malformed(Malformed::Pat(id)))
     }
 
-    fn expressions(&mut self, list: List) -> Result<List, CheckError> using alloc: Alloc<'_> {
+    fn expressions(&mut self, list: List, alloc: Alloc<'_>) -> Result<List, CheckError> {
         let ids = self.ids;
         append(&mut self.out.expr_lists, self.source.expr_list(list)?.iter()
             .map(|&id| ids.expr(id)?.ok_or(CheckError::Malformed(Malformed::Expr(id)))))
     }
 
-    fn patterns(&mut self, list: List) -> Result<List, CheckError> using alloc: Alloc<'_> {
+    fn patterns(&mut self, list: List, alloc: Alloc<'_>) -> Result<List, CheckError> {
         let ids = self.ids;
         append(&mut self.out.pat_lists, self.source.pat_list(list)?.iter()
             .map(|&id| ids.pat(id)?.ok_or(CheckError::Malformed(Malformed::Pat(id)))))
     }
 
-    fn generic_args(&mut self, list: List) -> Result<List, CheckError> using alloc: Alloc<'_> {
+    fn generic_args(&mut self, list: List, alloc: Alloc<'_>) -> Result<List, CheckError> {
         let types = self.source.type_list(list)?;
         for i in list.range() {
             self.out.type_list_ranges.try_push(self.source.type_list_ranges.get(i).copied().unwrap_or_default()).map_err(|r| table_alloc(r.why))?;
@@ -181,7 +182,7 @@ impl CopyNodes<'_> {
         append(&mut self.out.type_lists, types.iter().copied().map(Ok))
     }
 
-    fn segments(&mut self, list: List) -> Result<List, CheckError> using alloc: Alloc<'_> {
+    fn segments(&mut self, list: List, alloc: Alloc<'_>) -> Result<List, CheckError> {
         let start = index(self.out.segments.len())?;
         start.checked_add(list.len).ok_or(CheckError::Limit(Limit::Table))?;
         let segments = self.source.segment_list(list)?;
@@ -193,7 +194,7 @@ impl CopyNodes<'_> {
         Ok(List { start, len: list.len })
     }
 
-    fn path(&mut self, old: PathIdx, ns: PathNs) -> Result<PathIdx, CheckError> using alloc: Alloc<'_> {
+    fn path(&mut self, old: PathIdx, ns: PathNs, alloc: Alloc<'_>) -> Result<PathIdx, CheckError> {
         let bad = CheckError::Malformed(Malformed::ExecProjection { owner: self.source.owner });
         if let Some(id) = *self.paths.get(old.ix()).ok_or(bad)? {
             return Ok(id);
@@ -224,14 +225,14 @@ impl CopyNodes<'_> {
         Ok(id)
     }
 
-    fn text(&mut self, first: u32, len: u32) -> Result<u32, CheckError> using alloc: Alloc<'_> {
+    fn text(&mut self, first: u32, len: u32, alloc: Alloc<'_>) -> Result<u32, CheckError> {
         let start = index(self.out.asm_text.len())?;
         start.checked_add(len).ok_or(CheckError::Limit(Limit::Table))?;
         self.out.asm_text.push_str(self.source.asm_text_at(first, len)?);
         Ok(start)
     }
 
-    fn assembly(&mut self, pieces: &mut List, operands: &mut List, abis: &mut List) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    fn assembly(&mut self, pieces: &mut List, operands: &mut List, abis: &mut List, alloc: Alloc<'_>) -> Result<(), CheckError> {
         let source = self.source;
         let start = index(self.out.asm_pieces.len())?;
         start.checked_add(pieces.len).ok_or(CheckError::Limit(Limit::Table))?;
@@ -267,7 +268,7 @@ impl CopyNodes<'_> {
         Ok(())
     }
 
-    fn copy_expr(&mut self, mut node: Expr) -> Result<Expr, CheckError> using alloc: Alloc<'_> {
+    fn copy_expr(&mut self, mut node: Expr, alloc: Alloc<'_>) -> Result<Expr, CheckError> {
         let source = self.source;
         let ids = self.ids;
         match &mut node {
@@ -360,7 +361,7 @@ impl CopyNodes<'_> {
         Ok(node)
     }
 
-    fn copy_pat(&mut self, mut node: Pat) -> Result<Pat, CheckError> using alloc: Alloc<'_> {
+    fn copy_pat(&mut self, mut node: Pat, alloc: Alloc<'_>) -> Result<Pat, CheckError> {
         match &mut node {
             Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) => {}
             Pat::Bind { sub, .. } => *sub = sub.map(|id| self.pat(id)).transpose()?,
@@ -394,7 +395,7 @@ impl CopyNodes<'_> {
         Ok(node)
     }
 
-    fn copy_nodes(&mut self) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    fn copy_nodes(&mut self, alloc: Alloc<'_>) -> Result<(), CheckError> {
         let body = self.source;
         let ids = self.ids;
         if let Some(original) = self.original {
@@ -477,7 +478,8 @@ fn copy_rows<T: Copy>(
     ids: &Remap,
     source: &[(ExprId, T)],
     dest: &mut Column<(ExprId, T)>,
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     for &(old, value) in source {
         if let Some(id) = ids.operation(old)? {
             dest.try_push((id, value)).map_err(|r| table_alloc(r.why))?;
@@ -486,8 +488,8 @@ fn copy_rows<T: Copy>(
     Ok(())
 }
 
-fn side_columns(body: &BodyView<'_>, ids: &Remap, out: &mut TypeckBody) -> Result<(), CheckError>
-using alloc: Alloc<'_> {
+fn side_columns(body: &BodyView<'_>, ids: &Remap, out: &mut TypeckBody, alloc: Alloc<'_>) -> Result<(), CheckError>
+{
     out.coroutine = body.coroutine;
     for (source, dest) in [
         (body.super_lets, &mut out.super_lets),
@@ -556,7 +558,8 @@ using alloc: Alloc<'_> {
 pub(super) fn compact<'a>(
     body: &BodyView<'_>,
     original: Option<&TypeckBody>,
-) -> Result<(Guarded<'a, TypeckBody>, Guarded<'a, Remap>), CheckError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Guarded<'a, TypeckBody>, Guarded<'a, Remap>), CheckError> {
     let inline_fors: &[InlineForSite] = original.map_or(&[], |item| item.inline_fors.as_slice());
     let ids = reachable(body, inline_fors)?;
     let root = ids.expr(body.root)?.ok_or(CheckError::Malformed(Malformed::Expr(body.root)))?;

@@ -656,7 +656,7 @@ fn compile<'a, 'b>(request: u32, state: u32, driver: Driver, argv: &[&'b str], r
     Ok(Request::Object(Compile { request, state, driver, lang, source, output, args, searched }))
 }
 
-fn append<'a, 'b>(request: u32, argv: &[&'b str], roots: &GuestRoots<'_>) -> Result<Request<'a, 'b>, RequestError> using alloc: Alloc<'a> {
+fn append<'a, 'b>(request: u32, argv: &[&'b str], roots: &GuestRoots<'_>, alloc: Alloc<'a>) -> Result<Request<'a, 'b>, RequestError> {
     let refuse = |arg: usize, why: RequestWhy| RequestError { request, arg: u32::try_from(arg).unwrap_or(u32::MAX), why };
     let Some(&op) = argv.get(1) else { return Err(refuse(0, RequestWhy::ArOperation)) };
     let op = op.strip_prefix('-').unwrap_or(op);
@@ -778,7 +778,7 @@ pub fn script_demand<'a, 'b>(outputs: &OutputsRef<'b>, alloc: Alloc<'a>) -> Guar
 /// [`script_demand`] over the link lines `lines` (`[KIND[:MODS]=]NAME`, as `rustc -l` reads
 /// them): the script's own, then a crate's `#[link]` declarations written the same way.
 /// Emit each distinct file once, in order of first occurrence.
-pub fn link_demand<'l>(outputs: &OutputsRef<'_>, lines: &mut dyn Iterator<Item = &'l str>, mut emit: impl FnMut(&str)) using alloc: Alloc<'_> {
+pub fn link_demand<'l>(outputs: &OutputsRef<'_>, lines: &mut dyn Iterator<Item = &'l str>, mut emit: impl FnMut(&str), alloc: Alloc<'_>) {
     let out = outputs.out_dir();
     let mut dirs = GuardedVec::new();
     for (kind, path) in outputs.link_search() {
@@ -836,7 +836,7 @@ pub fn link_demand<'l>(outputs: &OutputsRef<'_>, lines: &mut dyn Iterator<Item =
 }
 
 /// Equal values are adjacent after sorting, with the earliest occurrence first.
-fn first_mentions<'a, T: Copy + Ord>(values: &[T]) -> GuardedVec<'a, (usize, T)> using alloc: Alloc<'a> {
+fn first_mentions<'a, T: Copy + Ord>(values: &[T], alloc: Alloc<'a>) -> GuardedVec<'a, (usize, T)> {
     let mut ordered = GuardedVec::from_iter(values.iter().copied().enumerate());
     ordered.sort_unstable_by_key(|(at, value)| (*value, *at));
     ordered.dedup_by(|next, first| next.1 == first.1);
@@ -977,7 +977,8 @@ pub fn plan<'a, 'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[
 fn archive_members<'a, 'b>(
     group: &[(&str, Append<'_, 'b>)],
     writer: impl Fn(&'b str, u32) -> Result<usize, PlanError<'b>>,
-) -> Result<Scratch<'a, (usize, usize)>, PlanError<'b>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, (usize, usize)>, PlanError<'b>> {
     let mut edits = Scratch::new();
     for (_, append) in group {
         for &path in append.members.iter() {
@@ -1127,7 +1128,7 @@ fn compile_key(unit: &Compile<'_, '_>, source: [u8; 32], compiler: ContentId) ->
 pub const PATH_SET_MAGIC: &[u8; 5] = b"BCPS1";
 
 /// Encodes a path set: `reads` and `listed` sorted and without repeats.
-fn encode_path_set(reads: &[&str], listed: &[&str], out: &mut blaze_own::cap::Vec<u8>) -> Result<(), &'static str> using alloc: Alloc<'_> {
+fn encode_path_set(reads: &[&str], listed: &[&str], out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), &'static str> {
     out.clear();
     out.extend_from_slice(PATH_SET_MAGIC);
     for count in [reads.len(), listed.len()] {
@@ -1345,7 +1346,7 @@ pub const AR_MAGIC: &[u8; 8] = b"!<arch>\n";
 /// member's data starts at a multiple of 8 from the archive's start, as Apple's `libtool`
 /// lays it; date, uid and gid 0, mode `644`; no symbol index (blaze-native indexes the
 /// members' own symbol tables and skips one). Equal members give equal bytes.
-pub fn write_archive(members: &[(&str, &[u8])], out: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed> using alloc: Alloc<'_> {
+pub fn write_archive(members: &[(&str, &[u8])], out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed> {
     out.clear();
     out.extend_from_slice(AR_MAGIC);
     for (name, bytes) in members {
@@ -1421,7 +1422,7 @@ pub struct Refused<'a> {
 /// The records' store: a key's bytes, written once (other bytes at a held key are refused).
 pub trait CStore {
     /// The bytes at `key` into `into` (cleared first); `false` when there are none.
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> using alloc: Alloc<'_>;
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<bool, StoreFailed>;
     fn put(&mut self, key: ContentId, bytes: &[u8]) -> Result<(), StoreFailed>;
 }
 
@@ -1432,7 +1433,7 @@ pub struct StoreFailed;
 /// The file area: bytes by sha256.
 pub trait Area {
     fn put(&mut self, bytes: &[u8]) -> Result<FileRef, StoreFailed>;
-    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed> using alloc: Alloc<'_>;
+    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed>;
     /// Whether `file` is still present in the area with its expected byte length.
     /// Auxiliary GC (`v2/build-script/files`) can evict blobs independently of the key-value
     /// store, so a store hit is only valid while its referenced file still exists in the area.

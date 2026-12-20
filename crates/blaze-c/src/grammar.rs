@@ -430,7 +430,7 @@ impl<'k, 't> Cursor<'k, 't> {
 
 /// The request `toks` spell, in `alloc`. `end` is where the call's text ends (for an error at
 /// the end of the arguments).
-pub fn parse<'r>(toks: &[Tok<'r>], end: u32) -> Result<Request<'r>, GrammarError> using alloc: Alloc<'r> {
+pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request<'r>, GrammarError> {
     let mut result = Request::new("", alloc);
     let mut c = Cursor { remaining: toks, end };
     let mut module: Option<&'r str> = None;

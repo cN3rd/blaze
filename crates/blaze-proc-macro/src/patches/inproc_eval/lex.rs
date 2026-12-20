@@ -5,7 +5,7 @@ use BailReason::{Limit, Syntax};
 
 const SOURCE_LIMIT: usize = 64 * 1024;
 
-pub(super) fn tokens<'s, 'm>(source: &'s str) -> Result<GuardedVec<'m, &'s str>, BailReason> using alloc: Alloc<'m> {
+pub(super) fn tokens<'s, 'm>(source: &'s str, alloc: Alloc<'m>) -> Result<GuardedVec<'m, &'s str>, BailReason> {
     if source.len() > SOURCE_LIMIT {
         return Err(Limit);
     }
@@ -95,7 +95,7 @@ fn comment_len(bytes: &[u8]) -> Result<usize, BailReason> {
     Err(Syntax)
 }
 
-pub(super) fn literal<'m>(token: &str) -> Result<GuardedVec<'m, u8>, BailReason> using alloc: Alloc<'m> {
+pub(super) fn literal<'m>(token: &str, alloc: Alloc<'m>) -> Result<GuardedVec<'m, u8>, BailReason> {
     let mut decoded = GuardedVec::with_capacity(token.len().min(SOURCE_LIMIT));
     if scan_literal(token.as_bytes(), |byte| decoded.push(byte))? != token.len() {
         return Err(Syntax);

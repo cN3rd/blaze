@@ -218,7 +218,8 @@ impl OnDir {
         whole: &[u8],
         limit: Option<u64>,
         single_read_plant: bool,
-    ) -> Result<(), FilesError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), FilesError> {
         let guard = self.lock_exclusive(&lock)?;
         let result = self.cx(name).and_then(|cx| {
             // For ordinary records, a file too large for the read buffer is an error.
@@ -818,7 +819,7 @@ impl DirStore {
     /// read found it invalid (torn/corrupted/oversized): acquires `c-probe/.repair.lock`, re-checks
     /// under the lock so a concurrent valid repair is never overwritten, and atomically publishes.
     #[cfg(feature = "runtime")]
-    fn repair_c_probe_after_invalid(&self, name: &RecordName, bytes: &[u8]) -> Result<(), FilesError> using alloc: Alloc<'_> {
+    fn repair_c_probe_after_invalid(&self, name: &RecordName, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), FilesError> {
         let whole = sealed_probe(bytes);
         let lock_name = RecordName::from_ascii(b"c-probe/.repair.lock");
         if self.plant == RecordPlant::UnserializedRepair {
@@ -1321,7 +1322,7 @@ impl<'b> Cursor<'b> {
 }
 
 /// Fill blaze-expand's own output buffers directly for live, loose and dense answers.
-pub(crate) fn new_produced<'a>(tokens: TokenStream<'a>, reads: Reads<'a>) -> Produced<'a> using alloc: Alloc<'a> {
+pub(crate) fn new_produced<'a>(tokens: TokenStream<'a>, reads: Reads<'a>, alloc: Alloc<'a>) -> Produced<'a> {
     Produced {
         tokens,
         reads,
@@ -1397,7 +1398,7 @@ fn tail_of(mut c: Cursor<'_>, out: &mut Produced<'_>) -> Result<(), Corrupt> {
 }
 
 #[cfg(feature = "runtime")]
-fn sealed_probe<'a>(body: &[u8]) -> GuardedVec<'a, u8> using alloc: Alloc<'a> {
+fn sealed_probe<'a>(body: &[u8], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
     // put_c_probe bounds the body by MAX_RECORD_BYTES minus the seal before either write path.
     let mut whole = GuardedVec::with_capacity(body.len() + SEAL_LEN + 1);
     whole.extend_from_slice(body);

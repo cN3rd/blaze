@@ -528,8 +528,8 @@ impl Env {
     /// [`Stopped::OutOfMemory`] naming `bstd::env pairs_in` and the bytes asked; nothing is
     /// read from the process here, the world's environment was read when it was made.
     /// The allocator may block. Use [`Env::each_os`] for nonblocking iteration.
-    pub fn pairs_in(&self) -> Result<blaze_own::cap::Vec<(&OsStr, &OsStr)>, Stopped>
-    using alloc: blaze_own::Alloc<'_> {
+    pub fn pairs_in(&self, alloc: blaze_own::Alloc<'_>) -> Result<blaze_own::cap::Vec<(&OsStr, &OsStr)>, Stopped>
+{
         let count = self.each_os().count();
         let mut pairs = blaze_own::cap::Vec::try_with_capacity(count)
             .map_err(|error| crate::mem::scratch_oom(error, "bstd::env pairs_in"))?;

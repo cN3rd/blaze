@@ -36,7 +36,8 @@ fn assert_is_core_error<E: core::error::Error>(_: &E) {}
 
 fn scan_output<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] result: Result<T, RegexError>,
-) -> Result<LinearGuard<T, impl FnOnce(T) + 'a>, RegexError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<LinearGuard<T, impl FnOnce(T) + 'a>, RegexError> {
     Ok(LinearGuard::new(result?, move |v: T| v.drop_with(alloc)))
 }
 

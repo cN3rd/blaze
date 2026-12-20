@@ -629,7 +629,7 @@ impl PortableTys {
     }
 
     /// A failed append poisons verification and returns an invalid type or range.
-    pub fn push(&mut self, ty: PortableTy) -> AirTy using alloc: Alloc<'_> {
+    pub fn push(&mut self, ty: PortableTy, alloc: Alloc<'_>) -> AirTy {
         let id = u32::try_from(self.nodes.len());
         if !self.failed && self.nodes.len() < MAX_TYPE_ROWS {
             if let Ok(index) = id {
@@ -642,7 +642,7 @@ impl PortableTys {
         AirTy(u32::MAX)
     }
 
-    pub fn push_list(&mut self, tys: &[AirTy]) -> Range using alloc: Alloc<'_> {
+    pub fn push_list(&mut self, tys: &[AirTy], alloc: Alloc<'_>) -> Range {
         let start = self.lists.len();
         if !self.failed && tys.len() <= MAX_LIST_ROWS.saturating_sub(start) {
             if let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(start + tys.len())) {
@@ -656,7 +656,7 @@ impl PortableTys {
     }
 
     /// Encode a const-generic argument with a full-width scalar payload.
-    pub fn push_const(&mut self, ty: AirTy, bits: u128) -> AirTy using alloc: Alloc<'_> {
+    pub fn push_const(&mut self, ty: AirTy, bits: u128, alloc: Alloc<'_>) -> AirTy {
         if !self.failed && self.nodes.len() < MAX_TYPE_ROWS {
             if let Ok(index) = u32::try_from(self.const_bits.len()) {
                 if self.const_bits.try_push(split_wide(bits)).is_ok() {

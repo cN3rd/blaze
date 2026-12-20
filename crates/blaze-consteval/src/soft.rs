@@ -521,7 +521,7 @@ const EXP_CAP: i64 = 5_000_000_000;
 
 /// `(q, k, sticky)` with `d * 10^e10 = (q + f) * 2^-k`, `0 <= f < 1`, `sticky` = `f != 0`,
 /// and `2^(Q_BITS - 2) <= q < 2^Q_BITS`. `d` is nonzero.
-fn quotient(n: &mut Big, e10: i64) -> Result<(u128, i64, bool), Refusal<'static>> using alloc: Alloc<'_> {
+fn quotient(n: &mut Big, e10: i64, alloc: Alloc<'_>) -> Result<(u128, i64, bool), Refusal<'static>> {
     let mut m = LinearGuard::new(Big::new(), move |b| b.limbs.drop_with(alloc));
     m.mul_add_small(1, 1)?;
     let power = u32::try_from(e10.unsigned_abs()).map_err(LitError::from)?;
@@ -569,7 +569,7 @@ impl Big {
     }
 
     /// `self = self * mul + add` (`mul` nonzero).
-    fn mul_add_small(&mut self, mul: u32, add: u32) -> Result<(), Refusal<'static>> using alloc: Alloc<'_> {
+    fn mul_add_small(&mut self, mul: u32, add: u32, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
         let mut carry = add;
         for limb in self.limbs.iter_mut() {
             let x = u64::from(*limb) * u64::from(mul) + u64::from(carry);
@@ -581,7 +581,7 @@ impl Big {
         self.push_carry(carry)
     }
 
-    fn push_carry(&mut self, carry: u32) -> Result<(), Refusal<'static>> using alloc: Alloc<'_> {
+    fn push_carry(&mut self, carry: u32, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
         if carry != 0 {
             self.limbs.try_push(carry).map_err(|error| scratch_failure(error.why))?;
         }
@@ -589,7 +589,7 @@ impl Big {
     }
 
     /// `self = self * 10^n`.
-    fn mul_pow10(&mut self, mut n: u32) -> Result<(), Refusal<'static>> using alloc: Alloc<'_> {
+    fn mul_pow10(&mut self, mut n: u32, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
         while n >= 9 {
             self.mul_add_small(1_000_000_000, 0)?;
             n -= 9;
@@ -612,7 +612,7 @@ impl Big {
     }
 
     /// `self = self << n`.
-    fn shl(&mut self, n: u64) -> Result<(), Refusal<'static>> using alloc: Alloc<'_> {
+    fn shl(&mut self, n: u64, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
         if self.is_zero() || n == 0 {
             return Ok(());
         }

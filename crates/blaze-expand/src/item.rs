@@ -640,7 +640,8 @@ fn derive_input<'a, E>(
     item: &TokenStream<'a>,
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
-) -> Result<Option<TokenStream<'a>>, ItemAttrsError<E>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<TokenStream<'a>>, ItemAttrsError<E>> {
     let tree = crate::extent::item(item, alloc).map_err(ItemAttrsError::Syntax)?;
     let list = item.tokens();
     let mut edit_storage = guard(CapVec::<Edit<'a>>::new(), alloc);

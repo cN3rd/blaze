@@ -21,7 +21,8 @@ pub(crate) fn reserve_table<T>(
     rows: &mut Vec<T>,
     additional: usize,
     table: Table,
-) -> Result<(), StreamError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), StreamError> {
     check_table::<T>(rows.len(), additional, table)?;
     rows.try_reserve(additional).map_err(|_| StreamError::TooLarge { table })
 }

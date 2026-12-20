@@ -29,7 +29,7 @@ impl ExplorerResponse {
     /// Free response body bytes via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -54,8 +54,9 @@ pub fn handle_request<'a>(
     method: &str,
     path: &str,
     body: &[u8],
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     handle_request_with_wasm(world, method, path, body, None)
 }
 
@@ -67,8 +68,9 @@ pub fn handle_request_with_wasm<'a>(
     path: &str,
     body: &[u8],
     wasm: Option<&[u8]>,
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     if method == "OPTIONS" {
         return Ok(ExplorerResponse {
             status: 204,
@@ -124,8 +126,9 @@ using alloc: Alloc<'a> {
 pub fn handle_http_request<'a>(
     world: &mut World<'a>,
     raw_http: &[u8],
+    alloc: Alloc<'a>,
 ) -> Result<CapVec<u8>, AllocFailure>
-using alloc: Alloc<'a> {
+{
     let response = guard(
         match parse_http_request(raw_http) {
             Some((method, target, req_body)) => handle_request(world, method, target, req_body)?,
@@ -186,8 +189,9 @@ fn handle_entity_subroute<'a>(
     method: &str,
     rest: &str,
     body: &[u8],
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     let mut parts = rest.split('/');
     let Some(slot_str) = parts.next() else {
         return json_error(404, "not found");
@@ -336,8 +340,8 @@ using alloc: Alloc<'a> {
     }
 }
 
-fn add_named_tag<'a>(world: &mut World<'a>, entity: Entity, name: &str) -> Result<(), EcsError>
-using alloc: Alloc<'a> {
+fn add_named_tag<'a>(world: &mut World<'a>, entity: Entity, name: &str, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
     let tag = match world.entity_by_name(name) {
         Some(existing) => existing,
         None => world.spawn_named(name)?,
@@ -348,8 +352,9 @@ using alloc: Alloc<'a> {
 fn handle_post_entity<'a>(
     world: &mut World<'a>,
     body: &[u8],
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     let mut trimmed = body;
     while let Some((first, rest)) = trimmed.split_first() {
         if !first.is_ascii_whitespace() { break; }
@@ -505,8 +510,9 @@ using alloc: Alloc<'a> {
 fn handle_query<'a>(
     world: &World<'a>,
     query_str: &str,
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     let mut with_raw: Option<&str> = None;
     let mut without_raw: Option<&str> = None;
     let mut include_prefabs = false;
@@ -678,7 +684,7 @@ fn status_reason(status: u16) -> &'static str {
     }
 }
 
-fn percent_decode(input: &str) -> Result<Option<CapString>, AllocFailure> using alloc: Alloc<'_> {
+fn percent_decode(input: &str, alloc: Alloc<'_>) -> Result<Option<CapString>, AllocFailure> {
     let bytes = input.as_bytes();
     let mut raw = guard(CapVec::<u8>::try_with_capacity(bytes.len())?, alloc);
     let mut i = 0usize;
@@ -708,8 +714,9 @@ fn entity_json_response<'a>(
     world: &World<'a>,
     status: u16,
     entity: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     match world.entity_to_value(entity) {
         Ok(val) => json_value_response(status, &val),
         Err(err) => reflect_error_response(err),
@@ -720,8 +727,9 @@ fn bytes_response(
     status: u16,
     content_type: &'static str,
     bytes: &[u8],
+    alloc: Alloc<'_>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'_> {
+{
     let mut body = guard(CapVec::<u8>::new(), alloc);
     body.0.try_extend_from_slice(bytes)?;
     Ok(ExplorerResponse { status, content_type, body: dismiss(body) })
@@ -730,16 +738,17 @@ using alloc: Alloc<'_> {
 fn json_value_response<'a>(
     status: u16,
     val: &Value<Alloc<'a>>,
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     match blaze_json::to_string_in(val, JsonWriteOptions::COMPACT, alloc) {
         Ok(s) => bytes_response(status, CT_JSON, s.as_str().as_bytes()),
         Err(err) => formatted_error(500, err),
     }
 }
 
-fn json_error(status: u16, msg: &str) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'_> {
+fn json_error(status: u16, msg: &str, alloc: Alloc<'_>) -> Result<ExplorerResponse, AllocFailure>
+{
     let mut map = Map::new_in(alloc);
     let _: Option<_> = map.insert(
         OwnString::try_from_str_in("error", alloc)?,
@@ -761,8 +770,8 @@ using alloc: Alloc<'_> {
     }
 }
 
-fn reflect_error_response(err: ReflectError) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'_> {
+fn reflect_error_response(err: ReflectError, alloc: Alloc<'_>) -> Result<ExplorerResponse, AllocFailure>
+{
     let status = match err {
         ReflectError::Alloc(a) => return Err(a),
         ReflectError::EntityNotFound(_)
@@ -777,8 +786,8 @@ using alloc: Alloc<'_> {
     formatted_error(status, err)
 }
 
-fn ecs_error_response(err: EcsError) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'_> {
+fn ecs_error_response(err: EcsError, alloc: Alloc<'_>) -> Result<ExplorerResponse, AllocFailure>
+{
     let status = match err {
         EcsError::Alloc(a) => return Err(a),
         EcsError::DeadEntity(_)
@@ -808,8 +817,8 @@ using alloc: Alloc<'_> {
     formatted_error(status, err)
 }
 
-fn formatted_error(status: u16, err: impl core::fmt::Display) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'_> {
+fn formatted_error(status: u16, err: impl core::fmt::Display, alloc: Alloc<'_>) -> Result<ExplorerResponse, AllocFailure>
+{
     let mut msg = guard(CapString::new(), alloc);
     {
         let mut w = CapStringWriter::new(&mut msg.0, alloc);

@@ -541,7 +541,8 @@ mod local_gate {
         ty: AirTy,
         kind: LocalKind,
         mutable: bool,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<PlaceId, BuildError> {
         let local = Local(ix(air.locals.len())?);
         let place = PlaceId(ix(air.places.len())?);
         air.locals.push(LocalDecl {
@@ -562,7 +563,8 @@ mod local_gate {
         ty: AbiParamTy,
         index: u32,
         mutable: bool,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<PlaceId, BuildError> {
         push(air, roots, ty.air_ty(), LocalKind::Param(index), mutable)
     }
 
@@ -572,7 +574,8 @@ mod local_gate {
         ty: AirTy,
         kind: NonParamLocalKind,
         mutable: bool,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<PlaceId, BuildError> {
         let kind = match kind {
             NonParamLocalKind::Return => LocalKind::Return,
             NonParamLocalKind::Var(pat) => LocalKind::Var(pat),
@@ -1093,7 +1096,8 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         &mut self,
         lang_name: &str,
         span: Span,
-    ) -> Result<Option<Block>, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<Block>, BuildError> {
         let Some(item) = self.adts.lang_fn(lang_name) else {
             return Ok(None);
         };
@@ -1124,7 +1128,8 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         &mut self,
         exec: &blaze_typeck::CheckedExecBody<'_>,
         sig: &FnSig<'_>,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError>
     {
         self.using_caps = UsingCapList::from_sig(sig);
         self.own_alloc_ordinal = sig.using_params.iter()
@@ -1218,7 +1223,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         Ok(())
     }
 
-    fn finish_direct(mut self, source_entry: bool) -> Result<DirectAirLowering<A>, BuildError> using alloc: Alloc<'a>
+    fn finish_direct(mut self, source_entry: bool, alloc: Alloc<'a>) -> Result<DirectAirLowering<A>, BuildError>
     {
         self.finish_origin_flows()?;
         self.finish_refs()?;
@@ -1413,8 +1418,8 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         Ok(())
     }
 
-    fn sig_type(&mut self, sig: &FnSig<'_>, ty: PTy) -> Result<AirTy, BuildError>
-using alloc: Alloc<'a> {
+    fn sig_type(&mut self, sig: &FnSig<'_>, ty: PTy, alloc: Alloc<'a>) -> Result<AirTy, BuildError>
+{
         let ground = ground(
             sig.types,
             ty,
@@ -1426,17 +1431,17 @@ using alloc: Alloc<'a> {
         self.air_type(ground)
     }
 
-    fn sig_param_type(&mut self, sig: &FnSig<'_>, ty: PTy) -> Result<AbiParamTy, BuildError>
-using alloc: Alloc<'a> {
+    fn sig_param_type(&mut self, sig: &FnSig<'_>, ty: PTy, alloc: Alloc<'a>) -> Result<AbiParamTy, BuildError>
+{
         self.sig_type(sig, ty).map(AbiParamTy::from_sig)
     }
 
-    pub(super) fn ground_param_type(&mut self, ty: PTy) -> Result<AbiParamTy, BuildError>
-using alloc: Alloc<'a> {
+    pub(super) fn ground_param_type(&mut self, ty: PTy, alloc: Alloc<'a>) -> Result<AbiParamTy, BuildError>
+{
         self.air_type(ty).map(AbiParamTy::from_sig)
     }
 
-    fn check_type(&mut self, ty: PTy) -> Result<AirTy, BuildError> using alloc: Alloc<'a>
+    fn check_type(&mut self, ty: PTy, alloc: Alloc<'a>) -> Result<AirTy, BuildError>
     {
         let ty = self.ground_type(ty)?;
         self.air_type(ty)
@@ -1470,7 +1475,7 @@ using alloc: Alloc<'a> {
             .map_err(BuildError::Erasure)
     }
 
-    fn new_type(&mut self, node: PNode) -> Result<AirTy, BuildError> using alloc: Alloc<'a>
+    fn new_type(&mut self, node: PNode, alloc: Alloc<'a>) -> Result<AirTy, BuildError>
     {
         let ty =
             self.subst.ground.intern(node).map_err(BuildError::Erasure)?;
@@ -1493,7 +1498,7 @@ using alloc: Alloc<'a> {
         self.body.pats.get(pat.ix()).copied().ok_or(malformed("a pattern index"))
     }
 
-    fn binding_type(&mut self, pat: PatId) -> Result<BindingTy, BuildError> using alloc: Alloc<'a>
+    fn binding_type(&mut self, pat: PatId, alloc: Alloc<'a>) -> Result<BindingTy, BuildError>
     {
         let ty = self.checked.local_ty.get(pat.ix()).copied().ok_or(malformed("a binding type"))?;
         self.check_type(ty).map(BindingTy::from_checked)
@@ -1522,7 +1527,8 @@ using alloc: Alloc<'a> {
         ty: AbiParamTy,
         index: u32,
         mutable: bool,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         let place = local_gate::param(&mut self.air.0, &mut self.facts.0.root_places, ty, index, mutable)?;
         self.work.0.provider_writes.push(Some(place));
         let region = self.active_alloc_region();
@@ -1547,7 +1553,8 @@ using alloc: Alloc<'a> {
         ty: BindingTy,
         pat: PatId,
         mutable: bool,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         self.local(ty.air_ty(), NonParamLocalKind::Var(pat.0), mutable)
     }
 
@@ -1556,7 +1563,8 @@ using alloc: Alloc<'a> {
         ty: AirTy,
         kind: NonParamLocalKind,
         mutable: bool,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         let (identity, expr_id) = match kind {
             NonParamLocalKind::Return => (Some(Identity::Return), None),
             NonParamLocalKind::Var(pat) => (Some(Identity::Binding(PatId(pat))), None),
@@ -1574,7 +1582,8 @@ using alloc: Alloc<'a> {
         mutable: bool,
         identity: Option<Identity>,
         expr_id: Option<ExprId>,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         let place = local_gate::non_param(&mut self.air.0, &mut self.facts.0.root_places, ty, kind, mutable)?;
         self.work.0.provider_writes.push(None);
         let region = self.active_alloc_region();
@@ -1591,7 +1600,8 @@ using alloc: Alloc<'a> {
         base: PlaceId,
         projection: Proj,
         ty: AirTy,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         // Partial drops need all fields of the product or selected enum variant.
         if matches!(projection, Proj::Field(_)) && !self.has_field_child(base) {
             let base_row = self.place_row(base)?;
@@ -1670,7 +1680,8 @@ using alloc: Alloc<'a> {
         base: PlaceId,
         projection: Proj,
         ty: AirTy,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         // Only IDs freshly appended to the append-only places column enter
         // proj_places. The table callbacks never index with a source body ID.
         let hash = hash_proj_key(base, projection);
@@ -2310,7 +2321,7 @@ using alloc: Alloc<'a> {
         Ok(())
     }
 
-    fn temp(&mut self, ty: AirTy, expr: ExprId) -> Result<PlaceId, BuildError> using alloc: Alloc<'a>
+    fn temp(&mut self, ty: AirTy, expr: ExprId, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
     {
         let temp = self.local(ty, NonParamLocalKind::Temp(expr.0), true)?;
         self.schedule(temp, true, self.span(expr))?;
@@ -2405,7 +2416,7 @@ using alloc: Alloc<'a> {
         self.emit(StmtKind::Assign { dest, value }, span)
     }
 
-    fn constant(&mut self, ty: AirTy, kind: ConstKind) -> Result<Operand, BuildError> using alloc: Alloc<'a>
+    fn constant(&mut self, ty: AirTy, kind: ConstKind, alloc: Alloc<'a>) -> Result<Operand, BuildError>
     {
         let id = ConstId(ix(self.air.0.consts.len())?);
         self.air.0.consts.push(ConstDecl { ty, kind });
@@ -2418,35 +2429,36 @@ using alloc: Alloc<'a> {
         place: PlaceId,
         kind: BorrowKind,
         span: Span,
-    ) -> Result<u32, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<u32, BuildError> {
         let loan = ix(self.air.0.loans.len())?;
         self.air.0.loans.push(LoanDecl { place, kind, origin: loan, statement: 0 });
         self.emit(StmtKind::BorrowPlace { dest, place, kind, loan }, span)?;
         Ok(loan)
     }
 
-    fn ops(&mut self, ops: &[Operand]) -> Result<Range, BuildError> using alloc: Alloc<'a>
+    fn ops(&mut self, ops: &[Operand], alloc: Alloc<'a>) -> Result<Range, BuildError>
     {
         let start = ix(self.air.0.operands.len())?;
         self.air.0.operands.extend_from_slice(ops);
         Ok(Range { start, end: ix(self.air.0.operands.len())? })
     }
 
-    fn callee(&mut self, row: Callee, target: CalleeTarget) -> Result<CalleeId, BuildError>
-using alloc: Alloc<'a> {
+    fn callee(&mut self, row: Callee, target: CalleeTarget, alloc: Alloc<'a>) -> Result<CalleeId, BuildError>
+{
         let id = CalleeId(ix(self.air.0.callees.len())?);
         self.air.0.callees.push(row);
         self.callees.push(target);
         Ok(id)
     }
 
-    fn exit_scope(&mut self, mark: usize, defer_mark: usize, span: Span) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    fn exit_scope(&mut self, mark: usize, defer_mark: usize, span: Span, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         self.run_defers(defer_mark, span)?;
         self.drop_entries(mark, span)
     }
 
-    fn run_defers(&mut self, defer_mark: usize, span: Span) -> Result<(), BuildError> using alloc: Alloc<'a>
+    fn run_defers(&mut self, defer_mark: usize, span: Span, alloc: Alloc<'a>) -> Result<(), BuildError>
     {
         if self.in_defer || defer_mark == self.work.0.defers.len() {
             return Ok(());
@@ -2566,7 +2578,7 @@ using alloc: Alloc<'a> {
         Ok(resume)
     }
 
-    fn return_now(&mut self, span: Span) -> Result<(), BuildError> using alloc: Alloc<'a>
+    fn return_now(&mut self, span: Span, alloc: Alloc<'a>) -> Result<(), BuildError>
     {
         if let (Some(entry), Some(ret)) = (self.entry_alloc_region, self.ret) {
             self.validate_return_origin(ret, entry)?;

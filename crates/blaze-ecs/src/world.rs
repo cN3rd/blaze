@@ -309,7 +309,7 @@ impl<'a> World<'a> {
         inst_dont_inherit: Entity::NULL,
     };
 
-    fn spawn_builtins(&mut self) -> Result<Builtins, EcsError> using alloc: Alloc<'_> {
+    fn spawn_builtins(&mut self, alloc: Alloc<'_>) -> Result<Builtins, EcsError> {
         Ok(Builtins {
             child_of: self.spawn_named("ChildOf")?,
             is_a: self.spawn_named("IsA")?,
@@ -464,7 +464,7 @@ impl<'a> World<'a> {
 
 impl<'a> World<'a> {
     /// Create a new Flecs 4.2 ECS world with all built-in relation/trait entities.
-    pub fn new() -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Result<Self, EcsError> {
         let mut tables = guard_vec_linear(cap::Vec::<Table<'a>>::new(), alloc);
         let empty_table = Table::new(TableId(0), cap::Vec::new(), &[])?;
         push_linear_in(&mut tables.0, empty_table)?;
@@ -553,7 +553,7 @@ impl<'a> World<'a> {
     /// Free all world tables, components, indices, and metadata via `using alloc: Alloc<'a>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'a> {
+    pub fn free(self, alloc: Alloc<'a>) {
         self.drop_with(alloc);
     }
 
@@ -629,34 +629,34 @@ impl<'a> World<'a> {
     // -------------------------------------------------------------------------
 
     #[inline]
-    pub fn register<T: 'static>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn register<T: 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         self.register_component::<T>(short_type_name::<T>())
     }
 
     #[inline]
-    pub fn register_copy<T: Copy + 'static>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn register_copy<T: Copy + 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         self.register_copy_component::<T>(short_type_name::<T>())
     }
 
     /// Register a Flecs 4.2 `Sparse` out-of-table component (zero archetype moves!).
-    pub fn register_sparse<T: 'static>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn register_sparse<T: 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         let mut opts = ComponentRegisterOpts::plain();
         opts.is_sparse = true;
         self.register_component_inner::<T>(short_type_name::<T>(), opts)
     }
 
     /// Register a Flecs 4.2 `CanToggle` component (per-table `BitCol` enable/disable, 0 moves!).
-    pub fn register_toggleable<T: 'static>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn register_toggleable<T: 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         self.mark_component_toggleable::<T>()
     }
 
     /// Register a component with a deterministic [`SnapshotCodec`] for full binary round-trip.
-    pub fn register_codec<T: SnapshotCodec>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn register_codec<T: SnapshotCodec>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         let dense: fn(&mut dyn AnyColumn) = |col| enable_codec_any::<T>(col);
         let sparse: fn(&mut dyn AnySparseColumn) = |col| enable_codec_sparse_any::<T>(col);
         if let Some(cid) = self.component_id::<T>() {
@@ -688,16 +688,16 @@ impl<'a> World<'a> {
     }
 
     /// Register a `Copy + SnapshotCodec` component in one call.
-    pub fn register_copy_codec<T: Copy + SnapshotCodec>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn register_copy_codec<T: Copy + SnapshotCodec>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         let cid = self.component_copy::<T>()?;
         let _ = self.register_codec::<T>()?;
         Ok(cid)
     }
 
     /// Mark an already-registered (or lazily registered) component as Flecs 4.2 `Sparse`.
-    pub fn mark_component_sparse<T: 'static>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn mark_component_sparse<T: 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         let cid = self.component::<T>()?;
         self.mark_component_sparse_by_id(cid)?;
         Ok(cid)
@@ -719,8 +719,8 @@ impl<'a> World<'a> {
     }
 
     /// Mark a component as Flecs 4.2 `CanToggle` (initializing enable bitmasks on existing tables).
-    pub fn mark_component_toggleable<T: 'static>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn mark_component_toggleable<T: 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         let cid = self.component::<T>()?;
         self.mark_component_toggleable_by_id(cid)?;
         Ok(cid)
@@ -729,8 +729,9 @@ impl<'a> World<'a> {
     pub(crate) fn mark_component_toggleable_by_id(
         &mut self,
         cid: ComponentId,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let meta = self
             .components
             .get_mut_at(u32_to_usize(cid.0))
@@ -761,8 +762,9 @@ impl<'a> World<'a> {
     pub fn set_on_instantiate<T: 'static>(
         &mut self,
         policy: OnInstantiate,
+        alloc: Alloc<'a>,
     ) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let cid = self.component::<T>()?;
         self.set_on_instantiate_by_id(cid, policy)?;
         Ok(cid)
@@ -789,38 +791,41 @@ impl<'a> World<'a> {
     }
 
     #[inline]
-    pub fn register_reflected<T: ReflectComponent + 'static>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn register_reflected<T: ReflectComponent + 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         self.register_reflected_named::<T>(short_type_name::<T>())
     }
 
     pub fn register_reflected_named<T: ReflectComponent + 'static>(
         &mut self,
         name: &str,
+        alloc: Alloc<'a>,
     ) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+{
         self.register_component_inner::<T>(name, ComponentRegisterOpts::reflected::<T>())
     }
 
     #[inline]
     pub fn register_reflected_copy<T: ReflectComponent + Copy + 'static>(
         &mut self,
+        alloc: Alloc<'a>,
     ) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+{
         self.register_reflected_copy_named::<T>(short_type_name::<T>())
     }
 
     pub fn register_reflected_copy_named<T: ReflectComponent + Copy + 'static>(
         &mut self,
         name: &str,
+        alloc: Alloc<'a>,
     ) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let opts = ComponentRegisterOpts::reflected::<T>().with_copy::<T>();
         self.register_component_inner::<T>(name, opts)
     }
 
-    pub fn component<T: 'static>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn component<T: 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         if let Some(cid) = self.component_id::<T>() {
             return Ok(cid);
         }
@@ -851,8 +856,8 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    pub fn component_copy<T: Copy + 'static>(&mut self) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn component_copy<T: Copy + 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         if let Some(cid) = self.component_id::<T>() {
             let needs_upgrade = self.component_meta(cid).is_some_and(|meta| !meta.can_copy);
             if needs_upgrade {
@@ -876,8 +881,9 @@ impl<'a> World<'a> {
 
     pub fn component_reflected<T: ReflectComponent + 'static>(
         &mut self,
+        alloc: Alloc<'a>,
     ) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+{
         if let Some(cid) = self.component_id::<T>() {
             let needs_upgrade = self.component_meta(cid).is_some_and(|meta| !meta.reflected);
             if needs_upgrade {
@@ -902,15 +908,16 @@ impl<'a> World<'a> {
 
     pub fn component_reflected_copy<T: ReflectComponent + Copy + 'static>(
         &mut self,
+        alloc: Alloc<'a>,
     ) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let cid = self.component_reflected::<T>()?;
         let _ = self.component_copy::<T>()?;
         Ok(cid)
     }
 
-    pub fn register_component<T: 'static>(&mut self, name: &str) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn register_component<T: 'static>(&mut self, name: &str, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
+{
         self.register_component_inner::<T>(name, ComponentRegisterOpts::plain())
     }
 
@@ -918,8 +925,9 @@ impl<'a> World<'a> {
         &mut self,
         name: &str,
         schema_id: u64,
+        alloc: Alloc<'a>,
     ) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let mut opts = ComponentRegisterOpts::plain();
         opts.schema_id = Some(schema_id);
         self.register_component_inner::<T>(name, opts)
@@ -928,8 +936,9 @@ impl<'a> World<'a> {
     pub fn register_copy_component<T: Copy + 'static>(
         &mut self,
         name: &str,
+        alloc: Alloc<'a>,
     ) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+{
         self.register_component_inner::<T>(name, ComponentRegisterOpts::plain().with_copy::<T>())
     }
 
@@ -937,8 +946,9 @@ impl<'a> World<'a> {
         &mut self,
         name: &str,
         schema_id: u64,
+        alloc: Alloc<'a>,
     ) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let mut opts = ComponentRegisterOpts::plain().with_copy::<T>();
         opts.schema_id = Some(schema_id);
         self.register_component_inner::<T>(name, opts)
@@ -948,8 +958,9 @@ impl<'a> World<'a> {
         &mut self,
         name: &str,
         opts: ComponentRegisterOpts,
+        alloc: Alloc<'a>,
     ) -> Result<ComponentId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let tid = TypeId::of::<T>();
         if let Some(&existing) = self.component_by_type.get(&tid) {
             return Err(EcsError::ComponentAlreadyRegistered(existing));
@@ -1126,7 +1137,7 @@ impl<'a> World<'a> {
     }
 
     /// Spawn a new anonymous entity into the empty archetype table (`TableId(0)`).
-    pub fn spawn(&mut self) -> Result<Entity, EcsError> using alloc: Alloc<'_> {
+    pub fn spawn(&mut self, alloc: Alloc<'_>) -> Result<Entity, EcsError> {
         let empty_table =
             self.tables.get_mut_at(0).ok_or(EcsError::InvalidTable(TableId(0)))?;
         empty_table.entities.try_reserve(1)?;
@@ -1169,7 +1180,7 @@ impl<'a> World<'a> {
     }
 
     /// Spawn a new uniquely named entity.
-    pub fn spawn_named(&mut self, name: &str) -> Result<Entity, EcsError> using alloc: Alloc<'_> {
+    pub fn spawn_named(&mut self, name: &str, alloc: Alloc<'_>) -> Result<Entity, EcsError> {
         if self.names.get(name).is_some() {
             return Err(EcsError::DuplicateEntityName);
         }
@@ -1196,8 +1207,8 @@ impl<'a> World<'a> {
         slot.name.as_ref().map(CapString::as_str)
     }
 
-    pub fn set_name(&mut self, entity: Entity, name: &str) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+    pub fn set_name(&mut self, entity: Entity, name: &str, alloc: Alloc<'_>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(entity)?;
         if let Some(&owner) = self.names.get(name) {
             if owner == entity {
@@ -1219,8 +1230,8 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    fn spawn_typed_entity(&mut self, short: &str, full: &str) -> Result<Entity, EcsError>
-    using alloc: Alloc<'_> {
+    fn spawn_typed_entity(&mut self, short: &str, full: &str, alloc: Alloc<'_>) -> Result<Entity, EcsError>
+{
         if self.names.get(short).is_none() {
             self.spawn_named(short)
         } else if self.names.get(full).is_none() {
@@ -1231,26 +1242,26 @@ impl<'a> World<'a> {
     }
 
     #[inline]
-    pub fn spawn_ent(&mut self) -> Result<EntityMut<'_, 'a>, EcsError> using alloc: Alloc<'_> {
+    pub fn spawn_ent(&mut self, alloc: Alloc<'_>) -> Result<EntityMut<'_, 'a>, EcsError> {
         let entity = self.spawn()?;
         Ok(EntityMut::new(self, entity))
     }
 
-    pub fn spawn_bundle<B: Bundle>(&mut self, bundle: B) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn spawn_bundle<B: Bundle>(&mut self, bundle: B, alloc: Alloc<'a>) -> Result<Entity, EcsError>
+{
         let entity = self.spawn()?;
         bundle.insert_into(self, entity)?;
         Ok(entity)
     }
 
-    pub fn spawn_with<B: Bundle>(&mut self, bundle: B) -> Result<EntityMut<'_, 'a>, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn spawn_with<B: Bundle>(&mut self, bundle: B, alloc: Alloc<'a>) -> Result<EntityMut<'_, 'a>, EcsError>
+{
         let entity = self.spawn_bundle(bundle)?;
         Ok(EntityMut::new(self, entity))
     }
 
-    pub fn spawn_of<P: Prefab>(&mut self) -> Result<EntityMut<'_, 'a>, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn spawn_of<P: Prefab>(&mut self, alloc: Alloc<'a>) -> Result<EntityMut<'_, 'a>, EcsError>
+{
         let prefab = self.prefab_entity::<P>()?;
         let inst = self.instantiate(prefab)?;
         Ok(EntityMut::new(self, inst))
@@ -1263,8 +1274,8 @@ impl<'a> World<'a> {
     }
 
     /// Spawn a named prefab entity tagged with `world.prefab()`.
-    pub fn spawn_prefab(&mut self, name: &str) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn spawn_prefab(&mut self, name: &str, alloc: Alloc<'a>) -> Result<Entity, EcsError>
+{
         let entity = self.spawn_named(name)?;
         self.add_tag(entity, self.builtins.prefab)?;
         self.structure_epoch = self.structure_epoch.saturating_add(1);
@@ -1301,8 +1312,7 @@ impl<'a> World<'a> {
     }
 
     /// Execute `f(self)` inside a `defer_begin` / `defer_end` scope, flushing on exit.
-    pub fn defer<F>(&mut self, f: F) -> Result<(), EcsError>
-    using alloc: Alloc<'a>
+    pub fn defer<F>(&mut self, f: F, alloc: Alloc<'a>) -> Result<(), EcsError>
     where
         F: FnOnce(&mut Self) -> Result<(), EcsError>,
     {
@@ -1315,7 +1325,7 @@ impl<'a> World<'a> {
 
     /// End a deferred scope; flushes all queued commands deterministically in FIFO order when
     /// defer depth returns to `0`.
-    pub fn defer_end(&mut self) -> Result<(), EcsError> using alloc: Alloc<'a> {
+    pub fn defer_end(&mut self, alloc: Alloc<'a>) -> Result<(), EcsError> {
         if self.defer.depth == 0 {
             return Err(EcsError::DeferDepthUnderflow);
         }
@@ -1395,8 +1405,8 @@ impl<'a> World<'a> {
     /// storage (+ automatic `ParentDepth` and O(1) children reverse index).
     ///
     /// 1,000+ nested entities under distinct parents share **one single archetype table**!
-    pub fn set_parent(&mut self, child: Entity, parent: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn set_parent(&mut self, child: Entity, parent: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(child)?;
         let _ = self.live_slot(parent)?;
         if self.defer.is_deferred() {
@@ -1405,8 +1415,8 @@ impl<'a> World<'a> {
         self.set_parent_immediate(child, parent)
     }
 
-    fn set_parent_immediate(&mut self, child: Entity, parent: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn set_parent_immediate(&mut self, child: Entity, parent: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(child)?;
         let _ = self.live_slot(parent)?;
         if child == parent || self.can_reach_via_relation(parent, self.builtins.child_of, child)? {
@@ -1443,8 +1453,8 @@ impl<'a> World<'a> {
     }
 
     /// Detach Flecs 4.2 `Parent` component from `child`.
-    pub fn remove_parent(&mut self, child: Entity) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn remove_parent(&mut self, child: Entity, alloc: Alloc<'a>) -> Result<bool, EcsError>
+{
         let _ = self.live_slot(child)?;
         if self.defer.is_deferred() {
             self.defer.push(DeferredOp::RemoveParent { child })?;
@@ -1453,8 +1463,8 @@ impl<'a> World<'a> {
         self.remove_parent_immediate(child)
     }
 
-    fn remove_parent_immediate(&mut self, child: Entity) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+    fn remove_parent_immediate(&mut self, child: Entity, alloc: Alloc<'a>) -> Result<bool, EcsError>
+{
         let Some(old_parent) = self.parent_component_of(child)? else {
             return Ok(false);
         };
@@ -1489,8 +1499,8 @@ impl<'a> World<'a> {
         self.parent_children_index.get(&parent).map_or(&[], cap::Vec::as_slice)
     }
 
-    fn link_parent_child(&mut self, parent: Entity, child: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+    fn link_parent_child(&mut self, parent: Entity, child: Entity, alloc: Alloc<'_>) -> Result<(), EcsError>
+{
         if let Some(list) = flatmap_get_mut(&mut self.parent_children_index, &parent) {
             // The same-parent case already returned before the write.
             list.try_push(child).map_err(|r| EcsError::Alloc(r.why))?;
@@ -1511,8 +1521,9 @@ impl<'a> World<'a> {
         &mut self,
         root: Entity,
         root_depth: u32,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         if self.parent_children_slice(root).is_empty() {
             return Ok(());
         }
@@ -1547,8 +1558,9 @@ impl<'a> World<'a> {
         prefab_child: Entity,
         owner_prefab: Entity,
         slot_name: &str,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(prefab_child)?;
         let _ = self.live_slot(owner_prefab)?;
         self.add_pair_immediate(prefab_child, self.builtins.slot_of, owner_prefab)?;
@@ -1592,8 +1604,9 @@ impl<'a> World<'a> {
         template_prefab: Entity,
         slot_name: &str,
         compute: F,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(template_prefab)?;
         let prop_cid = self.component::<Prop>()?;
         let _ = self.component::<Out>()?;
@@ -1603,8 +1616,8 @@ impl<'a> World<'a> {
     }
 
     /// Compile (or return cached) recursive Flecs 4.2 [`TreeSpawner`] for `root_prefab`.
-    pub fn compile_tree_spawner(&mut self, root_prefab: Entity) -> Result<&TreeSpawner, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn compile_tree_spawner(&mut self, root_prefab: Entity, alloc: Alloc<'a>) -> Result<&TreeSpawner, EcsError>
+{
         let _ = self.live_slot(root_prefab)?;
         let cur_epoch = self.structure_epoch;
         let cache_hit = self
@@ -1628,8 +1641,9 @@ impl<'a> World<'a> {
         &self,
         root_prefab: Entity,
         structure_epoch: u64,
+        alloc: Alloc<'_>,
     ) -> Result<TreeSpawner, EcsError>
-    using alloc: Alloc<'_> {
+{
         // 1. Collect flattened BFS tree of `(prefab_node, parent_idx, use_parent_component)`
         //    including children inherited from `IsA` base prefabs (for Prefab Variants!).
         let step_cap = self.slots.len().saturating_add(1);
@@ -1752,8 +1766,8 @@ impl<'a> World<'a> {
         Ok(TreeSpawner { root_prefab, structure_epoch, nodes: dismiss_in(nodes) })
     }
 
-    fn collect_isa_chain(&self, start: Entity, out: &mut cap::Vec<Entity>) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+    fn collect_isa_chain(&self, start: Entity, out: &mut cap::Vec<Entity>, alloc: Alloc<'_>) -> Result<(), EcsError>
+{
         let step_cap = self.slots.len().saturating_add(1);
         let mut visited = guard(CapFlatSet::<Entity>::new(), alloc);
         out.try_push(start).map_err(|r| EcsError::Alloc(r.why))?;
@@ -1782,8 +1796,8 @@ impl<'a> World<'a> {
     /// [`TreeSpawner`], resolving all `SlotOf` slots, honoring `OnInstantiate::{Copy, Inherit,
     /// DontInherit}`, attaching `Parent` or `ChildOf` links, and evaluating & binding Reactive
     /// Templates!
-    pub fn instantiate_tree(&mut self, root_prefab: Entity) -> Result<TreeInstance, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn instantiate_tree(&mut self, root_prefab: Entity, alloc: Alloc<'a>) -> Result<TreeInstance, EcsError>
+{
         let _ = self.compile_tree_spawner(root_prefab)?;
         let node_count = self.tree_spawners.get(&root_prefab).map_or(0, |s| s.nodes.len());
         let mut spawned = guard(cap::Vec::<Entity>::try_with_capacity(node_count)?, alloc);
@@ -1907,8 +1921,9 @@ impl<'a> World<'a> {
         &mut self,
         root: Entity,
         binding: ActiveTemplateBinding,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let applier = match self
             .template_rules
             .get_mut_at(binding.rule_idx)
@@ -1928,8 +1943,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         prop_cid: ComponentId,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let Some(list) = self.active_template_bindings.get(&entity) else {
             return Ok(());
         };
@@ -1950,8 +1966,8 @@ impl<'a> World<'a> {
     /// Instantiate a live entity from `prefab`: attaches `(IsA, prefab)` and copies all
     /// `OnInstantiate::Copy` components from `prefab` and its `IsA` ancestor chain (nearest
     /// ancestor wins). Honors `OnInstantiate::{Copy, Inherit, DontInherit}`!
-    pub fn instantiate(&mut self, prefab: Entity) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn instantiate(&mut self, prefab: Entity, alloc: Alloc<'a>) -> Result<Entity, EcsError>
+{
         let _ = self.live_slot(prefab)?;
         if prefab == self.builtins.wildcard || prefab == self.builtins.any {
             return Err(EcsError::InvalidWildcardUse);
@@ -2122,7 +2138,7 @@ impl<'a> World<'a> {
 
     /// Despawn `entity` (respecting `OnDeleteTarget::{Remove, Delete, Panic}`, `OnDeleteCascade`,
     /// `Parent` hierarchy cascade, `Symmetric` cleanup, `OnRemove` observers, and `Monitor::OnLeave`).
-    pub fn despawn(&mut self, entity: Entity) -> Result<(), EcsError> using alloc: Alloc<'a> {
+    pub fn despawn(&mut self, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError> {
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
             return self.defer.push(DeferredOp::Despawn { entity });
@@ -2130,15 +2146,15 @@ impl<'a> World<'a> {
         self.despawn_immediate(entity)
     }
 
-    pub(crate) fn despawn_immediate(&mut self, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub(crate) fn despawn_immediate(&mut self, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         self.despawn_batch(&[entity])
     }
 
     // Restore has a complete deletion set. Evaluate cascades and holder policies
     // once, including all roots before deciding which holders survive.
-    pub(crate) fn despawn_batch(&mut self, roots: &[Entity]) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub(crate) fn despawn_batch(&mut self, roots: &[Entity], alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         if roots.is_empty() {
             return Ok(());
         }
@@ -2468,8 +2484,8 @@ impl<'a> World<'a> {
     // Component Read / Write / Remove / CanToggle / Data-Bearing Pairs
     // -------------------------------------------------------------------------
 
-    pub fn set<T: 'static>(&mut self, entity: Entity, value: T) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn set<T: 'static>(&mut self, entity: Entity, value: T, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
             let payload = box_deferred_set(value)?;
@@ -2482,15 +2498,16 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let cid = self.component::<T>()?;
         self.set_by_id_immediate(entity, cid, value)
     }
 
-    pub fn set_copy<T: Copy + 'static>(&mut self, entity: Entity, value: T) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn set_copy<T: Copy + 'static>(&mut self, entity: Entity, value: T, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
             let payload = box_deferred_set_copy(value)?;
@@ -2503,8 +2520,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let cid = self.component_copy::<T>()?;
         self.set_by_id_immediate(entity, cid, value)
@@ -2514,8 +2532,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let cid = self.component_reflected::<T>()?;
         self.set_by_id(entity, cid, value)
@@ -2525,8 +2544,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let cid = self.component_reflected_copy::<T>()?;
         self.set_by_id(entity, cid, value)
@@ -2536,8 +2556,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+{
         if self.get::<T>(entity)?.is_some_and(|existing| *existing == value) {
             return Ok(false);
         }
@@ -2549,8 +2570,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+{
         if self.get::<T>(entity)?.is_some_and(|existing| *existing == value) {
             return Ok(false);
         }
@@ -2563,8 +2585,9 @@ impl<'a> World<'a> {
         entity: Entity,
         cid: ComponentId,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
             // DeferredWrite resolves by TypeId when replayed. Validate the caller's id now.
@@ -2583,8 +2606,9 @@ impl<'a> World<'a> {
         entity: Entity,
         cid: ComponentId,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let erased: &dyn core::any::Any = &value;
         if let Some(parent) = erased.downcast_ref::<Parent>() {
             if self.component_id::<Parent>() != Some(cid) {
@@ -2600,8 +2624,9 @@ impl<'a> World<'a> {
         entity: Entity,
         cid: ComponentId,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let (src_tid, src_row) = self.entity_table(entity)?;
         let (type_id, is_sparse) = {
             let meta = self
@@ -2671,8 +2696,8 @@ impl<'a> World<'a> {
     }
 
     /// Flecs 4.2 `CanToggle`: enable component `T` on `entity` with **0 archetype moves**.
-    pub fn enable<T: 'static>(&mut self, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn enable<T: 'static>(&mut self, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(entity)?;
         let cid = self.component::<T>()?;
         if self.defer.is_deferred() {
@@ -2683,8 +2708,8 @@ impl<'a> World<'a> {
 
     /// Flecs 4.2 `CanToggle`: disable component `T` on `entity` with **0 archetype moves** (value
     /// preserved; queries automatically skip disabled rows).
-    pub fn disable<T: 'static>(&mut self, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn disable<T: 'static>(&mut self, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(entity)?;
         let cid = self.component::<T>()?;
         if self.defer.is_deferred() {
@@ -2719,8 +2744,9 @@ impl<'a> World<'a> {
         entity: Entity,
         cid: ComponentId,
         enabled: bool,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let (tid, row) = self.entity_table(entity)?;
         let (is_sparse, can_toggle) = {
             let meta = self
@@ -2754,8 +2780,9 @@ impl<'a> World<'a> {
         entity: Entity,
         target: Entity,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let _ = self.live_slot(target)?;
         if self.defer.is_deferred() {
@@ -2770,8 +2797,9 @@ impl<'a> World<'a> {
         entity: Entity,
         target: Entity,
         value: T,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let _ = self.live_slot(target)?;
         if target == self.builtins.wildcard || target == self.builtins.any {
@@ -2865,8 +2893,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let Some(cid) = self.component_id::<T>() else {
             return Ok(false);
@@ -2896,8 +2925,8 @@ impl<'a> World<'a> {
         })
     }
 
-    fn pair_relation_entity_for_comp(&mut self, cid: ComponentId) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a> {
+    fn pair_relation_entity_for_comp(&mut self, cid: ComponentId, alloc: Alloc<'a>) -> Result<Entity, EcsError>
+{
         if let Some(&rel) = self.pair_rel_by_comp.get(&cid) {
             if self.is_alive(rel) {
                 return Ok(rel);
@@ -3022,8 +3051,8 @@ impl<'a> World<'a> {
 
     /// Borrow component `T` from `entity`, walking its `(IsA, prefab)` inheritance chain
     /// iteratively (nearest ancestor wins; respects `OnInstantiate::DontInherit`!).
-    pub fn get_inherited<T: 'static>(&self, entity: Entity) -> Result<Option<&T>, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn get_inherited<T: 'static>(&self, entity: Entity, alloc: Alloc<'_>) -> Result<Option<&T>, EcsError>
+{
         let _ = self.live_slot(entity)?;
         let Some(cid) = self.component_id::<T>() else {
             return Ok(None);
@@ -3088,8 +3117,8 @@ impl<'a> World<'a> {
         Ok(self.table(tid)?.has_id(Id::Component(cid)))
     }
 
-    pub fn remove<T: 'static>(&mut self, entity: Entity) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn remove<T: 'static>(&mut self, entity: Entity, alloc: Alloc<'a>) -> Result<bool, EcsError>
+{
         let _ = self.live_slot(entity)?;
         let Some(cid) = self.component_id::<T>() else {
             return Ok(false);
@@ -3097,8 +3126,8 @@ impl<'a> World<'a> {
         self.remove_by_id(entity, cid)
     }
 
-    pub fn remove_by_id(&mut self, entity: Entity, cid: ComponentId) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn remove_by_id(&mut self, entity: Entity, cid: ComponentId, alloc: Alloc<'a>) -> Result<bool, EcsError>
+{
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
             self.defer.push(DeferredOp::RemoveComponent { entity, cid })?;
@@ -3111,8 +3140,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         cid: ComponentId,
+        alloc: Alloc<'a>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+{
         if self.component_id::<Parent>() == Some(cid) {
             return self.remove_parent_immediate(entity);
         }
@@ -3123,8 +3153,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         cid: ComponentId,
+        alloc: Alloc<'a>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         if self.component_meta(cid).is_some_and(|m| m.is_sparse) {
             let removed = self
@@ -3150,8 +3181,8 @@ impl<'a> World<'a> {
 
     /// Configure Flecs 4.2 `OneOf` on `rel`: every target of `(rel, target)` must be a child of
     /// `scope` (via `ChildOf` or `Parent`). Pass `scope = rel` for the default `(OneOf)` shorthand.
-    pub fn set_one_of(&mut self, rel: Entity, scope: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn set_one_of(&mut self, rel: Entity, scope: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(rel)?;
         let _ = self.live_slot(scope)?;
         self.add_tag_immediate(rel, self.builtins.one_of)?;
@@ -3160,7 +3191,7 @@ impl<'a> World<'a> {
     }
 
     /// Mark `rel` as a Flecs 4.2 `Union` relation (mutually exclusive + non-fragmenting!).
-    pub fn mark_union(&mut self, rel: Entity) -> Result<(), EcsError> using alloc: Alloc<'a> {
+    pub fn mark_union(&mut self, rel: Entity, alloc: Alloc<'a>) -> Result<(), EcsError> {
         let _ = self.live_slot(rel)?;
         self.add_tag_immediate(rel, self.builtins.union_rel)?;
         self.add_tag_immediate(rel, self.builtins.exclusive)?;
@@ -3170,8 +3201,8 @@ impl<'a> World<'a> {
 
     /// Register a Flecs 4.2 `With` rule: whenever `trigger` is attached to an entity, `required`
     /// (a tag or pair) is automatically attached as well.
-    pub fn add_with_trait(&mut self, trigger: Id, required: Id) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+    pub fn add_with_trait(&mut self, trigger: Id, required: Id, alloc: Alloc<'_>) -> Result<(), EcsError>
+{
         for id in [trigger, required] {
             match id {
                 Id::Tag(tag) => {
@@ -3200,8 +3231,9 @@ impl<'a> World<'a> {
         &mut self,
         rel: Entity,
         policy: OnDeletePolicy,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(rel)?;
 
         let policy_ent = match policy {
@@ -3242,8 +3274,8 @@ impl<'a> World<'a> {
         self.on_delete_target_of(rel) == OnDeletePolicy::Delete
     }
 
-    fn apply_with_rules(&mut self, entity: Entity, trigger: Id) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn apply_with_rules(&mut self, entity: Entity, trigger: Id, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let Some(initial) = self.with_rules.get(&trigger) else {
             return Ok(());
         };
@@ -3285,8 +3317,8 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    pub fn add_tag(&mut self, entity: Entity, tag: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn add_tag(&mut self, entity: Entity, tag: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(entity)?;
         let _ = self.live_slot(tag)?;
         if self.defer.is_deferred() {
@@ -3295,8 +3327,8 @@ impl<'a> World<'a> {
         self.add_tag_immediate(entity, tag)
     }
 
-    fn add_tag_immediate(&mut self, entity: Entity, tag: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn add_tag_immediate(&mut self, entity: Entity, tag: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         self.attach_tag(entity, tag, true)
     }
 
@@ -3305,8 +3337,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity, tag: Entity,
         expand_rules: bool,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let _ = self.live_slot(tag)?;
         if tag == self.builtins.wildcard || tag == self.builtins.any {
@@ -3344,8 +3377,8 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    pub fn remove_tag(&mut self, entity: Entity, tag: Entity) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn remove_tag(&mut self, entity: Entity, tag: Entity, alloc: Alloc<'a>) -> Result<bool, EcsError>
+{
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
             self.defer.push(DeferredOp::RemoveTag { entity, tag })?;
@@ -3354,8 +3387,8 @@ impl<'a> World<'a> {
         self.remove_tag_immediate(entity, tag)
     }
 
-    fn remove_tag_immediate(&mut self, entity: Entity, tag: Entity) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+    fn remove_tag_immediate(&mut self, entity: Entity, tag: Entity, alloc: Alloc<'a>) -> Result<bool, EcsError>
+{
         let _ = self.live_slot(entity)?;
         if self.sparse_tags.get(&tag).is_some_and(|set| set.contains(&entity)) {
             let removed = match flatmap_get_mut(&mut self.sparse_tags, &tag) {
@@ -3388,8 +3421,8 @@ impl<'a> World<'a> {
         self.entity_matches_id(entity, Id::Tag(tag))
     }
 
-    pub fn add_pair(&mut self, entity: Entity, rel: Entity, target: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn add_pair(&mut self, entity: Entity, rel: Entity, target: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(entity)?;
         let _ = self.live_slot(rel)?;
         let _ = self.live_slot(target)?;
@@ -3404,8 +3437,9 @@ impl<'a> World<'a> {
         entity: Entity,
         rel: Entity,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         self.attach_pair(entity, rel, target, true)
     }
 
@@ -3414,8 +3448,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity, rel: Entity, target: Entity,
         expand_rules: bool,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let _ = self.live_slot(rel)?;
         let _ = self.live_slot(target)?;
@@ -3517,8 +3552,9 @@ impl<'a> World<'a> {
         entity: Entity,
         rel: Entity,
         target: Entity,
+        alloc: Alloc<'_>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'_> {
+{
         if let Some(list) = flatmap_get_mut(&mut self.sparse_pairs, &(entity, rel)) {
             if list.as_slice().contains(&target) {
                 return Ok(false);
@@ -3553,8 +3589,9 @@ impl<'a> World<'a> {
         entity: Entity,
         rel: Entity,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
             self.defer.push(DeferredOp::RemovePair { entity, rel, target })?;
@@ -3568,8 +3605,9 @@ impl<'a> World<'a> {
         entity: Entity,
         rel: Entity,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let is_sparse = self.sparse_pairs.get(&(entity, rel))
             .is_some_and(|list| list.as_slice().contains(&target));
@@ -3630,8 +3668,9 @@ impl<'a> World<'a> {
         entity: Entity,
         rel: Entity,
         target: Entity,
+        alloc: Alloc<'_>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'_> {
+{
         let _ = self.live_slot(entity)?;
         let _ = self.live_slot(rel)?;
         let _ = self.live_slot(target)?;
@@ -3649,8 +3688,9 @@ impl<'a> World<'a> {
         start: Entity,
         rel: Entity,
         goal: Entity,
+        alloc: Alloc<'_>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'_> {
+{
         // A leaf cannot be an ancestor. This keeps ordinary chain construction
         // independent of depth. Both hierarchy representations can close a cycle.
         if rel == self.builtins.child_of && self.children_slice(goal).is_empty()
@@ -3709,8 +3749,8 @@ impl<'a> World<'a> {
         })))
     }
 
-    pub fn targets_of(&self, entity: Entity, rel: Entity) -> Result<cap::Vec<Entity>, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn targets_of(&self, entity: Entity, rel: Entity, alloc: Alloc<'_>) -> Result<cap::Vec<Entity>, EcsError>
+{
         let mut out = guard(cap::Vec::<Entity>::new(), alloc);
         for target in self.relation_targets(entity, rel)? {
             out.0.try_push(target).map_err(|r| EcsError::Alloc(r.why))?;
@@ -3718,8 +3758,8 @@ impl<'a> World<'a> {
         Ok(dismiss(out))
     }
 
-    pub fn set_child_order(&mut self, parent: Entity, ordered: &[Entity]) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn set_child_order(&mut self, parent: Entity, ordered: &[Entity], alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(parent)?;
         self.add_tag(parent, self.builtins.ordered_children)?;
         let mut next = guard(cap::Vec::<Entity>::try_with_capacity(ordered.len())?, alloc);
@@ -3743,15 +3783,15 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    pub fn mark_tag_dont_fragment<T: 'static>(&mut self) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn mark_tag_dont_fragment<T: 'static>(&mut self, alloc: Alloc<'a>) -> Result<Entity, EcsError>
+{
         let tag = self.tag_entity::<T>()?;
         self.add_tag(tag, self.builtins.dont_fragment)?;
         Ok(tag)
     }
 
-    pub fn traverse_up<R: Relation>(&mut self, entity: Entity) -> Result<cap::Vec<Entity>, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn traverse_up<R: Relation>(&mut self, entity: Entity, alloc: Alloc<'a>) -> Result<cap::Vec<Entity>, EcsError>
+{
         let _ = self.live_slot(entity)?;
         let rel = self.relation_entity::<R>()?;
         let step_cap = self.slots.len().saturating_add(1);
@@ -3797,8 +3837,8 @@ impl<'a> World<'a> {
         self.isa_dependents.get(&prefab).map_or(&[], cap::Vec::as_slice)
     }
 
-    pub fn children_of(&self, parent: Entity) -> Result<cap::Vec<Entity>, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn children_of(&self, parent: Entity, alloc: Alloc<'_>) -> Result<cap::Vec<Entity>, EcsError>
+{
         let _ = self.live_slot(parent)?;
         let slice = self.children_slice(parent);
         let p_slice = self.parent_children_slice(parent);
@@ -3815,8 +3855,8 @@ impl<'a> World<'a> {
     // Singletons, Typed Tags, Relations & Prefabs
     // -------------------------------------------------------------------------
 
-    pub fn set_singleton<T: 'static>(&mut self, value: T) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn set_singleton<T: 'static>(&mut self, value: T, alloc: Alloc<'a>) -> Result<Entity, EcsError>
+{
         let ent = self.tag_entity::<T>()?;
         self.set(ent, value)?;
         Ok(ent)
@@ -3844,7 +3884,7 @@ impl<'a> World<'a> {
         if self.is_alive(ent) { Some(ent) } else { None }
     }
 
-    pub fn tag_entity<T: 'static>(&mut self) -> Result<Entity, EcsError> using alloc: Alloc<'_> {
+    pub fn tag_entity<T: 'static>(&mut self, alloc: Alloc<'_>) -> Result<Entity, EcsError> {
         let tid = TypeId::of::<T>();
         if let Some(&existing) = self.tag_by_type.get(&tid) {
             if self.is_alive(existing) {
@@ -3860,8 +3900,8 @@ impl<'a> World<'a> {
         Ok(ent)
     }
 
-    pub fn add_tag_typed<T: 'static>(&mut self, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn add_tag_typed<T: 'static>(&mut self, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(entity)?;
         let tag = self.tag_entity::<T>()?;
         self.add_tag(entity, tag)
@@ -3875,8 +3915,8 @@ impl<'a> World<'a> {
         self.has_tag(entity, tag)
     }
 
-    pub fn remove_tag_typed<T: 'static>(&mut self, entity: Entity) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn remove_tag_typed<T: 'static>(&mut self, entity: Entity, alloc: Alloc<'a>) -> Result<bool, EcsError>
+{
         let _ = self.live_slot(entity)?;
         let Some(tag) = self.tag_entity_id::<T>() else {
             return Ok(false);
@@ -3897,8 +3937,8 @@ impl<'a> World<'a> {
         if self.is_alive(ent) { Some(ent) } else { None }
     }
 
-    pub fn relation_entity<R: Relation>(&mut self) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn relation_entity<R: Relation>(&mut self, alloc: Alloc<'a>) -> Result<Entity, EcsError>
+{
         let tid = TypeId::of::<R>();
         if tid == TypeId::of::<ChildOf>() {
             return Ok(self.builtins.child_of);
@@ -3946,8 +3986,8 @@ impl<'a> World<'a> {
         Ok(rel)
     }
 
-    pub fn relate<R: Relation>(&mut self, entity: Entity, target: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn relate<R: Relation>(&mut self, entity: Entity, target: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = self.live_slot(entity)?;
         let _ = self.live_slot(target)?;
         let rel = self.relation_entity::<R>()?;
@@ -3958,8 +3998,9 @@ impl<'a> World<'a> {
         &mut self,
         entity: Entity,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+{
         let _ = self.live_slot(entity)?;
         let Some(rel) = self.relation_entity_id::<R>() else {
             return Ok(false);
@@ -3983,8 +4024,9 @@ impl<'a> World<'a> {
         &self,
         entity: Entity,
         target: Entity,
+        alloc: Alloc<'_>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'_> {
+{
         let _ = self.live_slot(entity)?;
         let _ = self.live_slot(target)?;
         let Some(rel) = self.relation_entity_id::<R>() else {
@@ -3999,8 +4041,8 @@ impl<'a> World<'a> {
         if self.is_alive(ent) { Some(ent) } else { None }
     }
 
-    pub fn prefab_entity<P: Prefab>(&mut self) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn prefab_entity<P: Prefab>(&mut self, alloc: Alloc<'a>) -> Result<Entity, EcsError>
+{
         let leaf_tid = TypeId::of::<P>();
         if let Some(&existing) = self.prefab_by_type.get(&leaf_tid) {
             if self.is_alive(existing) {
@@ -4265,8 +4307,9 @@ impl<'a> World<'a> {
         &mut self,
         extra: &QuerySpec,
         mut f: impl for<'r> FnMut(Q::Item<'r>),
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         self.each_with_entity_filtered::<Q>(extra, |_, item| f(item))
     }
 
@@ -4274,8 +4317,9 @@ impl<'a> World<'a> {
         &mut self,
         extra: &QuerySpec,
         mut f: impl for<'r> FnMut(Q::Chunk<'r>),
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         Q::check_conflicts(self)?;
         let Some(fetch_ids) = Q::lookup_ids(self) else {
             return Ok(());
@@ -4290,8 +4334,9 @@ impl<'a> World<'a> {
         &mut self,
         extra: &QuerySpec,
         mut f: impl for<'r> FnMut(Entity, Q::Item<'r>),
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         Q::check_conflicts(self)?;
         let Some(fetch_ids) = Q::lookup_ids(self) else {
             return Ok(());
@@ -4308,8 +4353,9 @@ impl<'a> World<'a> {
         ids: &[ComponentId],
         extra: &QuerySpec,
         mut visit: impl FnMut(&mut Table<'a>, core::ops::Range<usize>) -> Result<(), EcsError>,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         let row_filters = self.spec_has_row_level_terms(extra);
         let rel = extra.cascade_relation();
         let cascade = extra.is_cascade_parent() || rel.is_some();
@@ -4410,8 +4456,8 @@ impl<'a> World<'a> {
         Ok(total)
     }
 
-    pub fn query_tables<'q>(&self, cached: &'q mut CachedQuery) -> Result<&'q [TableId], EcsError>
-    using alloc: Alloc<'_> {
+    pub fn query_tables<'q>(&self, cached: &'q mut CachedQuery, alloc: Alloc<'_>) -> Result<&'q [TableId], EcsError>
+{
         let _ = cached.sync(
             self.tables.as_slice(),
             self.builtins.prefab,
@@ -4421,8 +4467,8 @@ impl<'a> World<'a> {
         Ok(cached.matched_table_ids())
     }
 
-    pub fn sync_query(&self, cached: &mut CachedQuery) -> Result<usize, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn sync_query(&self, cached: &mut CachedQuery, alloc: Alloc<'_>) -> Result<usize, EcsError>
+{
         cached.sync(
             self.tables.as_slice(),
             self.builtins.prefab,
@@ -4433,8 +4479,8 @@ impl<'a> World<'a> {
 
     /// Evaluate `spec` and return all matched entities (honoring `Sparse`, `DontFragment`,
     /// `CanToggle`, and `changed_since`).
-    pub fn query_entities(&self, spec: &QuerySpec) -> Result<cap::Vec<Entity>, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn query_entities(&self, spec: &QuerySpec, alloc: Alloc<'_>) -> Result<cap::Vec<Entity>, EcsError>
+{
         let mut out = guard(cap::Vec::<Entity>::new(), alloc);
         let has_row = self.spec_has_row_level_terms(spec);
         for table in self.tables.as_slice() {
@@ -4453,8 +4499,8 @@ impl<'a> World<'a> {
 
     /// Evaluate `spec` and return matched entities sorted topologically parent-before-child
     /// (supports BOTH `ChildOf` pairs AND Flecs 4.2 `Parent` / `ParentDepth` storage!).
-    pub fn query_cascade(&self, spec: &QuerySpec) -> Result<cap::Vec<Entity>, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn query_cascade(&self, spec: &QuerySpec, alloc: Alloc<'_>) -> Result<cap::Vec<Entity>, EcsError>
+{
         if spec.is_cascade_parent() {
             return self.query_parent_cascade(spec);
         }
@@ -4475,8 +4521,8 @@ impl<'a> World<'a> {
     }
 
     /// Evaluate `spec` and return matched entities sorted topologically by Flecs 4.2 `ParentDepth`.
-    pub fn query_parent_cascade(&self, spec: &QuerySpec) -> Result<cap::Vec<Entity>, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn query_parent_cascade(&self, spec: &QuerySpec, alloc: Alloc<'_>) -> Result<cap::Vec<Entity>, EcsError>
+{
         let matched = guard(self.query_entities(spec)?, alloc);
         let mut keyed = guard(cap::Vec::<(u32, Entity)>::try_with_capacity(matched.0.len())?, alloc);
         for &entity in matched.0.as_slice() {
@@ -4493,8 +4539,8 @@ impl<'a> World<'a> {
 
     /// Flecs 4.2 `group_by`: partition matching entities into contiguous CSR groups keyed by
     /// relation target (`spec.group_by_relation()`) or Flecs 4.2 `Parent` entity.
-    pub fn query_grouped(&self, spec: &QuerySpec) -> Result<GroupedEntities, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn query_grouped(&self, spec: &QuerySpec, alloc: Alloc<'_>) -> Result<GroupedEntities, EcsError>
+{
         let matched = guard(self.query_entities(spec)?, alloc);
         let mut pairs = guard(cap::Vec::<(Entity, Entity)>::try_with_capacity(matched.0.len())?, alloc);
         for &ent in matched.0.as_slice() {
@@ -4537,8 +4583,9 @@ impl<'a> World<'a> {
         &self,
         spec: &QuerySpec,
         mut key_fn: F,
+        alloc: Alloc<'_>,
     ) -> Result<cap::Vec<Entity>, EcsError>
-    using alloc: Alloc<'_> {
+{
         let matched = guard(self.query_entities(spec)?, alloc);
         let mut keyed = guard(cap::Vec::<(K, Entity)>::try_with_capacity(matched.0.len())?, alloc);
         for &ent in matched.0.as_slice() {
@@ -4570,8 +4617,9 @@ impl<'a> World<'a> {
         rel: Entity,
         depths: &mut blaze_own::cap::BTreeMap<Entity, Option<usize>>,
         limit: usize,
+        alloc: Alloc<'_>,
     ) -> Result<usize, EcsError>
-    using alloc: Alloc<'_> {
+{
         let exhausted = EcsError::TraversalBoundExceeded { limit };
         if let Some(Some(depth)) = depths.get(&entity) {
             return Ok(*depth);
@@ -4619,8 +4667,8 @@ impl<'a> World<'a> {
     // Reactive Observers & Flecs 4.2 Multi-Term `Monitor`s
     // -------------------------------------------------------------------------
 
-    pub fn observe(&mut self, kind: EventKind, filter: Id) -> Result<ObserverId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn observe(&mut self, kind: EventKind, filter: Id, alloc: Alloc<'a>) -> Result<ObserverId, EcsError>
+{
         self.observe_inner(kind, filter, DEFAULT_OBSERVER_CAP, None)
     }
 
@@ -4629,8 +4677,9 @@ impl<'a> World<'a> {
         kind: EventKind,
         filter: Id,
         max_events: usize,
+        alloc: Alloc<'a>,
     ) -> Result<ObserverId, EcsError>
-    using alloc: Alloc<'a> {
+{
         self.observe_inner(kind, filter, max_events, None)
     }
 
@@ -4639,8 +4688,9 @@ impl<'a> World<'a> {
         kind: EventKind,
         filter: Id,
         callback: impl FnMut(Event) + 'a,
+        alloc: Alloc<'a>,
     ) -> Result<ObserverId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let boxed = OwnBox::try_new_in(callback, alloc).map_err(|r| EcsError::Alloc(r.why))?;
         let callback: ObserverCallback<'a> = boxed;
         self.observe_inner(kind, filter, DEFAULT_OBSERVER_CAP, Some(callback))
@@ -4652,8 +4702,9 @@ impl<'a> World<'a> {
         filter: Id,
         max_events: usize,
         callback: Option<ObserverCallback<'a>>,
+        alloc: Alloc<'a>,
     ) -> Result<ObserverId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let raw = usize_to_u32(self.observers.len()).ok_or(EcsError::EntityCapacityExceeded)?;
         let id = ObserverId(raw);
         // Both pair sentinels have identical event matching semantics.
@@ -4689,8 +4740,8 @@ impl<'a> World<'a> {
 
     /// Register a Flecs 4.2 multi-term `Monitor` observer firing [`EventKind::OnEnter`] when an
     /// entity begins matching all terms of `spec` and [`EventKind::OnLeave`] when it stops.
-    pub fn monitor(&mut self, #[blaze::consumes] spec: QuerySpec) -> Result<MonitorId, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn monitor(&mut self, #[blaze::consumes] spec: QuerySpec, alloc: Alloc<'a>) -> Result<MonitorId, EcsError>
+{
         self.monitor_inner(spec, DEFAULT_OBSERVER_CAP, None)
     }
 
@@ -4699,8 +4750,9 @@ impl<'a> World<'a> {
         &mut self,
         #[blaze::consumes] spec: QuerySpec,
         callback: impl FnMut(Event) + 'a,
+        alloc: Alloc<'a>,
     ) -> Result<MonitorId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let spec = guard(spec, alloc);
         let boxed = OwnBox::try_new_in(callback, alloc).map_err(|r| EcsError::Alloc(r.why))?;
         let callback: ObserverCallback<'a> = boxed;
@@ -4712,8 +4764,9 @@ impl<'a> World<'a> {
         #[blaze::consumes] spec: QuerySpec,
         max_events: usize,
         callback: Option<ObserverCallback<'a>>,
+        alloc: Alloc<'a>,
     ) -> Result<MonitorId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let spec = guard(spec, alloc);
         let raw = usize_to_u32(self.monitors.len()).ok_or(EcsError::EntityCapacityExceeded)?;
         let id = MonitorId(raw);
@@ -4769,8 +4822,8 @@ impl<'a> World<'a> {
         })
     }
 
-    fn evaluate_monitors_for(&mut self, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+    fn evaluate_monitors_for(&mut self, entity: Entity, alloc: Alloc<'_>) -> Result<(), EcsError>
+{
         // Callbacks receive only Event; the monitor list cannot change during dispatch.
         let limit = self.monitors.len();
         for i in 0..limit {
@@ -4782,8 +4835,8 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    fn emit_event(&mut self, kind: EventKind, entity: Entity, id: Id) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+    fn emit_event(&mut self, kind: EventKind, entity: Entity, id: Id, alloc: Alloc<'_>) -> Result<(), EcsError>
+{
         if self.observers.is_empty() {
             return Ok(());
         }
@@ -4828,8 +4881,9 @@ impl<'a> World<'a> {
         entity: Entity,
         rel: Entity,
         target: Entity,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         if rel == self.builtins.child_of {
             if let Some(list) = flatmap_get_mut(&mut self.children_index, &target) {
                 list.try_push(entity).map_err(|r| EcsError::Alloc(r.why))?;
@@ -4862,8 +4916,8 @@ impl<'a> World<'a> {
         }
     }
 
-    fn add_id_no_data(&mut self, entity: Entity, id: Id) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+    fn add_id_no_data(&mut self, entity: Entity, id: Id, alloc: Alloc<'a>) -> Result<bool, EcsError>
+{
         let (src_tid, src_row) = self.entity_table(entity)?;
         if self.table(src_tid)?.has_id(id) {
             return Ok(false);
@@ -4886,8 +4940,8 @@ impl<'a> World<'a> {
         Ok(true)
     }
 
-    fn remove_id_internal(&mut self, entity: Entity, id: Id) -> Result<bool, EcsError>
-    using alloc: Alloc<'a> {
+    fn remove_id_internal(&mut self, entity: Entity, id: Id, alloc: Alloc<'a>) -> Result<bool, EcsError>
+{
         let (src_tid, src_row) = self.entity_table(entity)?;
         if !self.table(src_tid)?.has_id(id) {
             return Ok(false);
@@ -4902,8 +4956,8 @@ impl<'a> World<'a> {
         Ok(true)
     }
 
-    fn get_or_create_add_edge(&mut self, src_tid: TableId, id: Id) -> Result<TableId, EcsError>
-    using alloc: Alloc<'a> {
+    fn get_or_create_add_edge(&mut self, src_tid: TableId, id: Id, alloc: Alloc<'a>) -> Result<TableId, EcsError>
+{
         if let Some(&cached) = self.table(src_tid)?.add_edges.get(&id) {
             return Ok(cached);
         }
@@ -4929,8 +4983,8 @@ impl<'a> World<'a> {
         Ok(dst_tid)
     }
 
-    fn get_or_create_remove_edge(&mut self, src_tid: TableId, id: Id) -> Result<TableId, EcsError>
-    using alloc: Alloc<'a> {
+    fn get_or_create_remove_edge(&mut self, src_tid: TableId, id: Id, alloc: Alloc<'a>) -> Result<TableId, EcsError>
+{
         if let Some(&cached) = self.table(src_tid)?.remove_edges.get(&id) {
             return Ok(cached);
         }
@@ -4953,8 +5007,9 @@ impl<'a> World<'a> {
     fn find_or_create_table(
         &mut self,
         #[blaze::consumes] sorted_arch: cap::Vec<Id>,
+        alloc: Alloc<'a>,
     ) -> Result<TableId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let arch = guard(sorted_arch, alloc);
         if let Some(&existing) = self.table_by_archetype.get(arch.0.as_slice()) {
             return Ok(existing);
@@ -4995,8 +5050,9 @@ impl<'a> World<'a> {
         src_tid: TableId,
         src_row: usize,
         dst_tid: TableId,
+        alloc: Alloc<'_>,
     ) -> Result<(usize, Option<Entity>), EcsError>
-    using alloc: Alloc<'_> {
+{
         if src_tid == dst_tid {
             return Err(EcsError::InvalidTable(dst_tid));
         }
@@ -5022,14 +5078,14 @@ impl<'a> World<'a> {
     // -------------------------------------------------------------------------
 
     /// Serialize this world into a deterministic self-contained binary snapshot.
-    pub fn save_snapshot(&self) -> Result<cap::Vec<u8>, EcsError> using alloc: Alloc<'_> {
+    pub fn save_snapshot(&self, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, EcsError> {
         save_world_snapshot(self)
     }
 
     /// Restore a binary snapshot previously produced by [`Self::save_snapshot`].
     /// Errors leave the destination unchanged. Replay does not emit observer events.
-    pub fn restore_snapshot(&mut self, bytes: &[u8]) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn restore_snapshot(&mut self, bytes: &[u8], alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         if self.is_deferred() || !self.defer.ops.is_empty() {
             return Err(EcsError::InvalidSnapshot { reason: "cannot restore while deferred" });
         }
@@ -5147,8 +5203,9 @@ impl<'a> World<'a> {
         src_row: usize,
         dst_tid: TableId,
         cid: ComponentId,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         match self.move_entity_tables(src_tid, src_row, dst_tid) {
             Ok((dst_row, moved)) => {
                 self.record_move(entity, src_row, dst_tid, dst_row, moved);
@@ -5172,8 +5229,9 @@ impl<'a> World<'a> {
         payload: &[u8],
         tick: u64,
         enabled: bool,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let (src_tid, src_row) = self.entity_table(entity)?;
         let id = Id::Component(cid);
         if self.table(src_tid)?.has_id(id) || self.is_sparse_comp(cid) {
@@ -5202,8 +5260,9 @@ impl<'a> World<'a> {
         payload: &[u8],
         tick: u64,
         enabled: bool,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         if !self.sparse_components.contains_key(&cid) {
             let col = {
                 let meta = self
@@ -5233,8 +5292,9 @@ impl<'a> World<'a> {
         payload: &[u8],
         tick: u64,
         enabled: bool,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let rel_ent = self.pair_relation_entity_for_comp(cid)?;
         let key = (cid, target);
         if !self.pair_data.contains_key(&key) {
@@ -5271,8 +5331,9 @@ impl<'a> World<'a> {
         &self,
         entity: Entity,
         comp: ComponentId,
+        alloc: Alloc<'b>,
     ) -> Result<Option<Value<Alloc<'b>>>, ReflectError>
-    using alloc: Alloc<'b> {
+{
         let slot = self.live_slot(entity)?;
         let meta = self
             .component_meta(comp)
@@ -5301,8 +5362,9 @@ impl<'a> World<'a> {
         entity: Entity,
         comp: ComponentId,
         patch: &Value<Alloc<'b>>,
+        alloc: Alloc<'b>,
     ) -> Result<(), ReflectError>
-    using alloc: Alloc<'b> {
+{
         let slot = self.live_slot(entity)?;
         let tid = slot.table_id;
         let row = slot.row;
@@ -5338,8 +5400,9 @@ impl<'a> World<'a> {
         entity: Entity,
         comp_name: &str,
         patch: &Value<Alloc<'b>>,
+        alloc: Alloc<'b>,
     ) -> Result<(), ReflectError>
-    using alloc: Alloc<'b> {
+{
         self.live_slot(entity)?;
         let cid = self.unique_component_for_write(comp_name)?;
         self.patch_component_value(entity, cid, patch)
@@ -5350,8 +5413,9 @@ impl<'a> World<'a> {
         entity: Entity,
         comp_name: &str,
         val: &Value<Alloc<'a>>,
+        alloc: Alloc<'a>,
     ) -> Result<(), ReflectError>
-    using alloc: Alloc<'a> {
+{
         let slot = self.live_slot(entity)?;
         let src_tid = slot.table_id;
         let src_row = slot.row;
@@ -5388,8 +5452,8 @@ impl<'a> World<'a> {
 
     /// Inspect a live entity. Unique component names map to their values directly.
     /// Ambiguous names map to a list of `{id, value}` records so no value is overwritten.
-    pub fn entity_to_value<'b>(&self, entity: Entity) -> Result<Value<Alloc<'b>>, ReflectError>
-    using alloc: Alloc<'b> {
+    pub fn entity_to_value<'b>(&self, entity: Entity, alloc: Alloc<'b>) -> Result<Value<Alloc<'b>>, ReflectError>
+{
         let components = self.sparse_component_entries().filter_map(|(&cid, col)| {
             col.contains(entity).then_some(Id::Component(cid))
         });
@@ -5406,8 +5470,9 @@ impl<'a> World<'a> {
         &self,
         entities: &[Entity],
         mut visit: impl FnMut(Value<Alloc<'b>>) -> Result<(), ReflectError>,
+        alloc: Alloc<'b>,
     ) -> Result<(), ReflectError>
-    using alloc: Alloc<'b> {
+{
         // Sparse columns and tags are indexed by type. For large snapshots,
         // group their memberships once instead of probing every type for every row.
         let mut memberships = guard(cap::Vec::<(Entity, Id)>::new(), alloc);
@@ -5447,8 +5512,9 @@ impl<'a> World<'a> {
         &self,
         entity: Entity,
         sparse_ids: impl Iterator<Item = Id>,
+        alloc: Alloc<'b>,
     ) -> Result<Value<Alloc<'b>>, ReflectError>
-    using alloc: Alloc<'b> {
+{
         let slot = self.live_slot(entity)?;
         let table = self.table(slot.table_id)?;
 
@@ -5593,8 +5659,8 @@ impl<'a> World<'a> {
         Ok(Value::Map(root))
     }
 
-    pub fn world_to_value<'b>(&self) -> Result<Value<Alloc<'b>>, ReflectError>
-    using alloc: Alloc<'b> {
+    pub fn world_to_value<'b>(&self, alloc: Alloc<'b>) -> Result<Value<Alloc<'b>>, ReflectError>
+{
         let mut live = guard(cap::Vec::<Entity>::try_with_capacity(self.live_count)?, alloc);
         let mut prefabs = OwnVec::new_in(alloc);
 
@@ -5758,7 +5824,7 @@ impl<'a> World<'a> {
     // Deterministic Tabular Snapshot & Structural Invariant Verification
     // -------------------------------------------------------------------------
 
-    pub fn snapshot_tab(&self) -> Result<CapString, EcsError> using alloc: Alloc<'_> {
+    pub fn snapshot_tab(&self, alloc: Alloc<'_>) -> Result<CapString, EcsError> {
         let mut out = guard(CapString::new(), alloc);
         let mut total_pairs = 0usize;
         let mut total_tags = 0usize;

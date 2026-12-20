@@ -890,7 +890,7 @@ fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
 /// chain, so the walk uses the ABI's `.pdata` unwind tables via `RtlCaptureContext` +
 /// `RtlLookupFunctionEntry` + `RtlVirtualUnwind`.
 #[inline(never)]
-pub(crate) fn walk(area: &Range<usize>, frames: &mut blaze_own::cap::Vec<Frame>) -> bool using alloc: blaze_own::Alloc<'_> {
+pub(crate) fn walk(area: &Range<usize>, frames: &mut blaze_own::cap::Vec<Frame>, alloc: blaze_own::Alloc<'_>) -> bool {
     let Ok((low, high)) = sys::stack() else {
         return false;
     };

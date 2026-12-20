@@ -492,8 +492,8 @@ impl<'a> DropWith<Alloc<'a>> for PolicyParseError {
 fn parse_policy_table(
     pkg_name: &str,
     table: Item<'_, '_, '_>,
+    alloc: Alloc<'_>,
 ) -> Result<PackageCapPolicy, PolicyParseError>
-using alloc: Alloc<'_>
 {
     if !table.is_table() {
         return Err(PolicyParseError::InvalidType {
@@ -561,8 +561,8 @@ using alloc: Alloc<'_>
 /// - `[workspace.metadata.blaze.capabilities.<pkg>]` (workspace-wide per-package policies).
 pub fn parse_package_cap_policies(
     manifest_toml: &str,
+    alloc: Alloc<'_>,
 ) -> Result<Vec<PackageCapPolicy>, PolicyParseError>
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let parsed = Document::with_parsed(manifest_toml, Limits::SHIPPED, cap, |doc| {
@@ -628,8 +628,8 @@ using alloc: Alloc<'_>
 /// Convenience helper for parsing a single `[package.metadata.blaze.capabilities]` manifest.
 pub fn parse_package_cap_policy(
     manifest_toml: &str,
+    alloc: Alloc<'_>,
 ) -> Result<Option<PackageCapPolicy>, PolicyParseError>
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let policies = parse_package_cap_policies(manifest_toml)?;
@@ -651,8 +651,8 @@ fn visit_dependency<'a>(
     visited: &mut [bool],
     queue: &mut Vec<&'a ObservedPackageCaps>,
     name: &str,
+    alloc: Alloc<'_>,
 )
-using alloc: Alloc<'_>
 {
     for (dep, seen) in observed.iter().zip(visited) {
         if dep.package_name.as_str() == name {
@@ -679,8 +679,8 @@ using alloc: Alloc<'_>
 pub fn verify_capability_sandbox(
     policies: &[PackageCapPolicy],
     observed: &[ObservedPackageCaps],
+    alloc: Alloc<'_>,
 ) -> Result<CapSandboxProof, Vec<CapViolation>>
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let mut violations = LinearGuard::new(Vec::<CapViolation>::new(), |v| {

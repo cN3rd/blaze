@@ -824,7 +824,7 @@ impl fmt::Display for WorldError<'_> {
 }
 
 /// `a` then `b`, joined by one `/` (none when either is empty).
-fn join<'w>(a: &str, b: &str) -> GuardedString<'w> using alloc: Alloc<'w> {
+fn join<'w>(a: &str, b: &str, alloc: Alloc<'w>) -> GuardedString<'w> {
     let mut out = GuardedString::with_capacity(a.len() + b.len() + 1);
     out.push_str(a);
     if !a.is_empty() && !b.is_empty() && !a.ends_with('/') {

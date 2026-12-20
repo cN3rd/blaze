@@ -277,7 +277,7 @@ impl Stats {
         });
     }
 
-    fn text(&mut self, value: &[u8]) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    fn text(&mut self, value: &[u8], alloc: Alloc<'_>) -> Result<(), ParquetError> {
         match &mut self.text {
             Some((low, high)) => {
                 if value < low.as_slice() {
@@ -487,7 +487,7 @@ impl<A: Allocator + Copy> Chunk<A> {
     }
 
     /// Value `at` of `values` appended to the page, and to the statistics unless a list's.
-    fn put(&mut self, values: &Values<A>, at: usize) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    fn put(&mut self, values: &Values<A>, at: usize, alloc: Alloc<'_>) -> Result<(), ParquetError> {
         let stats = !self.leaf.list;
         let missing = || ParquetError::Field { column: column_name(""), why: "value beyond the column" };
         match values {
@@ -540,7 +540,7 @@ impl<A: Allocator + Copy> Chunk<A> {
         Ok(())
     }
 
-    fn int(&mut self, value: i64, stats: bool) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    fn int(&mut self, value: i64, stats: bool, alloc: Alloc<'_>) -> Result<(), ParquetError> {
         self.ints.try_push(value).map_err(|r| refused_alloc(r.why))?;
         if stats {
             self.stats.int(value.into());
@@ -548,7 +548,7 @@ impl<A: Allocator + Copy> Chunk<A> {
         Ok(())
     }
 
-    fn text(&mut self, text: &str, stats: bool) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    fn text(&mut self, text: &str, stats: bool, alloc: Alloc<'_>) -> Result<(), ParquetError> {
         let end = self.text.len().checked_add(text.len()).ok_or_else(|| too_large("text offset overflow"))?;
         if self.chunk_text_bytes.checked_add(end).is_none_or(|n| n > crate::compress::MOST_PAGE) {
             return Err(too_large("expanded chunk text past 1 GiB"));
@@ -563,7 +563,7 @@ impl<A: Allocator + Copy> Chunk<A> {
     }
 
     /// Rows `rows` of `column` appended, a page ending at each row that fills one.
-    fn push(&mut self, column: &Column<A>, rows: Range<usize>, options: &Options) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    fn push(&mut self, column: &Column<A>, rows: Range<usize>, options: &Options, alloc: Alloc<'_>) -> Result<(), ParquetError> {
         let values = column.buffer();
         let valid = column.validity();
         let present_at = |row: usize| match valid {

@@ -965,7 +965,7 @@ impl Reach {
     /// any file in `files`, sorted and deduplicated: passed as `closed` to `read_needed` in
     /// `ready_pre_heads` so every member reaching an entering `Signature` task has its complete
     /// module tree outlined before `HeadsStage::run_phase` runs.
-    pub(crate) fn roots_reaching(&self, files: &[Name], out: &mut blaze_own::cap::Vec<Name>) using alloc: blaze_own::Alloc<'_> {
+    pub(crate) fn roots_reaching(&self, files: &[Name], out: &mut blaze_own::cap::Vec<Name>, alloc: blaze_own::Alloc<'_>) {
         let mut visited = HashSet::new_in(alloc);
         for &file in files {
             for &(_, rank) in self.ranks(file) {
@@ -994,7 +994,7 @@ impl Reach {
 
     /// The views of the units with a row of the body of `file` whose cut is `cut`, in rank,
     /// into `views` (cleared first): what [`ViewPlan::view_of`] is asked over.
-    pub(crate) fn views_into(&self, file: Name, cut: Cut, views: &mut blaze_own::cap::Vec<ViewKey>) using alloc: blaze_own::Alloc<'_> {
+    pub(crate) fn views_into(&self, file: Name, cut: Cut, views: &mut blaze_own::cap::Vec<ViewKey>, alloc: blaze_own::Alloc<'_>) {
         views.clear();
         views.extend_from_iter(self.body_ranks(file, cut).filter_map(|rank| self.units.get(idx(rank))).map(|one| one.view));
     }

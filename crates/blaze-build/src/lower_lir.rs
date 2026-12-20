@@ -217,7 +217,8 @@ impl UnionStageBLayout {
         ty: AirTy,
         tys: &PortableTys,
         mut member_layout: impl FnMut(AirTy) -> Result<(u64, u64), StageBError>,
-    ) -> Result<Self, StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, StageBError> {
         let Some(PortableTy::Union(range)) = tys.get(ty) else {
             return Err(StageBError::Layout { ty });
         };
@@ -339,7 +340,7 @@ impl UnionStageBLayout {
     /// - `2..=256` variants -> exact 1-byte `u8` (`Ty::I8`) tag (`size = 1, align = 1`),
     ///   leaving niche tags `N..=255` so `Option<"GET" | "POST">` stays 1 byte
     /// - `257..=65536` variants -> exact 2-byte `u16` (`Ty::I16`) tag (`size = 2, align = 2`)
-    pub fn for_literal_union(ty: AirTy, variant_count: usize) -> Result<Self, StageBError> using alloc: Alloc<'_> {
+    pub fn for_literal_union(ty: AirTy, variant_count: usize, alloc: Alloc<'_>) -> Result<Self, StageBError> {
         if variant_count > 65_536 {
             return Err(StageBError::Layout { ty });
         }
@@ -1234,7 +1235,8 @@ enum DropBlock {
 // SSA values directly, even when AIR block numbers are out of order.
 fn blocks_after_elision(
     view: LoweringView<'_>, skipped: &[bool], affected: &[Range], plan: Option<CoroutinePlan>,
-) -> Result<Vec<DropBlock>, StageBError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<DropBlock>, StageBError> {
     let allocation = StageBError::allocation(0, "drop cleanup reachability");
     let mut seen = scratch(Vec::try_from_elem(DropBlock::Unreachable, view.blocks.len()).map_err(allocation)?, alloc);
     let mut pending = scratch(Vec::try_with_capacity(view.blocks.len()).map_err(allocation)?, alloc);
@@ -1326,7 +1328,8 @@ fn compute_block_liveness(
     ssa_locals: &[u32],
     return_local: Option<u32>,
     _stats: &mut StageBStats,
-) -> Result<Vec<u64>, StageBError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u64>, StageBError> {
     const NO_SSA: u32 = u32::MAX;
     let num_blocks = view.blocks.len();
     let num_ssa = ssa_locals.len();
@@ -1738,8 +1741,9 @@ pub(crate) fn lower_stage_a_to_b<'a>(
     body: &blaze_typeck::typed_body::VerifiedAirBody<'_>,
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
+    alloc: Alloc<'a>,
 ) -> Result<VerifiedStageB<Alloc<'a>>, StageBError>
-using alloc: Alloc<'a> {
+{
     lower_lowering_to_b_with_allocator(body.as_lowering(), LoweringHints::default(), cx, opts, alloc, alloc)
 }
 
@@ -1829,8 +1833,9 @@ fn emit_stage_a<A: Allocator + Clone, S: Sink<A>>(
     opts: StageBOpts,
     builder: Builder<A, S>,
     slot_names: Option<&mut Vec<SlotName>>,
+    alloc: Alloc<'_>,
 ) -> Result<PreparedStageB<A, S>, StageBError>
-using alloc: Alloc<'_> {
+{
     body.with_tys(alloc, |tys| emit_lowering(body.view(), tys, hints, cx, opts, builder, slot_names))
 }
 
@@ -1842,8 +1847,9 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
     opts: StageBOpts,
     mut builder: Builder<A, S>,
     mut slot_names: Option<&mut Vec<SlotName>>,
+    alloc: Alloc<'_>,
 ) -> Result<PreparedStageB<A, S>, StageBError>
-using alloc: Alloc<'_> {
+{
     let target = TargetLayout::new(if opts.ptr_bits == u32::BITS {
         PtrBytes::B4
     } else if opts.ptr_bits == u64::BITS {
@@ -2333,7 +2339,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         Ok(LocalLayout { size: layout.size, align_log, ty: lir })
     }
 
-    fn emit(&mut self, throw_storage: bool) -> Result<(), StageBError> using alloc: Alloc<'_> {
+    fn emit(&mut self, throw_storage: bool, alloc: Alloc<'_>) -> Result<(), StageBError> {
         let abi = self.cx.entry_abi(self.conv)?;
         let mut attrs = self.cx.entry_attrs();
         if abi.nounwind {
@@ -3669,7 +3675,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         &mut self,
         target: AirBlock,
         liveness: BlockLiveness<'_>,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         if !liveness.has_params() {
             return Ok(());
         }
@@ -3681,7 +3688,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         })
     }
 
-    fn jump(&mut self, target: AirBlock, liveness: BlockLiveness<'_>) -> Result<(), StageBError> using alloc: Alloc<'_> {
+    fn jump(&mut self, target: AirBlock, liveness: BlockLiveness<'_>, alloc: Alloc<'_>) -> Result<(), StageBError> {
         let body = self.block(target)?.body;
         self.edge_args.clear();
         self.append_edge_args(target, liveness)?;
@@ -3993,7 +4000,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         Ok(())
     }
 
-    fn discriminant(&mut self, place: PlaceId, result: Ty) -> Result<Ssa, StageBError> using alloc: Alloc<'_> {
+    fn discriminant(&mut self, place: PlaceId, result: Ty, alloc: Alloc<'_>) -> Result<Ssa, StageBError> {
         let air_ty = self.place(place)?.ty;
         let layout = self.cx.layout_of(air_ty, self.tys)?;
         let tag = layout.enum_tag().ok_or(StageBError::Layout { ty: air_ty })?;
@@ -4047,7 +4054,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
 
     fn aggregate(
         &mut self, dest: PlaceId, kind: AggregateKind, ty: AirTy, operands: Range,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let layout = self.cx.layout_of(ty, self.tys)?;
         let size = layout.size;
         if size == 0 {
@@ -4124,7 +4132,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         Ok(address)
     }
 
-    fn unsize(&mut self, operand: Operand, dest: PlaceId) -> Result<(), StageBError> using alloc: Alloc<'_> {
+    fn unsize(&mut self, operand: Operand, dest: PlaceId, alloc: Alloc<'_>) -> Result<(), StageBError> {
         let from = self.operand_ty(operand)?;
         let to = self.place(dest)?.ty;
         if from == to {
@@ -4279,7 +4287,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         Ok(())
     }
 
-    fn assign(&mut self, dest: PlaceId, value: Value) -> Result<(), StageBError> using alloc: Alloc<'_> {
+    fn assign(&mut self, dest: PlaceId, value: Value, alloc: Alloc<'_>) -> Result<(), StageBError> {
         let ty = self.place(dest)?.ty;
         let value = match value {
             Value::Use(operand) => self.operand(operand)?,
@@ -4493,7 +4501,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
 
     fn make_closure(
         &mut self, dest: PlaceId, callee: CalleeId, captures: Range,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let ty = self.place(dest)?.ty;
         let layout = self.cx.layout_of(ty, self.tys)?;
         let LayoutKind::Closure { entry_offset } = layout.kind else {
@@ -4524,7 +4533,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         Ok(())
     }
 
-    fn call_target(&mut self, target: Target, conv: Conv, unwind: Option<Block>) using alloc: Alloc<'_> {
+    fn call_target(&mut self, target: Target, conv: Conv, unwind: Option<Block>, alloc: Alloc<'_>) {
         self.call_params.clear();
         for &value in self.call_args.iter() {
             self.call_params.push(Param::of(self.builder.ty(value)));
@@ -4554,7 +4563,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     fn intrinsic(
         &mut self, callee: CalleeId, witness_args: Range, using_args: Range, args: Range,
         dest: Option<PlaceId>, next: Option<AirBlock>, liveness: BlockLiveness<'_>,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let witnesses = self.operand_range(witness_args)?;
         let using = self.operand_range(using_args)?;
         let regular = self.operand_range(args)?;
@@ -4637,7 +4647,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
 
     fn dynamic_receiver(
         &mut self, receiver: Operand, method_offset: i32, by_value: bool,
-    ) -> Result<(Ssa, Ssa), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(Ssa, Ssa), StageBError> {
         let [argument, table] = if by_value {
             let Operand::Move(place) = receiver else {
                 return Err(self.unsupported("a by-value trait receiver outside an owned place"));
@@ -4709,7 +4720,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         &mut self, callee: CalleeId, witness_args: Range, using_args: Range, args: Range,
         dest: Option<PlaceId>, next: Option<AirBlock>, unwind: Unwind, tail: Option<CallPass>,
         liveness: BlockLiveness<'_>,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let row = self.view.callees.get(callee.index()).ok_or(StageBError::Witness { callee })?;
         if matches!(row, Callee::Intrinsic { .. }) {
             if tail.is_some() {
@@ -4933,7 +4945,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     fn drop_step(
         &mut self, step: DropStep, plan: DropPlan<'_>, context: Option<Local>, unwind: DropUnwind,
         active: &mut [bool],
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let field = match step {
             DropStep::Field(field) | DropStep::BoxFree(field) | DropStep::Match { field, .. } => field,
             DropStep::Untouched { owner, .. } => owner,
@@ -5022,7 +5035,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
 
     fn drop_at_offset(
         &mut self, base: Ssa, call: BoxDropCall, unwind: Option<Block>,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let data = self.add_offset(base, call.offset);
         let reference = self.builder.reference(RefKind::Func, call.target.reference);
         self.call_args.clear();
@@ -5037,7 +5051,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
 
     fn drop_one(
         &mut self, place: PlaceId, context: Option<Local>, unwind: Option<Block>,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let ty = self.place(place)?.ty;
         if context.is_none() && self.cx.needs_drop(ty, self.tys) == NeedsDrop::No {
             return Ok(());
@@ -5080,7 +5095,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     fn drop_steps(
         &mut self, plan: DropPlan<'_>, range: Range, context: Option<Local>, unwind: DropUnwind,
         active: &mut [bool],
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let steps = plan.steps.get(range.range()).ok_or_else(|| self.unsupported("drop step range"))?;
         self.drop_chain(steps, unwind, |this, step, handler| {
             this.drop_step(step, plan, context, handler, active)
@@ -5090,7 +5106,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     fn drop_chain<T: Copy>(
         &mut self, steps: &[T], unwind: DropUnwind,
         mut emit: impl FnMut(&mut Self, T, DropUnwind) -> Result<(), StageBError>,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         // A panic after one of several field drops must still drop the
         // remaining fields. Shared suffixes keep each field's cleanup code
         // present once regardless of how many preceding drops can panic.
@@ -5158,7 +5175,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     fn drop_place(
         &mut self, place: PlaceId, context: Option<Local>,
         next: AirBlock, unwind: Unwind, liveness: BlockLiveness<'_>,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let ty = self.place(place)?.ty;
         if context.is_none() && self.cx.needs_drop(ty, self.tys) == NeedsDrop::No {
             self.set_drop_flags(place, false)?;
@@ -5207,7 +5225,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     fn assertion(
         &mut self, cond: Operand, expected: bool, args: Range, next: AirBlock, unwind: Unwind,
         liveness: BlockLiveness<'_>,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let condition = self.operand(cond)?;
         let next_body = self.block(next)?.body;
         let fail = self.builder.create_block(BlockKind::Cold);
@@ -5249,7 +5268,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     fn inline_asm(
         &mut self, asm: u32, arch: AsmArch, operands: Range, outputs: Range,
         next: Option<AirBlock>, unwind: Unwind, liveness: BlockLiveness<'_>,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         let arguments = self.operand_range(operands)?;
         self.call_args.clear();
         for &arg in arguments {
@@ -5315,7 +5335,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
 
     fn emit_statement(
         &mut self, stmt: StmtKind, returns: &[Param], return_pass: CallPass, liveness: BlockLiveness<'_>,
-    ) -> Result<(), StageBError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StageBError> {
         match stmt {
             StmtKind::Assign { dest, value } => {
                 self.assign(dest, value)?;
@@ -5679,8 +5700,8 @@ mod tests {
         }
     }
 
-    fn add_local(builder: &mut AirBodyBuilder, ty: AirTy, kind: LocalKind) -> PlaceId
-    using alloc: Alloc<'_> {
+    fn add_local(builder: &mut AirBodyBuilder, ty: AirTy, kind: LocalKind, alloc: Alloc<'_>) -> PlaceId
+{
         let local = Local(fixture_index(builder.locals.len()));
         builder.locals.push(LocalDecl {
             ty, kind, mutable: true, drop_context: None, region_alloc: false,
@@ -5690,11 +5711,11 @@ mod tests {
         place
     }
 
-    fn add_statement(builder: &mut AirBodyBuilder, kind: StmtKind) using alloc: Alloc<'_> {
+    fn add_statement(builder: &mut AirBodyBuilder, kind: StmtKind, alloc: Alloc<'_>) {
         builder.statements.push(Statement { kind, span: Span::default() });
     }
 
-    fn end_block(builder: &mut AirBodyBuilder, start: u32) using alloc: Alloc<'_> {
+    fn end_block(builder: &mut AirBodyBuilder, start: u32, alloc: Alloc<'_>) {
         builder.blocks.push(BlockDecl {
             stmts: Range { start, end: fixture_index(builder.statements.len()) },
             kind: AirBlockKind::Normal,

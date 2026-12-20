@@ -76,11 +76,11 @@ pub(crate) struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
 
 #[cfg(feature = "runner")]
 impl<'a, T> Scratch<'a, T> {
-    pub(crate) fn new() -> Self using alloc: Alloc<'a> {
+    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
-    pub(crate) fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
+    pub(crate) fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         Self(GuardedVec::<T>::with_capacity(capacity).0)
     }
 }
@@ -111,13 +111,13 @@ pub(crate) fn dedup_sorted<T: Copy + PartialEq>(values: &mut Vec<T>) {
 pub struct GuardedVec<'a, T>(Guarded<'a, Vec<T>>);
 
 impl<'a, T> GuardedVec<'a, T> {
-    pub(crate) fn from_iter(iter: impl IntoIterator<Item = T>) -> Self using alloc: Alloc<'a> {
+    pub(crate) fn from_iter(iter: impl IntoIterator<Item = T>, alloc: Alloc<'a>) -> Self {
         let mut out = Self::new();
         out.extend_from_iter(iter);
         out
     }
 
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
@@ -125,7 +125,7 @@ impl<'a, T> GuardedVec<'a, T> {
         with alloc = alloc { Self::new() }
     }
 
-    pub fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
+    pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         let limit = INITIAL_BYTES / core::mem::size_of::<T>().max(1);
         Self(guard(Vec::with_capacity(capacity.min(limit)), alloc))
     }
@@ -206,7 +206,7 @@ impl<'a, T> GuardedVec<'a, T> {
 }
 
 impl<'a, T: Clone> GuardedVec<'a, T> {
-    pub fn from_slice(values: &[T]) -> Self using alloc: Alloc<'a> {
+    pub fn from_slice(values: &[T], alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::from_slice(values), alloc))
     }
 
@@ -301,7 +301,7 @@ impl<'a> GuardedString<'a> {
         Self(value)
     }
 
-    pub fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
+    pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         Self(guard(String::with_capacity(capacity.min(INITIAL_BYTES)), alloc))
     }
 
@@ -319,7 +319,7 @@ impl<'a> GuardedString<'a> {
         self.0.0.truncate(end);
     }
 
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(String::new(), alloc))
     }
 
@@ -327,7 +327,7 @@ impl<'a> GuardedString<'a> {
         with alloc = alloc { Self::new() }
     }
 
-    pub fn from_str(text: &str) -> Self using alloc: Alloc<'a> {
+    pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
         Self(guard(String::from_str(text), alloc))
     }
 
@@ -428,7 +428,7 @@ fn filtered_and_unread_owners_are_released_once() {
     }
 
     let dropped = Cell::new(0);
-    fn collect_until_missing(dropped: &Cell<usize>, inputs: &[Option<&str>]) -> Option<()> using alloc: Alloc<'_> {
+    fn collect_until_missing(dropped: &Cell<usize>, inputs: &[Option<&str>], alloc: Alloc<'_>) -> Option<()> {
         let mut rows = GuardedVec::new();
         for &input in inputs {
             rows.push((GuardedString::from_str(input?), Count(dropped)));

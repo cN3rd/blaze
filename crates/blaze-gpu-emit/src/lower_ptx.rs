@@ -196,7 +196,8 @@ pub fn emit_ptx(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     opts: PtxEmitOpts<'_>,
-) -> Result<String, LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String, LowerGpuError> {
     if !verified.matches_module(module) {
         return Err(LowerGpuError::ProofMismatch);
     }
@@ -943,7 +944,8 @@ fn emit_ptx_fused_pipeline(
     stages: RangeU32,
     sink: FusedSink,
     outs: &[ValId],
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let acc_val = *outs.first().ok_or(LowerGpuError::ProofMismatch)?;
     let acc_scalar = module.val_ty(acc_val).and_then(AirGpuTy::scalar)
         .ok_or(LowerGpuError::ProofMismatch)?;
@@ -1104,7 +1106,8 @@ fn push_fused_current(
     module: &AirGpuModule,
     nid: NodeId,
     current: Option<ValId>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if let Some(value) = current {
         push_reg(out, module, value);
     } else {
@@ -1121,7 +1124,8 @@ fn emit_ptx_monoid_update(
     acc_val: ValId,
     nid: NodeId,
     current: Option<ValId>,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     if scalar == ScalarTy::Bool {
         return Err(LowerGpuError::UnsupportedOperation {
             what: "PTX: arithmetic monoids cannot operate on predicates",
@@ -1189,7 +1193,8 @@ fn emit_ptx_pure_region(
     module: &AirGpuModule,
     out: &mut String,
     region: RegionId,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     for &nid in module.region_nodes(region) {
         let kind = module.node_kind(nid).ok_or(LowerGpuError::ProofMismatch)?;
         let policy =
@@ -1206,7 +1211,8 @@ fn emit_ptx_simple_node(
     kind: NodeKind,
     policy: NumericPolicy,
     outs: &[ValId],
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     // Stores and barriers need no destination. Require one only on value-producing paths.
     let output = outs.first().copied().ok_or(LowerGpuError::ProofMismatch);
     match kind {
@@ -1795,7 +1801,8 @@ fn emit_ptx_atomic_rmw(
     module: &AirGpuModule,
     out: &mut String,
     spec: PtxAtomicRmw,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let space = ptx_atomic_space(module, spec.buf)?;
     emit_ptx_val_addr(module, out, spec.buf, spec.idx, spec.elem_bytes)?;
     out.push_str("    atom.");
@@ -1833,7 +1840,8 @@ fn emit_ptx_builtin(
     kind: GpuBuiltinKind,
     axis: u8,
     dst: ValId,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let ax = match axis {
         0 => ".x",
         1 => ".y",
@@ -1883,7 +1891,8 @@ fn emit_ptx_idx_addr_reg(
     buf: ValId,
     nid: u32,
     elem_bytes: u32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.push_str("    cvt.u64.u32 %rd_idx, %f_i");
     push_u32(out, nid);
     out.push_str(";\n    mul.lo.u64 %rd_off, %rd_idx, ");
@@ -1899,7 +1908,8 @@ fn emit_ptx_val_addr(
     buf: ValId,
     idx: ValId,
     elem_bytes: u32,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let idx_s = module.val_ty(idx).and_then(AirGpuTy::scalar)
         .ok_or(LowerGpuError::ProofMismatch)?;
     if idx_s == ScalarTy::U64 {
@@ -1926,7 +1936,8 @@ fn emit_copy_regs(
     out: &mut String,
     dsts: &[ValId],
     srcs: &[ValId],
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     if dsts.len() != srcs.len() {
         return Err(LowerGpuError::ProofMismatch);
     }
@@ -1950,7 +1961,8 @@ fn emit_mov(
     out: &mut String,
     dst: ValId,
     src: ValId,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let Some(s) = ptx_value_scalar(module, dst) else {
         return Ok(());
     };
@@ -2090,7 +2102,8 @@ fn push_reg(
     out: &mut String,
     module: &AirGpuModule,
     v: ValId,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if module.val_ty(v) == Some(AirGpuTy::BOOL) {
         out.push_str("%p_v");
     } else {
@@ -2124,7 +2137,8 @@ const fn hex_char(nibble: u8) -> char {
 fn push_ptx_f32_hex(
     out: &mut String,
     bits: u32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.push_str("0f");
     for b in bits.to_be_bytes() {
         out.push(hex_char(b >> 4));
@@ -2135,7 +2149,8 @@ fn push_ptx_f32_hex(
 fn push_u64(
     out: &mut String,
     mut v: u64,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if v == 0 {
         out.push('0');
         return;
@@ -2161,14 +2176,16 @@ fn push_u64(
 fn push_u32(
     out: &mut String,
     v: u32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     push_u64(out, u64::from(v));
 }
 
 fn push_i64(
     out: &mut String,
     v: i64,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if v < 0 {
         out.push('-');
     }

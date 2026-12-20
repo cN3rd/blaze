@@ -2135,7 +2135,7 @@ fn read_stamp(bytes: &[u8], at: usize) -> Option<Stamp> {
     })
 }
 
-fn push_stamp(out: &mut CapVec<u8>, stamp: Stamp) using alloc: Alloc<'_> {
+fn push_stamp(out: &mut CapVec<u8>, stamp: Stamp, alloc: Alloc<'_>) {
     for part in [stamp.len, stamp.mtime_ns, stamp.ctime_ns, stamp.ino, stamp.dev] {
         out.extend_from_slice(&part.to_le_bytes());
     }
@@ -2350,7 +2350,7 @@ struct RecordedLayout<'f> {
     root_listing_id: [u8; 32],
 }
 
-fn push_interned(strings: &mut CapVec<u8>, text: &str) -> Option<(u32, u32)> using alloc: Alloc<'_> {
+fn push_interned(strings: &mut CapVec<u8>, text: &str, alloc: Alloc<'_>) -> Option<(u32, u32)> {
     let off = usize_to_u32(strings.len())?;
     let len = usize_to_u32(text.len())?;
     strings.extend_from_slice(text.as_bytes());

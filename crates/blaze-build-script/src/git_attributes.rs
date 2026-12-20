@@ -86,7 +86,7 @@ pub(crate) enum AttributesFile {
 
 /// Git consults worktree rules even when the rules themselves are untracked.
 /// Ask for absences too, so a later creation invalidates the answer.
-pub(crate) fn checkout_text_auto(index: &Index<'_>, work: &str, common: &str, files: &mut impl GitFiles) -> Result<bool, Refused> using alloc: Alloc<'_> {
+pub(crate) fn checkout_text_auto(index: &Index<'_>, work: &str, common: &str, files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<bool, Refused> {
     let mut bytes = Scratch::new();
     let mut auto = worktree_rules(index, work, ".gitattributes", AttributesFile::Top, files, &mut bytes)?;
     bytes.clear();
@@ -114,7 +114,7 @@ pub(crate) fn checkout_text_auto(index: &Index<'_>, work: &str, common: &str, fi
     Ok(auto)
 }
 
-fn worktree_rules(index: &Index<'_>, work: &str, relative: &str, file: AttributesFile, files: &mut impl GitFiles, bytes: &mut Scratch<'_, u8>) -> Result<bool, Refused> using alloc: Alloc<'_> {
+fn worktree_rules(index: &Index<'_>, work: &str, relative: &str, file: AttributesFile, files: &mut impl GitFiles, bytes: &mut Scratch<'_, u8>, alloc: Alloc<'_>) -> Result<bool, Refused> {
     bytes.clear();
     if files.read(&join(work, relative).0, bytes) {
         return sets_text_auto(bytes, file);

@@ -181,7 +181,8 @@ pub(crate) fn render<'a>(
     outer: Outer,
     copied: &mut dyn FnMut(crate::crate_roots::Copied),
     synthetic_blocks: &mut GuardedVec<'_, u32>,
-) -> GuardedString<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> GuardedString<'a> {
     let mut out = GuardedString::new_in(alloc);
     // Event indices remain compact. A scan of u32-addressable text fits,
     // but public callers may also hand in manually assembled tables.

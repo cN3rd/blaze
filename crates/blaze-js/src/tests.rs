@@ -17,7 +17,7 @@ fn run_leak_checked<R>(f: impl for<'a> FnOnce(Alloc<'a>) -> R) -> R {
     out
 }
 
-fn expect_error(src: &str, opts: JsCompileOpts, message: &str) -> JsEmitError using alloc: Alloc<'_> {
+fn expect_error(src: &str, opts: JsCompileOpts, message: &str, alloc: Alloc<'_>) -> JsEmitError {
     match compile_source_to_js(src, opts) {
         Err(err) => err,
         Ok(output) => {

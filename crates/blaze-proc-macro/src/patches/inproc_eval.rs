@@ -125,7 +125,7 @@ impl<'m> Value<'m> {
         V::Variant(tag, Rc::new(value))
     }
 
-    fn literal(token: &str) -> Result<Self, BailReason> using alloc: Alloc<'m> {
+    fn literal(token: &str, alloc: Alloc<'m>) -> Result<Self, BailReason> {
         if token == "true" || token == "false" { return Ok(V::Bool(token == "true")); }
         if token.starts_with(|c: char| c.is_ascii_digit()) {
             return token.parse().map(V::Int).map_err(BailReason::Integer);
@@ -206,7 +206,7 @@ pub(crate) fn interpret(source: &str, host: &mut impl Host, alloc: Alloc<'_>) ->
 }
 
 impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
-    fn run(&mut self) -> Eval<'m> using alloc: Alloc<'m> {
+    fn run(&mut self, alloc: Alloc<'m>) -> Eval<'m> {
         let program = self.program;
         for (name, expr) in &program.globals {
             let value = self.eval(expr, &mut GuardedVec::new())?;
@@ -226,7 +226,7 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
         Ok(value.1.clone())
     }
 
-    fn bind(&self, pattern: &Pattern, value: Value<'m>, scope: &mut Scope<'m>) -> Result<bool, BailReason> using alloc: Alloc<'m> {
+    fn bind(&self, pattern: &Pattern, value: Value<'m>, scope: &mut Scope<'m>, alloc: Alloc<'m>) -> Result<bool, BailReason> {
         let (name, value) = match pattern {
             Pattern::Bind(name) => (name, value),
             Pattern::Literal(lit) => return value.equal(&V::literal(lit)?),
@@ -243,7 +243,7 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
         Ok(true)
     }
 
-    fn local(&mut self, name: &str, args: GuardedVec<'m, Value<'m>>) -> Eval<'m> using alloc: Alloc<'m> {
+    fn local(&mut self, name: &str, args: GuardedVec<'m, Value<'m>>, alloc: Alloc<'m>) -> Eval<'m> {
         let function = self.program.functions.iter().find(|f| f.name == name).ok_or(Unsupported)?;
         if self.stack.contains(&function.name.as_str()) { return Err(BailReason::Recursion.into()); }
         if self.stack.len() >= 16 { return Err(Limit.into()); }
@@ -259,7 +259,7 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
         }
     }
 
-    fn eval(&mut self, expr: &Expr<'m>, scope: &mut Scope<'m>) -> Eval<'m> using alloc: Alloc<'m> {
+    fn eval(&mut self, expr: &Expr<'m>, scope: &mut Scope<'m>, alloc: Alloc<'m>) -> Eval<'m> {
         self.fuel = self.fuel.checked_sub(1).ok_or(Limit)?;
         if self.depth >= 64 { return Err(Limit.into()); }
         self.depth += 1;
@@ -269,7 +269,7 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
         result
     }
 
-    fn step(&mut self, expr: &Expr<'m>, scope: &mut Scope<'m>) -> Eval<'m> using alloc: Alloc<'m> {
+    fn step(&mut self, expr: &Expr<'m>, scope: &mut Scope<'m>, alloc: Alloc<'m>) -> Eval<'m> {
         match expr {
             Expr::Checked(index, inner) => {
                 let value = self.eval(inner, scope)?;
@@ -354,7 +354,7 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
         }
     }
 
-    fn args(&mut self, items: &[Expr<'m>], scope: &mut Scope<'m>) -> Result<GuardedVec<'m, Value<'m>>, Stop<'m>> using alloc: Alloc<'m> {
+    fn args(&mut self, items: &[Expr<'m>], scope: &mut Scope<'m>, alloc: Alloc<'m>) -> Result<GuardedVec<'m, Value<'m>>, Stop<'m>> {
         let mut args = GuardedVec::with_capacity(items.len());
         for item in items {
             args.push(self.eval(item, scope)?);
@@ -362,7 +362,7 @@ impl<'a, 'm, H: Host> Machine<'a, 'm, H> {
         Ok(args)
     }
 
-    fn call(&mut self, name: &str, args: GuardedVec<'m, Value<'m>>, scope: &Scope<'m>) -> Eval<'m> using alloc: Alloc<'m> {
+    fn call(&mut self, name: &str, args: GuardedVec<'m, Value<'m>>, scope: &Scope<'m>, alloc: Alloc<'m>) -> Eval<'m> {
         let args_ref = args.as_slice();
         let value = match name {
             "format!" | "println!" => {

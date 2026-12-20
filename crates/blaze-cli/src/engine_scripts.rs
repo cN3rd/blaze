@@ -4158,7 +4158,8 @@ mod readiness_tests {
     fn standalone_proc_macro_in_list_macros_enables_dep_probe_planning() {
         fn encode_empty_with_macros<'a>(
             macros: &[[u8; 32]],
-        ) -> crate::guarded::Scratch<'a, u8> using alloc: blaze_own::Alloc<'a> {
+            alloc: blaze_own::Alloc<'a>,
+        ) -> crate::guarded::Scratch<'a, u8> {
             let mut out = crate::guarded::Scratch::new();
             out.extend_from_slice(b"BZCL");
             out.extend_from_slice(&blaze_world::crate_list::VERSION.to_le_bytes());

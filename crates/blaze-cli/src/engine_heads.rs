@@ -3903,7 +3903,7 @@ enum CrateRow<'n> {
 }
 
 impl<'n> CrateRow<'n> {
-    fn append_to(self, rows: &mut listing_record::Rows<'n, '_>) using alloc: Alloc<'_> {
+    fn append_to(self, rows: &mut listing_record::Rows<'n, '_>, alloc: Alloc<'_>) {
         match self {
             CrateRow::Head(one) => rows.heads.push(listing_record::Head {
                 entry: one.entry,
@@ -4035,7 +4035,7 @@ struct Walked<'n> {
 /// read); every call of the crate walked to the file entry it tops at. A head whose walk fails
 /// is listed unlisted with why, never left out (rule 3). What each file's entries make of these
 /// is [`file_rows`].
-fn walk_crate<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, k: usize) -> Walked<'n> using alloc: Alloc<'static> {
+fn walk_crate<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, k: usize, alloc: Alloc<'static>) -> Walked<'n> {
     let mut unlisted: Scratch<'static, (Name, &'static str)> = Scratch::new();
     let mut keys: Scratch<'static, (blaze_id::ItemKey, blaze_id::ItemKey)> = Scratch::new();
     NamesSource::each_item(records, k, &mut |key, module| keys.push((key, module)));

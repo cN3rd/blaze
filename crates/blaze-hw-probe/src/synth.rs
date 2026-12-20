@@ -164,7 +164,8 @@ pub fn synthesize_top_k_schedules(
     problem: ProblemSpec,
     profile: &HardwareProfile,
     top_k: usize,
-) -> Result<Vec<SynthesizedSchedule>, SynthError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<SynthesizedSchedule>, SynthError> {
     let ctx = SynthContext::validate(problem, profile)?;
     if top_k == 0 {
         return Ok(Vec::new());

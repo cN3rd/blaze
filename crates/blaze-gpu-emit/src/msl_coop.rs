@@ -267,7 +267,8 @@ impl<'a> MslCoopMatmulSpec<'a> {
 fn push_u32(
     out: &mut String,
     mut v: u32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Every u32 fits in ten decimal places. Emit zero as one digit.
     let mut buf = [0u8; 10];
     for digit in buf.iter_mut().rev() {
@@ -286,7 +287,8 @@ fn push_u32(
 fn push_bool(
     out: &mut String,
     v: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.push_str(if v { "true" } else { "false" });
 }
 
@@ -296,7 +298,8 @@ fn emit_coop_matmul2d_decl(
     op_name: &str,
     stage: &MslCoopMatmulStage,
     simdgroups: u32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.push_str("  constexpr auto ");
     out.push_str(desc_name);
     out.push_str(" = mpp::tensor_ops::matmul2d_descriptor(\n    ");
@@ -337,7 +340,8 @@ pub(crate) fn emit_row_softmax(
     air_stage: Option<u32>,
     acc_ty: &str,
     scale_bits: Option<u32>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let stage = air_stage.unwrap_or(0);
     out.push_str("    {\n        using namespace mpp::tensor_ops;\n        auto& scores = _bz_ct_");
     push_u32(out, stage);
@@ -386,7 +390,8 @@ fn emit_coop_bridge_in_registers(
     ct_name: &str,
     acc_ty: MslCoopElemTy,
     bridge: MslCoopBridgeOp,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     match bridge {
         MslCoopBridgeOp::None => {}
         MslCoopBridgeOp::Relu => {
@@ -418,7 +423,8 @@ fn emit_coop_bridge_in_registers(
 /// - invalid or mismatched tile dimensions.
 pub fn emit_msl41_coop_matmul_chain(
     spec: &MslCoopMatmulSpec<'_>,
-) -> Result<String, MslCoopError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String, MslCoopError> {
     if !crate::valid_gpu_identifier(spec.kernel_name) {
         return Err(MslCoopError::InvalidSpec { what: "invalid cooperative matmul kernel name" });
     }

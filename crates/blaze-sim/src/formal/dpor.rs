@@ -326,7 +326,8 @@ fn alloc_wut_node(
     nodes: &mut CompactVec<WutNode>,
     event: Event,
     max_wut_nodes: usize,
-) -> Result<Option<u32>, DporError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<u32>, DporError> {
     if nodes.len() >= max_wut_nodes {
         return Ok(None);
     }
@@ -410,7 +411,8 @@ fn wut_has_covering_leaf(
     v: &[Event],
     used: &mut [u8],
     cover_stack: &mut CompactVec<CoverStep>,
-) -> Result<bool, DporError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, DporError> {
     let root_idx = usize::try_from(wut_root).map_err(|_| DporError::AllocFailure)?;
     let root_first = nodes.get(root_idx).ok_or(DporError::AllocFailure)?.first_child;
     if root_first == NO_NODE {
@@ -473,7 +475,8 @@ fn insert_into_wut<M: ConcurrentModel>(
     depth: usize,
     max_wut_nodes: usize,
     ws: &mut Workspace<M::State>,
-) -> Result<bool, DporError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, DporError> {
     let v_len = ws.race_v.len();
     if v_len == 0 {
         return Ok(true);
@@ -572,7 +575,8 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
     max_wut_nodes: usize,
     ws: &mut Workspace<M::State>,
     stats: &mut DporStats,
-) -> Result<bool, DporError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, DporError> {
     let n = ws.trace.len();
     if n < 2 {
         return Ok(true);
@@ -681,7 +685,8 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
 pub fn explore<M: ConcurrentModel>(
     model: &M,
     config: DporConfig,
-) -> Result<DporOutcome<M::Violation>, DporError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DporOutcome<M::Violation>, DporError> {
     let thread_count = model.thread_count();
     if thread_count > MAX_THREADS {
         return Err(DporError::TooManyThreads { count: thread_count, max: MAX_THREADS });

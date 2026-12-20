@@ -160,7 +160,7 @@ pub fn encode_probes(host: &str, table: &Table<'_>, out: &mut GuardedVec<'_, u8>
 }
 
 /// Decodes a `probes` file written by [`encode_probes`].
-pub fn decode_probes<'b, 'a>(bytes: &'b [u8]) -> Result<(&'b str, GuardedVec<'a, Row>), ShimError> using alloc: Alloc<'a> {
+pub fn decode_probes<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<(&'b str, GuardedVec<'a, Row>), ShimError> {
     let rest = bytes.strip_prefix(PROBES_HEAD).ok_or(ShimError::Probes)?;
     let nl = rest.iter().position(|&b| b == b'\n').ok_or(ShimError::Probes)?;
     let host_bytes = rest.get(..nl).ok_or(ShimError::Probes)?;

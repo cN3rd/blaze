@@ -71,7 +71,7 @@ enum Asked {
 }
 
 /// Puts `q` to the world through the recorder, as the check did: the recorder files its digest.
-fn ask<'w, 'a, W: World>(reads: &mut Reads<'w, 'a, W>, body: &BodyView<'_>, q: Question, names: &mut Vec<Name>) -> Result<Asked, Stop> using alloc: Alloc<'_> {
+fn ask<'w, 'a, W: World>(reads: &mut Reads<'w, 'a, W>, body: &BodyView<'_>, q: Question, names: &mut Vec<Name>, alloc: Alloc<'_>) -> Result<Asked, Stop> {
     match q {
         Question::FnSig(item) => {
             reads.fn_sig(item)?;

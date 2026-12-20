@@ -797,7 +797,8 @@ fn assign_slots(
     max_fast_gpr: u8,
     max_fast_fp: u8,
     max_fast_ret: u8,
-) -> (usize, usize) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (usize, usize) {
     let conv = plan.conv;
     // Pinning emits unique entries sorted by parameter index.
     let mut pinned = plan.pinned_globals.iter();
@@ -1016,7 +1017,8 @@ fn push_return_slot(
     total_ret_fps: &mut u8,
     spilled: &mut bool,
     out: &mut cap::Vec<ArgSlot>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if is_fp_or_vec(ty) {
         *total_ret_fps = total_ret_fps.saturating_add(1);
         if *ret_fp < ret_fp_cap {

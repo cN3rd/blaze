@@ -35,7 +35,8 @@ pub(super) fn check_at(
     cands: &mut Vec<Cand>,
     fix_buf: &mut Vec<u8>,
     i: usize,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if view.safety_allowed(i, RULE.rule) {
         return Ok(());
     }
@@ -171,7 +172,8 @@ fn attribute(
     view: &View<'_, '_>,
     fix_buf: &mut Vec<u8>,
     hash: usize,
-) -> Result<Option<(Span, u32, Plan)>, LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<(Span, u32, Plan)>, LintError> {
     let inner = view.punct(hash + 1, b'!');
     let open = hash + 1 + usize::from(inner);
     if !view.punct(open, b'[') || !view.is_ident(open + 1, "blaze") || !view.colons(open + 2) {

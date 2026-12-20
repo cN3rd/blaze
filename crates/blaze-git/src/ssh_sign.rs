@@ -507,7 +507,7 @@ impl Ed25519SigningKey {
 
     /// Encodes the OpenSSH public key line (`ssh-ed25519 AAAA... <comment>\n`), ready for
     /// `gh ssh-key add --type signing` and GitHub Settings -> SSH and GPG keys (Signing Key).
-    pub fn encode_openssh_public_key<'a>(&self, comment: &str) -> Result<Text<'a>, SshKeyError> using alloc: Alloc<'a> {
+    pub fn encode_openssh_public_key<'a>(&self, comment: &str, alloc: Alloc<'a>) -> Result<Text<'a>, SshKeyError> {
         if comment.len() > MAX_COMMENT || comment.contains(['\r', '\n', '\0']) {
             return Err(SshKeyError::Malformed);
         }
@@ -534,7 +534,8 @@ impl Ed25519SigningKey {
         &self,
         comment: &str,
         checkint: u32,
-    ) -> Result<Text<'a>, SshKeyError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Text<'a>, SshKeyError> {
         if comment.len() > MAX_COMMENT || comment.contains(['\r', '\n', '\0']) {
             return Err(SshKeyError::Malformed);
         }
@@ -650,7 +651,7 @@ impl Ed25519SigningKey {
     }
 }
 
-fn ed25519_blob<'a, const N: usize>(bytes: &[u8; N]) -> Result<Scratch<'a, u8>, SshKeyError> using alloc: Alloc<'a> {
+fn ed25519_blob<'a, const N: usize>(bytes: &[u8; N], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, SshKeyError> {
     let mut blob = Scratch::new();
     blob.try_reserve(19 + bytes.len()).map_err(SshKeyError::Allocation)?;
     push_ssh_str(&mut blob, b"ssh-ed25519");
@@ -659,7 +660,7 @@ fn ed25519_blob<'a, const N: usize>(bytes: &[u8; N]) -> Result<Scratch<'a, u8>, 
 }
 
 #[inline]
-fn push_ssh_str(out: &mut Vec<u8>, s: &[u8]) using alloc: Alloc<'_> {
+fn push_ssh_str(out: &mut Vec<u8>, s: &[u8], alloc: Alloc<'_>) {
     // All fields are fixed-size except the bounded comment and its enclosing record.
     let [lo, b1, b2, hi, ..] = s.len().to_le_bytes();
     out.extend_from_slice(&[hi, b2, b1, lo]);
@@ -685,8 +686,8 @@ fn final_ssh_str(buf: &[u8]) -> Result<&[u8], SshKeyError> {
     Ok(field)
 }
 
-pub(crate) fn encode_base64<'a>(input: &[u8]) -> Result<Scratch<'a, u8>, SshKeyError>
-using alloc: Alloc<'a> {
+pub(crate) fn encode_base64<'a>(input: &[u8], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, SshKeyError>
+{
     let len = STANDARD.encoded_len(input.len())
         .ok_or(SshKeyError::Encoding(OutputTooSmall { need: usize::MAX, have: 0 }))?;
     let mut out = Scratch::new();
@@ -696,7 +697,7 @@ using alloc: Alloc<'a> {
     Ok(out)
 }
 
-fn append_wrapped_70(bytes: &[u8], out: &mut String) using alloc: Alloc<'_> {
+fn append_wrapped_70(bytes: &[u8], out: &mut String, alloc: Alloc<'_>) {
     for chunk in bytes.chunks(70) {
         for &byte in chunk {
             out.push(char::from(byte));
@@ -709,7 +710,8 @@ fn decode_pem_block<'a>(
     pem: &[u8],
     begin_marker: &[u8],
     end_marker: &[u8],
-) -> Result<Scratch<'a, u8>, SshKeyError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, u8>, SshKeyError> {
     let mut trimmed = pem;
     while let [first, rest @ ..] = trimmed {
         if !first.is_ascii_whitespace() {
@@ -752,7 +754,7 @@ fn decode_pem_block<'a>(
 
 /// Builds the exact OpenSSH `PROTOCOL.sshsig` v1 pre-image bytes signed by Ed25519 for
 /// `namespace = "git"` and `hash = "sha512"`.
-fn build_sshsig_preimage<'a>(prefix: &[u8], suffix: &[u8]) -> Result<Scratch<'a, u8>, SshKeyError> using alloc: Alloc<'a> {
+fn build_sshsig_preimage<'a>(prefix: &[u8], suffix: &[u8], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, SshKeyError> {
     let mut hash = Sha512::new();
     hash.update(prefix);
     hash.update(suffix);
@@ -776,7 +778,8 @@ fn build_sshsig_preimage<'a>(prefix: &[u8], suffix: &[u8]) -> Result<Scratch<'a,
 pub fn sign_sshsig_git<'a>(
     key: &Ed25519SigningKey,
     payload: &[u8],
-) -> Result<Text<'a>, SshKeyError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Text<'a>, SshKeyError> {
     let preimage = build_sshsig_preimage(payload, b"")?;
     let sig64 = key.sign(&preimage);
 
@@ -876,7 +879,8 @@ pub fn sign_git_commit_ssh(
     unsigned_commit: &[u8],
     key: &Ed25519SigningKey,
     out: &mut Vec<u8>,
-) -> Result<(), SshKeyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SshKeyError> {
     // Locate the blank line (`\n\n`) separating commit headers from commit message.
     let split_pos = find_header_end(unsigned_commit).ok_or(SshKeyError::Malformed)?;
     let headers = unsigned_commit.get(..split_pos).ok_or(SshKeyError::Malformed)?;
@@ -917,7 +921,7 @@ pub fn verify_git_commit_ssh<'a>(
     }
 }
 
-fn verify_git_commit(signed_commit: &[u8]) -> Result<[u8; 32], SshKeyError> using alloc: Alloc<'_> {
+fn verify_git_commit(signed_commit: &[u8], alloc: Alloc<'_>) -> Result<[u8; 32], SshKeyError> {
     // Hash the two original byte ranges on either side of the folded header.
     // This keeps scratch space independent of the commit message length.
     let mut signature: Option<(usize, usize)> = None;

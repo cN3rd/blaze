@@ -1568,7 +1568,8 @@ impl Publication for CommandFront<'_, '_, '_> {
 pub(crate) fn record_publication<'h>(
     symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut CapVec<u8>,
     names: impl FnOnce() -> Result<NamesRecords<'h>, ParentError>,
-) -> Result<bool, ParentError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, ParentError> {
     let view = blaze_tier::record::read(record).map_err(|why| ParentError::Decode { symbol, why })?;
     publish_view(symbol, view, no_personality, values, names)
 }
@@ -1576,7 +1577,8 @@ pub(crate) fn record_publication<'h>(
 pub(crate) fn verified_publication<'h>(
     symbol: [u8; 32], record: VerifiedRecordBytes<'_>, no_personality: bool, values: &mut CapVec<u8>,
     names: impl FnOnce() -> Result<NamesRecords<'h>, ParentError>,
-) -> Result<bool, ParentError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, ParentError> {
     let view = read_preverified(record).map_err(|why| ParentError::Decode { symbol, why })?;
     publish_view(symbol, view, no_personality, values, names)
 }
@@ -1584,7 +1586,8 @@ pub(crate) fn verified_publication<'h>(
 fn publish_view<'h>(
     symbol: [u8; 32], view: blaze_tier::record::RecordView<'_>, no_personality: bool, values: &mut CapVec<u8>,
     names: impl FnOnce() -> Result<NamesRecords<'h>, ParentError>,
-) -> Result<bool, ParentError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, ParentError> {
     if no_personality && view.unwind().map_err(|why| ParentError::Unwind { symbol, why })?.lands() {
         return Ok(true);
     }
@@ -1616,7 +1619,8 @@ fn position_values(
     symbol: [u8; 32],
     values: &mut CapVec<u8>,
     mut source: impl FnMut(ItemKey, u32) -> Result<(u32, u32), blaze_ladder::seam::PositionGap>,
-) -> Result<(), ParentError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParentError> {
     let mut previous = None;
     for index in 0..view.position_slots() {
         let row = view.position_slot(index);

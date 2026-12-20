@@ -123,7 +123,8 @@ struct Open {
 pub fn outline_token_record<'a>(
     tokens: Tokens<'_>,
     verification: parser::VerificationEnabled,
-) -> Result<TokenOutline<'a>, TokenOutlineRefused> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<TokenOutline<'a>, TokenOutlineRefused> {
     let Ok(count) = u32::try_from(tokens.len()) else {
         return Err(TokenOutlineRefused::Steps { read: 0, tokens: u32::MAX });
     };

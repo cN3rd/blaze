@@ -389,7 +389,7 @@ impl Drop for Tables<'_, '_> {
     }
 }
 
-fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts) -> Result<GuardedVec<'a, u8>, ListError> using alloc: Alloc<'a> {
+fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, ListError> {
     let crates = &world.crates;
     let n = crates.len();
     u32_of(n, "row count")?;
@@ -658,7 +658,7 @@ pub struct TreeRow {
 }
 
 /// `s` into `heap`: its (offset, length), each a `u32`.
-fn text(s: &str, heap: &mut Vec<u8>) -> Result<[u8; 8], ListError> using alloc: Alloc<'_> {
+fn text(s: &str, heap: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<[u8; 8], ListError> {
     let off = u32_of(heap.len(), "string heap")?;
     let len = u32_of(s.len(), "string length")?;
     let end = off.checked_add(len).ok_or(ListError::TooLarge { what: "string heap" })?;

@@ -275,7 +275,7 @@ impl From<AllocFailure> for LayoutError<'_> {
     }
 }
 
-fn push<T>(v: &mut Vec<T>, value: T) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+fn push<T>(v: &mut Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     v.try_push(value).map_err(|e| e.why)
 }
 
@@ -671,7 +671,7 @@ impl<'p, 'a> Lay<'p, 'a> {
     }
 
     /// Each section's class (NATIVE.md W3's region order; `Other` and term functions refused).
-    fn classify(&mut self) -> Result<(), LayoutError<'a>> using alloc: Alloc<'_> {
+    fn classify(&mut self, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
         use blaze_hash::{FixedState, Map, MapOpts};
 
         let plan = self.plan;
@@ -905,7 +905,7 @@ impl<'p, 'a> Lay<'p, 'a> {
 
     /// Merges every laid `__eh_frame`/`.eh_frame` by record: CIEs deduplicated, FDEs whose
     /// function is in a dropped section left out, each FDE's CIE pointer rewritten.
-    fn merge_eh(&mut self) -> Result<(), LayoutError<'a>> using alloc: Alloc<'_> {
+    fn merge_eh(&mut self, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
         use blaze_hash::{FixedState, Map, MapOpts};
 
         // Intern ordered relocation prefixes, with zero for the empty sequence. The final
@@ -1059,7 +1059,7 @@ impl<'p, 'a> Lay<'p, 'a> {
     }
 
     /// The GOT cells and stubs the relocations need (sorted, deduplicated).
-    fn collect(&mut self) -> Result<(), LayoutError<'a>> using alloc: Alloc<'_> {
+    fn collect(&mut self, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
         let mut stubs = LinearGuard::new(Vec::<Target>::new(), |v| v.drop_with(alloc));
         let mut cells = LinearGuard::new(Vec::<Cell>::new(), |v| v.drop_with(alloc));
         self.each_reloc(|me, o, s, _, r| {
@@ -1193,7 +1193,7 @@ impl<'p, 'a> Lay<'p, 'a> {
     /// `(object, section)` order and aligned to the group's max alignment so section boundary
     /// symbols (`__start_<sec>`/`__stop_<sec>`, `section$start$`/`section$end$`) bracket one
     /// exact, contiguous element array across all pulled objects.
-    fn place(&mut self, region: Region, at: u64) -> Result<u64, LayoutError<'a>> using alloc: Alloc<'_> {
+    fn place(&mut self, region: Region, at: u64, alloc: Alloc<'_>) -> Result<u64, LayoutError<'a>> {
         let log2 = self.region(region)?.2.max(self.region_align(region)?);
         let start = align(at, log2)?;
         let mut at = start;
@@ -1395,7 +1395,7 @@ impl<'p, 'a> Lay<'p, 'a> {
     /// Index section boundaries once for all references and exports. Placed sections never
     /// overlap. Between consecutive occurrences of a name, a split exists exactly when the
     /// last nonempty section belongs to another name and ends past the preceding occurrence.
-    fn index_section_runs(&mut self) -> Result<(), LayoutError<'a>> using alloc: Alloc<'_> {
+    fn index_section_runs(&mut self, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
         if !self.plan.names.iter().any(|&(name, res)| {
             matches!(res, Resolution::Linker)
                 && matches!(crate::synthetic::of(self.image.platform, name), Some(crate::synthetic::Synthetic::Section { .. }))
@@ -1499,7 +1499,7 @@ impl<'p, 'a> Lay<'p, 'a> {
     }
 
     /// Text: code, stubs, glibc `libc_nonshared.a` stubs, then a veneer per far `Branch26` target.
-    fn place_text(&mut self, at: u64) -> Result<u64, LayoutError<'a>> using alloc: Alloc<'_> {
+    fn place_text(&mut self, at: u64, alloc: Alloc<'_>) -> Result<u64, LayoutError<'a>> {
         let code_end = self.place(Region::Text, at)?;
         self.stubs_at = align(code_end, 2)?;
         self.nonshared_at = row_at(self.stubs_at, STUB_LEN, self.stubs.len())?;
@@ -1529,7 +1529,7 @@ impl<'p, 'a> Lay<'p, 'a> {
     /// compact row covers (as ld64 and lld make for assembly with only CFI). With `real`
     /// false, personalities and LSDAs are stand-ins of the same count (the size is all that is
     /// asked before the GOT and data are placed).
-    fn rows(&self, real: bool, rows: &mut Vec<(Row, u32)>) -> Result<(), LayoutError<'a>> using alloc: Alloc<'_> {
+    fn rows(&self, real: bool, rows: &mut Vec<(Row, u32)>, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
         let plan = self.plan;
         let mut covered = LinearGuard::new(Vec::<Target>::new(), |v| v.drop_with(alloc));
         for (o, pulled) in plan.objects.iter().enumerate() {
@@ -1614,7 +1614,7 @@ impl<'p, 'a> Lay<'p, 'a> {
 
     /// The size of the unwind index: `__unwind_info` from stand-in rows on Mach-O,
     /// `.eh_frame_hdr` from the merged records' count on ELF.
-    fn unwind_len(&self) -> Result<u64, LayoutError<'a>> using alloc: Alloc<'_> {
+    fn unwind_len(&self, alloc: Alloc<'_>) -> Result<u64, LayoutError<'a>> {
         match self.image.platform {
             Platform::MacosArm64 => {
                 let mut rows = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
@@ -1715,7 +1715,7 @@ impl<'p, 'a> Lay<'p, 'a> {
     }
 
     /// Applies relocation `r` of section (o, s) to the bytes, or records its fixup.
-    fn apply(&mut self, o: u32, s: u32, r: &Reloc) -> Result<(), LayoutError<'a>> using alloc: Alloc<'_> {
+    fn apply(&mut self, o: u32, s: u32, r: &Reloc, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
         let from = self.origin(o)?;
         // The refusal naming this relocation's member, section and target (rule 19).
         let far = |me: &Self, reach: Reach| me.far(o, s, r, reach);
@@ -1954,7 +1954,7 @@ impl<'p, 'a> Lay<'p, 'a> {
     }
 
     /// Fills the GOT: a cell's value or fixup, an ELF TLS pair's or cell's dynamic relocation.
-    fn fill_got(&mut self) -> Result<(), LayoutError<'a>> using alloc: Alloc<'_> {
+    fn fill_got(&mut self, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
         let mut k = 0;
         while k < self.cells.len() {
             let (c, at) = (*self.cells.get(k).ok_or(LayoutError::Overflow)?, *self.cell_at.get(k).ok_or(LayoutError::Overflow)?);
@@ -2017,7 +2017,7 @@ pub fn lay<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: All
     with alloc = alloc { lay_image(plan, inputs, layout) }
 }
 
-fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout) -> Result<Image<'a>, LayoutError<'a>> using alloc: Alloc<'a> {
+fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: Alloc<'a>) -> Result<Image<'a>, LayoutError<'a>> {
     let platform = layout.platform().ok_or(LayoutError::UnknownLayout { page: layout.page, header_reserve: layout.header_reserve })?;
     index32(plan.names.len())?;
     let words = index32(plan.words.len())?;
@@ -2525,12 +2525,12 @@ mod x86_64_tests {
             }
         }
 
-        fn sym(&mut self, name: &'static str, bind: u8, typ: u8, shndx: u16, value: u64, size: u64) -> u32 using alloc: Alloc<'_> {
+        fn sym(&mut self, name: &'static str, bind: u8, typ: u8, shndx: u16, value: u64, size: u64, alloc: Alloc<'_>) -> u32 {
             self.syms.push((name, (bind << 4) | typ, shndx, value, size));
             u32::try_from(self.syms.len()).expect("sym idx")
         }
 
-        fn build(&self) -> Buffer<u8> using alloc: Alloc<'_> {
+        fn build(&self, alloc: Alloc<'_>) -> Buffer<u8> {
             // Sections:
             // 0: NULL, 1: .text, 2: .rodata, 3: .data, 4: .tdata,
             // 5: .rela.text, 6: .rela.data, 7: .symtab, 8: .strtab, 9: .shstrtab
@@ -2881,7 +2881,7 @@ mod x86_64_tests {
         assert_eq!(fixups.next(), None);
     }
 
-    fn x86_64_fixture() -> Buffer<u8> using alloc: Alloc<'_> {
+    fn x86_64_fixture(alloc: Alloc<'_>) -> Buffer<u8> {
         let mut b = ElfObjBuilder::new(EM_X86_64);
         // .text layout:
         //  0..5:   call callee (PLT32, internal)

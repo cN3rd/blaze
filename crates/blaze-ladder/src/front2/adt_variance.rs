@@ -179,7 +179,7 @@ pub fn children<'t>(tys: tc::PTys<'t>, t: tc::PTy, node: tc::PNode) -> Result<(&
 /// Lays `ty` out over a column of `col_len` slots, appending its nodes to `out` in pre-order
 /// (indices and parents relative to the first appended). The slot cursor must end at
 /// `col_len`, or the column is not this type's.
-pub fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>) -> Result<(), LaidError> using alloc: Alloc<'_> {
+pub fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>, alloc: Alloc<'_>) -> Result<(), LaidError> {
     let base = out.len();
     let mut stack = guard(Vec::<Step>::new(), alloc);
     stack.0.push(Step::Enter { ty, parent: NO_PARENT, nth: 0 });
@@ -257,7 +257,8 @@ pub fn constrain_field(
     of: &dyn VarianceOf,
     ctx: &mut Vec<Solving>,
     out: &mut [Solving],
-) -> Result<(), VarianceRefusal> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), VarianceRefusal> {
     use tc::PNode as N;
     ctx.clear();
     // A concrete argument cannot constrain an owner's parameter. In particular, an

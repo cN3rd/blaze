@@ -347,7 +347,7 @@ pub struct Laid<'a, 'r> {
 
 impl Laid<'_, '_> {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.text.free();
         self.konst.free();
         self.data.free();
@@ -912,7 +912,7 @@ pub(crate) struct ConstAndData<'r> {
 
 impl ConstAndData<'_> {
     #[blaze::consumes]
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.konst.free();
         self.tls_targets.free();
         self.relro_at.free();
@@ -963,7 +963,7 @@ struct DatumSections<'r> {
 
 impl DatumSections<'_> {
     #[blaze::consumes]
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.is_init.free();
         self.is_custom.free();
         self.sorted_inits.free();
@@ -976,7 +976,8 @@ fn plan_datum_sections<'r>(
     data: &[Data<'r>],
     by_target: &[u32],
     init_plan: InitPlan<'_, 'r>,
-) -> Result<DatumSections<'r>, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DatumSections<'r>, ExportError> {
     // Resolve, validate, deduplicate, and priority-sort Rust initializer statics (ascending
     // `.init_array.<N>` priority, then unsuffixed `.init_array` / `__mod_init_func`, tie-broken
     // by symbol for byte-exact determinism).
@@ -1120,7 +1121,8 @@ fn lay_out_const_and_data<'r>(
     text_end: u64,
     plan: Plan,
     tail: u64,
-) -> Result<ConstAndData<'r>, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ConstAndData<'r>, ExportError> {
     let n = members.len();
     let page = plan.page;
     let DatumSections {
@@ -1543,7 +1545,8 @@ impl FastIndices {
         members: &[Member<'_>],
         data: &[Data<'_>],
         imports: &[Import<'_>],
-    ) -> Result<Self, ExportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, ExportError> {
         let sym_cap = table_cap(members.len())?;
         let data_cap = table_cap(data.len())?;
         let imp_cap = table_cap(imports.len())?;
@@ -1619,7 +1622,7 @@ impl FastIndices {
     }
 
     #[blaze::consumes]
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.sym_to_member.free();
         self.target_to_data.free();
         self.import_to_idx.free();
@@ -1735,6 +1738,7 @@ impl<'r> ConstAndData<'r> {
         imports: CapVec<Import<'r>>,
         fixups: CapVec<Fixup>,
         placed: CapVec<Placed>,
+        alloc: Alloc<'a>,
     ) -> Result<
         (
             Laid<'a, 'r>,
@@ -1746,7 +1750,7 @@ impl<'r> ConstAndData<'r> {
             u64,
         ),
         ExportError,
-    > using alloc: Alloc<'a> {
+    > {
         let Self {
             const_at,
             konst,
@@ -2001,14 +2005,14 @@ fn image_end(at: u64, len: u64, align: u64) -> Result<u64, ExportError> {
 }
 
 /// Pads `bytes` with zeros until `region_at + bytes.len()` is a multiple of `align`.
-pub(crate) fn pad_to(bytes: &mut CapVec<u8>, region_at: u64, align: u64) -> Result<(), ExportError> using alloc: Alloc<'_> {
+pub(crate) fn pad_to(bytes: &mut CapVec<u8>, region_at: u64, align: u64, alloc: Alloc<'_>) -> Result<(), ExportError> {
     let len = image_end(region_at, usize_to_u64(bytes.len()), align)? - region_at;
     let size = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "padded image region", len })?;
     bytes.try_resize(size, 0).map_err(|cause| ExportError::Allocation { what: "image region padding", cause })
 }
 
 /// Checks every datum's form and returns their indices sorted by target.
-pub(crate) fn check_data(data: &[Data<'_>], tls_desc: Option<Symbol>, page: u64) -> Result<CapVec<u32>, ExportError> using alloc: Alloc<'_> {
+pub(crate) fn check_data(data: &[Data<'_>], tls_desc: Option<Symbol>, page: u64, alloc: Alloc<'_>) -> Result<CapVec<u32>, ExportError> {
     u32::try_from(data.len()).map_err(|cause| ExportError::Integer {
         cause, what: "datum count", len: usize_to_u64(data.len()),
     })?;
@@ -2145,7 +2149,8 @@ fn pack_tier_ext_tsp(
     page: u64,
     incremental: IncrementalLayoutConfig,
     order: &mut CapVec<u32>,
-) -> Result<(), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ExportError> {
     if tier.len() < 2 {
         order.extend_from_slice(tier);
         return Ok(());
@@ -2199,7 +2204,8 @@ fn order_members<R: ExportRunner>(
     incremental: IncrementalLayoutConfig,
     is_x86_64: bool,
     runner: &R,
-) -> Result<CapVec<u32>, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CapVec<u32>, ExportError> {
     let n = members.len();
     let indices = LinearGuard::new(FastIndices::build(members, &[], &[])?, move |v| {
         with alloc = alloc { v.free(); }
@@ -2452,7 +2458,8 @@ pub(crate) fn lay_out_with_tls<'a, 'r>(
     tail: u64,
     tls_plan: Option<TlsPlan>,
     init_plan: InitPlan<'_, 'r>,
-) -> Result<Laid<'a, 'r>, ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Laid<'a, 'r>, ExportError> {
     let mut times = ExportLinkTimes::default();
     let is_x86_64 = plan.page == crate::elf::PAGE_X86_64;
     lay_out_with_tls_par(members, data, entry, profile, plan, tail, tls_plan, init_plan, is_x86_64, &SequentialExportRunner, &mut times)
@@ -2847,7 +2854,7 @@ pub(crate) struct TextEmitPlan<'id> {
 impl<'id> TextEmitPlan<'id> {
     /// Frees every backing buffer held by this plan.
     #[blaze::consumes]
-    pub(crate) fn free(self) using alloc: Alloc<'_> {
+    pub(crate) fn free(self, alloc: Alloc<'_>) {
         self.unique_placed.free();
         self.home.free();
         self.relro_at.free();
@@ -2936,7 +2943,8 @@ impl<'id> TextEmitPlan<'id> {
 
     pub(crate) fn emit_into_writer_par<R: ExportRunner, W: crate::par::BulkSliceWriter + ?Sized>(
         &self, members: &[Member<'_>], imports: &[Import<'_>], text_at: u64, writer: &W, runner: &R,
-    ) -> Result<(), crate::par::EmitError<W::Error>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), crate::par::EmitError<W::Error>> {
         use crate::par::{EmitError, for_each_job};
         text_at.checked_add(usize_to_u64(self.total_text_len)).ok_or(ExportError::TooLarge {
             what: "positioned text range", len: text_at,
@@ -3056,7 +3064,8 @@ impl<'id> TextEmitPlan<'id> {
         imports: &[Import<'_>],
         dst: &mut [u8],
         runner: &R,
-    ) -> Result<(), ExportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ExportError> {
         self.emit_into_par_with_got(members, imports, None, dst, runner)
     }
 
@@ -3069,7 +3078,8 @@ impl<'id> TextEmitPlan<'id> {
         got_overrides: Option<&[u64]>,
         dst: &mut [u8],
         runner: &R,
-    ) -> Result<(), ExportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ExportError> {
         let Some(text) = dst.get_mut(..self.total_text_len) else {
             return Err(ExportError::TooLarge {
                 what: "direct-write __text output slice",
@@ -3217,7 +3227,8 @@ fn plan_a64_veneers(
     text_at: u64,
     incremental: IncrementalLayoutConfig,
     veneers_out: &mut CapVec<PlacedVeneer>,
-) -> Result<u64, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u64, ExportError> {
     let u_len = unique_placed.len();
     if u_len == 0 {
         return Ok(0);
@@ -3464,7 +3475,8 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
     _balloc: &BrandedAlloc<'id, Alloc<'a>>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<(Laid<'a, 'r>, TextEmitPlan<'id>), ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Laid<'a, 'r>, TextEmitPlan<'id>), ExportError> {
     let t_order = runner.now_ns();
     let n = members.len();
     // u32::MAX is reserved for an empty lookup slot.
@@ -4009,7 +4021,8 @@ pub(crate) fn lay_out_with_tls_par<'a, 'r, R: ExportRunner>(
     is_x86_64: bool,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<Laid<'a, 'r>, ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Laid<'a, 'r>, ExportError> {
     BrandedAlloc::scope(alloc, |balloc| {
         let (laid, text_plan) = lay_out_plan_par(
             members, data, entry, profile, plan, tail, tls_plan, init_plan, is_x86_64, IncrementalLayoutConfig::COMPACT, balloc, runner, times,
@@ -4395,7 +4408,8 @@ impl SlotRows {
         got: usize,
         data: usize,
         tls: usize,
-    ) -> SlotRowsGuard<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> SlotRowsGuard<'a> {
         let rows = Self {
             slots: CapVec::new(),
             slot_meta: CapVec::new(),
@@ -4417,7 +4431,7 @@ impl SlotRows {
         guarded
     }
 
-    fn index_relocs(&mut self) using alloc: Alloc<'_> {
+    fn index_relocs(&mut self, alloc: Alloc<'_>) {
         // Both dimensions are u32 on wire, so all intermediate sums fit in u64.
         for meta in self.slot_meta.iter() {
             self.reloc_sums.push(u64::from(meta.reloc_count));
@@ -4719,7 +4733,7 @@ pub(crate) struct SlotExportContext<'a> {
     pub(crate) raw_record_digests: Option<&'a [[u8; 32]]>,
 }
 
-fn slot_address_counts(placed: &[Placed]) -> CapVec<(u64, u32)> using alloc: Alloc<'_> {
+fn slot_address_counts(placed: &[Placed], alloc: Alloc<'_>) -> CapVec<(u64, u32)> {
     let mut addresses = CapVec::with_capacity(placed.len());
     for row in placed {
         addresses.push(row.at);
@@ -4879,7 +4893,8 @@ impl<'a> SlotTable<'a> {
         ctx: &SlotExportContext<'_>,
         text_plan: &TextEmitPlan<'_>,
         mut read: impl FnMut(u64, &mut [u8]) -> Result<(), crate::par::EmitError<E>>,
-    ) -> Result<SlotTable<'a>, crate::par::EmitError<E>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<SlotTable<'a>, crate::par::EmitError<E>> {
         let text_len = usize_to_u64(text_plan.total_text_len());
         let mut scratch = [0; 16 << 10];
         let text_end = laid.text_at.saturating_add(text_len);
@@ -5038,7 +5053,7 @@ impl<'a> SlotTable<'a> {
 
     /// Encodes this [`SlotTable`] into the canonical, deterministic, BLAKE3-checksummed `BLZSLT01`
     /// little-endian binary format in `alloc`.
-    pub fn encode(&self) -> Result<CapVec<u8>, SlotTableCodecError> using alloc: Alloc<'_> {
+    pub fn encode(&self, alloc: Alloc<'_>) -> Result<CapVec<u8>, SlotTableCodecError> {
         let has_meta = !self.rows.0.slot_meta.is_empty();
         if has_meta && self.rows.0.slot_meta.len() != self.rows.0.slots.len() {
             return Err(SlotTableCodecError::InvalidFlags { what: "slot_meta count", value: 1 });
@@ -6181,7 +6196,7 @@ pub struct DeltaPlan<'a> {
 
 impl<'a> DeltaPlan<'a> {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         let Self { patches, patch_bytes, .. } = self;
         patches.free();
         patch_bytes.free();
@@ -6824,7 +6839,8 @@ mod bolt_tests {
         relro_refs: &[&str],
         trap_stub: bool,
         target_bytes: usize,
-    ) -> TestResult<(&'static str, RecordBytes<'a>)> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> TestResult<(&'static str, RecordBytes<'a>)> {
         let mut r = Emitted::new_in(alloc);
         let push_inst = |record: &mut Emitted<'_>, inst: u32| {
             with alloc = alloc { record.code.extend_from_slice(&inst.to_le_bytes()); }
@@ -6882,7 +6898,7 @@ mod bolt_tests {
     ///   `cold_fmt_0 -> cold_fmt_1 -> cold_fmt_2`, `cold_err_0 -> cold_err_1`, and `cold_err_2`
     ///   (16 KiB per cold chain, scattering naive DFS hot functions across 3 distinct 16 KB pages).
     /// - 4 relro/vtable-only cold functions (`cold_vtable_0..3`, 4_096 B each).
-    fn synth_20_graph<'a>() -> TestResult<SynthGraph<'a>> using alloc: Alloc<'a> {
+    fn synth_20_graph<'a>(alloc: Alloc<'a>) -> TestResult<SynthGraph<'a>> {
         // Interleave hot and cold definitions in the input slice.
         Ok([
             make_fn("entry", 1, &["cold_panic_0", "hot_loop"], &[], &[], false, 128)?,
@@ -6935,7 +6951,7 @@ mod bolt_tests {
 
     /// Naive DFS walk from `entry` (pre-BOLT baseline) to measure how many 16 KB pages the hot
     /// call graph would span without 16 KB page packing.
-    fn naive_dfs_pages(members: &[Member<'_>], entry: Symbol, hot_syms: &[Symbol], text_at: u64) -> TestResult<usize> using alloc: Alloc<'_> {
+    fn naive_dfs_pages(members: &[Member<'_>], entry: Symbol, hot_syms: &[Symbol], text_at: u64, alloc: Alloc<'_>) -> TestResult<usize> {
         let n = members.len();
         let find = |s: Symbol| members.iter().position(|m| m.symbol == s);
         let mut visited = LinearGuard::new(super::CapVec::from_elem(false, n), move |v| v.drop_with(alloc));
@@ -6994,7 +7010,7 @@ mod bolt_tests {
         Ok(pages.len())
     }
 
-    fn hot_pages_of(placed: &[super::Placed], hot_syms: &[Symbol]) -> usize using alloc: Alloc<'_> {
+    fn hot_pages_of(placed: &[super::Placed], hot_syms: &[Symbol], alloc: Alloc<'_>) -> usize {
         let mut pages = super::CapVec::new();
         for p in placed {
             if hot_syms.contains(&p.symbol) {

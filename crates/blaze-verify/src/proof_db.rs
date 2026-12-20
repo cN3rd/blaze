@@ -1229,7 +1229,8 @@ impl<'id> ProofDb<'id> {
     pub fn encode(
         &self,
         out: &mut CompactVec<u8>,
-    ) -> Result<usize, ProofDbError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<usize, ProofDbError> {
         let start_len = out.len();
         let entry_count = u32::try_from(self.entries.len()).map_err(|_| ProofDbError::InvalidCertRecord)?;
         let entries_bytes = self

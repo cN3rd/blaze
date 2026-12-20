@@ -154,7 +154,7 @@ impl AirFuncBuilder {
         Self { width, param_count, nodes: Vec::new() }
     }
 
-    pub fn push(&mut self, op: AirOp) -> AirNodeId using alloc: Alloc<'_> {
+    pub fn push(&mut self, op: AirOp, alloc: Alloc<'_>) -> AirNodeId {
         // Retain the first excess node so validation rejects the whole function.
         if self.nodes.len() > MAX_AIR_NODES {
             return AirNodeId(u16::MAX);
@@ -827,7 +827,8 @@ pub fn emit_smtlib2_qf_bv(
     before: &AirFunc,
     after: &AirFunc,
     rlimit: u64,
-) -> Result<String, AirMalformedError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String, AirMalformedError> {
     validate_pair(before, after)?;
 
     let w = before.width;
@@ -852,7 +853,7 @@ pub fn emit_smtlib2_qf_bv(
     Ok(LinearGuard::dismiss(buffer))
 }
 
-fn emit_func_smt(out: &mut String, prefix: &str, func: &AirFunc) using alloc: Alloc<'_> {
+fn emit_func_smt(out: &mut String, prefix: &str, func: &AirFunc, alloc: Alloc<'_>) {
     enum Bin {
         Plain,
         UnsignedAdd,
@@ -1024,7 +1025,8 @@ fn emit_strict_bin_guards(
     b: u16,
     overflow: bool,
     trap: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     format_into(out, format_args!(
         "(define-fun {prefix}{idx}_ub () Bool (or {prefix}{a}_ub (and (not {prefix}{a}_trap) {prefix}{b}_ub)"
     ));

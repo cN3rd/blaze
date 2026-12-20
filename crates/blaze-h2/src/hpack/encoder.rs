@@ -100,7 +100,8 @@ impl<'a> Encoder<'a> {
         &mut self,
         fields: impl Iterator<Item = Field<'f>>,
         out: &mut Vec<u8>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         if let Some(last) = self.pending_final.take() {
             if let Some(min) = self.pending_min.take().filter(|&min| min < last) {
                 put_int(out, 0x20, 5, min)?;
@@ -113,7 +114,7 @@ impl<'a> Encoder<'a> {
         Ok(())
     }
 
-    fn field(&mut self, field: Field<'_>, out: &mut Vec<u8>) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn field(&mut self, field: Field<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         let (static_full, static_name) = find_static(field.name, field.value);
         let (dynamic_full, dynamic_name) = self.find_dynamic(field.name, field.value);
         let name_index = static_name.or(dynamic_name.and_then(|i| i.checked_add(STATIC_LEN)));
@@ -138,7 +139,8 @@ impl<'a> Encoder<'a> {
         name_index: Option<u32>,
         field: Field<'_>,
         out: &mut Vec<u8>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         match name_index {
             Some(index) => put_int(out, flags, n, index)?,
             None => {
@@ -149,7 +151,7 @@ impl<'a> Encoder<'a> {
         self.string(field.value, out)
     }
 
-    fn string(&self, bytes: &[u8], out: &mut Vec<u8>) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn string(&self, bytes: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         let coded = huffman::encoded_len(bytes);
         let use_huffman = match self.strings {
             Strings::Raw => false,

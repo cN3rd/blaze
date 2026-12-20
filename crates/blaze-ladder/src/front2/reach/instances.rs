@@ -644,8 +644,8 @@ impl Instances {
 
 /// Fills `out` with `principals` and every trait their supertrait clauses name, transitively (a
 /// work list); whether it is whole (each trait's head made, within [`MOST_SUPERTRAITS`]).
-fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut CapVec<ItemKey>) -> bool
-using alloc: Alloc<'_> {
+fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut CapVec<ItemKey>, alloc: Alloc<'_>) -> bool
+{
     let mut stack = guard(CapVec::new(), alloc);
     let stack = &mut stack.0;
     stack.extend_from_slice(principals);

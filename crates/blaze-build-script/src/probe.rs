@@ -82,7 +82,7 @@ pub fn version<'a>(verbose: bool, host: &str, alloc: Alloc<'a>) -> GuardedString
     with alloc = alloc { version_text(verbose, host) }
 }
 
-fn version_text<'a>(verbose: bool, host: &str) -> GuardedString<'a> using alloc: Alloc<'a> {
+fn version_text<'a>(verbose: bool, host: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
     let mut out = GuardedString::from_str(RUSTC_V);
     out.push('\n');
     if verbose {
@@ -236,7 +236,7 @@ pub fn target_features_list(target: &str) -> Option<&'static [&'static str]> {
 
 /// Returns the deterministic `rustc --print target-features --target <target>` output for the
 /// pinned nightly compiler, or `None` for an unrecognized target architecture (Rule 3: never guess).
-pub fn target_features<'a>(target: &str) -> Option<GuardedString<'a>> using alloc: Alloc<'a> {
+pub fn target_features<'a>(target: &str, alloc: Alloc<'a>) -> Option<GuardedString<'a>> {
     let features = target_features_list(target)?;
     let mut out = GuardedString::from_str(TARGET_FEATURES_HEADER);
     for &feat in features {
@@ -278,13 +278,13 @@ pub struct Known {
 ///
 /// Arguments that do not describe a try-compile contribute no answer. The shipped rows
 /// are checked by `pinned_rows_read_as_try_compiles` (tests.rs).
-pub fn pinned_rows<'a>(target: &str, known: &[Known]) -> GuardedVec<'a, Row> using alloc: Alloc<'a> {
+pub fn pinned_rows<'a>(target: &str, known: &[Known], alloc: Alloc<'a>) -> GuardedVec<'a, Row> {
     let mut rows = GuardedVec::from_iter(known.iter().filter_map(|k| pinned_row(target, k)));
     rows.sort_unstable_by_key(|row| row.key);
     rows
 }
 
-fn pinned_row(target: &str, known: &Known) -> Option<Row> using alloc: Alloc<'_> {
+fn pinned_row(target: &str, known: &Known, alloc: Alloc<'_>) -> Option<Row> {
     let mut args = Scratch::with_capacity(known.args.len().saturating_add(1));
     args.extend_from_slice(known.args);
     args.push("-");

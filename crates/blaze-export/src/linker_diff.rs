@@ -428,7 +428,8 @@ fn compare_by_key<'a, T, K: Copy + Ord, V: Ord>(
     key: impl Fn(&'a T) -> K,
     value: impl Fn(&'a T) -> V,
     mut compare: impl FnMut(Pair<'a, T>),
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Each existing row contributes exactly one key. Retain its original
     // position as the tie-breaker and its reference for the merge.
     let mut left_keys = LinearGuard::new(Vec::with_capacity(left.len()), move |v| v.drop_with(alloc));
@@ -474,7 +475,8 @@ fn compare_by_key<'a, T, K: Copy + Ord, V: Ord>(
 // earlier symbols until it ends, even when their ranges overlap.
 fn symbol_spans<'a>(
     symbols: &'a [SymbolInfo], spans: &mut Vec<(u64, u64, &'a SymbolInfo)>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut starts = Vec::new();
     for (index, symbol) in symbols.iter().enumerate() {
         if symbol.kind != SymbolKind::Imported && !symbol.name.is_empty() {
@@ -513,7 +515,8 @@ fn symbol_spans<'a>(
 fn diff_sections(
     left: &BinaryImage, left_bytes: &[u8], right: &BinaryImage, right_bytes: &[u8],
     items: &mut Vec<DiffItem>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Defer both sweeps until the first mismatch. Only borrowed inputs are optional.
     let mut pending = Some((left.symbols.as_slice(), right.symbols.as_slice()));
     let mut left_spans = Vec::new();
@@ -576,7 +579,7 @@ fn diff_sections(
     right_spans.free();
 }
 
-fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffItem>) using alloc: Alloc<'_> {
+fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffItem>, alloc: Alloc<'_>) {
     fn value(symbol: &SymbolInfo) -> (u64, u64, SymbolKind, u32) {
         (symbol.addr, symbol.size, symbol.kind, symbol.section_index)
     }
@@ -592,7 +595,7 @@ fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffI
     });
 }
 
-fn diff_relocs(left: &[RelocInfo], right: &[RelocInfo], items: &mut Vec<DiffItem>) using alloc: Alloc<'_> {
+fn diff_relocs(left: &[RelocInfo], right: &[RelocInfo], items: &mut Vec<DiffItem>, alloc: Alloc<'_>) {
     compare_by_key(left, right, |reloc| reloc.offset, RelocInfo::value, |pair| match pair {
         Pair::Both(a, b) if a.value() != b.value() => {
             items.push(DiffItem::RelocChanged {

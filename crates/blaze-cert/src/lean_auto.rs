@@ -1525,8 +1525,7 @@ fn subst_mvars(
 }
 
 /// Collect all subterms of `e` (excluding binder bodies) in deterministic pre-order.
-fn collect_subterms(env: &KernelEnv<'_>, e: ExprId, out: &mut Vec<ExprId>, depth: u32)
-    using alloc: Alloc<'_>
+fn collect_subterms(env: &KernelEnv<'_>, e: ExprId, out: &mut Vec<ExprId>, depth: u32, alloc: Alloc<'_>)
 {
     if depth > 24 || out.len() >= 128 {
         return;

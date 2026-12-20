@@ -1164,7 +1164,8 @@ pub fn ensure_shelf_with(
 fn resolve_stage_symlink_target(
     link_rel: &Path,
     target: &Path,
-) -> Result<OwnedStr, OwnedStr> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<OwnedStr, OwnedStr> {
     if target.is_absolute() {
         return Err(std::format!(
             "extracted symlink `{}` points to absolute target `{}` outside the archive",
@@ -1244,7 +1245,8 @@ fn staged_library_links_resolve_to_literal_members_only() {
 /// Other resolution failures cannot be repaired by extracting more members.
 fn collect_dangling_symlinks<'a>(
     stage_dir: &Path,
-) -> Result<Scratch<'a, (OwnedStr, OwnedStr)>, OwnedStr> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, (OwnedStr, OwnedStr)>, OwnedStr> {
     let root = fs::canonicalize(stage_dir)
         .map_err(|err| std::format!("resolving {}: {err}", stage_dir.display()))?;
     let mut dangling = Scratch::new();
@@ -1321,7 +1323,8 @@ fn resolve_dangling_symlinks(
     stage_path: &Path,
     archive_top: &str,
     unpacker: &mut dyn ArchiveUnpacker,
-) -> Result<(), OwnedStr> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), OwnedStr> {
     let mut requested: BTreeSet<std::string::String> = BTreeSet::new();
     for _hop in 0..MAX_SYMLINK_HOPS {
         let dangling = collect_dangling_symlinks(stage_path)?;

@@ -91,8 +91,8 @@ fn async_end(v: &View<'_, '_>, j: usize) -> Option<usize> {
 // Handlers are visited in reverse call order, but each body in source order.
 // Credit only direct resets that cannot be bypassed by an earlier exit. A
 // later write in the same handler can invalidate that credit, even in a branch.
-fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, guards: &mut Guards<'u>)
-    -> Result<(), AllocFailure> using alloc: Alloc<'_>
+fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, guards: &mut Guards<'u>, alloc: Alloc<'_>)
+    -> Result<(), AllocFailure>
 {
     let Some(end) = closure_end(v, pipe, limit) else { return Ok(()) };
     let mut j = pipe + 1;
@@ -136,8 +136,8 @@ fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, g
     Ok(())
 }
 
-fn count_guards<'u>(v: &View<'u, '_>, mut at: usize, site: usize, guards: &mut Guards<'u>)
-    -> Result<(), AllocFailure> using alloc: Alloc<'_>
+fn count_guards<'u>(v: &View<'u, '_>, mut at: usize, site: usize, guards: &mut Guards<'u>, alloc: Alloc<'_>)
+    -> Result<(), AllocFailure>
 {
     // Follow error handlers through calls that preserve an error. Stop at
     // any unrelated call, even if another argument has a matching reset.

@@ -76,7 +76,7 @@ fn counting_pass(src: &[CallEdge], dst: &mut [CallEdge], counts: &mut [usize], b
     Some(())
 }
 
-fn canonical(n: usize, edges: &[CallEdge], sorted: &mut CapVec<CallEdge>) -> bool using alloc: Alloc<'_> {
+fn canonical(n: usize, edges: &[CallEdge], sorted: &mut CapVec<CallEdge>, alloc: Alloc<'_>) -> bool {
     let valid = |e: &CallEdge| {
         e.weight > 0 && e.caller != e.callee && index(e.caller) < n && index(e.callee) < n
     };
@@ -132,7 +132,7 @@ fn reward(from: u64, to: u64, weight: u64) -> u128 {
 
 /// Score a permutation of the functions, including calls across chain boundaries.
 /// Include any alignment padding in the sizes. Invalid permutations or unavailable scratch space earn zero.
-pub fn exttsp_score(sizes: &[u32], order: &[u32], edges: &[CallEdge]) -> u128 using alloc: Alloc<'_> {
+pub fn exttsp_score(sizes: &[u32], order: &[u32], edges: &[CallEdge], alloc: Alloc<'_>) -> u128 {
     // At most u32::MAX bodies of u32::MAX bytes keep every end below
     // u64::MAX, which remains available as the unvisited sentinel.
     if sizes.len() < 2 || sizes.len() != order.len() || u32::try_from(sizes.len()).is_err() {
@@ -240,7 +240,7 @@ enum Orientation {
 impl Graph<'_> {
     // Bucket crossing edges by the other representative. Each crossing
     // edge occurs exactly once in this walk, including calls into A.
-    fn neighbors(&mut self, a: usize, heads: &mut [usize], touched: &mut CapVec<usize>) -> Option<()> using alloc: Alloc<'_> {
+    fn neighbors(&mut self, a: usize, heads: &mut [usize], touched: &mut CapVec<usize>, alloc: Alloc<'_>) -> Option<()> {
         touched.clear();
         let mut i = self.chains.get(a)?.head;
         while i != END {
@@ -409,7 +409,8 @@ impl Graph<'_> {
         touched: &mut CapVec<usize>,
         hot: &mut CapVec<usize>,
         order: &mut CapVec<u32>,
-    ) -> Option<()> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<()> {
         for (k, e) in self.edges.iter().enumerate() {
             let u = index(e.caller);
             let v = index(e.callee);
@@ -500,7 +501,7 @@ impl Graph<'_> {
 /// grow. Each split probes constant-many pairs in the sorted simple graph.
 /// Thus clustering costs O(E log V) plus O(V log V) for density ordering,
 /// with O(V + E) space. Cold functions never enter a merge.
-pub fn order_functions(sizes: &[u32], hotness: &[u64], edges: &[CallEdge]) -> CapVec<u32> using alloc: Alloc<'_> {
+pub fn order_functions(sizes: &[u32], hotness: &[u64], edges: &[CallEdge], alloc: Alloc<'_>) -> CapVec<u32> {
     order_functions_with_cap(sizes, hotness, edges, MAX_CHAIN_BYTES)
 }
 
@@ -511,7 +512,8 @@ pub fn order_functions_with_cap(
     hotness: &[u64],
     edges: &[CallEdge],
     page: u64,
-) -> CapVec<u32> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<u32> {
     let page_cap = page.clamp(4096, MAX_CHAIN_BYTES);
     let n = sizes.len();
     let Ok(count) = u32::try_from(n) else { return CapVec::new() };
@@ -588,7 +590,7 @@ mod tests {
         CallEdge { caller, callee, weight }
     }
 
-    fn permutation(order: &[u32], n: usize) using alloc: Alloc<'_> {
+    fn permutation(order: &[u32], n: usize, alloc: Alloc<'_>) {
         assert_eq!(order.len(), n);
         let mut sorted = CapVec::from_slice(order);
         sorted.sort_unstable();

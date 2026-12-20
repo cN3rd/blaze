@@ -235,7 +235,7 @@ fn diagnostic_name(d: &blaze_expand::Diagnostic) -> &'static str {
 }
 
 /// The text a diagnostic names, from its expansion's `notes`.
-fn diagnostic_text<'a>(d: &blaze_expand::Diagnostic, notes: &[u8]) -> crate::Guarded<'a, cap::String> using alloc: Alloc<'a> {
+fn diagnostic_text<'a>(d: &blaze_expand::Diagnostic, notes: &[u8], alloc: Alloc<'a>) -> crate::Guarded<'a, cap::String> {
     use blaze_expand::Diagnostic as D;
     let t = match *d {
         D::NoRuleMatched { expected, .. } => expected,
@@ -1196,7 +1196,7 @@ fn one_call(stream: &TokenStream<'_>) -> Option<EagerCall> {
 
 /// Appends the path `stream`'s tokens `start..end` write (`a::b`, `$crate::b`, `::core::concat`)
 /// to `out`, skipping `Delim::Invisible` wrappers.
-fn push_path_text(stream: &TokenStream<'_>, start: usize, end: usize, out: &mut cap::String) using alloc: Alloc<'_> {
+fn push_path_text(stream: &TokenStream<'_>, start: usize, end: usize, out: &mut cap::String, alloc: Alloc<'_>) {
     for at in start..end {
         match stream.tokens().get(at).map(|t| t.kind) {
             Some(TokenKind::Ident { .. }) => out.push_str(stream.text_at(at)),
@@ -1216,7 +1216,8 @@ impl<'d: 'a, 'a, C: ExpandCx> Expand for ByName<'d, 'a, C> {
 
     fn expand_body<'out>(
         &mut self, call: BodyCall<'_>, cfg: &mut dyn crate::body::Cfg, out: &mut BodyOut<'out>,
-    ) -> Expansion using alloc: Alloc<'out> {
+        alloc: Alloc<'out>,
+    ) -> Expansion {
         let at = self.path_at(&call);
         let before = self.reads.list().len();
         let result = self

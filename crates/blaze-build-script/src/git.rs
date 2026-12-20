@@ -44,14 +44,14 @@ pub trait GitFiles {
     /// Appends the bytes of the file `rel` (`/`-separated, from the served tree's root) to
     /// `into`; `false` when it is absent or a folder. Every call is a read the run's record
     /// lists, an absent file too, so creating it later reruns the script.
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_>;
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool;
     /// Appends `len` bytes of the file `rel` from byte `at`; `false` when absent or shorter.
     /// (A pack is read by the ranges of the entries asked for, not whole.)
-    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_>;
+    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool;
     /// The file `rel`'s stat, not following a symlink; `None` when absent.
     fn stat(&mut self, rel: &str) -> Option<FileStat>;
     /// The names in the folder `rel`, sorted by bytes, into `into`; nothing when it is absent.
-    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>) using alloc: Alloc<'a>;
+    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>);
     /// `path`, absolute as a worktree's `.git` file names it, from the served tree's root;
     /// `None` when it is outside the tree.
     fn within<'p>(&self, path: &'p str) -> Option<&'p str>;
@@ -59,7 +59,7 @@ pub trait GitFiles {
     /// `into`. The link is never followed: git stores a link as a blob of exactly this text
     /// (`ce_compare_link`), so its target may name anything, inside the tree or not. A reader
     /// that cannot read links keeps this default, and `status` refuses by name.
-    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>) -> Result<(), LinkUnread> using alloc: Alloc<'_> {
+    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), LinkUnread> {
         let _ = (rel, into);
         Err(LinkUnread::ReaderCannot)
     }
@@ -513,7 +513,7 @@ pub fn relative_to<'a>(folder: &str, target: &str, alloc: Alloc<'a>) -> GuardedS
     with alloc = alloc { relative_path(folder, target) }
 }
 
-fn relative_path<'a>(folder: &str, target: &str) -> GuardedString<'a> using alloc: Alloc<'a> {
+fn relative_path<'a>(folder: &str, target: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
     let parts = |path: &'_ str| path.split('/').filter(|part| !part.is_empty()).count();
     let mut from = folder.split('/').filter(|part| !part.is_empty()).peekable();
     let mut to = target.split('/').filter(|part| !part.is_empty()).peekable();
@@ -572,7 +572,7 @@ pub fn shell_git<'a>(command: &str, alloc: Alloc<'a>) -> Option<GuardedVec<'a, G
     with alloc = alloc { shell_words(command) }
 }
 
-fn shell_words<'a>(command: &str) -> Option<GuardedVec<'a, GuardedString<'a>>> using alloc: Alloc<'a> {
+fn shell_words<'a>(command: &str, alloc: Alloc<'a>) -> Option<GuardedVec<'a, GuardedString<'a>>> {
     const SPECIAL: &[char] = &[
         '\\', '$', '`', ';', '&', '|', '<', '>', '(', ')', '{', '}', '*', '?', '[', ']', '~', '#', '!', '\n',
     ];
@@ -809,7 +809,7 @@ pub struct Answer<'a> {
 impl Answer<'_> {
     /// The answer's bytes as a read's digest hashes them: the exit code, then stdout and stderr,
     /// each length-first (D54: the record lists the question and this, not the files behind it).
-    pub fn digest_bytes(&self, out: &mut Vec<u8>) using alloc: Alloc<'_> {
+    pub fn digest_bytes(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
         out.extend_from_slice(&self.code.to_le_bytes());
         for part in [self.stdout.as_bytes(), self.stderr.as_bytes()] {
             out.extend_from_slice(&crate::wire_len(part.len()).to_le_bytes());
@@ -819,7 +819,7 @@ impl Answer<'_> {
 }
 
 /// Both log and date formats split UTF-8 at ASCII `%`, so each literal run is whole text.
-pub(crate) fn flush_literal(out: &mut CapString, run: &mut Scratch<'_, u8>) -> Result<(), Refused> using alloc: Alloc<'_> {
+pub(crate) fn flush_literal(out: &mut CapString, run: &mut Scratch<'_, u8>, alloc: Alloc<'_>) -> Result<(), Refused> {
     let text = core::str::from_utf8(run).map_err(Refused::FormatUtf8)?;
     out.push_str(text);
     run.clear();
@@ -828,7 +828,7 @@ pub(crate) fn flush_literal(out: &mut CapString, run: &mut Scratch<'_, u8>) -> R
 
 /// `question`, asked in `folder` (from the served tree's root), answered from `vcs`: a
 /// fetched source's commit, or the served tree's `.git` through `files`.
-pub fn answer<'a>(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFiles) -> Result<Answer<'a>, Refused> using alloc: Alloc<'a> {
+pub fn answer<'a>(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Answer<'a>, Refused> {
     let ok = |text: &str| with alloc = alloc {
         let mut stdout = GuardedString::from_str(text);
         if !text.is_empty() {
@@ -1064,13 +1064,13 @@ pub fn dirty_marked<'a>(mut answer: Answer<'a>, tracked_status: &str) -> Answer<
 }
 
 /// The commit HEAD names, through its ref.
-fn head_commit(repo: &Repo<'_>, files: &mut impl GitFiles) -> Result<Oid, Refused> using alloc: Alloc<'_> {
+fn head_commit(repo: &Repo<'_>, files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<Oid, Refused> {
     let head = resolve(repo, files)?;
     Oid::parse_hex(head.commit()?.as_bytes()).ok_or(Refused::Malformed(GitFile::Head))
 }
 
 /// The tree of the commit HEAD names: what the index's cache tree must equal.
-fn head_tree(repo: &Repo<'_>, files: &mut impl GitFiles) -> Result<Oid, Refused> using alloc: Alloc<'_> {
+fn head_tree(repo: &Repo<'_>, files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<Oid, Refused> {
     let commit = head_commit(repo, files)?;
     let mut store = crate::git_objects::Store::open(&repo.common.0, files)?;
     crate::git_objects::read_commit(&mut store, &commit, files, |parsed| Ok(parsed.tree))
@@ -1139,7 +1139,7 @@ struct Repo<'a> {
 
 /// The repository from `folder` up: a `.git` file (`gitdir: <path>`) or a `.git` folder with a
 /// `HEAD`, the nearest first. Each place looked at is a read.
-fn find<'a>(folder: &str, files: &mut impl GitFiles) -> Result<Repo<'a>, Refused> using alloc: Alloc<'a> {
+fn find<'a>(folder: &str, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Repo<'a>, Refused> {
     if !folder.is_empty() && (invalid_path(folder) || folder.split('/').any(|part| matches!(part, "" | "." | ".."))) {
         return Err(Refused::Outside(GitFile::Gitdir));
     }
@@ -1177,7 +1177,7 @@ fn find<'a>(folder: &str, files: &mut impl GitFiles) -> Result<Repo<'a>, Refused
 }
 
 /// The common folder of `gitdir`: its `commondir` file's, or itself.
-fn common_dir<'a>(gitdir: &str, files: &mut impl GitFiles) -> Result<Guarded<'a, CapString>, Refused> using alloc: Alloc<'a> {
+fn common_dir<'a>(gitdir: &str, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Refused> {
     let mut bytes = Scratch::new();
     if !files.read(&join(gitdir, "commondir").0, &mut bytes) {
         return Ok(guard(CapString::from_str(gitdir), alloc));
@@ -1202,7 +1202,7 @@ fn invalid_path(path: &str) -> bool {
 
 /// `path` as a `.git` file in `base` names it (absolute, or relative to `base`), from the
 /// tree's root. Resolve relative parents lexically within the served tree.
-pub(crate) fn locate<'a>(base: &str, path: &str, file: GitFile, files: &impl GitFiles) -> Result<Guarded<'a, CapString>, Refused> using alloc: Alloc<'a> {
+pub(crate) fn locate<'a>(base: &str, path: &str, file: GitFile, files: &impl GitFiles, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Refused> {
     if path.is_empty() || invalid_path(path) {
         return Err(Refused::Malformed(file));
     }
@@ -1262,7 +1262,7 @@ impl Head<'_> {
     }
 }
 
-fn resolve<'a>(repo: &Repo<'_>, files: &mut impl GitFiles) -> Result<Head<'a>, Refused> using alloc: Alloc<'a> {
+fn resolve<'a>(repo: &Repo<'_>, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Head<'a>, Refused> {
     let Some(first) = repo.head.strip_prefix("ref: ") else {
         return Ok(Head::Detached(GuardedString::from_str(&repo.head)));
     };
@@ -1344,7 +1344,7 @@ fn is_commit(text: &str) -> bool {
 }
 
 /// `base/name`, or `name` when `base` is the root.
-pub(crate) fn join<'a>(base: &str, name: &str) -> Guarded<'a, CapString> using alloc: Alloc<'a> {
+pub(crate) fn join<'a>(base: &str, name: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
     let mut out = guard(CapString::from_str(base), alloc);
     if !base.is_empty() && !name.is_empty() {
         out.0.push('/');

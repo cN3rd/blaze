@@ -97,7 +97,7 @@ impl<'a> Lower<'_, '_, 'a> {
         Ok(self.builder.bv_const(low_u64_of_i128(value) & bv_mask_u64(bits), bits))
     }
 
-    fn var(&mut self, var: VarId) -> Result<BvId, BvLowerError> using alloc: Alloc<'a> {
+    fn var(&mut self, var: VarId, alloc: Alloc<'a>) -> Result<BvId, BvLowerError> {
         if let Some(&id) = self.vars.0.get(&var) {
             return Ok(id);
         }
@@ -128,8 +128,8 @@ impl<'a> Lower<'_, '_, 'a> {
         Ok(id)
     }
 
-    fn expr(&mut self, id: ExprId, depth: u32) -> Result<BvId, BvLowerError>
-    using alloc: Alloc<'a> {
+    fn expr(&mut self, id: ExprId, depth: u32, alloc: Alloc<'a>) -> Result<BvId, BvLowerError>
+{
         self.visit(depth)?;
         if let Some(&term) = self.terms.0.get(&id) {
             return Ok(term);
@@ -175,15 +175,15 @@ impl<'a> Lower<'_, '_, 'a> {
         Ok(term)
     }
 
-    fn binary(&mut self, op: BvBinOp, l: ExprId, r: ExprId, depth: u32)
-        -> Result<BvId, BvLowerError> using alloc: Alloc<'a> {
+    fn binary(&mut self, op: BvBinOp, l: ExprId, r: ExprId, depth: u32, alloc: Alloc<'a>)
+        -> Result<BvId, BvLowerError> {
         let lhs = self.expr(l, depth)?;
         let rhs = self.expr(r, depth)?;
         Ok(self.builder.bv_bin(op, lhs, rhs))
     }
 
-    fn pred(&mut self, id: PredId, depth: u32) -> Result<BvPredId, BvLowerError>
-    using alloc: Alloc<'a> {
+    fn pred(&mut self, id: PredId, depth: u32, alloc: Alloc<'a>) -> Result<BvPredId, BvLowerError>
+{
         self.visit(depth)?;
         if let Some(&pred) = self.preds.0.get(&id) {
             return Ok(pred);
@@ -221,8 +221,8 @@ impl<'a> Lower<'_, '_, 'a> {
     // Each call sees only earlier applications of the same symbol. Precharge
     // the full argument comparison and axiom before doing either. On refusal
     // the caller discards the builder, never solving with a partial axiom set.
-    fn application(&mut self, func: FuncSymId, args: Scratch<'a, BvId>, arity: u32)
-        -> Result<BvId, BvLowerError> using alloc: Alloc<'a> {
+    fn application(&mut self, func: FuncSymId, args: Scratch<'a, BvId>, arity: u32, alloc: Alloc<'a>)
+        -> Result<BvId, BvLowerError> {
         let mut calls = match self.calls.0.remove(&func) {
             Some(calls) => calls,
             None => Scratch::new(),

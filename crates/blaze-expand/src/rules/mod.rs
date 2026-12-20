@@ -540,7 +540,8 @@ fn closes<'f>(
 fn closes_in<'f>(
     stream: &TokenStream<'_>,
     source: Stream,
-) -> Result<Guarded<'f, CapVec<u32>>, ExpandError> using alloc: Alloc<'f> {
+    alloc: Alloc<'f>,
+) -> Result<Guarded<'f, CapVec<u32>>, ExpandError> {
     check_def_len(source, stream.len())?;
     let mut close = guard(CapVec::from_elem(NONE, stream.len()), alloc);
     let mut invalid = None;
@@ -842,7 +843,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     }
 
     /// Number binders in flattened pattern order (including reordered attribute groups).
-    fn declare(&mut self, name: DefTok) -> Result<u32, Stop> using alloc: Alloc<'_> {
+    fn declare(&mut self, name: DefTok, alloc: Alloc<'_>) -> Result<u32, Stop> {
         let def = self.def;
         let hash = def.name_hash(name);
         let rows = &mut self.declarations.0;
@@ -878,7 +879,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     }
 
     /// The scratch's pattern operations as matcher locations.
-    fn flatten(&mut self) -> Result<(), Stop> using alloc: Alloc<'_> {
+    fn flatten(&mut self, alloc: Alloc<'_>) -> Result<(), Stop> {
         let mut storage = blaze_own::replace_linear(&mut self.flat, guard(CapVec::new(), Alloc::of(self.frame)));
         let stack = &mut storage.0;
         let mut repetitions = 0usize;
@@ -1045,7 +1046,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         }
     }
 
-    fn read_in(&mut self, mut c: Cur<'f>, mode: Mode, depth: usize) -> Result<(), Stop> using alloc: Alloc<'_> {
+    fn read_in(&mut self, mut c: Cur<'f>, mode: Mode, depth: usize, alloc: Alloc<'_>) -> Result<(), Stop> {
         if depth > DEPTH_BOUND {
             return Err(Stop::Deep);
         }
@@ -1537,7 +1538,7 @@ pub(crate) enum Bound {
 /// One step can fork positions and retain several multiword records. Bound
 /// each matcher column in bytes independently of the operation budget.
 #[inline]
-fn push_match<T: Copy>(rows: &mut CapVec<T>, row: T) -> Result<(), Bound> using alloc: Alloc<'_> {
+fn push_match<T: Copy>(rows: &mut CapVec<T>, row: T, alloc: Alloc<'_>) -> Result<(), Bound> {
     crate::limit::check_table::<T>(rows.len(), 1, Table::Tokens).map_err(Bound::Stream)?;
     rows.try_push(row).map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))
 }

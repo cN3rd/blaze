@@ -105,7 +105,7 @@ impl<'a, A: Allocator> DropWith<Alloc<'a>> for AutoOp<A> {
 }
 
 impl<A: Allocator + Clone> AutoOp<A> {
-    fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         match self {
             AutoOp::CopyField { path, src_name, dst_name } => {
                 let path = LinearGuard::new(cap::String::from_str(path.as_str()), |s| s.drop_with(alloc));
@@ -400,7 +400,7 @@ impl<'a, A: Allocator> DropWith<Alloc<'a>> for BreakingDelta<A> {
 }
 
 impl<A: Allocator + Clone> BreakingDelta<A> {
-    fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         match self {
             BreakingDelta::AddedRequiredFieldNoDefault { path, ty } => {
                 BreakingDelta::AddedRequiredFieldNoDefault {

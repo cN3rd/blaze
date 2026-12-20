@@ -34,7 +34,7 @@ struct SourceToken {
     close: Option<usize>,
 }
 
-fn source_tokens(text: &str) -> Vec<SourceToken> using alloc: Alloc<'_> {
+fn source_tokens(text: &str, alloc: Alloc<'_>) -> Vec<SourceToken> {
     let mut toks = Vec::<SourceToken>::new();
     let mut opens = Vec::<usize>::new();
     let mut offset = 0usize;
@@ -167,7 +167,7 @@ pub mod core_fmt {
         close: usize,
     }
 
-    fn lex(text: &str) -> Vec<Tok> using alloc: Alloc<'_> {
+    fn lex(text: &str, alloc: Alloc<'_>) -> Vec<Tok> {
         let mut out = Vec::<Tok>::new();
         let mut opens = Vec::<usize>::new();
         let bytes = text.as_bytes();
@@ -367,7 +367,7 @@ pub mod core_fmt {
         }
     }
 
-    fn scan_into(text: &str, out: &mut Vec<CoreFmtHit>) using alloc: Alloc<'_> {
+    fn scan_into(text: &str, out: &mut Vec<CoreFmtHit>, alloc: Alloc<'_>) {
         let toks = lex(text);
         let slice = toks.as_slice();
         let mut members = blaze_own::cap::BitCol::from_elem(false, slice.len());
@@ -502,7 +502,7 @@ pub mod magic {
         }
     }
 
-    fn decode_byte_str_into(raw: &str, kind: ByteStrKind, out: &mut Vec<u8>) -> Option<(usize, usize)> using alloc: Alloc<'_> {
+    fn decode_byte_str_into(raw: &str, kind: ByteStrKind, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Option<(usize, usize)> {
         let start = out.len();
         match kind {
             ByteStrKind::RawByteStr(hashes) => {
@@ -650,7 +650,7 @@ pub mod magic {
         }
     }
 
-    fn scan_into(text: &str, out: &mut ScanColumns<MagicHit>) using alloc: Alloc<'_> {
+    fn scan_into(text: &str, out: &mut ScanColumns<MagicHit>, alloc: Alloc<'_>) {
         let toks = source_tokens(text);
         let slice = toks.as_slice();
         let ScanColumns { hits, data } = out;
@@ -874,7 +874,7 @@ pub mod vocab {
         }
     }
 
-    fn scan_into(text: &str, out: &mut ScanColumns<VocabHit>) using alloc: Alloc<'_> {
+    fn scan_into(text: &str, out: &mut ScanColumns<VocabHit>, alloc: Alloc<'_>) {
         let toks = source_tokens(text);
         let slice = toks.as_slice();
         let ScanColumns { hits, data } = out;

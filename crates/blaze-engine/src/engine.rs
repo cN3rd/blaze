@@ -631,7 +631,7 @@ impl<'a> DropWith<Alloc<'a>> for IndexVec {
 }
 
 impl IndexVec {
-    fn try_column(len: usize, compact: bool) -> Result<Self, blaze_own::AllocFailure> using alloc: Alloc<'_> {
+    fn try_column(len: usize, compact: bool, alloc: Alloc<'_>) -> Result<Self, blaze_own::AllocFailure> {
         if compact {
             Ok(Self::U32(CapVec::try_with_capacity(len)?))
         } else {
@@ -658,7 +658,7 @@ impl IndexVec {
     }
 
     // Use the actual cumulative edge count, even if a merge overestimated its output.
-    fn push_end(&mut self, end: usize) using alloc: Alloc<'_> {
+    fn push_end(&mut self, end: usize, alloc: Alloc<'_>) {
         match self {
             Self::U32(v) => match u32::try_from(end) {
                 Ok(n) => v.push(n),
@@ -1208,7 +1208,7 @@ impl<'a> Answer<'a> {
     /// The rows with findings the scope runs, by name; a row outside it keeps its findings
     /// unprinted (invariant 6). A row whose facts cannot be read fails the whole list (its
     /// findings would otherwise go unprinted with nothing said).
-    pub fn prints<S: Scope>(&self, scope: &S) -> Result<CapVec<(Name, u32)>, LastError> using alloc: Alloc<'_> {
+    pub fn prints<S: Scope>(&self, scope: &S, alloc: Alloc<'_>) -> Result<CapVec<(Name, u32)>, LastError> {
         let mut out = guard_column(CapVec::new(), alloc);
         for name in self.with_findings.iter() {
             let row = self.row_facts(*name)?.ok_or(LastError::FindingRow { task: *name })?;
@@ -2508,7 +2508,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     }
 
     /// The rows `name`'s row read a cell of, each once, sorted, into `out`.
-    pub fn producers_into(&self, name: Name, out: &mut CapVec<Name>) -> Result<(), EngineError> using alloc: Alloc<'_> {
+    pub fn producers_into(&self, name: Name, out: &mut CapVec<Name>, alloc: Alloc<'_>) -> Result<(), EngineError> {
         self.view.producers_into(name, out)
     }
 

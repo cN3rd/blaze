@@ -343,7 +343,8 @@ impl PgoSpinePlanner {
         slots: &[SlotPayload<'_>],
         profiles: &[PgoStartupProfile],
         _brand: Brand<'id>,
-    ) -> Result<PgoSpinePlan<'id>, StreamExecError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<PgoSpinePlan<'id>, StreamExecError> {
         if slots.is_empty() {
             return Err(StreamExecError::EmptyBundle);
         }
@@ -1148,7 +1149,8 @@ impl MerkleTree<'_> {
 fn with_merkle_tree<T>(
     chunks: &[ChunkDesc],
     use_tree: impl FnOnce(MerkleTree<'_>) -> Result<T, StreamExecError>,
-) -> Result<T, StreamExecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<T, StreamExecError> {
     if chunks.is_empty() {
         return Err(StreamExecError::EmptyBundle);
     }
@@ -1207,7 +1209,8 @@ fn with_merkle_tree<T>(
 /// Computes the canonical BLAKE3 binary Merkle root over `chunks` using odd-node promotion.
 pub fn compute_merkle_root(
     chunks: &[ChunkDesc],
-) -> Result<[u8; 32], StreamExecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 32], StreamExecError> {
     with_merkle_tree(chunks, |tree| tree.root())
 }
 
@@ -1276,7 +1279,8 @@ pub struct StreamHeaderSpec<'a> {
 /// Encodes a canonical `BZST01` binary streaming header into `alloc`.
 pub fn encode_stream_header(
     spec: &StreamHeaderSpec<'_>,
-) -> Result<CapVec<u8>, StreamExecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CapVec<u8>, StreamExecError> {
     let pkg = store_ident(spec.package)?;
     let bin = store_ident(spec.bin)?;
     let target = store_ident(spec.target)?;
@@ -1369,8 +1373,7 @@ pub fn encode_stream_header(
 }
 
 #[inline]
-fn push_bytes(out: &mut CapVec<u8>, bytes: &[u8]) -> Result<(), StreamExecError>
-    using alloc: Alloc<'_>
+fn push_bytes(out: &mut CapVec<u8>, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), StreamExecError>
 {
     out.try_extend_from_slice(bytes)
         .map_err(StreamExecError::allocation)
@@ -1648,7 +1651,8 @@ pub fn pack_stream_bundle_with_chunk_size<'id, A: Allocator>(
 fn pack_stream_bundle_ordered<'id>(
     args: &PackOrderedArgs<'_, '_>,
     _brand: Brand<'id>,
-) -> Result<StreamBundle<'id>, StreamExecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<StreamBundle<'id>, StreamExecError> {
     let package = args.package;
     let bin = args.bin;
     let target = args.target;
@@ -2132,7 +2136,8 @@ impl<'id> MonorepoIndex<'id> {
         target: &str,
         plant: StreamExecPlant,
         _brand: Brand<'out>,
-    ) -> Result<MonorepoFetchPlan<'out>, StreamExecError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<MonorepoFetchPlan<'out>, StreamExecError> {
         let key = StreamBinaryKey::try_new(package, bin, target)?;
         let at = self.search(&key).map_err(|_insertion_point| StreamExecError::MonorepoBinaryNotFound)?;
         let mut targets = LinearGuard::new(
@@ -2385,7 +2390,8 @@ fn verify_stream_header_inner<'id>(
     expected_attestation_ok: bool,
     plant: StreamExecPlant,
     _brand: Brand<'id>,
-) -> Result<VerifiedStreamHeader<'id>, StreamExecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedStreamHeader<'id>, StreamExecError> {
     if header_bytes.len() < HEADER_FIXED_SIZE {
         return Err(StreamExecError::InvalidHeaderLength {
             actual: header_bytes.len(),
@@ -3093,8 +3099,7 @@ impl<'id> StreamExecMachine<'id> {
         }
     }
 
-    fn park_slot_unique(&mut self, idx: usize, slot_id: u32) -> Result<(), StreamExecError>
-        using alloc: Alloc<'_>
+    fn park_slot_unique(&mut self, idx: usize, slot_id: u32, alloc: Alloc<'_>) -> Result<(), StreamExecError>
     {
         // Header construction groups the sorted slot IDs without reordering
         // within a chunk. Mapped chunks never park again, so bits need no reset.
@@ -3235,7 +3240,8 @@ const MAX_BOOT_BUFFER_BYTES: usize = BOOT_DECODER_COMPACT_THRESHOLD
 pub fn encode_merkle_proof(
     proof: &MerkleProof,
     out: &mut CapVec<u8>,
-) -> Result<u32, StreamExecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, StreamExecError> {
     let depth = proof.depth();
     if depth > MAX_MERKLE_DEPTH {
         return Err(StreamExecError::InvalidHeader);
@@ -3285,7 +3291,8 @@ pub fn decode_merkle_proof(bytes: &[u8]) -> Result<MerkleProof, StreamExecError>
 pub fn encode_boot_stream(
     bundle: &StreamBundle<'_>,
     attestation_json: &[u8],
-) -> Result<CapVec<u8>, StreamExecError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CapVec<u8>, StreamExecError> {
     let hdr = bundle.header_bytes();
     if hdr.len() > MAX_BOOT_HEADER_BYTES || attestation_json.len() > MAX_BOOT_ATTESTATION_BYTES {
         return Err(StreamExecError::InvalidHeader);

@@ -122,7 +122,7 @@ pub struct Start {
 
 impl Start {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         free_records(self.records, alloc);
     }
 
@@ -182,7 +182,8 @@ fn made_a64(
     insts: &[u32],
     sites: &[(u32, Target)],
     outside: Option<(u32, &str)>,
-) -> Result<Vec<u8>, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, ExportError> {
     let mut e = Emitted::new_in(alloc);
     for &inst in insts {
         e.code.extend_from_slice(&inst.to_le_bytes());
@@ -206,7 +207,8 @@ fn made_x64(
     code: &[u8],
     relocs: &[(u32, RelocKind, Target, i64)],
     outside: Option<(u32, RelocKind, &str, i64)>,
-) -> Result<Vec<u8>, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, ExportError> {
     let mut e = Emitted::new_in(alloc);
     e.code.extend_from_slice(code);
     for &(at, kind, target, addend) in relocs {
@@ -224,7 +226,7 @@ fn made_x64(
 /// failure (`KEY_CREATE_FAILED` on ARM64, `ud2` on x86-64), and on macOS writes
 /// `DESC.root = DESC.key * 8` (on Linux, `DESC.root` is statically initialized to the `PT_TLS`
 /// root offset with `ROOT_OWN` set).
-fn tls_init_record(symbol: Symbol, tls: TlsRuntime, platform: Platform) -> Result<Vec<u8>, ExportError> using alloc: Alloc<'_> {
+fn tls_init_record(symbol: Symbol, tls: TlsRuntime, platform: Platform, alloc: Alloc<'_>) -> Result<Vec<u8>, ExportError> {
     let desc = static_target(tls.descriptor);
     let ender = func(tls.ender);
     match platform {
@@ -299,7 +301,7 @@ fn tls_init_record(symbol: Symbol, tls: TlsRuntime, platform: Platform) -> Resul
 /// Builds only the `tls_init` `bzcode10` record for a shared library (`export_records_dylib_par`),
 /// without any executable `main` wrapper or `_start` stub. Both Mach-O (`__mod_init_func`) and
 /// ELF (`DT_INIT_ARRAY`) run it automatically during `dlopen`.
-pub(crate) fn tls_init_only(tls: TlsRuntime, platform: Platform) -> Result<(Symbol, Vec<u8>), ExportError> using alloc: Alloc<'_> {
+pub(crate) fn tls_init_only(tls: TlsRuntime, platform: Platform, alloc: Alloc<'_>) -> Result<(Symbol, Vec<u8>), ExportError> {
     let init_sym = start_symbol("tls_init");
     let bytes = tls_init_record(init_sym, tls, platform)?;
     Ok((init_sym, bytes))
@@ -307,7 +309,7 @@ pub(crate) fn tls_init_only(tls: TlsRuntime, platform: Platform) -> Result<(Symb
 
 /// The AArch64 wrapper with dyld's (and `__libc_start_main`'s) C main signature, for the forms
 /// that need one; `None` for `CMain` with no `init` call, whose `main` is that already.
-fn wrapper_a64(symbol: Symbol, entry: Entry, init: Option<Symbol>) -> Result<Option<Vec<u8>>, ExportError> using alloc: Alloc<'_> {
+fn wrapper_a64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<'_>) -> Result<Option<Vec<u8>>, ExportError> {
     match (entry, init) {
         (Entry::CMain { .. }, None) => Ok(None),
         (Entry::CMain { main }, Some(init)) => {
@@ -385,7 +387,7 @@ fn wrapper_a64(symbol: Symbol, entry: Entry, init: Option<Symbol>) -> Result<Opt
 }
 
 /// System V AMD64 (`x86_64`) C-main wrapper for `entry`.
-fn wrapper_x64(symbol: Symbol, entry: Entry, init: Option<Symbol>) -> Result<Option<Vec<u8>>, ExportError> using alloc: Alloc<'_> {
+fn wrapper_x64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<'_>) -> Result<Option<Vec<u8>>, ExportError> {
     match (entry, init) {
         (Entry::CMain { .. }, None) => Ok(None),
         (Entry::CMain { main }, Some(init)) => {
@@ -484,7 +486,7 @@ fn wrapper_x64(symbol: Symbol, entry: Entry, init: Option<Symbol>) -> Result<Opt
 
 /// Microsoft x64 (`x86_64-pc-windows-msvc`) C-main wrapper for `entry` (args in `rcx/rdx/r8/r9`
 /// with 32-byte Win64 shadow space and 16-byte stack alignment).
-fn wrapper_win64(symbol: Symbol, entry: Entry, init: Option<Symbol>) -> Result<Option<Vec<u8>>, ExportError> using alloc: Alloc<'_> {
+fn wrapper_win64(symbol: Symbol, entry: Entry, init: Option<Symbol>, alloc: Alloc<'_>) -> Result<Option<Vec<u8>>, ExportError> {
     match (entry, init) {
         (Entry::CMain { .. }, None) => Ok(None),
         (Entry::CMain { main }, Some(init)) => {
@@ -582,7 +584,7 @@ pub fn main_of(entry: Entry) -> Symbol {
 /// 3. Reads `(argc, argv, envp)` from initial `sp` (with 16-byte SP alignment), runs any
 ///    `.init_array` entries, calls `c_main(argc, argv, envp)`, and exits via Linux `exit_group`
 ///    syscall (`x8 = 94`, `svc #0`).
-fn static_pie_start_a64(symbol: Symbol, c_main: Symbol) -> Result<Vec<u8>, ExportError> using alloc: Alloc<'_> {
+fn static_pie_start_a64(symbol: Symbol, c_main: Symbol, alloc: Alloc<'_>) -> Result<Vec<u8>, ExportError> {
     let insts: [u32; STATIC_PIE_DESC_OFF_A64 / 4] = [
         0x1000_0009, // 0x00: adr x9, #0 (runtime _start address)
         MOV_X29_0,   // 0x04: mov x29, #0
@@ -654,7 +656,7 @@ fn static_pie_start_a64(symbol: Symbol, c_main: Symbol) -> Result<Vec<u8>, Expor
 /// 3. Reads `(argc, argv, envp)` from initial `rsp` (with 16-byte RSP alignment), runs any
 ///    `.init_array` entries, calls `c_main(argc, argv, envp)`, and exits via Linux `exit_group`
 ///    syscall (`eax = 231`, `syscall`).
-fn static_pie_start_x64(symbol: Symbol, c_main: Symbol) -> Result<Vec<u8>, ExportError> using alloc: Alloc<'_> {
+fn static_pie_start_x64(symbol: Symbol, c_main: Symbol, alloc: Alloc<'_>) -> Result<Vec<u8>, ExportError> {
     let code: [u8; STATIC_PIE_DESC_OFF_X64] = [
         0x4C, 0x8D, 0x05, 0xF9, 0xFF, 0xFF, 0xFF, // 0x00: lea r8, [rip - 7] (runtime _start)
         0x31, 0xED, // 0x07: xor ebp, ebp
@@ -719,7 +721,7 @@ fn static_pie_start_x64(symbol: Symbol, c_main: Symbol) -> Result<Vec<u8>, Expor
 
 /// The `bzcode10` start records `entry` needs on `platform` (ARM64 macOS/Linux and x86-64 Linux),
 /// defaulting to [`ElfLinkMode::DynamicGlibc`] on Linux.
-pub fn start(entry: Entry, tls: Option<TlsRuntime>, platform: Platform) -> Result<Start, ExportError> using alloc: Alloc<'_> {
+pub fn start(entry: Entry, tls: Option<TlsRuntime>, platform: Platform, alloc: Alloc<'_>) -> Result<Start, ExportError> {
     start_with_mode(entry, tls, platform, ElfLinkMode::DynamicGlibc)
 }
 
@@ -729,7 +731,8 @@ pub fn start_with_mode(
     tls: Option<TlsRuntime>,
     platform: Platform,
     elf_mode: ElfLinkMode,
-) -> Result<Start, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Start, ExportError> {
     if elf_mode == ElfLinkMode::StaticPie && !platform.is_linux() {
         return Err(ExportError::StaticPieUnsupportedPlatform { platform });
     }

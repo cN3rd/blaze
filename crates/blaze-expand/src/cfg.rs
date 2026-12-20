@@ -378,7 +378,8 @@ fn predicate_in<V: Truth, E>(
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Raw, Option<&str>) -> Result<V, E>,
     on_cfg_version: &mut dyn FnMut(),
-) -> Result<V, CfgPredicateError<E>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<V, CfgPredicateError<E>> {
     let list = tokens.tokens();
     let Some(selected) = list.get(range.clone()) else {
         return Err(CfgPredicateError::Malformed { token: u32::try_from(range.end).unwrap_or(u32::MAX) });
@@ -535,7 +536,8 @@ pub enum CfgAttrError<E> {
 pub fn cfg_attr_metas<'a, E>(
     attr: &TokenStream<'_>,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
-) -> Result<GuardedVec<'a, Range<u32>>, CfgAttrError<E>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<GuardedVec<'a, Range<u32>>, CfgAttrError<E>> {
     cfg_attr_ranges(attr, false, atom).map(GuardedVec::new)
 }
 
@@ -543,7 +545,8 @@ pub(crate) fn cfg_attr_ranges<'a, E>(
     attr: &TokenStream<'_>,
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
-) -> Result<Guarded<'a, CapVec<Range<u32>>>, CfgAttrError<E>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, CapVec<Range<u32>>>, CfgAttrError<E>> {
     let mut out = guard(CapVec::<Range<u32>>::new(), alloc);
     cfg_attr_metas_in(attr, cfg_version, atom, |range| out.0.push(range))?;
     Ok(out)
@@ -566,7 +569,8 @@ fn cfg_attr_metas_in<E>(
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
     mut emit: impl FnMut(Range<u32>),
-) -> Result<(), CfgAttrError<E>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CfgAttrError<E>> {
     let list = attr.tokens();
     let is_hash = matches!(list.first().map(|t| t.kind), Some(TokenKind::Punct { char: '#', .. }));
     let is_bracket = matches!(list.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Bracket)));

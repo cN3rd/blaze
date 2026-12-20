@@ -175,7 +175,7 @@ impl<A: Allocator> RecordIn<A> {
     }
 
     #[blaze::nonblocking(trusted = "Clearing and refilling the usize RawParts buffer only copies recorded values using the supplied allocator")]
-    pub(crate) fn values_cap(&self, out: &mut CapVec<u64>) using alloc: Alloc<'_> {
+    pub(crate) fn values_cap(&self, out: &mut CapVec<u64>, alloc: Alloc<'_>) {
         out.clear();
         let choices = self.significant_choices();
         out.reserve(choices.len());

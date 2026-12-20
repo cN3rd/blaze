@@ -134,7 +134,8 @@ fn push_call<A: Allocator + Copy>(
     stack: &mut cap::Vec<FmtTask>,
     name: &str,
     arg: ExprId,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.push_str(name);
     out.push('(');
     stack.push(FmtTask::Str(")"));
@@ -191,7 +192,8 @@ fn emit_ssa_body<A: Allocator + Copy>(
     fn_name: &str,
     roots: &[ExprId],
     as_array: bool,
-) -> Result<OwnString<A>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<OwnString<A>, AlgebraError> {
     let mut n = 0;
     for &root in roots {
         n = n.max(g.root_len(root)?);

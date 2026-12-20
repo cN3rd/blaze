@@ -155,7 +155,7 @@ fn instance_of(code: &Code<'_>, frame: u32) -> Result<InstanceKey, JitError> {
 /// body the code is of with its span, then for each splice out, the body it was spliced into
 /// with the call site's span; the last is the function's own body. A work list over the parent
 /// links, each strictly before its child, so at most `frames.len() + 1` entries.
-pub fn chain(code: &Code<'_>, offset: u32, out: &mut cap::Vec<Located>) -> Result<(), JitError> using alloc: Alloc<'_> {
+pub fn chain(code: &Code<'_>, offset: u32, out: &mut cap::Vec<Located>, alloc: Alloc<'_>) -> Result<(), JitError> {
     let row = code.positions.partition_point(|p| p.at <= offset);
     let Some(position) = row.checked_sub(1).and_then(|i| code.positions.get(i)) else {
         return Err(JitError::NoPosition { at: code.at, offset });
@@ -208,15 +208,15 @@ mod c {
     pub const NAME_AT: [u32; 8] = [0, 1, 7, 15, 23, 37, 49, 61];
 }
 
-fn u16le(out: &mut cap::Vec<u8>, value: u16) using alloc: Alloc<'_> {
+fn u16le(out: &mut cap::Vec<u8>, value: u16, alloc: Alloc<'_>) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn u32le(out: &mut cap::Vec<u8>, value: u32) using alloc: Alloc<'_> {
+fn u32le(out: &mut cap::Vec<u8>, value: u32, alloc: Alloc<'_>) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn u64le(out: &mut cap::Vec<u8>, value: u64) using alloc: Alloc<'_> {
+fn u64le(out: &mut cap::Vec<u8>, value: u64, alloc: Alloc<'_>) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
@@ -233,12 +233,12 @@ fn patch_len(out: &mut cap::Vec<u8>, at: usize, what: &'static str) -> Result<()
     Ok(())
 }
 
-fn uleb(out: &mut cap::Vec<u8>, value: u64) -> Result<(), JitError> using alloc: Alloc<'_> {
+fn uleb(out: &mut cap::Vec<u8>, value: u64, alloc: Alloc<'_>) -> Result<(), JitError> {
     let (bytes, len) = blaze_leb128::encode_u64(value);
     out.try_extend_from_slice(bytes.split_at(len).0).map_err(JitError::Allocation)
 }
 
-fn ileb(out: &mut cap::Vec<u8>, value: i64) -> Result<(), JitError> using alloc: Alloc<'_> {
+fn ileb(out: &mut cap::Vec<u8>, value: i64, alloc: Alloc<'_>) -> Result<(), JitError> {
     let (bytes, len) = blaze_leb128::encode_i64(value);
     out.try_extend_from_slice(bytes.split_at(len).0).map_err(JitError::Allocation)
 }
@@ -272,7 +272,7 @@ fn check(batch: &[Code<'_>]) -> Result<u64, JitError> {
 /// The batch's debugger object: ELF64 for `arch`, a symbol and a compile unit with its line
 /// table a function (the module says the form). `batch` is sorted by address. Deterministic: the
 /// same batch and lines give the same bytes.
-pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines) -> Result<cap::Vec<u8>, JitError> using alloc: Alloc<'_> {
+pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, JitError> {
     let hi = check(batch)?;
     let lo = batch.first().map_or(0, |first| first.at);
     let mut strtab_owner = guard(cap::Vec::new(), alloc);
@@ -519,7 +519,7 @@ impl Jit {
 
     /// Tells the debugger of `object` (an [`object`]'s bytes); it is told again, to forget it,
     /// when the returned value is dropped.
-    pub fn register(&self, #[blaze::consumes] object: cap::Vec<u8>) -> Result<Registered<'_>, JitError> using alloc: Alloc<'_> {
+    pub fn register(&self, #[blaze::consumes] object: cap::Vec<u8>, alloc: Alloc<'_>) -> Result<Registered<'_>, JitError> {
         // Safe code can forget Registered and reclaim a caller's arena while the
         // descriptor still links this entry. Keep both allocations on the process
         // heap, retaining the original object without a copy when already there.

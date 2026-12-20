@@ -382,7 +382,8 @@ pub fn resolve_all_needs<'p, F>(
     body_tys: &mut tc::PortableTys<'_>,
     self_ty: tc::PTy,
     out: &mut Vec<MatchedNeed>,
-) -> Result<(), tc::CheckError> using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+) -> Result<(), tc::CheckError>
 where
     F: Fn(tc::Shape) -> &'p [ImplPattern],
 {
@@ -394,7 +395,8 @@ fn push_unique(
     store_tys: tc::PTys<'_>,
     body_tys: tc::PTys<'_>,
     need: MatchedNeed,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if !out.iter().any(|prev| prev.same_context(&need, store_tys, body_tys)) {
         out.push(need);
     }
@@ -407,7 +409,8 @@ fn resolve_all_needs_depth<'p, F>(
     self_ty: tc::PTy,
     out: &mut Vec<MatchedNeed>,
     depth: u32,
-) -> Result<(), tc::CheckError> using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+) -> Result<(), tc::CheckError>
 where
     F: Fn(tc::Shape) -> &'p [ImplPattern],
 {
@@ -519,7 +522,8 @@ pub fn select_need_for_candidates(
     store_tys: tc::PTys<'_>,
     body_tys: tc::PTys<'_>,
     scratch: &mut Vec<ScopeBinding>,
-) -> MultiResolveOutcome using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> MultiResolveOutcome {
     select_need(needs, |need| {
         scratch.clear();
         with alloc = alloc {

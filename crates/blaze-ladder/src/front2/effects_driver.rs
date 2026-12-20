@@ -1444,7 +1444,8 @@ pub(crate) fn check_body_effects_with_solver<'a, 'b, P, B>(
     blaze_edition: Option<edition::BlazeEdition>,
     provider: &'b P,
     bodies: &mut B,
-) -> EffectCheckOutcome<'a> using alloc: Alloc<'a>
+    alloc: Alloc<'a>,
+) -> EffectCheckOutcome<'a>
 where
     P: EffectProvider,
     B: EffectBodies,
@@ -1606,7 +1607,7 @@ impl<P: EffectProvider, B: EffectBodies> Source for DriverSource<'_, '_, P, B> {
     type Need = EffectNeed;
     type Error = EffectCheckError;
 
-    fn ask(&mut self, inst: EffectInst) -> Result<Answer<Known<EffectInst>, EffectNeed>, EffectCheckError> using alloc: Alloc<'_> {
+    fn ask(&mut self, inst: EffectInst, alloc: Alloc<'_>) -> Result<Answer<Known<EffectInst>, EffectNeed>, EffectCheckError> {
         let got = match self.bodies.ask_body(inst) {
             Ok(Answer::Have(b)) => b,
             Ok(Answer::Need(need)) => return Ok(Answer::Need(need)),
@@ -1648,7 +1649,8 @@ fn format_declared_finding<'a, P: EffectProvider>(
     violation: Violation<EffectInst>,
     solver: &Solver<EffectInst>,
     provider: &P,
-) -> EffectFinding<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> EffectFinding<'a> {
     let steps = violation.witness.zip(violation.word.first())
         .map(|(first, word_ix)| Covariant::new(chain(root, first, word_ix, |i| solver.summary(i)), alloc));
     let span = violation.witness.map_or(Span::default(), |w| w.at);
@@ -1690,7 +1692,8 @@ fn format_arg_finding<'a, P: EffectProvider>(
     violation: ArgViolation<EffectInst>,
     solver: &Solver<EffectInst>,
     provider: &P,
-) -> EffectFinding<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> EffectFinding<'a> {
     let steps = match (violation.arg.value, violation.witness.zip(violation.extra.first())) {
         (Target::Body(callee_inst) | Target::Allocator(callee_inst), Some((first, word_ix))) => {
             Some(Covariant::new(chain(callee_inst, first, word_ix, |i| solver.summary(i)), alloc))
@@ -1735,7 +1738,7 @@ fn format_arg_finding<'a, P: EffectProvider>(
     }
 }
 
-fn format_declared(declared: Declared, out: &mut Covariant<'_, String>) using alloc: Alloc<'_> {
+fn format_declared(declared: Declared, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     let row = match declared {
         Declared::Exact(row) => row,
         Declared::Bound(bound) => {
@@ -1748,7 +1751,7 @@ fn format_declared(declared: Declared, out: &mut Covariant<'_, String>) using al
     out.push('`');
 }
 
-fn format_effect_row(set: EffectSet, out: &mut Covariant<'_, String>) using alloc: Alloc<'_> {
+fn format_effect_row(set: EffectSet, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     let caps = set.capability_bits();
     if !caps.is_pure() {
         let mut separator = "using (";
@@ -1768,7 +1771,8 @@ fn format_chain<'a, P: EffectProvider>(
     steps: Option<&[Step<EffectInst>]>,
     provider: &P,
     out: &mut Covariant<'a, String>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let Some(steps) = steps else { return };
     out.push_str("; chain: ");
     for (idx, step) in steps.iter().enumerate() {
@@ -1787,7 +1791,7 @@ fn format_chain<'a, P: EffectProvider>(
     }
 }
 
-fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: &mut Covariant<'_, String>) using alloc: Alloc<'_> {
+fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     match cause {
         Cause::Op(op) => format_op(op, provider, out),
         Cause::Call { callee, via } => {
@@ -1810,7 +1814,7 @@ fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: 
     }
 }
 
-fn format_op<P: EffectProvider>(op: Op, provider: &P, out: &mut Covariant<'_, String>) using alloc: Alloc<'_> {
+fn format_op<P: EffectProvider>(op: Op, provider: &P, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     match op {
         Op::SharedToMut => out.push_str("shared-to-mutable pointer cast (`*const T as *mut T` / `UnsafeCell::get`)"),
         Op::MutableStatic(key) => {
@@ -1833,7 +1837,7 @@ fn format_op<P: EffectProvider>(op: Op, provider: &P, out: &mut Covariant<'_, St
     }
 }
 
-fn format_row_from(from: RowFrom, out: &mut Covariant<'_, String>) using alloc: Alloc<'_> {
+fn format_row_from(from: RowFrom, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     out.push_str(match from {
         RowFrom::Foreign => "foreign function call",
         RowFrom::Intrinsic => "compiler intrinsic",

@@ -224,7 +224,7 @@ impl<T, A: Allocator> DfaTable<T, A> {
         Self { rows: CapVec::new(), storage }
     }
 
-    fn with_capacity(count: usize, storage: A) -> Result<Self, RegexDfaError> using alloc: Alloc<'_> {
+    fn with_capacity(count: usize, storage: A, alloc: Alloc<'_>) -> Result<Self, RegexDfaError> {
         let rows = CapVec::try_with_capacity(count).map_err(RegexDfaError::alloc)?;
         Ok(Self { rows, storage })
     }
@@ -421,8 +421,8 @@ impl<A: Allocator> MintermTable<A> {
         asts: &[Ast<A>],
         limits: RegexDfaLimits,
         output: A,
+        alloc: Alloc<'_>,
     ) -> Result<Self, RegexDfaError>
-    using alloc: Alloc<'_>
     where
         A: Copy,
     {
@@ -507,7 +507,8 @@ impl<A: Allocator> MintermTable<A> {
 fn push_char_split(
     splits: &mut CapVec<u32>,
     ch: char,
-) -> Result<(), RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexDfaError> {
     let d = scalar_to_dense(ch);
     splits.try_push(d).map_err(|r| RegexDfaError::alloc(r.why))?;
     splits
@@ -594,7 +595,8 @@ fn compile_combined_minterm_nfa<A: Allocator + Copy>(
     asts: &[Ast<A>],
     minterms: &MintermTable<A>,
     limits: RegexDfaLimits,
-) -> Result<MintermNfa, RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<MintermNfa, RegexDfaError> {
     let words_per_class = bitset_words(minterms.len());
     let mut states = scratch(CapVec::new(), alloc);
     let mut class_words = scratch(CapVec::new(), alloc);
@@ -685,7 +687,8 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
     max_states: usize,
     states: &mut CapVec<NfaInst>,
     class_words: &mut CapVec<u64>,
-) -> Result<u32, RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, RegexDfaError> {
     let mut frames = scratch(CapVec::new(), alloc);
     let mut results = scratch(CapVec::new(), alloc);
 
@@ -991,7 +994,8 @@ fn push_nfa_state(
     inst: NfaInst,
     arm: Option<usize>,
     limit: usize,
-) -> Result<u32, RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, RegexDfaError> {
     if states.len() >= limit {
         return Err(RegexDfaError::new(RegexDfaErrorKind::NfaStateBudgetExceeded { arm, limit }));
     }
@@ -1003,7 +1007,8 @@ fn push_nfa_state(
 fn push_zero_bitset<'a>(
     words: &'a mut CapVec<u64>,
     words_per_class: usize,
-) -> Result<(usize, &'a mut [u64]), RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(usize, &'a mut [u64]), RegexDfaError> {
     let start = words.len();
     let error = nfa_limit(None, MAX_NFA_STATES);
     if words_per_class == 0 || words_per_class > bitset_words(MAX_MINTERMS)
@@ -1150,8 +1155,8 @@ impl<A: Allocator> Discovery<A> {
         mut state: usize,
         remaining: &mut usize,
         output: A,
+        alloc: Alloc<'_>,
     ) -> Result<String<A>, RegexDfaError>
-    using alloc: Alloc<'_>
     where
         A: Copy,
     {
@@ -1189,7 +1194,7 @@ impl DropWith<Alloc<'_>> for Subsets {
 }
 
 impl Subsets {
-    fn intern(&mut self, bits: &[u64], fuel: &mut usize) -> Result<u32, RegexDfaError> using alloc: Alloc<'_> {
+    fn intern(&mut self, bits: &[u64], fuel: &mut usize, alloc: Alloc<'_>) -> Result<u32, RegexDfaError> {
         let error = dfa_limit(self.limit);
         let count = self.words.len().checked_div(bits.len()).ok_or(error)?;
         // Always keep a vacant slot. Grow by powers of two without saturating
@@ -1251,7 +1256,8 @@ fn subset_construct<A: Allocator + Copy>(
     arm_count: usize,
     limit: usize,
     output: A,
-) -> Result<Discovery<A>, RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Discovery<A>, RegexDfaError> {
     let error = dfa_limit(limit);
     let width = bitset_words(nfa.states.len()).max(1);
     let k = minterms.len();
@@ -1354,7 +1360,8 @@ fn enqueue(
     bits: &mut [u64],
     stack: &mut CapVec<u32>,
     error: RegexDfaError,
-) -> Result<(), RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexDfaError> {
     let idx = error.index(usize::try_from(state))?;
     let word = bits.get_mut(idx >> 6).ok_or(error)?;
     let bit = 1u64 << (idx & 63);
@@ -1371,7 +1378,8 @@ fn eps_closure(
     stack: &mut CapVec<u32>,
     fuel: &mut usize,
     error: RegexDfaError,
-) -> Result<(), RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexDfaError> {
     while let Some(state) = stack.pop() {
         *fuel = fuel.checked_sub(1).ok_or(error)?;
         let idx = error.index(usize::try_from(state))?;
@@ -1409,7 +1417,8 @@ struct Block {
 fn minimize_dfa<A: Allocator + Copy>(
     dfa: CompleteDfa<A>,
     output: A,
-) -> Result<CompleteDfa<A>, RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompleteDfa<A>, RegexDfaError> {
     let n = dfa.num_states;
     let k = dfa.class_count();
     let error = dfa_limit(n);
@@ -1622,7 +1631,8 @@ impl<A: Allocator> ReverseSuffixTrie<A> {
 
 fn push_edge_list(
     rows: &mut CapVec<CapVec<TrieEdge>>,
-) -> Result<(), RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexDfaError> {
     if let Err(refused) = rows.try_push(CapVec::new()) {
         refused.value.drop_with(alloc);
         return Err(RegexDfaError::alloc(refused.why));
@@ -1635,7 +1645,8 @@ fn try_build_reverse_suffix_trie<A: Allocator + Copy>(
     asts: &[Ast<A>],
     limits: RegexDfaLimits,
     output: A,
-) -> Result<Option<ReverseSuffixTrie<A>>, RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<ReverseSuffixTrie<A>>, RegexDfaError> {
     if asts.is_empty() {
         return Ok(None);
     }
@@ -1699,7 +1710,8 @@ fn try_build_reverse_suffix_trie<A: Allocator + Copy>(
 fn extract_pure_suffix_literal<A: Allocator + Copy>(
     ast: &Ast<A>,
     suffix: &mut CapString,
-) -> Result<bool, RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, RegexDfaError> {
     suffix.clear();
     if !ast.named_captures.is_empty() {
         return Ok(false);
@@ -1774,7 +1786,8 @@ impl<A: Allocator> CompiledMultiDfa<A> {
     pub fn match_and_capture<'t>(
         &'t self,
         input: &'t str,
-    ) -> Result<Option<MatchedArm<'t>>, RegexDfaError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<MatchedArm<'t>>, RegexDfaError> {
         let Some(arm_index) = self.match_arm(input) else {
             return Ok(None);
         };
@@ -1844,7 +1857,8 @@ fn check_in<A: Allocator + Copy>(
     limits: RegexDfaLimits,
     output: A,
     plant: RegexDfaPlant,
-) -> Result<RegexMatchReport<A>, RegexDfaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<RegexMatchReport<A>, RegexDfaError> {
     if arms.len() >= usize::from(NO_ARM) {
         return Err(RegexDfaError::new(RegexDfaErrorKind::TooManyArms { count: arms.len() }));
     }

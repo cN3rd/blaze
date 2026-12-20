@@ -17,7 +17,8 @@ pub(super) fn project<'a, 'b>(
     names: &CrateNames<'a>,
     public: &HashSet<ItemKey, Alloc<'b>>,
     rows: &mut Vec<GuardedVec<'b, u8>>,
-) -> Result<(), BuildError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<(), BuildError> {
     // The enclosing writer sorts encoded rows. Traverse only reachable keys,
     // once even when both a type and its constructor are exported.
     let mut positions = guard(Vec::new(), alloc);

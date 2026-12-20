@@ -164,7 +164,8 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
     store: &'a Store<'n>,
     item: ItemKey,
     out: &mut dyn FnMut(&str),
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let tys = store.tys.view();
     let mut buf = guard(String::new(), alloc);
     let mut stack = guard(Vec::new(), alloc);
@@ -229,7 +230,8 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
     tys: PTys<'_>,
     at: ItemKey,
     stack: &mut Vec<Piece<'a>>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     // 1. A member filed in `keys` (associated fn/const/type, struct ctor, anonymous const).
     if let Some(Origin::Member { container, kind, name }) = keys.origin(at) {
         match kind {
@@ -359,7 +361,7 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
 }
 
 /// Pushes `<a, b>` onto `stack` in reverse reading order (nothing when `list` is empty).
-fn push_ty_args_rev<'a>(stack: &mut Vec<Piece<'a>>, list: &[PTy]) using alloc: Alloc<'_> {
+fn push_ty_args_rev<'a>(stack: &mut Vec<Piece<'a>>, list: &[PTy], alloc: Alloc<'_>) {
     if list.is_empty() {
         return;
     }
@@ -374,7 +376,7 @@ fn push_ty_args_rev<'a>(stack: &mut Vec<Piece<'a>>, list: &[PTy]) using alloc: A
 }
 
 /// Pushes `<a, b>` in reading order onto `seq` (nothing when `list` is empty).
-fn push_ty_args_seq<'a>(seq: &mut Vec<Piece<'a>>, list: &[PTy]) using alloc: Alloc<'_> {
+fn push_ty_args_seq<'a>(seq: &mut Vec<Piece<'a>>, list: &[PTy], alloc: Alloc<'_>) {
     if list.is_empty() {
         return;
     }
@@ -397,7 +399,8 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
     t: PTy,
     out: &mut String,
     seq: &mut Vec<Piece<'a>>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let Some(&node) = tys.get(t) else {
         return false;
     };
@@ -681,7 +684,7 @@ pub(crate) fn local_impl_header(text: &str) -> Option<&str> {
     head.get(at..)
 }
 
-fn push_int_name(out: &mut String, i: IntTy) using alloc: Alloc<'_> {
+fn push_int_name(out: &mut String, i: IntTy, alloc: Alloc<'_>) {
     match i {
         IntTy::Isize => out.push_str("isize"),
         IntTy::I8 => out.push_str("i8"),
@@ -693,7 +696,7 @@ fn push_int_name(out: &mut String, i: IntTy) using alloc: Alloc<'_> {
     }
 }
 
-fn push_uint_name(out: &mut String, u: UintTy) using alloc: Alloc<'_> {
+fn push_uint_name(out: &mut String, u: UintTy, alloc: Alloc<'_>) {
     match u {
         UintTy::Usize => out.push_str("usize"),
         UintTy::U8 => out.push_str("u8"),

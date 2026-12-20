@@ -325,7 +325,7 @@ impl<A: Allocator, P> Drop for PlantedReader<A, P> {
 }
 
 impl<P: Planted<TarPlant>> ReaderState<P> {
-    fn step<'a>(&'a mut self, input: &'a [u8]) -> Result<Step<'a>, Error> using alloc: Alloc<'_> {
+    fn step<'a>(&'a mut self, input: &'a [u8], alloc: Alloc<'_>) -> Result<Step<'a>, Error> {
         let mut at = 0;
         let out = self.advance(input, &mut at);
         let out = match self.offset.checked_add(at.widen_to::<u64>()) {
@@ -366,7 +366,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
         }
     }
 
-    fn advance(&mut self, input: &[u8], at: &mut usize) -> Result<Out, Why> using alloc: Alloc<'_> {
+    fn advance(&mut self, input: &[u8], at: &mut usize, alloc: Alloc<'_>) -> Result<Out, Why> {
         loop {
             let rest = input.get(*at..).ok_or(Why::Truncated)?;
             match self.state {
@@ -436,7 +436,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
     }
 
     /// A whole header block: an end block, a metadata header, or an entry (`Some`).
-    fn header(&mut self) -> Result<Option<Out>, Why> using alloc: Alloc<'_> {
+    fn header(&mut self, alloc: Alloc<'_>) -> Result<Option<Out>, Why> {
         let bytes = self.header;
         let h = &bytes;
         let second = self.state == State::SecondZero;
@@ -484,7 +484,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
         }
     }
 
-    fn entry_header(&mut self, header: VerifiedHeader<'_>) -> Result<Option<Out>, Why> using alloc: Alloc<'_> {
+    fn entry_header(&mut self, header: VerifiedHeader<'_>, alloc: Alloc<'_>) -> Result<Option<Out>, Why> {
         let VerifiedHeader { block, kind, size: header_size } = header;
         let h = block.0;
         let mode = number(h.get(100..108).ok_or(Why::Truncated)?, Field::Mode)?;
@@ -577,7 +577,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
     }
 
     /// A metadata header's bytes taken into the next entry's extensions.
-    fn extension(&mut self, kind: Extension) -> Result<(), Why> using alloc: Alloc<'_> {
+    fn extension(&mut self, kind: Extension, alloc: Alloc<'_>) -> Result<(), Why> {
         let mut data = self.meta.as_slice();
         let global = kind == Extension::Global;
         if data.is_empty() || (global && self.pending.is_some()) {

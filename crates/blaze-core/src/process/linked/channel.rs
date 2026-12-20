@@ -697,8 +697,7 @@ mod tests {
     const BATCH_BODY: usize = 64 * 1024;
     const BATCH_MESSAGE: usize = PREFIX + BATCH_BODY;
 
-    fn message_batch<'a>(count: u8, first: u8) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a>
-    using alloc: Alloc<'a>
+    fn message_batch<'a>(count: u8, first: u8, alloc: Alloc<'a>) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a>
     {
         let capacity = usize::from(count) * BATCH_MESSAGE;
         let mut bytes = LinearGuard::new(cap::Vec::<u8>::with_capacity(capacity), move |v| v.drop_with(alloc));

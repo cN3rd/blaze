@@ -464,7 +464,8 @@ fn assert_error_code(
     step: Step<'_>,
     expected_code: i64,
     expected_fragment: Option<&str>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let step = LinearGuard::new(step, |s| s.drop_with(alloc));
     let Step::Reply(reply) = &*step else {
         panic!("expected Reply with error {expected_code}, got {:?}", &*step);

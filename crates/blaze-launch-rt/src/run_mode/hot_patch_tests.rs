@@ -70,7 +70,7 @@ fn encode_entry_fn(alloc: Alloc<'static>) -> (RecordId, Guarded<'static, cap::Ve
     let callee_target = r.target(Target { space: Space::Func, symbol: CALLEE_SYM });
     let cp_target = r.outside(CHECKPOINT_NAME);
 
-    fn push_inst(record: &mut Emitted<'_>, inst: u32) using alloc: Alloc<'_> {
+    fn push_inst(record: &mut Emitted<'_>, inst: u32, alloc: Alloc<'_>) {
         record.code.extend_from_slice(&inst.to_le_bytes());
     }
     with alloc = alloc {

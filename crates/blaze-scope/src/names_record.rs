@@ -173,7 +173,7 @@ where
 /// The refused-calls section of `names` (the module doc says its form): a row per call the
 /// solve stored refused, whatever refused it. A function of the solve's values alone, sorted by
 /// call key at this boundary (rule 25).
-fn failed_section<'b>(arena: Arena<'b>, names: &CrateNames<'_>) -> Result<RecordBytes<'b>, NamesRecordError> using alloc: Alloc<'_> {
+fn failed_section<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> Result<RecordBytes<'b>, NamesRecordError> {
     let mut keys = guard(Vec::new(), alloc);
     keys.0.extend_from_iter(names.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call));
     keys.0.sort_unstable();
@@ -301,7 +301,8 @@ fn write_planted<'a>(
     done: &mut bool,
     scratch: &mut RecordBytes<'a>,
     out: &mut RecordBytes<'_>,
-) -> Result<usize, BuildError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<usize, BuildError> {
     use blaze_surface::Visibility;
     use core::cell::Cell;
     use plant::{PLANT, Plant};
@@ -334,7 +335,7 @@ pub fn encode<'b>(arena: Arena<'b>, names: &CrateNames<'_>) -> Result<RecordByte
     }
 }
 
-fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>) -> Result<RecordBytes<'b>, NamesRecordError> using alloc: Alloc<'_> {
+fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> Result<RecordBytes<'b>, NamesRecordError> {
     let too_big = || NamesRecordError::TooBig { what: "names offsets" };
     let capacity = names.chains.len().checked_add(names.done.len()).ok_or_else(too_big)?;
     let mut modules = guard(Vec::with_capacity(capacity), alloc);
@@ -1323,7 +1324,7 @@ pub(crate) struct RecordCrates<'a> {
 }
 
 impl<'a> RecordCrates<'a> {
-    pub(crate) fn new(keys: &[CrateItemKey]) -> Self using alloc: Alloc<'a> {
+    pub(crate) fn new(keys: &[CrateItemKey], alloc: Alloc<'a>) -> Self {
         let mut by_prefix = guard(Map::with_capacity(keys.len()), alloc);
         for (i, k) in keys.iter().enumerate() {
             let slot = by_prefix.0.entry(k.prefix()).or_insert(Some(i));
@@ -1363,7 +1364,7 @@ impl<'a, L: LoadNames<'a>> RecordNames<'a, L> {
         }
     }
 
-    fn build(keys: &[CrateItemKey], load: L) -> Self using alloc: Alloc<'a> {
+    fn build(keys: &[CrateItemKey], load: L, alloc: Alloc<'a>) -> Self {
         let crates = RecordCrates::new(keys);
         let mut records = guard(Vec::with_capacity(keys.len()), alloc);
         records.0.extend_from_iter((0..keys.len()).map(|_| OnceCell::new()));

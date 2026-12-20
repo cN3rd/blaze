@@ -348,7 +348,7 @@ impl<A: Allocator + Copy> EGraph<A> {
 
     /// Deterministic hashcons congruence closure: re-canonicalizes every live e-class in
     /// class-id order and merges any two classes whose canonicalized e-nodes collide in `hashcons`.
-    fn rebuild(&mut self, budget: &mut RewriteBudget) -> Result<(), AlgebraError> using alloc: Alloc<'_> {
+    fn rebuild(&mut self, budget: &mut RewriteBudget, alloc: Alloc<'_>) -> Result<(), AlgebraError> {
         let mut changed = true;
         // A merge can invalidate the parent keys built in this pass. Only
         // report success after a pass with no merges, even for deep DAGs.
@@ -423,7 +423,8 @@ impl<A: Allocator + Copy> EGraph<A> {
         &mut self,
         opts: SimplifyOpts,
         budget: &mut RewriteBudget,
-    ) -> Result<bool, AlgebraError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, AlgebraError> {
         let SimplifyOpts { max_enodes, mode, cost_model, .. } = opts;
         let fast = mode == RewriteMode::FastMath;
         let fuse_fma = fast && matches!(cost_model, CostModel::CpuFma | CostModel::GpuTranscendental);
@@ -917,7 +918,7 @@ impl<A: Allocator + Copy> EGraph<A> {
     }
 
     /// Compute minimum tree-cost e-node for every live e-class via Bellman-Ford relaxation.
-    fn compute_best(&self, model: CostModel, best: &mut [Option<ENode>]) -> Result<(), AlgebraError> using alloc: Alloc<'_> {
+    fn compute_best(&self, model: CostModel, best: &mut [Option<ENode>], alloc: Alloc<'_>) -> Result<(), AlgebraError> {
         let n = self.classes.len();
         let inf = u32::MAX / 4;
         let mut costs = crate::filled_table(n, inf)?;
@@ -977,7 +978,8 @@ impl<A: Allocator + Copy> EGraph<A> {
         best: &[Option<ENode>],
         g: &mut ExprGraph<A>,
         memo: &mut [Option<ExprId>],
-    ) -> Option<ExprId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<ExprId> {
         enum Frame {
             Enter(EClassId),
             Build { idx: usize, node: ENode },
@@ -1250,7 +1252,8 @@ fn insert_expr<A: Allocator + Copy>(
     root: ExprId,
     eg: &mut EGraph<A>,
     memo: &mut Vec<Option<EClassId>>,
-) -> Result<EClassId, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EClassId, AlgebraError> {
     let get_cid = |memo: &[Option<EClassId>], e: ExprId| -> EClassId {
         memo.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(EClassId(0))
     };
@@ -1441,7 +1444,8 @@ impl<A: Allocator + Copy> EGraph<A> {
         class_id: EClassId,
         out: &mut Vec<Subst>,
         budget: &mut RewriteBudget,
-    ) -> Result<(), AlgebraError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AlgebraError> {
         let mut goal_pool = Vec::new();
         let mut work = Vec::new();
         let mut scratch = Vec::new();
@@ -1557,7 +1561,8 @@ impl<A: Allocator + Copy> EGraph<A> {
         subst: &Subst,
         results: &mut [Option<EClassId>],
         max_enodes: usize,
-    ) -> Option<EClassId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<EClassId> {
         results.fill(None);
         let mut stack = Vec::new();
         stack.push((root, false));
@@ -1626,7 +1631,8 @@ impl<A: Allocator + Copy> EGraph<A> {
         rules: &[RewriteRule<'_>],
         max_enodes: usize,
         budget: &mut RewriteBudget,
-    ) -> Result<bool, AlgebraError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, AlgebraError> {
         if rules.is_empty() || self.total_enodes >= max_enodes {
             return Ok(false);
         }

@@ -771,7 +771,7 @@ impl Pending {
         with alloc = layer_alloc() { self.bytes.extend_from_slice(bytes); }
     }
 
-    fn take_reply(&mut self, into: &mut Vec<u8>) -> Result<Option<()>, TransportError> using alloc: Alloc<'_> {
+    fn take_reply(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<Option<()>, TransportError> {
         let Some(body) = reply_body(&self.bytes)? else { return Ok(None) };
         into.extend_from_slice(body);
         self.bytes.clear();
@@ -816,7 +816,7 @@ impl Transport for Pipe {
         Ok(())
     }
 
-    fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> using alloc: Alloc<'_> {
+    fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
         into.clear();
         let deadline = raw_os::mono_ns().map_err(|errno| TransportError::Io { errno })?.saturating_add(ANSWER_WITHIN_NS);
         loop {
@@ -932,7 +932,7 @@ impl Transport for InprocTransport {
         unsafe { self.pending.accept_reply(reply_ptr, reply_len) }
     }
 
-    fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> using alloc: Alloc<'_> {
+    fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
         into.clear();
         self.pending.take_reply(into)?.ok_or(TransportError::Closed)
     }

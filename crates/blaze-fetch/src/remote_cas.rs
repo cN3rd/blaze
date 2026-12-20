@@ -435,7 +435,7 @@ pub struct BloomHaveIndex {
 impl BloomHaveIndex {
     /// Allocates an empty [`BloomHaveIndex`] with `block_count` 256-bit split blocks
     /// (`1..=MAX_BLOOM_BLOCKS`).
-    pub fn try_new(block_count: usize) -> Result<Self, RemoteCasError> using alloc: Alloc<'_> {
+    pub fn try_new(block_count: usize, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
         validate_block_count(block_count)?;
         let blocks = Vec::try_from_elem(BloomBlock::ZERO, block_count)
             .map_err(RemoteCasError::allocation)?;
@@ -443,13 +443,13 @@ impl BloomHaveIndex {
     }
 
     /// Allocates an empty 64 KiB [`BloomHaveIndex`] (`DEFAULT_BLOCKS = 2048` blocks).
-    pub fn try_default_64k() -> Result<Self, RemoteCasError> using alloc: Alloc<'_> {
+    pub fn try_default_64k(alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
         Self::try_new(DEFAULT_BLOCKS)
     }
 
     /// Frees the backing block vector in `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
@@ -499,7 +499,7 @@ impl BloomHaveIndex {
     ///
     /// Commutative (`A | B == B | A`), associative (`(A | B) | C == A | (B | C)`), idempotent
     /// (`A | A == A`), and monotone across CI shards.
-    pub fn union_in(&self, other: &Self) -> Result<Self, RemoteCasError> using alloc: Alloc<'_> {
+    pub fn union_in(&self, other: &Self, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
         let count = self.blocks.len();
         if count != other.blocks.len() {
             return Err(RemoteCasError::BloomBlockCountMismatch {
@@ -982,7 +982,8 @@ impl<'a> VerifiedPullBatchReq<'a> {
 /// Encodes a `BLZBAT01` 1-RTT pull batch request (`1..=MAX_BATCH_KEYS` keys + BLAKE3 trailer).
 pub fn encode_pull_batch_req(
     keys: &[[u8; 32]],
-) -> Result<Vec<u8>, RemoteCasError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, RemoteCasError> {
     encode_items(BATCH_KIND_PULL_REQ, keys, 0, |key| (key, None, &[]))
 }
 
@@ -1054,7 +1055,8 @@ impl<'b, 'a, 'id, A: Allocator> DropWith<&'b BrandedAlloc<'id, A>> for DecodedPu
 pub fn encode_pull_batch_resp(
     items: &[BatchRespItem<'_>],
     max_payload_bytes: usize,
-) -> Result<Vec<u8>, RemoteCasError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, RemoteCasError> {
     encode_items(BATCH_KIND_PULL_RESP, items, max_payload_bytes, |item| {
         (&item.key, Some((item.status, item.signature_verified)), item.payload)
     })
@@ -1144,7 +1146,8 @@ impl<'b, 'a, 'id, A: Allocator> DropWith<&'b BrandedAlloc<'id, A>> for DecodedPu
 pub fn encode_push_batch_req(
     items: &[BatchPushItem<'_>],
     max_payload_bytes: usize,
-) -> Result<Vec<u8>, RemoteCasError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, RemoteCasError> {
     encode_items(BATCH_KIND_PUSH_REQ, items, max_payload_bytes, |item| {
         (&item.key, None, item.payload)
     })
@@ -1392,7 +1395,7 @@ pub struct RemoteCasSync {
 }
 
 impl RemoteCasSync {
-    pub fn start(config: RemoteCasSyncConfig) -> Result<Self, RemoteCasError> using alloc: Alloc<'_> {
+    pub fn start(config: RemoteCasSyncConfig, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
         let pgo_url = match config.org_id {
             Some(org_id) if config.prefetch_pgo => Some(org_private_pgo_url(org_id.as_str())?),
             Some(_) | None => None,
@@ -1411,15 +1414,15 @@ impl RemoteCasSync {
         })
     }
 
-    pub fn on_boot_ribbon_received(&mut self, raw_ribbon_bytes: &[u8]) -> Result<(), RemoteCasError>
-    using alloc: Alloc<'_> {
+    pub fn on_boot_ribbon_received(&mut self, raw_ribbon_bytes: &[u8], alloc: Alloc<'_>) -> Result<(), RemoteCasError>
+{
         let len = u64::try_from(raw_ribbon_bytes.len()).map_err(RemoteCasError::length_overflow)?;
         self.delta.on_ribbon_received(raw_ribbon_bytes)?;
         self.ribbon_bytes = Some(len);
         Ok(())
     }
 
-    pub fn on_boot_ribbon_absent(&mut self) -> Result<(), RemoteCasError> using alloc: Alloc<'_> {
+    pub fn on_boot_ribbon_absent(&mut self, alloc: Alloc<'_>) -> Result<(), RemoteCasError> {
         self.delta.on_ribbon_absent().map_err(RemoteCasError::from)
     }
 
@@ -1429,7 +1432,8 @@ impl RemoteCasSync {
 
     pub fn begin_iblt_reconcile(
         &mut self, local_keys: &[[u8; 32]], seed: u32, initial_symbols: u32,
-    ) -> Result<u32, RemoteCasError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, RemoteCasError> {
         self.delta.begin_iblt_reconcile(local_keys, seed, initial_symbols).map_err(RemoteCasError::from)
     }
 
@@ -1443,7 +1447,8 @@ impl RemoteCasSync {
 
     pub fn on_iblt_reconcile_response(
         &mut self, resp_wire: &[u8], local_keys: &[[u8; 32]], ns: RecordNamespace, now_ms: u64,
-    ) -> Result<ReconcileStep, RemoteCasError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ReconcileStep, RemoteCasError> {
         self.delta.on_iblt_reconcile_response(resp_wire, local_keys, ns, now_ms).map_err(RemoteCasError::from)
     }
 
@@ -1455,7 +1460,8 @@ impl RemoteCasSync {
         local_store_index: LocalStoreIndex<'_>,
         remote_manifest: RemoteReleaseManifest<'_>,
         now_ms: u64,
-    ) -> Result<FunctionDeltaUpgradePlan, RemoteCasError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<FunctionDeltaUpgradePlan, RemoteCasError> {
         let plan = LinearGuard::new(
             plan_function_delta_upgrade(
                 local_store_index,
@@ -1484,7 +1490,8 @@ impl RemoteCasSync {
         plan: &FunctionDeltaUpgradePlan,
         coordinator: &mut SpeculativeRaceCoordinator,
         now_us: u64,
-    ) -> Result<usize, RaceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<usize, RaceError> {
         let mut dispatched = 0usize;
         for missing in plan.missing_functions() {
             // A manifest length outside the race protocol's range is a
@@ -1507,12 +1514,13 @@ impl RemoteCasSync {
 
     pub fn on_key_needed(
         &mut self, key: [u8; 32], ns: RecordNamespace, is_local_hit: bool, now_ms: u64,
-    ) -> Result<DeltaKeyResolution, RemoteCasError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<DeltaKeyResolution, RemoteCasError> {
         self.delta.on_key_needed(NamespacedKey { key, namespace: ns }, is_local_hit, now_ms)
             .map_err(RemoteCasError::from)
     }
 
-    pub fn on_tick(&mut self, now_ms: u64) -> Result<(), RemoteCasError> using alloc: Alloc<'_> {
+    pub fn on_tick(&mut self, now_ms: u64, alloc: Alloc<'_>) -> Result<(), RemoteCasError> {
         self.delta.on_tick(now_ms).map_err(RemoteCasError::from)
     }
 
@@ -1533,7 +1541,8 @@ impl RemoteCasSync {
 
     pub fn on_record_produced(
         &mut self, record: ProducedRecord, auth: PushAuth<'_>, now_ms: u64,
-    ) -> Result<PushEnqueueOutcome, RemoteCasError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<PushEnqueueOutcome, RemoteCasError> {
         let outcome = self.delta.on_record_produced(record, auth, now_ms)?;
         if outcome == PushEnqueueOutcome::SkippedAlreadyCached {
             self.already_cached_push_skipped = self.already_cached_push_skipped.saturating_add(1);
@@ -1543,11 +1552,11 @@ impl RemoteCasSync {
         Ok(outcome)
     }
 
-    pub fn finish_build(&mut self) -> Result<(), RemoteCasError> using alloc: Alloc<'_> {
+    pub fn finish_build(&mut self, alloc: Alloc<'_>) -> Result<(), RemoteCasError> {
         self.delta.finish_build().map_err(RemoteCasError::from)
     }
 
-    pub fn drain_actions(&mut self) -> Result<Vec<RemoteCasAction>, RemoteCasError> using alloc: Alloc<'_> {
+    pub fn drain_actions(&mut self, alloc: Alloc<'_>) -> Result<Vec<RemoteCasAction>, RemoteCasError> {
         let pending = self.delta.pending_actions();
         if pending.len() > MAX_BATCH_PAYLOAD_BYTES / core::mem::size_of::<RemoteCasAction>() {
             return Err(RemoteCasError::DeltaSync(DeltaSyncError::BatchLimitExceeded));
@@ -1614,7 +1623,7 @@ impl RemoteCasSync {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -1737,7 +1746,8 @@ fn encode_items<T>(
     items: &[T],
     max_payload_bytes: usize,
     parts: impl Fn(&T) -> (&[u8; 32], Option<(BatchItemStatus, bool)>, &[u8]),
-) -> Result<Vec<u8>, RemoteCasError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, RemoteCasError> {
     let count = batch_count(items.len(), kind)?;
     let mut total = 0;
     let header_bytes = if kind == BATCH_KIND_PULL_REQ {
@@ -1805,7 +1815,8 @@ fn decode_items<'a, T: Copy, M>(
     max_payload_bytes: usize,
     read_meta: impl Fn(&[u8]) -> Result<(u32, M), RemoteCasError>,
     make_item: impl Fn([u8; 32], M, &'a [u8]) -> T,
-) -> Result<(Vec<T>, [u8; 32]), RemoteCasError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Vec<T>, [u8; 32]), RemoteCasError> {
     let (count, body, trailer) = parse_batch_envelope(bytes, kind)?;
     batch_count(count, kind)?;
     let headers = count.checked_mul(ITEM_HEADER_BYTES).ok_or(RemoteCasError::LengthOverflow)?;

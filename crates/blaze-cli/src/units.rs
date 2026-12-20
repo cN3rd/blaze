@@ -286,7 +286,7 @@ impl<'a> WorkspaceUnits<'a> {
     const MAGIC: [u8; 4] = *b"BWU1";
     const ROW: usize = 68;
 
-    fn pack<'b>(members: &[(Name, Made<'_>)], source: ContentId) -> Result<Scratch<'b, u8>, CliError> using alloc: Alloc<'b> {
+    fn pack<'b>(members: &[(Name, Made<'_>)], source: ContentId, alloc: Alloc<'b>) -> Result<Scratch<'b, u8>, CliError> {
         let overflow = || CliError::Text { what: "the packed workspace units exceed the record's size limit" };
         let count = u32::try_from(members.len()).map_err(|_| overflow())?;
         let directory_end = Self::directory_end(members.len()).ok_or_else(overflow)?;

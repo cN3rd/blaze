@@ -67,7 +67,8 @@ pub(crate) fn try_guarded_column<T: Copy>(
 
 pub(crate) fn collect_column<T: Copy>(
     values: impl Iterator<Item = T>,
-) -> Result<Vec<T>, blaze_own::AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<T>, blaze_own::AllocFailure> {
     let mut out = guard_column(Vec::new(), alloc);
     out.try_extend_from_iter(values)?;
     Ok(LinearGuard::dismiss(out))
@@ -279,7 +280,8 @@ pub trait LastAnswer {
     fn take_row_fast(
         &self,
         _task: Self::Task,
-    ) -> Result<Option<Option<(crate::overlay::RowFacts, Vec<CellId>, Vec<(Cell, CellDigest)>, bool)>>, LastError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<Option<(crate::overlay::RowFacts, Vec<CellId>, Vec<(Cell, CellDigest)>, bool)>>, LastError> {
         Ok(None)
     }
     /// `task`'s reads, in the order recorded: the engine stops at the first that moved.
@@ -344,7 +346,7 @@ pub trait LastAnswer {
 
     /// The tasks whose rows read `cell`, ascending by handle: how work is found forward from a
     /// moved cell (`readers_of`, `inline_readers`).
-    fn readers(&self, cell: Self::Cell) -> Result<Vec<Self::Task>, LastError> using alloc: Alloc<'_>;
+    fn readers(&self, cell: Self::Cell, alloc: Alloc<'_>) -> Result<Vec<Self::Task>, LastError>;
 
     /// Optional 128-bit `ModBloom` filter recorded on `(cell, task)` for `ModNames`/`ModExports`
     /// forward wake. `None` means no Bloom filter is attached (conservative wake: 0% false
@@ -372,13 +374,13 @@ pub trait LastAnswer {
 
     /// The tasks whose row names `file` as the file that lists them (`Answer::by_file`: an
     /// edited file's tasks gone from its plan).
-    fn file_tasks(&self, file: Self::Task) -> Result<Vec<Self::Task>, LastError> using alloc: Alloc<'_>;
+    fn file_tasks(&self, file: Self::Task, alloc: Alloc<'_>) -> Result<Vec<Self::Task>, LastError>;
     /// The tasks whose row names `file` as the file that lists them, each paired with its
     /// certified standing key when the stored file plan carries it (`None`: unmade, owed, or
     /// uncertified). Returning `Some` lets the engine batch-check standing members from the
     /// single `Ask::File` lookup instead of issuing per-member `planned_key` lookups; `None`
     /// (the default) falls back to `file_tasks` + `planned_key`.
-    fn file_member_keys(&self, _file: Self::Task) -> Result<Option<Vec<(Self::Task, Option<Key>)>>, LastError> using alloc: Alloc<'_> {
+    fn file_member_keys(&self, _file: Self::Task, alloc: Alloc<'_>) -> Result<Option<Vec<(Self::Task, Option<Key>)>>, LastError> {
         Ok(None)
     }
     /// The actual key of a made row, when the stored file plan certifies it.
@@ -387,12 +389,12 @@ pub trait LastAnswer {
         Ok(None)
     }
     /// The owed tasks, as planned (`Answer::owed_tasks`).
-    fn owed(&self) -> Result<Vec<Planned>, LastError> using alloc: Alloc<'_>;
+    fn owed(&self, alloc: Alloc<'_>) -> Result<Vec<Planned>, LastError>;
     /// The cells that moved while a reader of them was not run, and when (`Answer::owed_cells`).
-    fn owed_cells(&self) -> Result<Vec<(Self::Cell, Serial)>, LastError> using alloc: Alloc<'_>;
+    fn owed_cells(&self, alloc: Alloc<'_>) -> Result<Vec<(Self::Cell, Serial)>, LastError>;
     /// The rows with findings or failed, and their findings counts (`Answer::with_findings`,
     /// `Answer::prints`).
-    fn with_findings(&self) -> Result<Vec<(Self::Task, u32)>, LastError> using alloc: Alloc<'_>;
+    fn with_findings(&self, alloc: Alloc<'_>) -> Result<Vec<(Self::Task, u32)>, LastError>;
 
     /// What the questions so far cost.
     fn touched(&self) -> Touched;

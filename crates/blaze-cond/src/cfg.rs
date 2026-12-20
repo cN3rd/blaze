@@ -580,7 +580,8 @@ pub fn lower<'a>(
     package: &str,
     bdd: &mut PlantedBdd<'a, impl Planted<CondPlant>>,
     absent: &mut CompactVec<VarKey>,
-) -> Result<Cond, CondError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Cond, CondError> {
     // Long postfix expressions can have a small stack. Grow only as operands accumulate.
     let mut stack = LinearGuard::new(
         CompactVec::<Cond>::try_with_capacity(expr.ops.len().min(256))?,

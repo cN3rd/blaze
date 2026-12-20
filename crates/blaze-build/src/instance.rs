@@ -1296,7 +1296,8 @@ fn map_list_sparse(
     mapped: &[PTy],
     ground: &mut PortableTys<'_>,
     list: &mut CapVec<PTy>,
-) -> Result<List, BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<List, BuildError> {
     list.clear();
     for &t in from.list(l).map_err(BuildError::Erasure)? {
         list.push(*mapped.get(reach_index(reached, t)?).ok_or(BuildError::Malformed { what: "unmapped list element" })?);
@@ -1457,7 +1458,8 @@ pub fn each_child(from: PTys<'_>, node: PNode, out: &mut Vec<PTy, Alloc<'_>>) ->
 
 pub(crate) fn each_child_cap(
     from: PTys<'_>, node: PNode, out: &mut CapVec<PTy>,
-) -> Result<(), BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), BuildError> {
     child_slices(from, node, |children| {
         with alloc = alloc { out.extend_from_slice(children); }
     })
@@ -1466,7 +1468,8 @@ pub(crate) fn each_child_cap(
 // Preserve the object predicate limit enforced by PTys::children_of.
 fn rpitit_children(
     from: PTys<'_>, node: PNode, out: &mut CapVec<PTy>,
-) -> Result<(), BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), BuildError> {
     if let PNode::Dynamic(list) = node {
         if u32_to_usize(list.len) > blaze_typeck::MAX_OBJECT_PREDS {
             return Err(BuildError::Malformed { what: "too many object predicates" });

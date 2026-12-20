@@ -108,7 +108,8 @@ fn save_pair_mask(a: MReg, b: MReg, size: MemSize) -> Option<u64> {
 fn prologue<'a>(
     func: &MFunc<'a>,
     entry: MBlock,
-) -> Option<(Range<usize>, ScratchVecGuard<'a, MOp>, u64)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<(Range<usize>, ScratchVecGuard<'a, MOp>, u64)> {
     let bounds = func.block_inst_range(entry);
     let mut pos = bounds.start;
     let at = |i| (i < bounds.end).then(|| pinned_op(func, i)).flatten();
@@ -415,7 +416,7 @@ pub fn shrink_wrap_mfunc<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> ShrinkWr
     with alloc = alloc { try_shrink_wrap(func).unwrap_or_default() }
 }
 
-fn try_shrink_wrap<'a>(func: &mut MFunc<'a>) -> Option<ShrinkWrapStats> using alloc: Alloc<'a> {
+fn try_shrink_wrap<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> Option<ShrinkWrapStats> {
     let mut stats = ShrinkWrapStats::default();
     let &entry = func.block_order.first()?;
     let n_blocks = func.block_insts.len();

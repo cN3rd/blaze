@@ -136,8 +136,7 @@ impl<'a> Tys<'a> {
         with alloc = self.allocator() { self.write_snapshot() }
     }
 
-    fn write_snapshot(&self) -> Result<(TySnapshot<'a>, crate::TyRemap<'a>), SnapshotError>
-    using alloc: Alloc<'a>
+    fn write_snapshot(&self, alloc: Alloc<'a>) -> Result<(TySnapshot<'a>, crate::TyRemap<'a>), SnapshotError>
     {
         let (arena, depths, remap) = self.canonical().map_err(SnapshotError::Conflict)?;
         let mut out = TySnapshot(Vec::new(), alloc);

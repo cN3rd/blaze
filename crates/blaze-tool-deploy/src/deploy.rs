@@ -866,7 +866,7 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
     Ok(UploadPlan { unique_blobs, synced_files, synced_bytes })
 }
 
-fn copy_bytes<'a>(bytes: &[u8]) -> Scratch<'a, u8> using alloc: Alloc<'a> {
+fn copy_bytes<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Scratch<'a, u8> {
     let mut copy = Scratch::new();
     copy.extend_from_slice(bytes);
     copy

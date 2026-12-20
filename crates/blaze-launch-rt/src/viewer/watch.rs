@@ -107,7 +107,7 @@ mod macos {
 
         /// The descriptors to poll for reads: the kqueue's alone (it polls readable while it
         /// holds an event).
-        pub fn poll_fds(&self, into: &mut Vec<PollFd>) using alloc: Alloc<'_> {
+        pub fn poll_fds(&self, into: &mut Vec<PollFd>, alloc: Alloc<'_>) {
             into.push(pollin(self.kq.fd()));
         }
 
@@ -132,7 +132,7 @@ mod macos {
 
         /// What the kqueue holds, read without waiting, appended to `seen`; `polled` is what
         /// [`Watch::poll_fds`] pushed, after the poll.
-        pub fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>) -> Result<(), WatchError> using alloc: Alloc<'_> {
+        pub fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>, alloc: Alloc<'_>) -> Result<(), WatchError> {
             if !polled.iter().any(|fd| fd.found() != PollEvents::NONE) {
                 return Ok(());
             }
@@ -208,7 +208,7 @@ mod linux {
         }
 
         /// The descriptors to poll for reads: the inotify descriptor, then each pidfd.
-        pub fn poll_fds(&self, into: &mut Vec<PollFd>) using alloc: Alloc<'_> {
+        pub fn poll_fds(&self, into: &mut Vec<PollFd>, alloc: Alloc<'_>) {
             into.push(pollin(self.inotify.fd()));
             for (_, pidfd) in self.exits.iter().flatten() {
                 into.push(pollin(pidfd.fd()));
@@ -234,7 +234,7 @@ mod linux {
 
         /// What is ready, read without waiting, appended to `seen`; `polled` is what
         /// [`Watch::poll_fds`] pushed, after the poll.
-        pub fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>) -> Result<(), WatchError> using alloc: Alloc<'_> {
+        pub fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>, alloc: Alloc<'_>) -> Result<(), WatchError> {
             let Some((inotify, pidfds)) = polled.split_first() else {
                 return Ok(());
             };

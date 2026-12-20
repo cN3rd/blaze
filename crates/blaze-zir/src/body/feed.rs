@@ -662,7 +662,7 @@ impl<'z> ZirFeed<'z, '_> {
 /// Verify the selected item's pre-order stream before exposing it to the machine.
 /// The record checks rows independently. This stack also checks their nesting,
 /// token ownership and implicit float exits, with scratch only for this item.
-fn valid_item_events(zir: ZirView<'_>, start: usize, end: usize, ends: &mut Vec<Close>) -> bool using alloc: Alloc<'_> {
+fn valid_item_events(zir: ZirView<'_>, start: usize, end: usize, ends: &mut Vec<Close>, alloc: Alloc<'_>) -> bool {
     let mut at = start;
     let Some(root) = zir.inst_tokens.get(start) else { return false };
     let mut token = root.start;

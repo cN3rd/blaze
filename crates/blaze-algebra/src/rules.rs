@@ -298,7 +298,8 @@ pub const DERIV_RULES: &[DerivRule] = &[
 /// ready to pass directly to [`crate::simplify_with_rules`].
 pub fn standard_rewrite_rules(
     mode: RewriteMode,
-) -> Result<cap::Vec<RewriteRule<'static>>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<RewriteRule<'static>>, AllocFailure> {
     let mut out = cap::Vec::try_with_capacity(STANDARD_REWRITE_RULES.len())?;
     for rule in STANDARD_REWRITE_RULES {
         if mode == RewriteMode::FastMath || rule.mode == RewriteMode::IeeeExact {
@@ -331,7 +332,8 @@ fn fmt_pat_lean<A: Allocator + Copy>(
     pat: &[PatNode],
     root: usize,
     out: &mut OwnString<A>,
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     // A shared subterm can have exponentially many paths from the root. Bind each
     // repeated non-leaf once, in postorder. Names are local to this side of the
     // equality and disjoint from pattern variables x0, x1, ...

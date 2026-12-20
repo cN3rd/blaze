@@ -120,7 +120,7 @@ impl Drop for Rendered<'_> {
 
 // The formatter calls fmt::Write without an allocation capability. Lend it
 // the capability only for the duration of this write.
-fn append(out: &mut String, args: core::fmt::Arguments<'_>) using alloc: Alloc<'_> {
+fn append(out: &mut String, args: core::fmt::Arguments<'_>, alloc: Alloc<'_>) {
     struct Sink<'s, 'a>(&'s mut String, Alloc<'a>);
 
     impl core::fmt::Write for Sink<'_, '_> {
@@ -167,7 +167,7 @@ fn unspellable(name: &str) -> bool {
 
 /// `name` as a Rust identifier into `out`: raw for a keyword, refused for a name no identifier
 /// spells.
-fn ident(out: &mut String, name: &str) -> Result<(), Fail> using alloc: Alloc<'_> {
+fn ident(out: &mut String, name: &str, alloc: Alloc<'_>) -> Result<(), Fail> {
     if unspellable(name) {
         return Err(fail(Unexpressed::ReservedName));
     }
@@ -385,7 +385,7 @@ impl<'v, 'r> R<'v, 'r> {
         }
     }
 
-    fn rec_ident(&self, out: &mut String, k: u32) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn rec_ident(&self, out: &mut String, k: u32, alloc: Alloc<'_>) -> Result<(), Fail> {
         match dependency(&self.rec_name, at(k))? {
             NONE => {
                 append(out, core::format_args!("__anon_{}", at(k) - self.first_anon));
@@ -416,7 +416,7 @@ impl<'v, 'r> R<'v, 'r> {
     /// The text of type `k` into `out`. `by_value`: the type is a value here (a field, a
     /// parameter, a result, data), not a pointee; `call`: a parameter or result of a function,
     /// where a record's ABI must be exact.
-    fn type_text(&self, out: &mut String, k: u32, by_value: bool, call: bool, depth: u32) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn type_text(&self, out: &mut String, k: u32, by_value: bool, call: bool, depth: u32, alloc: Alloc<'_>) -> Result<(), Fail> {
         if depth > MOST_DEPTH {
             return Err(fail(Unexpressed::NotAValue));
         }
@@ -514,7 +514,7 @@ impl<'v, 'r> R<'v, 'r> {
     }
 
     /// `unsafe extern "ABI" fn(..) -> R` for function type `k`.
-    fn fn_pointer(&self, out: &mut String, k: u32, depth: u32) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn fn_pointer(&self, out: &mut String, k: u32, depth: u32, alloc: Alloc<'_>) -> Result<(), Fail> {
         let row = self.ty(k)?;
         if row.flags & tag::PROTOTYPED == 0 {
             return Err(fail(Unexpressed::Unprototyped));
@@ -541,7 +541,7 @@ impl<'v, 'r> R<'v, 'r> {
 
     /// Preserve non-void results even for diverging functions. An aggregate
     /// result can require a hidden pointer that shifts the explicit arguments.
-    fn result(&self, out: &mut String, k: u32, noreturn: bool, depth: u32) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn result(&self, out: &mut String, k: u32, noreturn: bool, depth: u32, alloc: Alloc<'_>) -> Result<(), Fail> {
         if self.ty(self.resolve(k)?)?.kind == tag::VOID {
             if noreturn {
                 out.push_str(" -> !");
@@ -552,7 +552,7 @@ impl<'v, 'r> R<'v, 'r> {
         self.type_text(out, k, true, true, depth + 1)
     }
 
-    fn header_finding(&mut self, kind: DeclKind, name: u32, ns: u32, header: u32, start: u32, len: u32, f: Fail) using alloc: Alloc<'_> {
+    fn header_finding(&mut self, kind: DeclKind, name: u32, ns: u32, header: u32, start: u32, len: u32, f: Fail, alloc: Alloc<'_>) {
         self.findings.push(Finding { kind, name, ns, cause: f.cause, header, at: start, len, part: f.part });
     }
 
@@ -567,7 +567,8 @@ impl<'v, 'r> R<'v, 'r> {
         asserts: &mut String,
         accessors: &mut String,
         parts: &mut Vec<Fail>,
-    ) -> Result<Form, Fail> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Form, Fail> {
         let r = dependency(self.v.records, at(k))?;
         if r.complete == 0 {
             return Ok(Form::Opaque);
@@ -875,7 +876,7 @@ impl<'v, 'r> R<'v, 'r> {
         Ok(Form::Fields { exact, contains_aligned })
     }
 
-    fn render_record(&mut self, k: u32, out: &mut String, final_pass: bool) -> Result<Form, Fail> using alloc: Alloc<'_> {
+    fn render_record(&mut self, k: u32, out: &mut String, final_pass: bool, alloc: Alloc<'_>) -> Result<Form, Fail> {
         let r = dependency(self.v.records, at(k))?;
         let mut body = crate::scoped(String::new());
         let mut asserts = crate::scoped(String::new());
@@ -933,7 +934,7 @@ impl<'v, 'r> R<'v, 'r> {
 
     /// The alignment `repr(C)` alone gives record `k`'s rendered fields: the most of its
     /// fields' (packed: at most the pack); 1 for bytes.
-    fn natural_align(&self, k: u32, form: Form) -> Result<u64, Fail> using alloc: Alloc<'_> {
+    fn natural_align(&self, k: u32, form: Form, alloc: Alloc<'_>) -> Result<u64, Fail> {
         let r = dependency(self.v.records, at(k))?;
         if !matches!(form, Form::Fields { .. }) {
             return Ok(1);
@@ -967,7 +968,7 @@ impl<'v, 'r> R<'v, 'r> {
 
     // ------------------------------------------------------------------- the rest
 
-    fn render_enum(&self, k: u32, out: &mut String) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn render_enum(&self, k: u32, out: &mut String, alloc: Alloc<'_>) -> Result<(), Fail> {
         let e = dependency(self.v.enums, at(k))?;
         let name = dependency(&self.enum_name, at(k))?;
         if e.underlying == NONE {
@@ -1024,7 +1025,7 @@ impl<'v, 'r> R<'v, 'r> {
         Ok(())
     }
 
-    fn render_typedef(&self, k: u32, out: &mut String) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn render_typedef(&self, k: u32, out: &mut String, alloc: Alloc<'_>) -> Result<(), Fail> {
         let t = dependency(self.v.typedefs, at(k))?;
         let target = self.resolve(t.ty)?;
         let mut text = crate::scoped(String::new());
@@ -1042,14 +1043,14 @@ impl<'v, 'r> R<'v, 'r> {
         Ok(())
     }
 
-    fn symbol(&self, out: &mut String, name: u32, symbol: u32, literal: bool) using alloc: Alloc<'_> {
+    fn symbol(&self, out: &mut String, name: u32, symbol: u32, literal: bool, alloc: Alloc<'_>) {
         if symbol != name || literal {
             let prefix = if literal { "\\u{1}" } else { "" };
             append(out, core::format_args!("    #[link_name = \"{prefix}{}\"]\n", self.v.name(symbol)));
         }
     }
 
-    fn render_fn(&self, k: usize, out: &mut String) -> Result<Conv, Fail> using alloc: Alloc<'_> {
+    fn render_fn(&self, k: usize, out: &mut String, alloc: Alloc<'_>) -> Result<Conv, Fail> {
         let f = dependency(self.v.fns, k)?;
         let ty = self.ty(f.ty)?;
         if ty.kind == tag::UNEXPRESSIBLE {
@@ -1101,7 +1102,7 @@ impl<'v, 'r> R<'v, 'r> {
         Ok(conv)
     }
 
-    fn render_var(&self, k: usize, out: &mut String) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn render_var(&self, k: usize, out: &mut String, alloc: Alloc<'_>) -> Result<(), Fail> {
         let var = dependency(self.v.vars, k)?;
         let attrs = VarAttrs(var.attrs);
         if attrs.has(VarAttrs::THREAD_LOCAL) {
@@ -1130,7 +1131,7 @@ impl<'v, 'r> R<'v, 'r> {
 
     /// `#[link_name]` of the unit's symbol for `name` (the unit is there: a declaration bound
     /// to it is dropped without one).
-    fn unit_symbol(&self, out: &mut String, name: u32) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn unit_symbol(&self, out: &mut String, name: u32, alloc: Alloc<'_>) -> Result<(), Fail> {
         let Some(unit) = self.unit else { return Err(fail(Unexpressed::InlineFunction)) };
         out.push_str("    #[link_name = \"");
         unit.symbol(self.v.name(name), out);
@@ -1140,7 +1141,7 @@ impl<'v, 'r> R<'v, 'r> {
 
     /// An expression of the address of variable `k`, as `*const T` or `*mut T`: the static's
     /// raw address, or the unit's accessor for a header-local one.
-    fn address_of(&self, out: &mut String, k: u32) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn address_of(&self, out: &mut String, k: u32, alloc: Alloc<'_>) -> Result<(), Fail> {
         if dependency(&self.vars, at(k))? != Status::Keep {
             return Err(fail(Unexpressed::DependsOnDropped));
         }
@@ -1159,7 +1160,7 @@ impl<'v, 'r> R<'v, 'r> {
     }
 
     /// A slot macro: entry `m.value` of the table `m.var`, as the macro's pointer type `m.ty`.
-    fn render_slot(&self, m: &MacroRow, name: &str, out: &mut String) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn render_slot(&self, m: &MacroRow, name: &str, out: &mut String, alloc: Alloc<'_>) -> Result<(), Fail> {
         let var = dependency(self.v.vars, at(m.var))?;
         let table_name = self.v.name(var.name);
         let table = self.ty(self.resolve(var.ty)?)?;
@@ -1268,7 +1269,7 @@ impl<'v, 'r> R<'v, 'r> {
 
     /// An integer constant's literal of type `k`: through typedefs, `_Bool` as `true`/`false`,
     /// an enum's as its newtype of the underlying integer (an anonymous one's as the integer).
-    fn int_value(&self, out: &mut String, bits: u64, k: u32) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn int_value(&self, out: &mut String, bits: u64, k: u32, alloc: Alloc<'_>) -> Result<(), Fail> {
         let row = self.ty(self.resolve(k)?)?;
         match row.kind {
             tag::BOOL => out.push_str(if bits != 0 { "true" } else { "false" }),
@@ -1296,7 +1297,7 @@ impl<'v, 'r> R<'v, 'r> {
         Ok(())
     }
 
-    fn render_macro(&self, m: &MacroRow, out: &mut String) -> Result<(), Fail> using alloc: Alloc<'_> {
+    fn render_macro(&self, m: &MacroRow, out: &mut String, alloc: Alloc<'_>) -> Result<(), Fail> {
         let ty = self.ty(self.resolve(m.ty)?)?;
         let mut name = crate::scoped(String::new());
         ident(&mut name, self.v.name(m.name))?;
@@ -1369,7 +1370,7 @@ enum Conv2 {
 
 /// Convert between integers of the same signedness. A narrower destination
 /// takes the low bytes, independent of host and target byte order.
-fn bitfield_integer(out: &mut String, expr: &str, from: u32, to: u32, dest: &str) using alloc: Alloc<'_> {
+fn bitfield_integer(out: &mut String, expr: &str, from: u32, to: u32, dest: &str, alloc: Alloc<'_>) {
     match from.cmp(&to) {
         core::cmp::Ordering::Equal => out.push_str(expr),
         core::cmp::Ordering::Less => append(out, core::format_args!("{dest}::from({expr})")),
@@ -1388,7 +1389,7 @@ fn bitfield_integer(out: &mut String, expr: &str, from: u32, to: u32, dest: &str
 
 /// The integer `bits` of type `ty` as a Rust literal: sign-extended for a signed type, masked
 /// to the type's size otherwise.
-fn int_literal(out: &mut String, bits: u64, ty: TypeRow) using alloc: Alloc<'_> {
+fn int_literal(out: &mut String, bits: u64, ty: TypeRow, alloc: Alloc<'_>) {
     let size_bits = ty.a.min(8) * 8;
     if ty.flags & tag::SIGNED != 0 {
         let shift = 64 - size_bits;
@@ -1416,7 +1417,7 @@ fn var_is_local(v: &VarRow) -> bool {
 }
 
 /// `t` as Rust text: its pointers, then a `core::ffi` scalar or the header's type of the name.
-fn macro_type_text(out: &mut String, t: &MacroType<'_>) -> Result<(), Fail> using alloc: Alloc<'_> {
+fn macro_type_text(out: &mut String, t: &MacroType<'_>, alloc: Alloc<'_>) -> Result<(), Fail> {
     if t.depth > crate::MOST_POINTERS || (t.depth == 0 && t.name == "c_void") {
         return Err(fail(Unexpressed::NotAValue));
     }
@@ -1441,7 +1442,7 @@ fn same_set(a: &FnRow, b: &FnRow) -> bool {
 type Names<'v> = Set<&'v str>;
 
 /// Claims `name` in one Rust namespace: the first claim in the record's order keeps it.
-fn name_status<'v>(names: &mut Names<'v>, name: &'v str) -> Status using alloc: Alloc<'_> {
+fn name_status<'v>(names: &mut Names<'v>, name: &'v str, alloc: Alloc<'_>) -> Status {
     if unspellable(name) {
         return Status::Drop(Unexpressed::ReservedName);
     }
@@ -1481,7 +1482,7 @@ impl<'v> Reach<'v> {
         }
     }
 
-    fn record(&mut self, k: u32) -> Result<(), RenderError> using alloc: Alloc<'_> {
+    fn record(&mut self, k: u32, alloc: Alloc<'_>) -> Result<(), RenderError> {
         let seen = get_slot(&mut self.records, at(k), "reachable records")?;
         if !*seen {
             *seen = true;
@@ -1490,7 +1491,7 @@ impl<'v> Reach<'v> {
         Ok(())
     }
 
-    fn enumeration(&mut self, k: usize) -> Result<(), RenderError> using alloc: Alloc<'_> {
+    fn enumeration(&mut self, k: usize, alloc: Alloc<'_>) -> Result<(), RenderError> {
         let seen = get_slot(&mut self.enums, k, "reachable enums")?;
         if !*seen {
             *seen = true;
@@ -1506,7 +1507,7 @@ impl<'v> Reach<'v> {
 
     /// Marks what type `k` names. The record's types refer only to earlier types (checked by
     /// open), so the walk ends; records are walked from the work list, once each.
-    fn ty(&mut self, k: u32, depth: u32) -> Result<(), RenderError> using alloc: Alloc<'_> {
+    fn ty(&mut self, k: u32, depth: u32, alloc: Alloc<'_>) -> Result<(), RenderError> {
         if depth > MOST_DEPTH {
             return Err(RenderError::TooLarge);
         }
@@ -1530,7 +1531,7 @@ impl<'v> Reach<'v> {
         Ok(())
     }
 
-    fn drain(&mut self) -> Result<(), RenderError> using alloc: Alloc<'_> {
+    fn drain(&mut self, alloc: Alloc<'_>) -> Result<(), RenderError> {
         while let Some(k) = self.work.pop() {
             let r = get_row(self.v.records, at(k), "records")?;
             for field in self.v.fields_of(&r) {
@@ -1544,7 +1545,7 @@ impl<'v> Reach<'v> {
 /// A static assert per C scalar the record uses, that `core`'s type has the record's size and
 /// alignment, plus pointer layout, byte order and `char`'s sign: a record for one target does not
 /// compile for another.
-fn scalar_asserts(r: &R<'_, '_>, out: &mut String) -> Result<(), RenderError> using alloc: Alloc<'_> {
+fn scalar_asserts(r: &R<'_, '_>, out: &mut String, alloc: Alloc<'_>) -> Result<(), RenderError> {
     let mut seen = [None; 1 + IntKind::ALL.len() + FloatKind::ALL.len()];
     out.push_str("const _: () = {\n");
     for row in r.v.types.iter() {
@@ -1589,7 +1590,8 @@ pub fn render<'a>(
     record: &[u8],
     request: &Request<'_>,
     unit: Option<UnitKey>,
-) -> Result<Rendered<'a>, RenderError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Rendered<'a>, RenderError> {
     let v = DeclsView::open(record).map_err(RenderError::View)?;
     let mut r = crate::scoped(R {
         v,

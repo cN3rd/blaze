@@ -63,8 +63,9 @@ pub fn guard_scratch<'a, T>(
 /// Keeps capability-owned scratch alive until its last use, including error paths.
 pub fn scratch_vec<'a, T>(
     #[blaze::consumes] vec: blaze_own::cap::Vec<T>,
+    alloc: blaze_own::Alloc<'a>,
 ) -> ScratchVecGuard<'a, T>
-using alloc: blaze_own::Alloc<'a> {
+{
     guard_scratch(vec, alloc)
 }
 

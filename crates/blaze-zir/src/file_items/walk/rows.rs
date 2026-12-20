@@ -184,7 +184,7 @@ pub struct TokenColumns<'a> {
 
 impl<'a> TokenColumns<'a> {
     /// No token: nothing is allocated until the first.
-    pub fn new() -> TokenColumns<'a> using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> TokenColumns<'a> {
         TokenColumns { words: vector(alloc), ranges: vector(alloc) }
     }
 
@@ -402,7 +402,7 @@ pub(super) struct Columns<'a> {
 /// token before it is joint to it (`parser::Joins::before`). The one place a token of either
 /// source goes through.
 #[inline]
-fn put(words: &mut Vec<u32>, word: u32, joins: bool) using alloc: Alloc<'_> {
+fn put(words: &mut Vec<u32>, word: u32, joins: bool, alloc: Alloc<'_>) {
     if joins {
         if let Some(last) = words.last_mut() {
             *last |= JOINT;
@@ -412,7 +412,7 @@ fn put(words: &mut Vec<u32>, word: u32, joins: bool) using alloc: Alloc<'_> {
 }
 
 impl<'a> Columns<'a> {
-    pub(super) fn new() -> Columns<'a> using alloc: Alloc<'a> {
+    pub(super) fn new(alloc: Alloc<'a>) -> Columns<'a> {
         Columns {
             words: vector(alloc),
             ranges: vector(alloc),
@@ -485,7 +485,8 @@ impl<'a> Columns<'a> {
 
 pub(crate) fn copy_rendered_tokens(
     file: &mut ZirFile, text: &str, tokens: &TokenColumns<'_>, scratch: &mut OutlineScratch<'_>,
-) -> Result<(), TokensRefused> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TokensRefused> {
     let columns = &mut scratch.working.columns;
     columns.mark(text, tokens)?;
     file.raw_tokens.try_reserve(tokens.len()).map_err(TokensRefused::Allocation)?;
@@ -512,7 +513,7 @@ pub(super) struct Stacks<'a> {
 }
 
 impl<'a> Stacks<'a> {
-    pub(super) fn new() -> Stacks<'a> using alloc: Alloc<'a> {
+    pub(super) fn new(alloc: Alloc<'a>) -> Stacks<'a> {
         Stacks {
             frames: vector(alloc),
             nodes: vector(alloc),

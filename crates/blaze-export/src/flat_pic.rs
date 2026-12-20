@@ -206,7 +206,8 @@ pub fn export_flat_pic(
     arch: FlatPicArch,
     function_order: Option<&[Symbol]>,
     out: &mut Vec<u8>,
-) -> Result<FlatPicExported, FlatPicError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<FlatPicExported, FlatPicError> {
     let mut found_entry = false;
     for f in functions {
         if f.record.is_x86_64() != arch.is_x86_64() {
@@ -460,7 +461,8 @@ mod tests {
         callee: Option<Symbol>,
         outside: Option<&str>,
         rodata: Option<Symbol>,
-    ) -> TestResult<RecordBytes<'a>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> TestResult<RecordBytes<'a>> {
         let mut r = Emitted::new_in(alloc);
         r.code.extend_from_slice(&STP.to_le_bytes());
         r.code.extend_from_slice(&MOV_FP.to_le_bytes());
@@ -502,7 +504,8 @@ mod tests {
         imm: u32,
         callee: Option<Symbol>,
         rodata: Option<Symbol>,
-    ) -> TestResult<RecordBytes<'a>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> TestResult<RecordBytes<'a>> {
         let mut r = Emitted::new_in(alloc);
         r.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5]); // push rbp; mov rbp, rsp
         if let Some(target_sym) = callee {

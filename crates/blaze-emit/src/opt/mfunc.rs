@@ -1258,7 +1258,8 @@ fn encode_inst(
     is_relaxed: bool,
     block_word_off: &[u32],
     out: &mut cap::Vec<u32>,
-) -> Result<(), MEncodeError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), MEncodeError> {
     match *op {
         MOp::Mov { dst, src, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;

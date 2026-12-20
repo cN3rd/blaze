@@ -21,7 +21,7 @@ impl From<AllocFailure> for TreeError {
 }
 
 // cap::Vec supports exact reservation but has no in-place shrink operation.
-fn compact<T: Copy>(values: &mut Vec<T>) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+fn compact<T: Copy>(values: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     if values.len() < values.capacity() {
         let tight = values.try_clone_in()?;
         replace_linear(values, tight).drop_with(alloc);
@@ -34,7 +34,7 @@ pub trait FactoredColumns<const N: usize>: for<'a> DropWith<Alloc<'a>> {
     fn new() -> Self;
     fn payload_bytes(&self) -> usize;
     fn heap_bytes(&self) -> usize;
-    fn shrink_to_fit(&mut self) -> Result<(), AllocFailure> using alloc: Alloc<'_>;
+    fn shrink_to_fit(&mut self, alloc: Alloc<'_>) -> Result<(), AllocFailure>;
 }
 
 /// The typed buffer and cursor slot for payloads of type `T`.
@@ -56,8 +56,8 @@ pub trait FactoredField<E, C, const N: usize>
 where
     C: FactoredColumns<N>,
 {
-    fn encode_scalar(&self, tree: &mut FactoredTree<E, C, N>, shape: &mut Shape<N>) -> Result<(), TreeError> using alloc: Alloc<'_>;
-    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>) -> Result<(), TreeError> using alloc: Alloc<'_>;
+    fn encode_scalar(&self, tree: &mut FactoredTree<E, C, N>, shape: &mut Shape<N>, alloc: Alloc<'_>) -> Result<(), TreeError>;
+    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>, alloc: Alloc<'_>) -> Result<(), TreeError>;
 }
 
 /// Per-variant counts for direct scalar payloads and immediate children.
@@ -121,7 +121,8 @@ pub fn variant_name<E: core::reflect::Enum>(tag: u8) -> Option<&'static str> {
 fn encode<E, C: FactoredColumns<N>, const N: usize>(
     value: &E,
     tree: &mut FactoredTree<E, C, N>,
-) -> Result<(), TreeError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TreeError> {
     inline for arm in value {
         // Construction checks the variant count before the first append.
         let Ok(tag) = u8::try_from(arm.index) else { return Err(TreeError::Variants) };
@@ -170,7 +171,7 @@ impl<'a, E, C: FactoredColumns<N>, const N: usize> DropWith<Alloc<'a>> for Facto
 
 impl<E: core::reflect::Enum, C: FactoredColumns<N>, const N: usize> FactoredTree<E, C, N> {
     /// Encode a reflected enum. Each payload type must implement `FactoredField`.
-    pub fn from_reflected(value: &E) -> Result<Self, TreeError> using alloc: Alloc<'_> {
+    pub fn from_reflected(value: &E, alloc: Alloc<'_>) -> Result<Self, TreeError> {
         if variant_count::<E>() > 256 {
             return Err(TreeError::Variants);
         }
@@ -191,8 +192,7 @@ impl<E: core::reflect::Enum, C: FactoredColumns<N>, const N: usize> FactoredTree
 }
 
 impl<E, C: FactoredColumns<N>, const N: usize> FactoredTree<E, C, N> {
-    fn finish_skip(&mut self, branch: usize, skip: Skip<usize, N, u32>) -> Result<(), TreeError>
-    using alloc: Alloc<'_>
+    fn finish_skip(&mut self, branch: usize, skip: Skip<usize, N, u32>, alloc: Alloc<'_>) -> Result<(), TreeError>
     {
         let narrow = || {
             let nodes = u16::try_from(skip.nodes)?;
@@ -215,7 +215,7 @@ impl<E, C: FactoredColumns<N>, const N: usize> FactoredTree<E, C, N> {
 
     /// Append a root, consuming the old tree so a partial subtree cannot escape on error.
     #[blaze::consumes]
-    pub fn encode_reflected(self, value: &E) -> Result<Self, TreeError> using alloc: Alloc<'_> {
+    pub fn encode_reflected(self, value: &E, alloc: Alloc<'_>) -> Result<Self, TreeError> {
         let mut tree = LinearGuard::new(self, move |t| t.drop_with(alloc));
         let start = tree.wide_skips.len();
         encode(value, &mut *tree)?;
@@ -225,8 +225,7 @@ impl<E, C: FactoredColumns<N>, const N: usize> FactoredTree<E, C, N> {
     }
 
     /// Add a scalar to its typed column while recording the variant's direct payload.
-    pub fn push_scalar<T: Copy>(&mut self, shape: &mut Shape<N>, value: T) -> Result<(), TreeError>
-    using alloc: Alloc<'_>
+    pub fn push_scalar<T: Copy>(&mut self, shape: &mut Shape<N>, value: T, alloc: Alloc<'_>) -> Result<(), TreeError>
     where
         C: ColumnSlot<T>,
     {
@@ -270,7 +269,7 @@ impl<E, C: FactoredColumns<N>, const N: usize> FactoredTree<E, C, N> {
     }
 
     /// Trim spare capacity after appending roots.
-    pub fn shrink_to_fit(&mut self) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    pub fn shrink_to_fit(&mut self, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         compact(&mut self.tags)?;
         compact(&mut self.skips)?;
         compact(&mut self.wide_skips)?;
@@ -448,11 +447,11 @@ impl<'a, E, C: FactoredColumns<N>, const N: usize> FactoredCursor<'a, E, C, N> {
 impl<E, C: FactoredColumns<N>, const N: usize> FactoredField<E, C, N>
     for RecursiveChild<'_, E>
 {
-    fn encode_scalar(&self, _: &mut FactoredTree<E, C, N>, shape: &mut Shape<N>) -> Result<(), TreeError> using alloc: Alloc<'_> {
+    fn encode_scalar(&self, _: &mut FactoredTree<E, C, N>, shape: &mut Shape<N>, alloc: Alloc<'_>) -> Result<(), TreeError> {
         shape.add_child()
     }
 
-    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>) -> Result<(), TreeError> using alloc: Alloc<'_> {
+    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>, alloc: Alloc<'_>) -> Result<(), TreeError> {
         encode(self.0, tree)
     }
 }
@@ -461,21 +460,21 @@ impl<T: crate::Native, E, C, const N: usize> FactoredField<E, C, N> for T
 where
     C: FactoredColumns<N> + ColumnSlot<T>,
 {
-    fn encode_scalar(&self, tree: &mut FactoredTree<E, C, N>, shape: &mut Shape<N>) -> Result<(), TreeError> using alloc: Alloc<'_> {
+    fn encode_scalar(&self, tree: &mut FactoredTree<E, C, N>, shape: &mut Shape<N>, alloc: Alloc<'_>) -> Result<(), TreeError> {
         tree.push_scalar(shape, *self)
     }
 
-    fn encode_child(&self, _: &mut FactoredTree<E, C, N>) -> Result<(), TreeError> using alloc: Alloc<'_> { Ok(()) }
+    fn encode_child(&self, _: &mut FactoredTree<E, C, N>, alloc: Alloc<'_>) -> Result<(), TreeError> { Ok(()) }
 }
 
 impl<E, C: FactoredColumns<N>, const N: usize>
     FactoredField<E, C, N> for Box<E>
 {
-    fn encode_scalar(&self, _: &mut FactoredTree<E, C, N>, shape: &mut Shape<N>) -> Result<(), TreeError> using alloc: Alloc<'_> {
+    fn encode_scalar(&self, _: &mut FactoredTree<E, C, N>, shape: &mut Shape<N>, alloc: Alloc<'_>) -> Result<(), TreeError> {
         shape.add_child()
     }
 
-    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>) -> Result<(), TreeError> using alloc: Alloc<'_> {
+    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>, alloc: Alloc<'_>) -> Result<(), TreeError> {
         encode(&**self, tree)
     }
 }
@@ -509,7 +508,7 @@ impl FactoredColumns<2> for ExprColumns {
             .saturating_add(self.names.len().saturating_mul(size_of::<u32>()))
     }
 
-    fn shrink_to_fit(&mut self) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn shrink_to_fit(&mut self, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         compact(&mut self.literals)?;
         compact(&mut self.names)
     }

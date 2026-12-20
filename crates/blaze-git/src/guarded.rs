@@ -60,7 +60,7 @@ pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
 pub struct Text<'a>(Guarded<'a, String>);
 
 impl<'a> Text<'a> {
-    pub(crate) fn new(text: &str) -> Self using alloc: Alloc<'a> {
+    pub(crate) fn new(text: &str, alloc: Alloc<'a>) -> Self {
         Self::from_guard(guard(String::from_str(text), alloc))
     }
 
@@ -148,11 +148,11 @@ impl<'a, T> Scratch<'a, T> {
         with alloc = self.alloc() { self.0.0.push(value) }
     }
 
-    pub(crate) fn new() -> Self using alloc: Alloc<'a> {
+    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
-    pub(crate) fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
+    pub(crate) fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         let max_hint = (64 << 20) / core::mem::size_of::<T>().max(1);
         Self(guard(Vec::with_capacity(capacity.min(max_hint)), alloc))
     }
@@ -196,7 +196,7 @@ impl<T: PartialEq> PartialEq for Scratch<'_, T> {
 impl<T: Eq> Eq for Scratch<'_, T> {}
 
 #[cfg(test)]
-pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>) using alloc: Alloc<'_> {
+pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>) {
     struct Writer<'s, 'a>(&'s mut String, Alloc<'a>);
 
     impl fmt::Write for Writer<'_, '_> {

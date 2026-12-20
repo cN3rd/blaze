@@ -250,7 +250,7 @@ trait CodeDbQueryTransport {
 }
 
 trait QueryStdin {
-    fn read(&mut self, out: &mut CapString) -> Result<(), CliError> using alloc: Alloc<'_>;
+    fn read(&mut self, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), CliError>;
 }
 
 struct HostQueryStdin<'a> {
@@ -259,7 +259,7 @@ struct HostQueryStdin<'a> {
 }
 
 impl QueryStdin for HostQueryStdin<'_> {
-    fn read(&mut self, out: &mut CapString) -> Result<(), CliError> using alloc: Alloc<'_> {
+    fn read(&mut self, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), CliError> {
         let input = self.input.as_ref().ok_or(bstd::io::Missing { capability: "input" })?;
         let failed = |err: &dyn fmt::Display| CliError::UsageText(format_usage_text(
             &format_args!("blaze query: failed reading expression from stdin: {err}"),
@@ -367,7 +367,7 @@ fn has_unsafe_tab_control(text: &str) -> bool {
     text.chars().any(|ch| ch.is_control() && !matches!(ch, '\t' | '\n'))
 }
 
-fn sanitize_single_line<'a>(raw: &str) -> Option<Guarded<'a, CapString>> using alloc: Alloc<'a> {
+fn sanitize_single_line<'a>(raw: &str, alloc: Alloc<'a>) -> Option<Guarded<'a, CapString>> {
     if has_unsafe_control(raw) {
         return None;
     }
@@ -544,7 +544,8 @@ struct ServerError<'a> {
 fn parse_server_error<'a>(
     bytes: &[u8],
     token: &RedactedToken,
-) -> ServerError<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> ServerError<'a> {
     let empty = || ServerError { code: None, detail: None };
     let limits = Limits { most_bytes: MAX_ERROR_BODY_BYTES, ..Limits::DEFAULT };
     let Ok(mut reader) = Reader::new_in(bytes, limits, alloc) else {
@@ -645,7 +646,8 @@ fn format_http_error<'a>(
     body: &[u8],
     org: &str,
     token: &RedactedToken,
-) -> Guarded<'a, CapString> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, CapString> {
     let err = parse_server_error(body, token);
     let code = err.code.as_ref().map(|s| s.0.as_str());
     let detail = err.detail.as_ref().map(|s| s.0.as_str());
@@ -743,7 +745,8 @@ fn read_script_file(
     token: &RedactedToken,
     frame: &Frame,
     out: &mut CapString,
-) -> Result<(), CliError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CliError> {
     // Confined reads may materialize a separate path for every directory prefix.
     if raw_path.len() > MAX_PATH_BYTES || raw_path.split('/').nth(MAX_PATH_COMPONENTS).is_some() {
         return Err(CliError::Usage("blaze query: --file exceeds 4096 bytes or 128 path components"));

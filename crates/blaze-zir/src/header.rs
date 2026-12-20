@@ -304,7 +304,8 @@ fn starts_generic_list(mut prefix: impl Iterator<Item = Tok> + Clone) -> bool {
 pub fn impl_header<'t, 'a>(
     text: &'t str,
     edition: Edition,
-) -> Result<ImplHeader<'t, 'a>, HeaderError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ImplHeader<'t, 'a>, HeaderError> {
     if u32::try_from(text.len()).is_err() {
         return Err(HeaderError::Lex);
     }

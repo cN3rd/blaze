@@ -40,7 +40,8 @@ pub fn write_list<R: AsRef<[u8]>>(
     base: &ContentId,
     note: &[u8],
     reads: impl IntoIterator<Item = R>,
-) -> Result<(), WriteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WriteError> {
     write_list_with(out, base, |append| append(note), reads)
 }
 
@@ -52,7 +53,8 @@ pub fn write_list_with<R: AsRef<[u8]>>(
     base: &ContentId,
     note: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), WriteError>) -> Result<(), WriteError>,
     reads: impl IntoIterator<Item = R>,
-) -> Result<(), WriteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WriteError> {
     let start = out.len();
     let result = (|| {
         out.try_extend_from_slice(&[0; HEAD]).map_err(WriteError::Allocation)?;

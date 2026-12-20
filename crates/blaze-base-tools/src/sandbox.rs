@@ -163,7 +163,7 @@ pub fn step_env(epoch: SourceDateEpoch) -> Result<[(&'static str, FixedString<20
     Ok([("LC_ALL", text("C")?), ("PATH", text(GUEST_BIN)?), ("SOURCE_DATE_EPOCH", seconds), ("TZ", text("UTC")?)])
 }
 
-fn line(out: &mut String, op: &str, filter: &str, path: &str) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+fn line(out: &mut String, op: &str, filter: &str, path: &str, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     for part in ["(allow ", op, " (", filter, " \"", path, "\"))\n"] {
         out.try_push_str(part)?;
     }
@@ -176,7 +176,7 @@ fn line(out: &mut String, op: &str, filter: &str, path: &str) -> Result<(), Allo
 /// set's folder (the programs, clang's resource headers, perl's and python's libraries, the
 /// answers), and the metadata of each folder above it (a path's resolution stats each one).
 /// Nothing under `/bin`, `/usr/bin` or a developer-tools folder: [`HostRoot`] cannot be one.
-pub fn profile_lines(root: &HostRoot<'_>) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+pub fn profile_lines(root: &HostRoot<'_>, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let path = root.path;
     let mut out = guard(String::new(), alloc);
     line(&mut out, "process-exec", "subpath", path)?;
@@ -289,7 +289,7 @@ impl<'t> Answers<'t> {
 /// format): what the archive's build writes, so the file's bytes, and the set's digest, follow
 /// from the pins file. An answer the file cannot hold is refused (the pins reader refuses it
 /// first; a hand-made [`Answers`] meets it here).
-pub fn answers_file<'t>(answers: &Answers<'t>) -> Result<String, BadAnswer<'t>> using alloc: Alloc<'_> {
+pub fn answers_file<'t>(answers: &Answers<'t>, alloc: Alloc<'_>) -> Result<String, BadAnswer<'t>> {
     let mut out = guard(String::new(), alloc);
     for (key, value) in answers.lines() {
         if !crate::pins::answer_ok(value) {

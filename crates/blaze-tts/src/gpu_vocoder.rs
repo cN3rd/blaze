@@ -458,7 +458,8 @@ impl VocoderKernelBundle {
     /// `blaze-gpu-emit`, returning sealed `bstd::gpu::SafeKernelRef` tokens with `AirGpuSafetyCert` digests.
     pub fn compile_and_verify(
         max_gpu_fuel: u32,
-    ) -> Result<Self, TtsError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, TtsError> {
         let conv1d = compile_stage_kernel(VocoderStage::Conv1D, max_gpu_fuel)?;
         let layer_norm = compile_stage_kernel(VocoderStage::LayerNorm, max_gpu_fuel)?;
         let gelu = compile_stage_kernel(VocoderStage::Gelu, max_gpu_fuel)?;
@@ -481,7 +482,7 @@ pub struct EmittedStageShaders {
 impl EmittedStageShaders {
     /// Releases shader source buffers back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.wgsl.free();
         self.msl.free();
     }
@@ -500,7 +501,8 @@ impl<'a> DropWith<Alloc<'a>> for EmittedStageShaders {
 fn build_stage_air(
     m: &mut AirGpuModule,
     stage: VocoderStage,
-) -> Result<(), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TtsError> {
     let buf = (
         AirGpuTy::Ptr { elem: ScalarTy::F32, space: AddrSpace::Global },
         Uniformity::Uniform,
@@ -648,7 +650,8 @@ const fn stage_tag(stage: VocoderStage) -> u8 {
 fn compile_stage_kernel(
     stage: VocoderStage,
     max_gpu_fuel: u32,
-) -> Result<VerifiedStageKernel, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedStageKernel, TtsError> {
     let mut module = LinearGuard::new(AirGpuModule::new(), |m| m.drop_with(alloc));
     build_stage_air(&mut module, stage)?;
     let verified = verify_module(&module)
@@ -677,7 +680,8 @@ fn compile_stage_kernel(
 pub fn emit_verified_stage_shaders(
     stage: VocoderStage,
     max_gpu_fuel: u32,
-) -> Result<EmittedStageShaders, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EmittedStageShaders, TtsError> {
     let mut module = LinearGuard::new(AirGpuModule::new(), |m| m.drop_with(alloc));
     build_stage_air(&mut module, stage)?;
     let verified = verify_module(&module)
@@ -816,7 +820,8 @@ impl QuantizedWeightTable {
     /// weight table matching `config`, compatible with Kokoro / VITS / Piper tensor layouts.
     pub fn build_deterministic(
         config: VocoderConfig,
-    ) -> Result<Self, TtsError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, TtsError> {
         let mut tensors = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
         let mut payload = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
 
@@ -982,7 +987,8 @@ impl QuantizedWeightTable {
     pub fn dequantize_tensor(
         &self,
         name: &'static str,
-    ) -> Result<CompactVec<f32>, TtsError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CompactVec<f32>, TtsError> {
         let desc = self.find(name).ok_or(TtsError::MissingTensor { name })?;
         let off = u32_to_usize(desc.offset_bytes).ok_or(TtsError::InvalidVocoderConfig)?;
         let blen = u32_to_usize(desc.byte_len).ok_or(TtsError::InvalidVocoderConfig)?;
@@ -1050,7 +1056,7 @@ impl QuantizedWeightTable {
 
     /// Releases all weight buffers back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.tensors.free();
         self.payload.free();
     }
@@ -1810,7 +1816,7 @@ pub struct VocoderGpuResult {
 impl VocoderGpuResult {
     /// Releases the output sample buffer back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.samples.free();
     }
 }
@@ -1826,7 +1832,8 @@ impl<'a> DropWith<Alloc<'a>> for VocoderGpuResult {
 /// Returns `OutputLimitExceeded` if the feature matrix exceeds the synthesis element limit.
 pub fn extract_acoustic_features(
     frames: &[ProsodyFrame],
-) -> Result<(CompactVec<f32>, CompactVec<f32>), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(CompactVec<f32>, CompactVec<f32>), TtsError> {
     let limit = crate::synth::MAX_SYNTH_SAMPLES;
     if frames.len() > limit / VOCODER_IN_CHANNELS {
         return Err(TtsError::OutputLimitExceeded { what: "acoustic feature elements", limit });
@@ -1853,7 +1860,8 @@ pub fn extract_acoustic_features(
 fn project_vocoder_heads(
     hidden: &[f32],
     layout: &VocoderLayout,
-) -> Result<(CompactVec<f32>, CompactVec<f32>, CompactVec<f32>), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(CompactVec<f32>, CompactVec<f32>, CompactVec<f32>), TtsError> {
     let hid_c = VOCODER_IN_CHANNELS;
     let seq_len = layout.hidden_len / hid_c;
     if seq_len == 0 || hidden.len() != layout.hidden_len || hidden.len() % hid_c != 0 {
@@ -1903,7 +1911,8 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
     kernels: &VocoderKernelBundle,
     weights: &QuantizedWeightTable,
     frames: &[ProsodyFrame],
-) -> Result<VocoderGpuResult, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VocoderGpuResult, TtsError> {
     if frames.is_empty() {
         return Err(TtsError::EmptyInput);
     }
@@ -2224,7 +2233,8 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
 pub fn run_vocoder_cpu_reference(
     weights: &QuantizedWeightTable,
     frames: &[ProsodyFrame],
-) -> Result<CompactVec<f32>, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactVec<f32>, TtsError> {
     if frames.is_empty() {
         return Err(TtsError::EmptyInput);
     }
@@ -2336,6 +2346,6 @@ pub fn run_vocoder_cpu_reference(
     Ok(LinearGuard::dismiss(audio))
 }
 
-fn alloc_zero_f32(len: usize) -> Result<CompactVec<f32>, TtsError> using alloc: Alloc<'_> {
+fn alloc_zero_f32(len: usize, alloc: Alloc<'_>) -> Result<CompactVec<f32>, TtsError> {
     CompactVec::try_from_elem(0.0_f32, len).map_err(TtsError::Allocation)
 }

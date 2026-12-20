@@ -1296,8 +1296,9 @@ pub(super) enum IncrementalPatchAttempt<'a> {
 fn scan_delta_changed_functions<'p>(
     functions: &[blaze_export::RecordFunction<'p>],
     prev_slots: &SlotTable<'_>,
+    alloc: blaze_own::Alloc<'static>,
 ) -> Result<crate::guarded::Scratch<'static, (CodeSymbol, RecordView<'p>)>, DeltaSkipNote>
-using alloc: blaze_own::Alloc<'static> {
+{
     let mut seen_slots = crate::guarded::Scratch::with_capacity(prev_slots.slots().len());
     seen_slots.resize(prev_slots.slots().len(), false);
     let mut changed = crate::guarded::Scratch::new();

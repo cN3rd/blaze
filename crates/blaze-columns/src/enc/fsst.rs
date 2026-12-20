@@ -126,7 +126,7 @@ impl Table {
     }
 
     /// The table built from `sample` (strings, of which at most [`SAMPLE`] bytes are read).
-    pub fn build(sample: &[&[u8]]) -> Result<Table, EncError> using alloc: Alloc<'_> {
+    pub fn build(sample: &[&[u8]], alloc: Alloc<'_>) -> Result<Table, EncError> {
         let mut table = Table::empty();
         let mut single = super::scratch::<u32>(CODES)?;
         let mut pairs = super::scratch::<u32>(CODES * CODES)?;
@@ -221,7 +221,7 @@ impl Table {
     }
 
     /// Appends `s` cut into the table's codes.
-    pub fn encode(&self, s: &[u8], out: &mut Vec<u8>) -> Result<(), EncError> using alloc: Alloc<'_> {
+    pub fn encode(&self, s: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), EncError> {
         let worst = s.len().checked_mul(2).ok_or(EncError::TooLong {
             what: "an escaped FSST string",
             len: s.len(),

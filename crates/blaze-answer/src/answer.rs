@@ -209,7 +209,7 @@ fn root_limits_are_checked_before_following_children() {
 }
 
 /// The root's bytes: the commit record of one answer.
-pub(crate) fn encode_root(serial: Serial, tree: &TreeDigest, lines: &LinesKey, summary: &[u8], segments: &[SegmentRef]) -> CapVec<u8> using alloc: Alloc<'_> {
+pub(crate) fn encode_root(serial: Serial, tree: &TreeDigest, lines: &LinesKey, summary: &[u8], segments: &[SegmentRef], alloc: Alloc<'_>) -> CapVec<u8> {
     let mut out = CapVec::with_capacity(ROOT_HEAD + summary.len().min(MAX_SUMMARY) + 4 + ROOT_ENTRY * segments.len().min(MAX_SEGMENTS));
     out.extend_from_slice(&ROOT_MAGIC);
     put_u32(&mut out, FORMAT);
@@ -728,7 +728,7 @@ impl RowsBytes {
 /// binary search a run), summed per task. Keep one cursor per matching run. The leaves of the
 /// tournament hold their current postings, and each internal node holds its smallest child.
 /// Advancing one cursor updates only its path to the root.
-fn summed(kind: SegmentKind, runs: &[(u32, RunView<'_>)], key: u32, mut emit: impl FnMut(TaskId)) -> Result<(), AnswerError> using alloc: Alloc<'_> {
+fn summed(kind: SegmentKind, runs: &[(u32, RunView<'_>)], key: u32, mut emit: impl FnMut(TaskId), alloc: Alloc<'_>) -> Result<(), AnswerError> {
     // A posting uses bit 31 for its sign, so no decoded TaskId can be u32::MAX.
     const END: (u32, usize, i32) = (u32::MAX, 0, 0);
     let cap = AnswerError::Cap { what: "runs a root", cap: len64(MAX_RUNS) };

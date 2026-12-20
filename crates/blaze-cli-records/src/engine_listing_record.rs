@@ -133,7 +133,7 @@ impl<'r, 'a> Rows<'r, 'a> {
     }
 
     /// Every row of `other` after these.
-    pub fn append(&mut self, other: &Rows<'r, '_>) using alloc: Alloc<'_> {
+    pub fn append(&mut self, other: &Rows<'r, '_>, alloc: Alloc<'_>) {
         self.heads.extend_from_slice(&other.heads);
         self.unlisted.extend_from_slice(&other.unlisted);
         self.calls.extend_from_slice(&other.calls);
@@ -652,7 +652,7 @@ impl<'r> Cursor<'r> {
         Ok(Head { entry, cell, sig, file, want, item, body_holds_items, name, member, entry_name, by })
     }
 
-    fn rows<'a>(&mut self) -> Result<Rows<'r, 'a>, ListingRefused> using alloc: Alloc<'a> {
+    fn rows<'a>(&mut self, alloc: Alloc<'a>) -> Result<Rows<'r, 'a>, ListingRefused> {
         let n = self.count(HEAD_LEAST, "heads")?;
         let mut heads = Covariant::new(CapVec::with_capacity(n), alloc);
         for _ in 0..n {

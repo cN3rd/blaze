@@ -1535,7 +1535,8 @@ fn with_token_pattern(
     pattern: &str,
     replace: &str,
     visit: impl FnOnce(CompiledPattern<'_>) -> Result<(), CodemodError>,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     let ptoks = rule_tokens(pattern, false, alloc)?;
     if ptoks.is_empty() {
         return Err(CodemodError::EmptyPattern);
@@ -1761,7 +1762,8 @@ fn find_token_pattern_edits<A: Allocator + Copy>(
     compiled: CompiledPattern<'_>,
     edits: &mut Vec<Edit<A>>,
     output: A,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     let pat = compiled.elems;
     let mut bindings = scratch(alloc);
     let mut choices = scratch(alloc);
@@ -1841,7 +1843,8 @@ fn match_pattern_at(
     bindings: &mut Vec<Binding>,
     choices: &mut Vec<Choice>,
     fuel: &mut usize,
-) -> Result<Option<usize>, CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<usize>, CodemodError> {
     let limit = CodemodError::PatternLimit { token_index: start };
     let mut p = 0usize;
     let mut t = start;
@@ -1914,7 +1917,8 @@ fn capture_end(
     kind: CaptureKind,
     choice: Choice,
     choices: &mut Vec<Choice>,
-) -> Result<Option<usize>, CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<usize>, CodemodError> {
     let Choice { start, mut end, mut units, .. } = choice;
     let limit = CodemodError::PatternLimit { token_index: start };
     if kind == CaptureKind::Variadic {
@@ -1983,7 +1987,8 @@ fn with_path_pattern(
     from: &str,
     to: &str,
     visit: impl FnOnce(PathPattern<'_>) -> Result<(), CodemodError>,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     if to.trim().is_empty() {
         return Err(CodemodError::EmptyReplacementPath);
     }
@@ -2040,7 +2045,8 @@ fn find_rename_path_edits<A: Allocator + Copy>(
     to: &str,
     edits: &mut Vec<Edit<A>>,
     output: A,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     let segs = pat.segments;
     let Some(&first_seg) = segs.first() else {
         return Ok(());
@@ -2176,7 +2182,8 @@ fn find_string_literal_edits<A: Allocator + Copy>(
     skip_attrs: bool,
     edits: &mut Vec<Edit<A>>,
     output: A,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     let mut decoded = LinearGuard::new(cap::String::new(), move |s| s.drop_with(alloc));
 
     for &tok in tokens {
@@ -2228,7 +2235,8 @@ fn decode_rust_string_literal(
     raw: &str,
     kind: LiteralKind,
     out: &mut cap::String,
-) -> Result<bool, CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, CodemodError> {
     match kind {
         LiteralKind::RawStr { n_hashes: Some(n) } => {
             let hashes = usize::from(n);
@@ -3233,7 +3241,8 @@ fn rewrite_migrate_subrange<A: Allocator + Copy>(
     byte_end: usize,
     depth: usize,
     output: A,
-) -> Result<String<A>, CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String<A>, CodemodError> {
     let mut sub_edits = scratch(alloc);
     if depth >= MAX_MIGRATE_DEPTH {
         return Err(CodemodError::MigrationLimit);
@@ -3292,7 +3301,8 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
     depth: usize,
     edits: &mut Vec<SpanEdit<A>>,
     output: A,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     let clamped_end = end_idx.min(tokens.len());
     let mut i = start_idx;
     // Successful generic matches advance past the entire range. Bound repeated

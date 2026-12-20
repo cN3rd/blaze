@@ -195,7 +195,7 @@ impl<'id> WeightedPatriciaTree<'id> {
     }
 
     // Only called with distinct positive symbols by the canonical stream builder.
-    fn insert_unique(&mut self, item: WeightedSymbol) -> Result<(), HeatError> using alloc: Alloc<'_> {
+    fn insert_unique(&mut self, item: WeightedSymbol, alloc: Alloc<'_>) -> Result<(), HeatError> {
         if item.weight == 0 {
             return Ok(());
         }

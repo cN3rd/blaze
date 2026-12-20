@@ -99,7 +99,7 @@ impl<K: Copy + Ord> ZSet<K> {
     }
 
     /// Creates a singleton Z-set (empty if `weight == 0`).
-    pub fn singleton(key: K, weight: ZWeight) -> Self using alloc: Alloc<'_> {
+    pub fn singleton(key: K, weight: ZWeight, alloc: Alloc<'_>) -> Self {
         if weight == 0 {
             return Self::new();
         }
@@ -114,7 +114,8 @@ impl<K: Copy + Ord> ZSet<K> {
     /// exact same result in every input order.
     pub fn from_entries(
         entries: impl IntoIterator<Item = (K, ZWeight)>,
-    ) -> Result<Self, TraitDbspError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, TraitDbspError> {
         Self::from_wide_unsorted(|wide| {
             for (k, w) in entries {
                 if w != 0 {
@@ -153,17 +154,17 @@ impl<K: Copy + Ord> ZSet<K> {
     }
 
     /// Clones this Z-set in the active allocator.
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self { entries: self.entries.clone_in() }
     }
 
     /// Exact Z-set addition `self + other` in `O(|self| + |other|)` linear merge time.
-    pub fn add(&self, other: &Self) -> Result<Self, TraitDbspError> using alloc: Alloc<'_> {
+    pub fn add(&self, other: &Self, alloc: Alloc<'_>) -> Result<Self, TraitDbspError> {
         Self::merge_signed(self.as_slice(), other.as_slice(), 1)
     }
 
     /// Exact Z-set negation `-self` in `O(|self|)` time.
-    pub fn negate(&self) -> Result<Self, TraitDbspError> using alloc: Alloc<'_> {
+    pub fn negate(&self, alloc: Alloc<'_>) -> Result<Self, TraitDbspError> {
         let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(self.len().min(4096)), alloc);
         for &(key, weight) in self.as_slice() {
             let neg = weight.checked_neg().ok_or(TraitDbspError::WeightOverflow)?;
@@ -176,7 +177,7 @@ impl<K: Copy + Ord> ZSet<K> {
     ///
     /// Atomic on overflow: if any entry overflows `i32`, `self` is left unchanged.
     /// The caller must supply the same allocator that owns `self`.
-    pub fn integrate(&mut self, delta: &Self) -> Result<(), TraitDbspError> using alloc: Alloc<'_> {
+    pub fn integrate(&mut self, delta: &Self, alloc: Alloc<'_>) -> Result<(), TraitDbspError> {
         if delta.is_empty() {
             return Ok(());
         }
@@ -186,14 +187,14 @@ impl<K: Copy + Ord> ZSet<K> {
     }
 
     /// DBSP differentiation operator `D`: returns `current - previous` in linear merge time.
-    pub fn differentiate(previous: &Self, current: &Self) -> Result<Self, TraitDbspError>
-    using alloc: Alloc<'_> {
+    pub fn differentiate(previous: &Self, current: &Self, alloc: Alloc<'_>) -> Result<Self, TraitDbspError>
+{
         Self::merge_signed(current.as_slice(), previous.as_slice(), -1)
     }
 
     /// DBSP `distinct` support projection: maps every entry with `weight > 0` to `weight = 1`
     /// and drops entries with `weight <= 0`.
-    pub fn distinct(&self) -> Self using alloc: Alloc<'_> {
+    pub fn distinct(&self, alloc: Alloc<'_>) -> Self {
         let mut out = Vec::with_capacity(self.len().min(4096));
         for &(key, weight) in self.as_slice() {
             if weight > 0 {
@@ -207,7 +208,8 @@ impl<K: Copy + Ord> ZSet<K> {
         lhs: &[(K, ZWeight)],
         rhs: &[(K, ZWeight)],
         rhs_sign: i64,
-    ) -> Result<Self, TraitDbspError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, TraitDbspError> {
         let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(lhs.len().saturating_add(rhs.len()).min(4096)), alloc);
         let (mut left, mut right) = (lhs, rhs);
         while let (Some((&(lk, lw), ls)), Some((&(rk, rw), rs))) = (left.split_first(), right.split_first()) {
@@ -250,7 +252,8 @@ impl<K: Copy + Ord> ZSet<K> {
 
     fn from_wide_unsorted(
         build: impl FnOnce(&mut Vec<(K, i128)>),
-    ) -> Result<Self, TraitDbspError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, TraitDbspError> {
         let mut wide = guard(Vec::<(K, i128)>::new(), alloc);
         build(&mut wide.0);
         wide.0.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -306,8 +309,8 @@ pub fn zset_join<K1, K2, Out, P, F>(
     b: &ZSet<K2>,
     matches: P,
     project: F,
+    alloc: Alloc<'_>,
 ) -> Result<ZSet<Out>, TraitDbspError>
-using alloc: Alloc<'_>
 where
     K1: Copy + Ord,
     K2: Copy + Ord,
@@ -329,8 +332,8 @@ pub fn bilinear_join<K1, K2, Out, P, F>(
     db: &ZSet<K2>,
     matches: P,
     project: F,
+    alloc: Alloc<'_>,
 ) -> Result<ZSet<Out>, TraitDbspError>
-using alloc: Alloc<'_>
 where
     K1: Copy + Ord,
     K2: Copy + Ord,
@@ -354,7 +357,8 @@ fn append_join_product<K1, K2, Out, P, F>(
     rhs: &ZSet<K2>,
     matches: &P,
     project: &F,
-) using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+)
 where
     K1: Copy + Ord,
     K2: Copy + Ord,
@@ -818,7 +822,7 @@ impl<'storage> TraitImplBucket<'storage> {
         self.by_head.is_empty()
     }
 
-    fn insert(&mut self, entry: ImplEntry) using alloc: Alloc<'storage> {
+    fn insert(&mut self, entry: ImplEntry, alloc: Alloc<'storage>) {
         update_bucket(&mut self.by_head, entry.self_head, OrderMap::new, |bucket| {
             let _previous: Option<_> = bucket.insert(entry.impl_id, entry);
         });
@@ -998,21 +1002,21 @@ impl<'storage> IncrementalTraitSolver<'storage> {
     }
 
     /// Exports the current integrated `ImplTable` relation as a canonical sorted [`ZSet`].
-    pub fn impl_zset(&self) -> Result<ZSet<ImplEntry>, TraitDbspError> using alloc: Alloc<'_> {
+    pub fn impl_zset(&self, alloc: Alloc<'_>) -> Result<ZSet<ImplEntry>, TraitDbspError> {
         ZSet::from_entries(self.impl_weights.iter().map(|(&k, &w)| (k, w)))
     }
 
     /// Exports the current integrated `SuperTraitTable` relation as a canonical sorted [`ZSet`].
-    pub fn supertrait_zset(&self) -> Result<ZSet<SuperTraitEdge>, TraitDbspError>
-    using alloc: Alloc<'_> {
+    pub fn supertrait_zset(&self, alloc: Alloc<'_>) -> Result<ZSet<SuperTraitEdge>, TraitDbspError>
+{
         ZSet::from_entries(self.super_weights.iter().map(|(&k, &w)| (k, w)))
     }
 
     /// Registers or updates metadata for a trait (such as `TraitFlags::MARKER` or
     /// `TraitFlags::COHERENT`), incrementally refreshing coherence and affected goals only for
     /// the fields that actually changed.
-    pub fn register_trait(&mut self, meta: TraitMeta) -> Result<DeltaReport, TraitDbspError>
-    using alloc: Alloc<'storage> {
+    pub fn register_trait(&mut self, meta: TraitMeta, alloc: Alloc<'storage>) -> Result<DeltaReport, TraitDbspError>
+{
         self.register_trait_with_plant(meta, TraitDbspPlant::None)
     }
 
@@ -1021,7 +1025,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         &mut self,
         meta: TraitMeta,
         plant: TraitDbspPlant,
-    ) -> Result<DeltaReport, TraitDbspError> using alloc: Alloc<'storage> {
+        alloc: Alloc<'storage>,
+    ) -> Result<DeltaReport, TraitDbspError> {
         self.check_storage_alloc(alloc)?;
         let prev = self.trait_meta_of(meta.trait_id);
         if prev == meta {
@@ -1075,7 +1080,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
 
     /// Registers a goal in `ActiveGoalTable` and `GoalDepIndex` (or returns its cached answer if
     /// already tracked).
-    pub fn register_goal(&mut self, goal: GoalKey) -> SolveOutcome using alloc: Alloc<'storage> {
+    pub fn register_goal(&mut self, goal: GoalKey, alloc: Alloc<'storage>) -> SolveOutcome {
         if let Some(&cached) = self.active_goals.get(&goal) {
             return cached;
         }
@@ -1118,8 +1123,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
     /// Checks coherence strictly within the overlapping `(trait_id, self_head)` buckets,
     /// propagates affected `(trait_id, self_head)` keys through `SuperTraitTable` via semi-naive
     /// DBSP fixed-point iteration, and re-evaluates only the exact goals indexed in `GoalDepIndex`.
-    pub fn apply_impl_delta(&mut self, delta: ImplDelta<'_>) -> Result<DeltaReport, TraitDbspError>
-    using alloc: Alloc<'storage> {
+    pub fn apply_impl_delta(&mut self, delta: ImplDelta<'_>, alloc: Alloc<'storage>) -> Result<DeltaReport, TraitDbspError>
+{
         self.apply_impl_delta_with_plant(delta, TraitDbspPlant::None)
     }
 
@@ -1128,7 +1133,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         &mut self,
         delta: ImplDelta<'_>,
         plant: TraitDbspPlant,
-    ) -> Result<DeltaReport, TraitDbspError> using alloc: Alloc<'storage> {
+        alloc: Alloc<'storage>,
+    ) -> Result<DeltaReport, TraitDbspError> {
         self.check_storage_alloc(alloc)?;
         let batch = ZSet::from_entries(delta.as_slice().iter().copied())?;
         let batch = guard(batch, alloc);
@@ -1237,7 +1243,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
     pub fn apply_supertrait_delta(
         &mut self,
         delta: SuperTraitDelta<'_>,
-    ) -> Result<DeltaReport, TraitDbspError> using alloc: Alloc<'storage> {
+        alloc: Alloc<'storage>,
+    ) -> Result<DeltaReport, TraitDbspError> {
         self.apply_supertrait_delta_with_plant(delta, TraitDbspPlant::None)
     }
 
@@ -1246,7 +1253,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         &mut self,
         delta: SuperTraitDelta<'_>,
         plant: TraitDbspPlant,
-    ) -> Result<DeltaReport, TraitDbspError> using alloc: Alloc<'storage> {
+        alloc: Alloc<'storage>,
+    ) -> Result<DeltaReport, TraitDbspError> {
         self.check_storage_alloc(alloc)?;
         let batch = ZSet::from_entries(delta.as_slice().iter().copied())?;
         let batch = guard(batch, alloc);
@@ -1329,7 +1337,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
 
     /// Whether `trait_id` (or any transitive supertrait) is coherent or an intrinsic soundness
     /// trait that may never be scoped via `ImplFlags::SCOPED`.
-    pub fn is_trait_coherent(&self, trait_id: TraitId) -> bool using alloc: Alloc<'_> {
+    pub fn is_trait_coherent(&self, trait_id: TraitId, alloc: Alloc<'_>) -> bool {
         let root_meta = self.trait_meta_of(trait_id);
         if root_meta.is_directly_coherent_as_root() {
             return true;
@@ -1371,7 +1379,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         }
     }
 
-    fn record_conflict(&mut self, conflict: CoherenceConflict) using alloc: Alloc<'storage> {
+    fn record_conflict(&mut self, conflict: CoherenceConflict, alloc: Alloc<'storage>) {
         let Some(key) = self.conflict_head(conflict) else {
             return;
         };
@@ -1442,8 +1450,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         }
     }
 
-    fn check_coherence_for_impl(&mut self, entry: ImplEntry, coherent: bool)
-    using alloc: Alloc<'storage> {
+    fn check_coherence_for_impl(&mut self, entry: ImplEntry, coherent: bool, alloc: Alloc<'storage>)
+{
         // Both endpoints must be live before indexing a conflict by its head.
         let _previous: Option<_> = self.active_impls.insert(entry.impl_id, entry);
         let flags = self.trait_meta_of(entry.trait_id).flags;
@@ -1464,7 +1472,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         coherent: bool,
         rebuilding: bool,
         out: &mut Vec<CoherenceConflict>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let class = impl_class(entry);
         if class.1 && coherent {
             out.push(CoherenceConflict::ScopedCoherentTrait {
@@ -1485,7 +1494,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         }
     }
 
-    fn rebuild_trait_conflicts(&mut self, trait_id: TraitId) using alloc: Alloc<'storage> {
+    fn rebuild_trait_conflicts(&mut self, trait_id: TraitId, alloc: Alloc<'storage>) {
         if let Some(existing) = self.trait_conflicts.swap_remove(&trait_id) {
             for &conflict in existing.0.iter() {
                 let _ = self.conflicts.swap_remove(&conflict);
@@ -1533,7 +1542,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         &self,
         visited: &mut OrderSet<TraitId>,
         plant: TraitDbspPlant,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         if plant == TraitDbspPlant::SkipSuperTraitDelta {
             return;
         }
@@ -1555,7 +1565,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         visited: &mut OrderSet<(TraitId, SelfHeadKey)>,
         affected_blankets: &OrderSet<TraitId>,
         plant: TraitDbspPlant,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         visited.retain(|(tr, _)| !affected_blankets.contains(tr));
         if plant == TraitDbspPlant::SkipSuperTraitDelta {
             return;
@@ -1580,7 +1591,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         touched_traits: &OrderSet<TraitId>,
         touched_whole_traits: &OrderSet<TraitId>,
         touched_impl_heads: impl Iterator<Item = (TraitId, SelfHeadKey)>,
-    ) -> DeltaReport using alloc: Alloc<'storage> {
+        alloc: Alloc<'storage>,
+    ) -> DeltaReport {
         let mut work = guard((OrderSet::<GoalKey>::new(), OrderMap::<(TraitId, SelfHeadKey), SolveOutcome>::new()), alloc);
         let (affected_goals, outcomes) = &mut work.0;
         for &tr in affected_blankets.iter() {
@@ -1696,7 +1708,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         }
     }
 
-    fn evaluate_goal_fresh(&self, goal: GoalKey) -> SolveOutcome using alloc: Alloc<'_> {
+    fn evaluate_goal_fresh(&self, goal: GoalKey, alloc: Alloc<'_>) -> SolveOutcome {
         let primary_impl = match self.local_match(goal.trait_id, goal.self_head) {
             LocalMatch::None => return SolveOutcome::Unsatisfied,
             LocalMatch::Negative(impl_id) => return SolveOutcome::Negative { impl_id },
@@ -1752,7 +1764,8 @@ fn record_touched_impl(
     touched_traits: &mut OrderSet<TraitId>,
     touched_whole_traits: &mut OrderSet<TraitId>,
     touched_impl_heads: &mut OrderSet<(TraitId, SelfHeadKey)>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let _inserted: bool = touched_traits.insert(entry.trait_id);
     let _inserted: bool = touched_impl_heads.insert((entry.trait_id, entry.self_head));
     if entry.self_head == SelfHeadKey::BLANKET {

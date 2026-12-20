@@ -60,7 +60,7 @@ impl<'a> Served<'a> {
     /// dev, ino, mode, uid, gid, size (four bytes each), the blob id, 16 bits of flags (the name
     /// length), the path NUL-padded to a multiple of 8; then a `TREE` extension whose root line
     /// is `\0<entries> 0\n` and the root id; then the SHA-1 of all before it.
-    fn new(nodes: [(&'static str, Node); 3], ino_shift: u64) -> Self using alloc: Alloc<'a> {
+    fn new(nodes: [(&'static str, Node); 3], ino_shift: u64, alloc: Alloc<'a>) -> Self {
         let mut index = Scratch::new();
         index.extend_from_slice(b"DIRC");
         index.extend_from_slice(&2u32.to_be_bytes());
@@ -101,7 +101,7 @@ impl<'a> Served<'a> {
 }
 
 impl GitFiles for Served<'_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         if rel == ".git/index" {
             into.extend_from_slice(&self.index);
             return true;
@@ -112,7 +112,7 @@ impl GitFiles for Served<'_> {
         true
     }
 
-    fn read_range(&mut self, _rel: &str, _at: u64, _len: u64, _into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read_range(&mut self, _rel: &str, _at: u64, _len: u64, _into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         false
     }
 
@@ -129,13 +129,13 @@ impl GitFiles for Served<'_> {
         Some(stat(kind, crate::wire_len(node.blob().len()), NODE_TIME, crate::wire_len(at) + 1 + self.ino_shift))
     }
 
-    fn list<'b>(&mut self, _rel: &str, _into: &mut Vec<GuardedString<'b>>) using alloc: Alloc<'b> {}
+    fn list<'b>(&mut self, _rel: &str, _into: &mut Vec<GuardedString<'b>>, alloc: Alloc<'b>) {}
 
     fn within<'p>(&self, _path: &'p str) -> Option<&'p str> {
         None
     }
 
-    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>) -> Result<(), LinkUnread> using alloc: Alloc<'_> {
+    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), LinkUnread> {
         let Some((_, Node::Link(target))) = self.node(rel) else { return Err(LinkUnread::NotALink) };
         into.extend_from_slice(target);
         Ok(())
@@ -146,16 +146,16 @@ impl GitFiles for Served<'_> {
 struct NoLinks<'s, 'a>(&'s mut Served<'a>);
 
 impl GitFiles for NoLinks<'_, '_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         self.0.read(rel, into)
     }
-    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         self.0.read_range(rel, at, len, into)
     }
     fn stat(&mut self, rel: &str) -> Option<FileStat> {
         self.0.stat(rel)
     }
-    fn list<'b>(&mut self, rel: &str, into: &mut Vec<GuardedString<'b>>) using alloc: Alloc<'b> {
+    fn list<'b>(&mut self, rel: &str, into: &mut Vec<GuardedString<'b>>, alloc: Alloc<'b>) {
         self.0.list(rel, into)
     }
     fn within<'p>(&self, path: &'p str) -> Option<&'p str> {

@@ -14,7 +14,7 @@ pub fn parse_fish_completions_in<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> 
     with alloc = alloc { parse_fish(cmd, src) }
 }
 
-fn parse_fish<'a>(cmd: &str, src: &str) -> CliSpec<'a> using alloc: Alloc<'a> {
+fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
     let mut spec = CliSpec::empty_in(cmd, SpecSource::Fish, alloc);
     for raw_line in src.lines() {
         let line = raw_line.trim();
@@ -116,7 +116,7 @@ pub fn parse_man_output_in<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpe
     with alloc = alloc { parse_man(cmd, raw) }
 }
 
-fn parse_man<'a>(cmd: &str, raw: &str) -> CliSpec<'a> using alloc: Alloc<'a> {
+fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
     let clean = strip_ansi_and_overstrike_in(raw);
     let mut spec = CliSpec::empty_in(cmd, SpecSource::Man, alloc);
     let mut lines: Vec<&str> = Vec::new();
@@ -220,7 +220,7 @@ pub fn parse_man_summary_in(src: &str, alloc: Alloc<'_>) -> Option<String> {
     }
 }
 
-fn summary_text<'s>(clean: &str, joined: &'s mut String) -> Option<&'s str> using alloc: Alloc<'_> {
+fn summary_text<'s>(clean: &str, joined: &'s mut String, alloc: Alloc<'_>) -> Option<&'s str> {
     const MAX_SUMMARY_BYTES: usize = 220;
     let mut lines = clean.lines();
 
@@ -284,7 +284,7 @@ fn is_all_caps_section_header(trimmed: &str, indent: usize, header_indent: usize
     all_caps && indent <= header_indent
 }
 
-fn push_collapsed_ws(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn push_collapsed_ws(out: &mut String, s: &str, alloc: Alloc<'_>) {
     let mut prev_ws = false;
     for ch in s.chars() {
         if ch.is_whitespace() {
@@ -324,7 +324,7 @@ fn extract_after_dash_sep(s: &str) -> &str {
     best.map_or(s, |(_, _, after)| after)
 }
 
-fn split_shell_words(line: &str) -> Vec<String> using alloc: Alloc<'_> {
+fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;

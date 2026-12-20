@@ -406,7 +406,7 @@ mod session_tests {
     use blaze_own::FixedVec;
     use blaze_unit_graph::{Ask, CfgAtom, Package, Resolver, TargetDesc};
 
-    fn make_pack<'a>(bytes: &'a mut [u8], sha256: [u8; 32], files: &[(&str, &[u8])]) -> &'a [u8] using alloc: Alloc<'_> {
+    fn make_pack<'a>(bytes: &'a mut [u8], sha256: [u8; 32], files: &[(&str, &[u8])], alloc: Alloc<'_>) -> &'a [u8] {
         let total: usize = files.iter().map(|(_, b)| b.len()).sum();
         let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };
         let sink = Fixed::new(bytes);

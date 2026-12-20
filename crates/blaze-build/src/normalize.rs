@@ -85,7 +85,8 @@ fn normalize_rounds(
     ground: &mut PortableTys<'_>,
     mut top: PTy,
     facts: &dyn LayoutFacts,
-) -> Result<(PTy, u32), BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(PTy, u32), BuildError> {
     let mut reached = scratch_vec(Vec::<u32>::new(), alloc);
     let mut walk = crate::instance::SparseReach::new_in(alloc);
     let mut mapped = scratch_vec(Vec::<PTy>::new(), alloc);
@@ -203,7 +204,8 @@ fn remap_list(
     reached: &[u32],
     mapped: &[PTy],
     list: &mut Vec<PTy>,
-) -> Result<List, BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<List, BuildError> {
     list.clear();
     for &t in ground.view().list(l).map_err(past)? {
         list.push(*mapped.get(crate::instance::reach_index(reached, t)?).ok_or_else(|| past(()))?);

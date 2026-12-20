@@ -60,7 +60,7 @@ struct Lines {
 }
 
 impl Lines {
-    fn reset(&mut self, text: &[u8]) using alloc: Alloc<'_> {
+    fn reset(&mut self, text: &[u8], alloc: Alloc<'_>) {
         self.starts.clear();
         self.starts.push(0);
         self.len = frame_size(text.len());
@@ -181,7 +181,8 @@ pub(super) fn frames(
     order: &[(usize, &Finding<'_>)],
     caps: Caps,
     plant: Plant,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut pen = Pen::new(out, caps);
     let single_fix = input.findings.iter().filter(|it| !it.fix.is_empty()).take(2).count() == 1;
     let mut at = 0;
@@ -243,7 +244,8 @@ fn group(
     classes: &Classes,
     single_fix: bool,
     plant: Plant,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let caps = pen.caps;
     let colour = caps.colour != Colour::None;
     let edition_gate = colour && group.iter().any(|&(_, finding)| super::edition_fix_box(finding.rule).is_some());
@@ -502,7 +504,8 @@ fn build<'t>(
     line: u32,
     unicode: bool,
     plant: Plant,
-) -> u32 using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> u32 {
     cells.clear();
     let start = lines.start(line);
     let end = lines.end(line, text);
@@ -613,7 +616,7 @@ fn code_line(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, cells: &[Cell<'_>], numbe
 /// The cells of words with code in backticks; their width returned. When `hide_ticks` is true,
 /// paired backtick delimiters are omitted so colored TTY labels rely on styling instead of raw
 /// backticks.
-fn words<'t>(cells: &mut Vec<Cell<'t>>, text: &'t str, unicode: bool, hide_ticks: bool) -> u32 using alloc: Alloc<'_> {
+fn words<'t>(cells: &mut Vec<Cell<'t>>, text: &'t str, unicode: bool, hide_ticks: bool, alloc: Alloc<'_>) -> u32 {
     cells.clear();
     let mut col = 0;
     let paired_spans = text.bytes().filter(|&b| b == b'`').count() / 2;
@@ -647,7 +650,7 @@ struct Word {
 /// `cells` (words between space cells) in rows of at most `first` columns, then `rest`: the
 /// words, and each row's range of them. The last row never holds one word alone when the row
 /// before it can give it a second: that word comes down with it.
-fn wrap(cells: &[Cell<'_>], first: u32, rest: u32) -> (Vec<Word>, Vec<(usize, usize)>) using alloc: Alloc<'_> {
+fn wrap(cells: &[Cell<'_>], first: u32, rest: u32, alloc: Alloc<'_>) -> (Vec<Word>, Vec<(usize, usize)>) {
     let piece = first.min(rest).max(1);
     let mut words: Vec<Word> = Vec::new();
     let mut at = 0;
@@ -788,7 +791,7 @@ fn hang(at: u32, width: u32, budget: u32) -> Hang {
 
 /// The labels of one line, rightmost first, each hung from its span; on each row, a dim `│`
 /// above each label still to come whose column the row leaves free.
-fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>], hide_ticks: bool) using alloc: Alloc<'_> {
+fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>], hide_ticks: bool, alloc: Alloc<'_>) {
     let unicode = frame.caps.unicode;
     let glyphs = frame.glyphs;
     let budget = frame.budget;
@@ -841,7 +844,7 @@ fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>], hi
 
 /// `error  the message`, wrapped at words under the message's first column, never leaving one
 /// word alone on its last row.
-fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>, hide_ticks: bool) using alloc: Alloc<'_> {
+fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>, hide_ticks: bool, alloc: Alloc<'_>) {
     let caps = pen.caps;
     let word = finding.severity.label();
     let ink = ink(finding.severity);
@@ -965,7 +968,7 @@ fn preview_lines(bytes: &[u8]) -> impl Iterator<Item = (&[u8], u32, bool)> {
 
 /// A fix's lines after the code they change: removed text dim and struck through, inserted
 /// text green; without colour, `[-removed-]{+inserted+}`.
-fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cells: &mut Vec<Cell<'t>>) using alloc: Alloc<'_> {
+fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cells: &mut Vec<Cell<'t>>, alloc: Alloc<'_>) {
     const MOST: u32 = 12;
     let text = frame.text;
     let (Some(first), Some(last)) = (finding.fix.first(), finding.fix.last()) else { return };
@@ -1051,7 +1054,7 @@ fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cell
 
 /// `╰─ fix: blaze check --fix · blaze explain <rule>`, all of it dim, as far as it fits; where
 /// the command cannot apply fixes ([`Fixes::ByHand`]), `apply by hand` in place of the command.
-fn footer(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, input: &Input<'_>, group: &[(usize, &Finding<'_>)], single_fix: bool) using alloc: Alloc<'_> {
+fn footer(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, input: &Input<'_>, group: &[(usize, &Finding<'_>)], single_fix: bool, alloc: Alloc<'_>) {
     let caps = frame.caps;
     pen.spaces(frame.gutter + 1);
     pen.put(Style::DIM, frame.glyphs.bottom, 2);
@@ -1178,7 +1181,7 @@ pub(crate) fn fix_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps
     }
 }
 
-fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps) using alloc: Alloc<'_> {
+fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: Alloc<'_>) {
     let unicode = caps.unicode;
     let box_ch = if unicode { &CALLOUT_UNICODE } else { &CALLOUT_ASCII };
     let (border, title_style, accent, cmd_style, label_style) = fix_callout_styles(caps);

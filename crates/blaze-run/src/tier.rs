@@ -80,7 +80,8 @@ pub trait Optimizer {
         &mut self,
         instance: InstanceKey,
         callees: &[Callee],
-    ) -> Result<Made<'a, Optimized<'a>>, Why> using alloc: Alloc<'a>;
+        alloc: Alloc<'a>,
+    ) -> Result<Made<'a, Optimized<'a>>, Why>;
 }
 
 /// The code identity each instance has now: the program's manifest, as the parent holds it.

@@ -830,7 +830,7 @@ pub struct ZirFile {
 
 impl ZirFile {
     /// Eagerly lower a source file, including its function bodies.
-    pub fn parse(text: &str) -> Result<Self, ParseError> using alloc: Alloc<'_> {
+    pub fn parse(text: &str, alloc: Alloc<'_>) -> Result<Self, ParseError> {
         lower::parse(text, Edition::CURRENT, Extensions::NONE, detect_verification_enabled(text), false)
     }
 
@@ -842,7 +842,7 @@ impl ZirFile {
 
     /// Lower only the requested outlined function body. The parent remains byte-identical.
     /// A body slab has the same record schema as a file or macro expansion slab.
-    pub fn lower_body(&self, item: ItemIdx) -> Result<ZirSlab, ParseError> using alloc: Alloc<'_> {
+    pub fn lower_body(&self, item: ItemIdx, alloc: Alloc<'_>) -> Result<ZirSlab, ParseError> {
         let i = wide(item.0);
         if self.item_kind.get(i) != Some(&ItemKind::Fn.byte())
             || self.item_flags.get(i).copied().unwrap_or_default() & item_flags::LAZY_BODY == 0 {
@@ -993,8 +993,8 @@ impl DropWith<Alloc<'_>> for ZirFile {
 }
 
 /// The outlining entry point: function bodies stay token slices until requested.
-pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions) -> Result<ZirFile, ParseError>
-using alloc: Alloc<'_> {
+pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions, alloc: Alloc<'_>) -> Result<ZirFile, ParseError>
+{
     if u32::try_from(bytes.len()).is_err() { return Err(ParseError::TooLarge); }
     let text = core::str::from_utf8(bytes).map_err(ParseError::Utf8)?;
     lower::parse(text, edition, ext, detect_verification_enabled(text), true)

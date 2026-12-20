@@ -49,7 +49,7 @@ struct Types<'a, 's> {
 }
 
 impl Types<'_, '_> {
-    fn ty(&mut self, root: PTy) -> Result<PTy, CheckError> using alloc: Alloc<'_> {
+    fn ty(&mut self, root: PTy, alloc: Alloc<'_>) -> Result<PTy, CheckError> {
         self.stack.try_push((root, false)).map_err(|r| table_alloc(r.why))?;
         while let Some((at, expanded)) = self.stack.pop() {
             let mut node = self.src.node(at)?;
@@ -106,7 +106,7 @@ impl Types<'_, '_> {
             .ok_or(CheckError::Malformed(Malformed::UnseenBodyType { node: root.0 }))
     }
 
-    fn list(&mut self, old: List) -> Result<List, CheckError> using alloc: Alloc<'_> {
+    fn list(&mut self, old: List, alloc: Alloc<'_>) -> Result<List, CheckError> {
         self.args.clear();
         let src = self.src;
         for &ty in src.list(old)? {
@@ -116,7 +116,7 @@ impl Types<'_, '_> {
         self.dst.intern_list(self.args)
     }
 
-    fn goal(&mut self, goal: &mut UnmetGoal) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    fn goal(&mut self, goal: &mut UnmetGoal, alloc: Alloc<'_>) -> Result<(), CheckError> {
         match goal {
             UnmetGoal::Trait { args, .. } => *args = self.list(*args)?,
             UnmetGoal::Projection { args, term, .. } => {
@@ -132,7 +132,8 @@ pub(super) fn compact<'a>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     map: &Remap,
-) -> Result<Checked<'a>, CheckError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Checked<'a>, CheckError> {
     let mut closure_map = crate::scratch_vec(alloc);
     let mut block_map = crate::scratch_vec(alloc);
     let mut stack = crate::scratch_vec(alloc);

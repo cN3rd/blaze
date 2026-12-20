@@ -167,7 +167,8 @@ fn make<'a>(
     regions: &dyn RegionFacts,
     future: Option<blaze_id::ItemKey>,
     extra_outlives: &[(u32, Region)],
-) -> Result<CallBoundsBuf<'a>, CallBoundsRefusal> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<CallBoundsBuf<'a>, CallBoundsRefusal> {
     let future = future.map(super::keys::checker_of);
     let declared = regions.outlives(item).map_err(|u| CallBoundsRefusal::Regions(u.why))?;
     // Every row the region facts give names a `T: 'r` clause of the list with its region.

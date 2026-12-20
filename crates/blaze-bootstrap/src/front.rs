@@ -9008,7 +9008,7 @@ impl Drop for Reachability<'_, '_> {
 }
 
 impl<'s, 'a> Reachability<'s, 'a> {
-    fn new(items: usize) -> Self using alloc: Alloc<'s> {
+    fn new(items: usize, alloc: Alloc<'s>) -> Self {
         let mut seen = Self {
             storage: alloc,
             queue: Vec::new(),

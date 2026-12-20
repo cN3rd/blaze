@@ -69,7 +69,8 @@ pub(crate) fn normalize<'a, E>(
     plant: impl Planted<TarPlant>,
     path: fn(PathWhy) -> E,
     failure: fn(AllocFailure) -> E,
-) -> Result<VerifiedPath<'a>, E> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedPath<'a>, E> {
     out.clear();
     path_length(raw, most).map_err(path)?;
     syntax(raw).map_err(path)?;
@@ -173,7 +174,7 @@ impl Paths {
         Self { edges: BTreeMap::new(), nodes: Vec::new(), key: (0, Vec::new()) }
     }
 
-    pub(crate) fn release(&mut self) using alloc: Alloc<'_> {
+    pub(crate) fn release(&mut self, alloc: Alloc<'_>) {
         // Map teardown runs ordinary drop glue, so release the linear keys first.
         while let Some(((_, name), _)) = self.edges.pop_first() {
             name.drop_with(alloc);
@@ -191,7 +192,7 @@ impl Paths {
         self.nodes.get_mut(id).ok_or(Why::PathConflict)
     }
 
-    fn child(&mut self, parent: usize, name: &[u8]) -> Result<usize, Why> using alloc: Alloc<'_> {
+    fn child(&mut self, parent: usize, name: &[u8], alloc: Alloc<'_>) -> Result<usize, Why> {
         let folded_parent = self.node(parent)?.alias;
         let alias = self.intern(folded_parent, name, None)?;
         if parent == folded_parent && !name.iter().any(u8::is_ascii_uppercase) {
@@ -200,7 +201,7 @@ impl Paths {
         self.intern(parent, name, Some(alias))
     }
 
-    fn intern(&mut self, parent: usize, name: &[u8], alias: Option<usize>) -> Result<usize, Why> using alloc: Alloc<'_> {
+    fn intern(&mut self, parent: usize, name: &[u8], alias: Option<usize>, alloc: Alloc<'_>) -> Result<usize, Why> {
         self.key.0 = parent;
         self.key.1.clear();
         self.key.1.try_extend_from_slice(name).map_err(Why::Alloc)?;
@@ -251,7 +252,7 @@ impl Paths {
         Ok(())
     }
 
-    fn walk(&mut self, path: VerifiedPath<'_>, plant: impl Planted<TarPlant>) -> Result<usize, Why> using alloc: Alloc<'_> {
+    fn walk(&mut self, path: VerifiedPath<'_>, plant: impl Planted<TarPlant>, alloc: Alloc<'_>) -> Result<usize, Why> {
         let mut id = 0;
         for part in path.bytes().split(|&b| b == b'/') {
             self.directory(id, Role::Parent, plant)?;
@@ -272,7 +273,8 @@ impl Paths {
         resolved: &mut Vec<u8>,
         most: u32,
         plant: impl Planted<TarPlant>,
-    ) -> Result<IndexedEntry, Why> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<IndexedEntry, Why> {
         if self.nodes.is_empty() {
             self.nodes.try_push(Node { parent: 0, role: Role::Directory, alias: 0, alias_role: AliasRole::Occupied })
                 .map_err(|e| Why::Alloc(e.why))?;
@@ -336,7 +338,8 @@ impl Paths {
         most: u32,
         out: &mut Vec<u8>,
         plant: impl Planted<TarPlant>,
-    ) -> Result<(), Why> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Why> {
         out.clear();
         let link = link.bytes();
         let target = VerifiedLinkTarget::check(

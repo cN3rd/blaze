@@ -253,7 +253,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
 
     /// Whether `name` looked up in `module` waits: the module, or one its globs reach in this
     /// crate, is a failed crate's or is marked. The least crate name of all that are found.
-    fn module_waits(&self, module: ItemKey, name: &'a str) -> Option<&'c str> using alloc: Alloc<'_> {
+    fn module_waits(&self, module: ItemKey, name: &'a str, alloc: Alloc<'_>) -> Option<&'c str> {
         let mut stack = guard(Vec::new(), alloc);
         let mut seen = guard(Vec::new(), alloc);
         stack.0.push(module);

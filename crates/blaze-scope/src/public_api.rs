@@ -228,7 +228,7 @@ fn text(out: &mut GuardedVec<'_, u8>, s: &str) -> Result<(), BuildError> {
     Ok(())
 }
 
-fn encode<'b>(row: Declaration<'_>, members: &[MemberView<'_>]) -> Result<GuardedVec<'b, u8>, BuildError> using alloc: Alloc<'b> {
+fn encode<'b>(row: Declaration<'_>, members: &[MemberView<'_>], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, BuildError> {
     let mut out = GuardedVec::new_in(alloc);
     out.push(row.kind.byte());
     out.push(u8::from(row.self_key.is_some()) * SELF | u8::from(row.trait_key.is_some()) * TRAIT | u8::from(row.blanket) * BLANKET);
@@ -266,7 +266,8 @@ fn members<'a>(
     owner: ItemKey,
     context: Owner,
     out: &mut Vec<MemberView<'a>>,
-) -> Result<(), BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), BuildError> {
     out.clear();
     let Some(list) = names.tables.members.get(&owner) else { return Ok(()) };
     for m in list.iter() {
@@ -295,7 +296,8 @@ pub(crate) fn project<'a, 'b>(
     public: &HashSet<ItemKey, Alloc<'b>>,
     traits: &[ItemKey],
     mut reach: impl FnMut(ItemKey),
-) -> Result<GuardedVec<'b, u8>, BuildError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<GuardedVec<'b, u8>, BuildError> {
     let mut rows = guard(Vec::new(), alloc);
     items::project(names, public, &mut rows.0)?;
     let mut associated = guard(Vec::new(), alloc);

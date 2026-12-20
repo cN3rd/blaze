@@ -78,7 +78,7 @@ impl fmt::Display for SettingsRefused {
 impl Settings {
     /// The `[workspace.metadata.blaze.audit]` table, or `None` when the workspace has none.
     /// The table is TOML lowered to a [`Value`] (a datetime as its text).
-    pub fn parse<A: Allocator>(table: Option<&Value<A>>) -> Result<Settings, SettingsRefused> using alloc: Alloc<'_> {
+    pub fn parse<A: Allocator>(table: Option<&Value<A>>, alloc: Alloc<'_>) -> Result<Settings, SettingsRefused> {
         let refuse = |key: &str, why: &str| SettingsRefused { key: key.to_owned(), why: why.to_owned() };
         let Some(table) = table else {
             return Ok(Settings::default());

@@ -719,8 +719,7 @@ mod tests {
         })
     }
 
-    fn compare_entries(map: &mut Map<u16, u32, Clustered>, tape: &Tape) -> Result<(), Broke>
-    using alloc: blaze_own::Alloc<'_>
+    fn compare_entries(map: &mut Map<u16, u32, Clustered>, tape: &Tape, alloc: blaze_own::Alloc<'_>) -> Result<(), Broke>
     {
         let mut model: BTreeMap<u16, u32> = BTreeMap::new();
         let keys = 1 + bounded::<u16>(tape.below(120, "keys"));

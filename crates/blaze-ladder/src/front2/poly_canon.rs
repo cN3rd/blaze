@@ -1229,7 +1229,8 @@ fn walk_usage(
     facts: &dyn AnalysisFacts,
     mut target: UsageTarget<'_, '_>,
     stack: &mut CapVec<(PTy, WalkCtx, bool)>,
-) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PolyError> {
     let fields = matches!(target, UsageTarget::Fields { .. });
     let argument = matches!(target, UsageTarget::Params { source: UsageSource::Argument, .. });
     let checked = !fields && !argument;
@@ -1860,7 +1861,8 @@ fn encode_canonical_instance_in(
     canon: &[CanonTy],
     ground: PTys<'_>,
     out: &mut Covariant<'_, CapVec<u8>>,
-) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PolyError> {
     use blaze_format::WriteBuffer;
     out.extend_from_slice(&item.0.to_le_bytes());
     encode_canonical_args_in(canon, ground, out)
@@ -1870,7 +1872,8 @@ fn encode_canonical_args_in(
     canon: &[CanonTy],
     ground: PTys<'_>,
     out: &mut Covariant<'_, CapVec<u8>>,
-) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PolyError> {
     use blaze_format::WriteBuffer;
     let count = u32::try_from(canon.len()).map_err(|_| PolyError::TableFull)?;
     out.extend_from_slice(&count.to_le_bytes());
@@ -2523,7 +2526,8 @@ fn witness_tokens<'t>(
     lexed: &'t LexedStr<'_>,
     toks: &mut CapVec<(&'t str, SyntaxKind)>,
     impl_header: bool,
-) -> Option<usize> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<usize> {
     for i in 0..lexed.len() {
         let kind = lexed.kind(i);
         if !kind.is_trivia() {
@@ -2547,7 +2551,8 @@ fn witness_syntax<'s, 't>(
     tokens: &'s mut CapVec<(&'t str, SyntaxKind)>,
     params: &'s mut CapVec<OwnGenericParam<'t>>,
     patterns: &'s mut CapVec<WitnessParamPat<'t>>,
-) -> Option<WitnessSyntax<'s>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<WitnessSyntax<'s>> {
     let mut pos = witness_tokens(lexed, tokens, false)?;
     let toks = tokens.as_slice();
     if toks.len() < 4 || toks.last()?.0 != "}" {
@@ -2591,7 +2596,8 @@ fn witness_tail<'s, 't>(
     pos: usize,
     input_count: usize,
     patterns: &'s mut CapVec<WitnessParamPat<'t>>,
-) -> Option<WitnessTail<'s>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<WitnessTail<'s>> {
     if toks.get(pos)?.0 != "(" {
         return None;
     }
@@ -4071,7 +4077,8 @@ fn parse_impl_header_params<'t>(
     parent_count: usize,
     impl_toks: &mut CapVec<(&'t str, parser::SyntaxKind)>,
     parent_params: &mut CapVec<OwnGenericParam<'t>>,
-) -> Option<(Option<(usize, usize)>, Option<usize>)> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<(Option<(usize, usize)>, Option<usize>)> {
     impl_toks.clear();
     parent_params.clear();
     let mut pos = witness_tokens(lexed, impl_toks, true)?;
@@ -4353,7 +4360,7 @@ impl<'f, 's, 'a> WitnessWalk<'f, 's, 'a> {
         }
     }
 
-    fn visit(&mut self, root: PTy, tys: PTys<'_>, input: bool, usage: &mut [ParamUse]) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    fn visit(&mut self, root: PTy, tys: PTys<'_>, input: bool, usage: &mut [ParamUse], alloc: Alloc<'_>) -> Result<(), PolyError> {
         let stack = &mut self.stack;
         let strict = self.facts.is_none();
         stack.push((root, WalkCtx::ByValue, input));
@@ -5282,7 +5289,8 @@ fn parse_own_generic_names<'t>(
     toks: &[(&'t str, parser::SyntaxKind)],
     open_angle: usize,
     out: &mut CapVec<OwnGenericParam<'t>>,
-) -> Option<usize> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<usize> {
     use parser::SyntaxKind;
 
     if toks.get(open_angle).map(|(t, _)| *t) != Some("<") {
@@ -5373,7 +5381,8 @@ enum WitnessParamPat<'t> {
 fn extract_param_patterns<'t>(
     params: &[(&'t str, parser::SyntaxKind)],
     out: &mut CapVec<WitnessParamPat<'t>>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let mut start: usize = 0;
     let mut paren: usize = 0;
     let mut bracket: usize = 0;
@@ -5637,7 +5646,8 @@ fn encode_sig_types_structural(
     output: PTy,
     tys: PTys<'_>,
     out: &mut CapVec<u8>,
-) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PolyError> {
     if inputs.len() >= MAX_TYPE_WALK_NODES {
         return Err(PolyError::TypeWalkCap { cap: MAX_TYPE_WALK_NODES });
     }
@@ -5686,7 +5696,7 @@ fn encode_sig_types_structural(
 
 /// A list unread is an error, never a sentinel length in the key (rule 21: a sentinel made two
 /// different signatures one digest).
-fn push_sig_list(l: List, tys: PTys<'_>, stack: &mut CapVec<PTy>, out: &mut CapVec<u8>) -> Result<(), PolyError> using alloc: Alloc<'_> {
+fn push_sig_list(l: List, tys: PTys<'_>, stack: &mut CapVec<PTy>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), PolyError> {
     let items = tys.list(l).map_err(|_| PolyError::TyList(l))?;
     let len = u32::try_from(items.len()).map_err(|_| PolyError::TypeWalkCap { cap: MAX_TYPE_WALK_NODES })?;
     out.extend_from_slice(&len.to_le_bytes());
@@ -5817,7 +5827,7 @@ pub fn analyze_checked_body<'a>(
 
 // Edges initially point into checked.types. Only pack the arguments of distinct
 // edges into the returned analysis, after both FnDef and checked.callees walks.
-fn append_edge(edges: &mut Covariant<'_, CapVec<CallEdge>>, callee: ItemKey, list: List, is_drop_edge: bool) using alloc: Alloc<'_> {
+fn append_edge(edges: &mut Covariant<'_, CapVec<CallEdge>>, callee: ItemKey, list: List, is_drop_edge: bool, alloc: Alloc<'_>) {
     edges.push(CallEdge { callee, args_start: list.start, args_len: list.len, is_drop_edge });
 }
 
@@ -5832,7 +5842,7 @@ struct CheckedWalkCx<'r, 'f, 's, 'e> {
 }
 
 impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
-    fn pack_edges(&mut self) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    fn pack_edges(&mut self, alloc: Alloc<'_>) -> Result<(), PolyError> {
         let mut seen = Covariant::new(blaze_hash::cap::Set::new(), alloc);
         let mut unique = 0;
         for i in 0..self.call_edges.len() {
@@ -5858,7 +5868,8 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
         view: &blaze_typeck::BodyView<'_>,
         checked: &blaze_typeck::Checked<'_>,
         witness_callees: Option<&[bool]>,
-    ) -> Result<(), PolyError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), PolyError> {
         let checked_tys = self.tys;
         for &ty in checked.local_ty.iter().chain(checked.pat_ty.iter()) {
             self.walk_value(ty)?;
@@ -6075,7 +6086,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
         Ok(())
     }
 
-    fn walk_value(&mut self, ty: PTy) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    fn walk_value(&mut self, ty: PTy, alloc: Alloc<'_>) -> Result<(), PolyError> {
         self.walk_ty(ty, WalkCtx::ByValue, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
         self.walk_drop_ty(ty)
     }
@@ -6094,7 +6105,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
         }
     }
 
-    fn record_edge(&mut self, callee: ItemKey, args: List, is_drop_edge: bool) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    fn record_edge(&mut self, callee: ItemKey, args: List, is_drop_edge: bool, alloc: Alloc<'_>) -> Result<(), PolyError> {
         let list = self.tys.list(args).map_err(|_| PolyError::TyList(args))?;
         if list.is_empty() {
             return Ok(());
@@ -6111,7 +6122,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
         Ok(())
     }
 
-    fn visit_callee_item(&mut self, key: ItemKey, args: List) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    fn visit_callee_item(&mut self, key: ItemKey, args: List, alloc: Alloc<'_>) -> Result<(), PolyError> {
         if let Some(which) = self.facts.intrinsic_which(key) {
             match IntrinsicClass::of(which) {
                 IntrinsicClass::NoTypeDependence => {
@@ -6154,7 +6165,8 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
         ctx: WalkCtx,
         layout_flag: ParamUse,
         concrete_flag: ParamUse,
-    ) -> Result<(), PolyError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), PolyError> {
         let items = self.tys.list(list).map_err(|_| PolyError::TyList(list))?;
         for &t in items {
             self.walk_ty(t, ctx, layout_flag, concrete_flag)?;
@@ -6168,7 +6180,8 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
         root_ctx: WalkCtx,
         layout_flag: ParamUse,
         concrete_flag: ParamUse,
-    ) -> Result<(), PolyError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), PolyError> {
         let source = if self.record_edges {
             UsageSource::Body(&mut *self.call_edges)
         } else {
@@ -6180,7 +6193,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
         walk_usage(root, root_ctx, self.tys, self.facts, target, self.stack)
     }
 
-    fn walk_drop_ty(&mut self, root: PTy) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    fn walk_drop_ty(&mut self, root: PTy, alloc: Alloc<'_>) -> Result<(), PolyError> {
         self.stack.clear();
         self.stack.push((root, WalkCtx::ByValue, false));
         let mut visited: usize = 0;
@@ -6381,7 +6394,7 @@ impl WitnessPlan<'_> {
 
 /// Returns `true` iff `root` in `tys` is strictly ground (contains no `Param`, `ConstParam`,
 /// `Alias`, `Opaque`, `Infer`, `Error`, `Future`, or `Closure`).
-fn is_strictly_ground_ty(tys: PTys<'_>, root: PTy, stack: &mut CapVec<PTy>) -> Result<bool, PolyError> using alloc: Alloc<'_> {
+fn is_strictly_ground_ty(tys: PTys<'_>, root: PTy, stack: &mut CapVec<PTy>, alloc: Alloc<'_>) -> Result<bool, PolyError> {
     stack.clear();
     stack.push(root);
     let mut visited: usize = 0;
@@ -6473,7 +6486,8 @@ fn witness_layout_arguments(
     args: List,
     allow_multi: bool,
     strip_ptr: bool,
-) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PolyError> {
     for &arg in cx.tys.list(args).map_err(|_| PolyError::TyList(args))? {
         let mut target = arg;
         let mut node = cx.tys.node(arg).map_err(|_| PolyError::Ty(arg))?;
@@ -6507,7 +6521,8 @@ fn mark_compound_embedded_params(
     local_use: &mut [ParamUse],
     stack: &mut CapVec<(PTy, bool, bool)>,
     external: bool,
-) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PolyError> {
     stack.clear();
     stack.push((root, false, true));
     let mut visited: usize = 0;
@@ -7099,7 +7114,7 @@ impl<'a> CanonTable<'a> {
         self.symbols.len()
     }
 
-    fn insert_symbol(&mut self, sym: Symbol) -> Result<bool, PolyError> using alloc: Alloc<'_> {
+    fn insert_symbol(&mut self, sym: Symbol, alloc: Alloc<'_>) -> Result<bool, PolyError> {
         if self.symbols.len() >= self.slots.len() / 2 {
             let new_len = self.slots.len().checked_mul(2).ok_or(PolyError::TableFull)?.max(16);
             self.slots.clear();
@@ -7159,7 +7174,8 @@ fn encode_ground_forest(
     top: &[PTy],
     ground: PTys<'_>,
     out: &mut Covariant<'_, CapVec<u8>>,
-) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PolyError> {
     use blaze_format::WriteBuffer;
     let top_len = u32::try_from(top.len()).map_err(|_| PolyError::ForestTooLarge {
         nodes: 0, bytes: top.len().saturating_mul(4),
@@ -7226,7 +7242,8 @@ fn open_forest_node(
     frames: &mut CapVec<ForestFrame>,
     kids: &mut CapVec<PTy>,
     done: &CapVec<u32>,
-) -> Result<(), PolyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PolyError> {
     let node = ground.node(ty).map_err(|_| PolyError::NotGround { what: "a type past the ground table" })?;
     let head_at = node_buf.len();
     encode_pnode_head(node, node_buf, true)?;
@@ -7244,7 +7261,7 @@ fn open_forest_node(
 }
 
 /// Signatures and concrete forests share scalar tag bytes. Only signatures admit unresolved nodes.
-fn encode_pnode_head(node: PNode, out: &mut CapVec<u8>, ground: bool) -> Result<(), PolyError> using alloc: Alloc<'_> {
+fn encode_pnode_head(node: PNode, out: &mut CapVec<u8>, ground: bool, alloc: Alloc<'_>) -> Result<(), PolyError> {
     match node {
         PNode::Bool => out.push(0),
         PNode::Char => out.push(1),
@@ -7347,7 +7364,8 @@ fn write_forest_node(
     node_bytes: &[u8],
     out: &mut Covariant<'_, CapVec<u8>>,
     base: usize,
-) -> Result<u32, PolyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, PolyError> {
     use blaze_format::WriteBuffer;
     // Hashes only index collision chains. Compare the complete encoded bytes for identity.
     // Links are one-based so zero terminates a chain, while IDs on the wire start at zero.

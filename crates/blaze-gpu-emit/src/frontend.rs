@@ -44,7 +44,7 @@ impl<'a> DropWith<Alloc<'a>> for CompiledCompute {
 
 impl CompiledCompute {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -136,8 +136,8 @@ impl core::error::Error for FrontendError {}
 ///   `for [i: M, j: N] { x[i, j] * scale }`, `for [i: M] { sum[j: N](y[i, j]) }`)
 /// - Structured tensor builtins (`causal_mask(s)`, `softmax(s)`, `exp(x)`, `scale(x, c)`)
 /// - Explicit `output <name>` or implicit last `let` binding as graph output.
-pub fn parse_and_lower_compute(src: &str) -> Result<ComputeGraph, FrontendError>
-    using alloc: Alloc<'_> {
+pub fn parse_and_lower_compute(src: &str, alloc: Alloc<'_>) -> Result<ComputeGraph, FrontendError>
+{
     let mut graph = LinearGuard::new(ComputeGraph::new(), |g: ComputeGraph| g.drop_with(alloc));
     let mut ctx = LowerCtx::new(&mut graph);
     let mut parser = Parser::new(src);
@@ -269,7 +269,8 @@ pub fn compile_end_to_end(
     src: &str,
     cpu_profile: &HardwareProfile,
     gpu_profile: &HardwareProfile,
-) -> Result<CompiledCompute, FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompiledCompute, FrontendError> {
     let mut graph = LinearGuard::new(parse_and_lower_compute(src)?, |g: ComputeGraph| {
         g.drop_with(alloc);
     });
@@ -679,7 +680,8 @@ fn parse_block_items<'src>(
     p: &mut Parser<'src>,
     ctx: &mut LowerCtx<'_, 'src>,
     mut policy: NumericPolicy,
-) -> Result<(), FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), FrontendError> {
     let mut scopes = LinearGuard::new(Vec::new(), |v: Vec<NumericPolicy>| v.drop_with(alloc));
     loop {
         p.skip_ws();
@@ -812,7 +814,8 @@ fn parse_input_decl<'src>(
     p: &mut Parser<'src>,
     ctx: &mut LowerCtx<'_, 'src>,
     policy: NumericPolicy,
-) -> Result<(), FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), FrontendError> {
     let name = p.parse_ident()?;
     p.expect_byte(b':', "`:`")?;
     let shape = if p.eat_byte(b'[') {
@@ -850,7 +853,8 @@ fn parse_expr<'src>(
     p: &mut Parser<'src>,
     ctx: &mut LowerCtx<'_, 'src>,
     policy: NumericPolicy,
-) -> Result<ComputeNodeId, FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComputeNodeId, FrontendError> {
     if p.eat_kw("for") {
         return parse_for_comprehension(p, ctx, policy);
     }
@@ -880,7 +884,8 @@ fn lower_infix_tensor_op<'src>(
     policy: NumericPolicy,
     lhs: ComputeNodeId,
     op_byte: u8,
-) -> Result<ComputeNodeId, FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComputeNodeId, FrontendError> {
     let line = p.line;
     if op_byte == b'*' {
         if p.peek_number_start() {
@@ -911,7 +916,8 @@ fn parse_builtin_call<'src>(
     policy: NumericPolicy,
     name: &'src str,
     line: usize,
-) -> Result<ComputeNodeId, FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComputeNodeId, FrontendError> {
     match name {
         "causal_mask" => {
             let arg = parse_arg_node(p, ctx)?;
@@ -1080,7 +1086,8 @@ fn lower_grad_builtin(
     out_id: ComputeNodeId,
     inp_id: ComputeNodeId,
     line: usize,
-) -> Result<ComputeNodeId, FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComputeNodeId, FrontendError> {
     ctx.graph.set_output(out_id);
     let rev = differentiate_reverse(ctx.graph, out_id, CotangentSeed::Unit)
         .map_err(|error| FrontendError::DiffFailed { line, error })?;
@@ -1224,7 +1231,8 @@ fn parse_for_comprehension<'src>(
     p: &mut Parser<'src>,
     ctx: &mut LowerCtx<'_, 'src>,
     policy: NumericPolicy,
-) -> Result<ComputeNodeId, FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComputeNodeId, FrontendError> {
     let line = p.line;
     p.expect_byte(b'[', "`[`")?;
     let mut outer = [LoopDim { var: "", extent: 0 }; 4];
@@ -1257,7 +1265,8 @@ fn parse_for_body<'src>(
     policy: NumericPolicy,
     outer: &[LoopDim<'src>],
     line: usize,
-) -> Result<ComputeNodeId, FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComputeNodeId, FrontendError> {
     // Check for leading scalar constant (`scale * expr` or `0.5 * sum[...]`).
     let mut leading_scale: Option<f32> = None;
     let save = *p;
@@ -1329,7 +1338,8 @@ fn lower_reduction_body<'src>(
     red: LoopDim<'src>,
     monoid: MonoidOp,
     line: usize,
-) -> Result<ComputeNodeId, FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComputeNodeId, FrontendError> {
     // 2D outer `[i: M, j: N]` + `sum[k: K](lhs[...] * rhs[...])` -> MatMul!
     if let ([row, col], MonoidOp::Add) = (outer, monoid) {
         let lhs = parse_indexed_ref(p, ctx)?;
@@ -1400,7 +1410,8 @@ fn parse_map_body_expr<'src>(
     policy: NumericPolicy,
     expected_dims: &[LoopDim<'src>],
     line: usize,
-) -> Result<ComputeNodeId, FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComputeNodeId, FrontendError> {
     // Keep nested unary calls off the native stack.
     let mut calls = LinearGuard::new(Vec::new(), |v: Vec<&'src str>| v.drop_with(alloc));
     loop {
@@ -1430,7 +1441,8 @@ fn parse_map_operands<'src>(
     policy: NumericPolicy,
     expected_dims: &[LoopDim<'src>],
     line: usize,
-) -> Result<ComputeNodeId, FrontendError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComputeNodeId, FrontendError> {
     let lhs_ref = parse_indexed_ref(p, ctx)?;
     verify_indexed_ref(ctx.graph, &lhs_ref, expected_dims, line)?;
     let lhs = lhs_ref.node;

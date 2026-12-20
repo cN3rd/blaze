@@ -278,7 +278,8 @@ impl<T: LePrim<N>, const N: usize> ArchiveWrite for Le<T, N> {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         let _ = alloc;
         writer.patch_bytes(pos, &self.bytes)
     }
@@ -288,8 +289,8 @@ impl<T: LePrim<N>, const N: usize> ArchiveDecode for Le<T, N> {
     type Owned = T;
 
     #[inline]
-    fn decode_at(bytes: &[u8], pos: usize) -> Result<T, ArchiveError>
-    using alloc: Alloc<'_> {
+    fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<T, ArchiveError>
+{
         let _ = alloc;
         Ok(T::from(Self::read_at(bytes, pos)?))
     }
@@ -329,7 +330,8 @@ impl ArchiveWrite for u16 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         LeU16::from_native(*self).write_archive(writer, pos)
     }
 }
@@ -368,7 +370,8 @@ impl ArchiveWrite for u32 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         LeU32::from_native(*self).write_archive(writer, pos)
     }
 }
@@ -407,7 +410,8 @@ impl ArchiveWrite for u64 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         LeU64::from_native(*self).write_archive(writer, pos)
     }
 }
@@ -446,7 +450,8 @@ impl ArchiveWrite for i16 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         LeI16::from_native(*self).write_archive(writer, pos)
     }
 }
@@ -485,7 +490,8 @@ impl ArchiveWrite for i32 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         LeI32::from_native(*self).write_archive(writer, pos)
     }
 }
@@ -524,7 +530,8 @@ impl ArchiveWrite for i64 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         LeI64::from_native(*self).write_archive(writer, pos)
     }
 }
@@ -563,7 +570,8 @@ impl ArchiveWrite for f32 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         LeF32::from_native(*self).write_archive(writer, pos)
     }
 }
@@ -602,7 +610,8 @@ impl ArchiveWrite for f64 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         LeF64::from_native(*self).write_archive(writer, pos)
     }
 }
@@ -977,7 +986,8 @@ where
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         let _ = alloc;
         let mut buf = [0u8; 8];
         let size = E::Repr::BYTE_SIZE;
@@ -995,8 +1005,8 @@ where
     type Owned = E;
 
     #[inline]
-    fn decode_at(bytes: &[u8], pos: usize) -> Result<Self::Owned, ArchiveError>
-    using alloc: Alloc<'_> {
+    fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<Self::Owned, ArchiveError>
+{
         let _ = alloc;
         Ok(Self::read_at(bytes, pos)?.get())
     }
@@ -1037,7 +1047,8 @@ pub trait ArchiveWrite {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError>;
 }
 
 /// Opt-in materialization from a verified zero-copy archive back into an owned value.
@@ -1046,8 +1057,8 @@ pub trait ArchiveDecode: ArchiveValidate {
     type Owned;
 
     /// Decodes an owned copy of the archived value at `pos` using explicit `alloc`.
-    fn decode_at(bytes: &[u8], pos: usize) -> Result<Self::Owned, ArchiveError>
-    using alloc: Alloc<'_>;
+    fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<Self::Owned, ArchiveError>
+;
 }
 
 // ---------------------------------------------------------------------------
@@ -1133,7 +1144,8 @@ impl<T: WireByte> ArchiveWrite for T {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         let _ = alloc;
         writer.patch_bytes(pos, &[self.encode()])
     }
@@ -1143,8 +1155,8 @@ impl<T: WireByte> ArchiveDecode for T {
     type Owned = Self;
 
     #[inline]
-    fn decode_at(bytes: &[u8], pos: usize) -> Result<Self::Owned, ArchiveError>
-    using alloc: Alloc<'_> {
+    fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<Self::Owned, ArchiveError>
+{
         let _ = alloc;
         Self::read_at(bytes, pos)
     }
@@ -1547,7 +1559,7 @@ impl<'a, T> VerifiedArchive<'a, T> {
 impl<T: ArchiveDecode> VerifiedArchive<'_, T> {
     /// Opts into materializing an owned copy of the verified archive using explicit `alloc`.
     #[inline]
-    pub fn materialize(&self) -> Result<T::Owned, ArchiveError> using alloc: Alloc<'_> {
+    pub fn materialize(&self, alloc: Alloc<'_>) -> Result<T::Owned, ArchiveError> {
         T::decode_at(self.bytes, self.root_offset)
     }
 }
@@ -1883,7 +1895,7 @@ impl ArchiveBuf {
 
     /// Releases the backing buffer into `alloc`.
     #[inline]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.bytes.free();
     }
 }
@@ -1910,7 +1922,7 @@ pub struct ArchiveWriter {
 
 impl ArchiveWriter {
     /// Opens a fresh archive writer reserving the 24-byte `BZAR01` header.
-    pub fn begin(with_digest: bool) -> Result<Self, ArchiveError> using alloc: Alloc<'_> {
+    pub fn begin(with_digest: bool, alloc: Alloc<'_>) -> Result<Self, ArchiveError> {
         let mut bytes = LinearGuard::new(
             CapVec::<u8>::new(),
             move |v: CapVec<u8>| with alloc = alloc { v.free() },
@@ -1927,7 +1939,7 @@ impl ArchiveWriter {
     }
 
     /// Appends deterministic zeroed padding bytes until `self.pos()` is a multiple of `align`.
-    pub fn align_to(&mut self, align: usize) -> Result<usize, ArchiveError> using alloc: Alloc<'_> {
+    pub fn align_to(&mut self, align: usize, alloc: Alloc<'_>) -> Result<usize, ArchiveError> {
         if align == 0 || !align.is_power_of_two() {
             return Err(ArchiveError::MisalignedTarget { offset: self.bytes.len(), align });
         }
@@ -1945,7 +1957,8 @@ impl ArchiveWriter {
         &mut self,
         size: usize,
         align: usize,
-    ) -> Result<usize, ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<usize, ArchiveError> {
         let start = self.align_to(align)?;
         let end = start.checked_add(size).ok_or(ArchiveError::OffsetOverflow)?;
         self.bytes.try_resize(end, 0u8)?;
@@ -1953,7 +1966,7 @@ impl ArchiveWriter {
     }
 
     /// Appends `src` verbatim and returns its starting byte offset.
-    pub fn write_bytes(&mut self, src: &[u8]) -> Result<usize, ArchiveError> using alloc: Alloc<'_> {
+    pub fn write_bytes(&mut self, src: &[u8], alloc: Alloc<'_>) -> Result<usize, ArchiveError> {
         let start = self.bytes.len();
         self.bytes.try_extend_from_slice(src)?;
         Ok(start)
@@ -1977,7 +1990,8 @@ impl ArchiveWriter {
         &mut self,
         field_pos: usize,
         text: &str,
-    ) -> Result<RelStr, ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<RelStr, ArchiveError> {
         if text.is_empty() {
             return Ok(RelStr::empty());
         }
@@ -1993,7 +2007,8 @@ impl ArchiveWriter {
         &mut self,
         field_pos: usize,
         items: &[T],
-    ) -> Result<RelSlice<T::Archived>, ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<RelSlice<T::Archived>, ArchiveError> {
         if items.is_empty() {
             return Ok(RelSlice::empty());
         }
@@ -2022,7 +2037,8 @@ impl ArchiveWriter {
         &mut self,
         field_pos: usize,
         value: &T,
-    ) -> Result<RelPtr<T::Archived>, ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<RelPtr<T::Archived>, ArchiveError> {
         let target = self.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN)?;
         value.write_archive(self, target)?;
         let rel = checked_forward_rel(field_pos, target)?;
@@ -2030,8 +2046,7 @@ impl ArchiveWriter {
     }
 
     /// Finalizes the `BZAR01` header (and optional 64-bit BLAKE3 digest) and yields [`ArchiveBuf`].
-    pub fn finish(self, root_offset: usize) -> Result<ArchiveBuf, ArchiveError>
-    using alloc: Alloc<'_>
+    pub fn finish(self, root_offset: usize, alloc: Alloc<'_>) -> Result<ArchiveBuf, ArchiveError>
     {
         let mut bytes = LinearGuard::new(
             self.bytes,
@@ -2093,7 +2108,8 @@ impl DropWith<Alloc<'_>> for ArchiveWriter {
 pub fn to_archive<T: ArchiveWrite>(
     value: &T,
     with_digest: bool,
-) -> Result<ArchiveBuf, ArchiveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ArchiveBuf, ArchiveError> {
     let mut writer = LinearGuard::new(
         ArchiveWriter::begin(with_digest)?,
         move |w: ArchiveWriter| w.drop_with(alloc),
@@ -2365,7 +2381,8 @@ mod tests {
             &self,
             writer: &mut ArchiveWriter,
             pos: usize,
-        ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+            alloc: Alloc<'_>,
+        ) -> Result<(), ArchiveError> {
             let _ = alloc;
             let mut raw = [0u8; 32];
             raw[0..8].copy_from_slice(&self.trace_id.to_le_bytes());
@@ -2380,8 +2397,8 @@ mod tests {
     impl ArchiveDecode for ArchivedMeta {
         type Owned = MetaInput;
 
-        fn decode_at(bytes: &[u8], pos: usize) -> Result<Self::Owned, ArchiveError>
-        using alloc: Alloc<'_> {
+        fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<Self::Owned, ArchiveError>
+{
             let _ = alloc;
             let m = Self::read_at(bytes, pos)?;
             Ok(MetaInput {
@@ -2475,7 +2492,8 @@ mod tests {
             &self,
             writer: &mut ArchiveWriter,
             pos: usize,
-        ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+            alloc: Alloc<'_>,
+        ) -> Result<(), ArchiveError> {
             let host_rel = writer.write_str_rel(pos + HOST_OFF, self.host)?;
             let path_rel = writer.write_str_rel(pos + PATH_OFF, self.path)?;
             let ids_rel = writer.write_slice_rel(pos + IDS_OFF, self.ids)?;
@@ -2495,8 +2513,8 @@ mod tests {
     impl ArchiveDecode for ArchivedPacket {
         type Owned = OwnedPacket;
 
-        fn decode_at(bytes: &[u8], pos: usize) -> Result<Self::Owned, ArchiveError>
-        using alloc: Alloc<'_> {
+        fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<Self::Owned, ArchiveError>
+{
             let pkt = Self::read_at(bytes, pos)?;
             let host_s = super::resolve_str_at(bytes, bytes.len(), pos + HOST_OFF, pkt.host)?;
             let path_s = super::resolve_str_at(bytes, bytes.len(), pos + PATH_OFF, pkt.path)?;

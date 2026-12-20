@@ -242,7 +242,7 @@ fn each_plain_segment<'t>(written: &'t str, mut each: impl FnMut(&'t str)) {
     }
 }
 
-fn segment_scratch<'t, 'a>(written: &'t str) -> Covariant<'a, Vec<&'t str>> using alloc: Alloc<'a> {
+fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
     let mut out = Covariant::new(Vec::with_capacity(4), alloc);
     each_plain_segment(written, |segment| {
         with alloc = alloc {
@@ -350,7 +350,7 @@ pub fn why_of<'n, 'a>(names: &'n Names<'n>, row: &LeftOut, alloc: Alloc<'a>) -> 
 }
 
 /// Case (a): an impl's header path that did not resolve.
-fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut WhyBlock<'_>) using alloc: Alloc<'_> {
+fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut WhyBlock<'_>, alloc: Alloc<'_>) {
     let Some(written) = written_path(why) else {
         block.line(format_args!("not recorded: the header's path as written (the refusal's text has no \"{}\")", crate::front2::header_written::WRITTEN));
         return;
@@ -548,7 +548,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
 }
 
 /// Case (c): a member whose head was refused, from body.rs `refused_head`'s words.
-fn member_head<'n>(names: &'n Names<'n>, container: LibKey, said: &str, block: &mut WhyBlock<'_>) using alloc: Alloc<'_> {
+fn member_head<'n>(names: &'n Names<'n>, container: LibKey, said: &str, block: &mut WhyBlock<'_>, alloc: Alloc<'_>) {
     let Some(token) = said.find("member ").and_then(|at| key_parts(said.get(at..)?).next()) else {
         block.line(format_args!("not recorded: the member's key (the refusal reads: {said})"));
         return;
@@ -574,7 +574,7 @@ fn member_head<'n>(names: &'n Names<'n>, container: LibKey, said: &str, block: &
 }
 
 /// The refused range of a member's (or an item's) text marked, and the mark of its token.
-fn refused_range<'n>(names: &'n Names<'n>, owner: LibKey, written_by: Option<Option<LibKey>>, text: Option<&str>, start: usize, end: usize, block: &mut WhyBlock<'_>) using alloc: Alloc<'_> {
+fn refused_range<'n>(names: &'n Names<'n>, owner: LibKey, written_by: Option<Option<LibKey>>, text: Option<&str>, start: usize, end: usize, block: &mut WhyBlock<'_>, alloc: Alloc<'_>) {
     let Some(text) = text else {
         block.line(format_args!("not recorded: the text of {owner:x}"));
         return;
@@ -629,7 +629,7 @@ fn refused_range<'n>(names: &'n Names<'n>, owner: LibKey, written_by: Option<Opt
 }
 
 /// Case (b): a chain of constants and bodies, innermost first, each key by its path.
-fn const_chain<'n>(names: &'n Names<'n>, whole: &str, block: &mut WhyBlock<'_>) using alloc: Alloc<'_> {
+fn const_chain<'n>(names: &'n Names<'n>, whole: &str, block: &mut WhyBlock<'_>, alloc: Alloc<'_>) {
     let mut links = Covariant::new(Vec::with_capacity(4), alloc);
     for link in chain_parts(whole) {
         links.push(link);
@@ -656,7 +656,7 @@ fn const_chain<'n>(names: &'n Names<'n>, whole: &str, block: &mut WhyBlock<'_>) 
 }
 
 /// Case (d): the innermost refusal and the item's place.
-fn other<'n>(names: &'n Names<'n>, row: &LeftOut, block: &mut WhyBlock<'_>) using alloc: Alloc<'_> {
+fn other<'n>(names: &'n Names<'n>, row: &LeftOut, block: &mut WhyBlock<'_>, alloc: Alloc<'_>) {
     block.line(format_args!("innermost: {}", chain_parts(&row.whole).last().unwrap_or("")));
     let key = match row.at {
         Some(LeftAt::Lib(k)) => Some(k),
@@ -705,7 +705,7 @@ fn outline_declares(text: &str, outline: &blaze_zir::file_items::Outline<'_>, na
 }
 
 /// The names an expansion declares at its top, at most [`MOST_DECLS`].
-fn decls_of(text: &str, outline: &blaze_zir::file_items::Outline<'_>, out: &mut String) using alloc: Alloc<'_> {
+fn decls_of(text: &str, outline: &blaze_zir::file_items::Outline<'_>, out: &mut String, alloc: Alloc<'_>) {
     let mut n = 0usize;
     let mut unnamed = 0usize;
     for it in outline.items().iter().filter(|it| it.parent.is_none()) {
@@ -731,7 +731,7 @@ fn decls_of(text: &str, outline: &blaze_zir::file_items::Outline<'_>, out: &mut 
 }
 
 /// `file:line` of a call's place.
-fn loc_line(c: &CrateNames<'_>, loc: blaze_scope::task::Loc, out: &mut String) using alloc: Alloc<'_> {
+fn loc_line(c: &CrateNames<'_>, loc: blaze_scope::task::Loc, out: &mut String, alloc: Alloc<'_>) {
     match c.line_of(loc) {
         Some((f, line)) => {
             let _ = write!(TextWriter(out, alloc), "{}:{line}", f.shown);
@@ -743,7 +743,7 @@ fn loc_line(c: &CrateNames<'_>, loc: blaze_scope::task::Loc, out: &mut String) u
 }
 
 /// `file:line` of a library item, or the call whose expansion holds it.
-fn place_line(names: &Names<'_>, key: LibKey, out: &mut String) using alloc: Alloc<'_> {
+fn place_line(names: &Names<'_>, key: LibKey, out: &mut String, alloc: Alloc<'_>) {
     let Some(place) = names.place(key) else {
         out.push_str("(no place)");
         return;
@@ -775,7 +775,7 @@ fn place_line(names: &Names<'_>, key: LibKey, out: &mut String) using alloc: All
 }
 
 /// What a macro path written in `module` resolves to, or where it stops.
-fn resolved_macro<'n>(names: &'n Names<'n>, module: LibKey, written: &str, out: &mut String) using alloc: Alloc<'_> {
+fn resolved_macro<'n>(names: &'n Names<'n>, module: LibKey, written: &str, out: &mut String, alloc: Alloc<'_>) {
     let (kind, rest) = match written.strip_prefix("::") {
         Some(rest) => (PathKind::Abs, rest),
         None => match written.strip_prefix("crate::") {
@@ -799,7 +799,7 @@ fn resolved_macro<'n>(names: &'n Names<'n>, module: LibKey, written: &str, out: 
 }
 
 /// `a::b` with its kind's prefix.
-fn path_text<'a>(kind: PathKind, segments: &[&str]) -> Covariant<'a, String> using alloc: Alloc<'a> {
+fn path_text<'a>(kind: PathKind, segments: &[&str], alloc: Alloc<'a>) -> Covariant<'a, String> {
     let mut out = Covariant::new(String::new(), alloc);
     match kind {
         PathKind::Plain => {}
@@ -825,7 +825,7 @@ fn path_text<'a>(kind: PathKind, segments: &[&str]) -> Covariant<'a, String> usi
 }
 
 /// The crate's expansion notes by call key, sorted.
-fn expand_notes<'c, 'a>(c: &'c CrateNames<'_>) -> Covariant<'a, Vec<(LibKey, &'c ExpandNote<'c>)>> using alloc: Alloc<'a> {
+fn expand_notes<'c, 'a>(c: &'c CrateNames<'_>, alloc: Alloc<'a>) -> Covariant<'a, Vec<(LibKey, &'c ExpandNote<'c>)>> {
     let mut out = Covariant::new(Vec::with_capacity(16), alloc);
     for n in c.notes.iter() {
         if let NamesNote::Expand { call, note, .. } = n {
@@ -844,7 +844,7 @@ fn notes_of<'l, 'c>(notes: &'l [(LibKey, &'c ExpandNote<'c>)], call: LibKey) -> 
 
 /// The library key each token (`ItemKey(..)`, a key's `Debug`, library or checker) names, by
 /// reading every item and module of every crate once; a token two keys show as is listed twice.
-fn keys_by_shown<'t, 'a>(names: &Names<'_>, tokens: &[&'t str]) -> Covariant<'a, Vec<(&'t str, LibKey)>> using alloc: Alloc<'a> {
+fn keys_by_shown<'t, 'a>(names: &Names<'_>, tokens: &[&'t str], alloc: Alloc<'a>) -> Covariant<'a, Vec<(&'t str, LibKey)>> {
     let mut out = Covariant::new(Vec::with_capacity(tokens.len()), alloc);
     if tokens.is_empty() {
         return out;

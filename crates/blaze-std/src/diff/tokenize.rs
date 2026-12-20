@@ -34,19 +34,20 @@ impl Hash for Token<'_> {
 }
 
 /// Split `text` into line slices where every line keeps its trailing `\n` (if present).
-pub(crate) fn split_lines<'a>(text: &'a str) -> Result<Vec<&'a str>, AllocFailure> using alloc: Alloc<'_> {
+pub(crate) fn split_lines<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<Vec<&'a str>, AllocFailure> {
     collect_lines(text, |token| token.text)
 }
 
 /// Split `text` into line [`Token`]s with byte spans.
-pub(crate) fn split_line_tokens<'a>(text: &'a str) -> Result<Vec<Token<'a>>, AllocFailure> using alloc: Alloc<'_> {
+pub(crate) fn split_line_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<Vec<Token<'a>>, AllocFailure> {
     collect_lines(text, |token| token)
 }
 
 fn collect_lines<'a, T>(
     text: &'a str,
     mut map: impl FnMut(Token<'a>) -> T,
-) -> Result<Vec<T>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<T>, AllocFailure> {
     let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
     let mut start = 0;
     crate::simd::try_for_each_newline(text.as_bytes(), |newline| {
@@ -84,7 +85,7 @@ fn char_kind(ch: char) -> WordKind {
 }
 
 /// Split `text` into lossless word/whitespace/punctuation [`Token`]s with byte spans.
-pub(crate) fn split_word_tokens<'a>(text: &'a str) -> Result<Vec<Token<'a>>, AllocFailure> using alloc: Alloc<'_> {
+pub(crate) fn split_word_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<Vec<Token<'a>>, AllocFailure> {
     let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
     let mut iter = text.char_indices();
     let Some((mut start, first)) = iter.next() else {
@@ -119,7 +120,7 @@ pub(crate) fn split_word_tokens<'a>(text: &'a str) -> Result<Vec<Token<'a>>, All
 }
 
 /// Split `text` into single Unicode scalar [`Token`]s with byte spans.
-pub(crate) fn split_char_tokens<'a>(text: &'a str) -> Result<Vec<Token<'a>>, AllocFailure> using alloc: Alloc<'_> {
+pub(crate) fn split_char_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<Vec<Token<'a>>, AllocFailure> {
     let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
     for (idx, ch) in text.char_indices() {
         let end = idx + ch.len_utf8();

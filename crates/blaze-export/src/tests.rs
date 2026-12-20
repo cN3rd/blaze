@@ -83,7 +83,8 @@ const STRIPE: usize = 256 * 1024;
 fn build_funcs<'a>(
     syms: &[Symbol],
     recs: &'a [CapVec<u8>],
-) -> CapVec<RecordFunction<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<RecordFunction<'a>> {
     let mut out = CapVec::with_capacity(recs.len());
     for (&s, b) in syms.iter().zip(recs.iter()) {
         out.push(RecordFunction { symbol: s, record: read_v2(b.as_slice()), tier: Tier::Fast });
@@ -98,7 +99,8 @@ fn make_delta_fn(
     load_data: Option<Target>,
     outside_name: Option<&str>,
     frame: Frame,
-) -> TestResult<CapVec<u8>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> TestResult<CapVec<u8>> {
     let mut r = Emitted::new_in(alloc);
     r.code.extend_from_slice(&STP.to_le_bytes());
     r.code.extend_from_slice(&MOV_FP.to_le_bytes());
@@ -182,7 +184,7 @@ const LIB_ICONV_TBD: &[u8] =
     b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libiconv.2.dylib'\n...\n";
 
 #[cfg(feature = "native")]
-fn parse_dylibs_and_ordinals<'a>(out: &'a [u8]) -> TestResult<(common::TestGuard<CapVec<&'a str>>, common::TestGuard<CapVec<u16>>)> using alloc: Alloc<'_> {
+fn parse_dylibs_and_ordinals<'a>(out: &'a [u8], alloc: Alloc<'_>) -> TestResult<(common::TestGuard<CapVec<&'a str>>, common::TestGuard<CapVec<u16>>)> {
     let ncmds = usize::try_from(r32(out, 16))?;
     let mut off = 32usize;
     let mut dylibs = guard(CapVec::new());
@@ -808,7 +810,8 @@ fn linux_native_image(
     with_tls: bool,
     tdata_at: u64,
     tls_align_log2: u8,
-) -> blaze_native::image::Image<'static> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> blaze_native::image::Image<'static> {
     use blaze_native::image::{EhPointer, FixTo as NativeFix, Fixup as NativeFixup, Frame as NativeFrame, Import as NativeImport, Placed as NativePlaced, TlsReloc};
 
     let put32 = |bytes: &mut [u8], at: u64, value: u32| {
@@ -1935,7 +1938,7 @@ fn reverse_worker_order_preserves_offsets_and_empty_splits() -> Result<(), crate
     Ok(())
 }
 
-fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> CapVec<T> using alloc: Alloc<'_> {
+fn collect_vec<T>(items: impl IntoIterator<Item = T>, alloc: Alloc<'_>) -> CapVec<T> {
     let mut out = CapVec::new();
     out.extend_from_iter(items);
     out
@@ -1954,7 +1957,8 @@ fn guard_synthetic<T: DropWith<Alloc<'static>>>(#[blaze::consumes] rows: CapVec<
 fn make_synthetic_export_records(
     num_fns: usize,
     nops_per_fn: usize,
-) -> TestResult<(SyntheticRows<CapVec<u8>>, SyntheticRows<CapString>)> using alloc: Alloc<'static> {
+    alloc: Alloc<'static>,
+) -> TestResult<(SyntheticRows<CapVec<u8>>, SyntheticRows<CapString>)> {
     let mut records = guard_synthetic(CapVec::with_capacity(num_fns));
     let mut names = guard_synthetic(CapVec::with_capacity(num_fns));
     let mut name = FixedString::<64>::new();
@@ -2287,7 +2291,8 @@ fn par_prefix_sum_matches_sequential_exact() -> TestResult {
 fn make_synthetic_x86_64_records(
     num_fns: usize,
     nops_per_fn: usize,
-) -> TestResult<(SyntheticRows<CapVec<u8>>, SyntheticRows<CapString>)> using alloc: Alloc<'static> {
+    alloc: Alloc<'static>,
+) -> TestResult<(SyntheticRows<CapVec<u8>>, SyntheticRows<CapString>)> {
     let mut records = guard_synthetic(CapVec::with_capacity(num_fns));
     let mut names = guard_synthetic(CapVec::with_capacity(num_fns));
     let mut syms = guard(CapVec::with_capacity(num_fns));
@@ -2611,7 +2616,7 @@ fn elf_file_offset(file: &[u8], va: u64) -> TestResult<usize> {
 }
 
 /// Read DT_INIT_ARRAY, DT_INIT_ARRAYSZ and each (slot offset, target) from AArch64 RELA.
-fn read_elf_init_targets(file: &[u8]) -> TestResult<(u64, u64, common::TestGuard<CapVec<(u64, u64)>>)> using alloc: Alloc<'_> {
+fn read_elf_init_targets(file: &[u8], alloc: Alloc<'_>) -> TestResult<(u64, u64, common::TestGuard<CapVec<(u64, u64)>>)> {
     let init_va = elf_dynamic_tag(file, 25)?;
     let init_sz = elf_dynamic_tag(file, 27)?;
     let rela_off = elf_file_offset(file, elf_dynamic_tag(file, elf::DT_RELA)?)?;

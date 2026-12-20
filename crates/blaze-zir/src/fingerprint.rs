@@ -768,7 +768,7 @@ pub fn normalized_token_hash(text: &str, edition: Edition, domain: &str) -> [u8;
 
 // Context numbers are local to an expansion. Roots precede nodes in Ctx numbering,
 // and each parent is a root or an earlier node, so a single forward pass suffices.
-fn context_digests<'a>(view: ZirView<'_>) -> Guarded<'a, Vec<[u8; 32]>> using alloc: Alloc<'a> {
+fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<[u8; 32]>> {
     use blaze_tokens::MarkOf;
 
     if view.item_kind.is_empty() || view.token_contexts.is_empty() {
@@ -811,7 +811,7 @@ struct HashKeys<'a> {
 }
 
 impl<'a> HashKeys<'a> {
-    fn new(view: ZirView<'_>) -> Self using alloc: Alloc<'a> {
+    fn new(view: ZirView<'_>, alloc: Alloc<'a>) -> Self {
         let mut owner_generic = guard(Vec::<u8>::with_capacity(view.item_kind.len()), alloc);
         for item in 0..view.item_kind.len() {
             let generic = matches!(kind(view, item), ItemKind::Impl | ItemKind::Trait)
@@ -881,7 +881,7 @@ pub(crate) fn item_fingerprint(view: ZirView<'_>, item: usize) -> ItemFingerprin
 }
 
 /// Populate digests and assign sibling disambiguators without reordering the item directory.
-pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile) using alloc: Alloc<'_> {
+pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile, alloc: Alloc<'_>) {
     let item_count = file.item_count();
     // Keep the previous columns intact until all fallible growth has finished.
     file.item_sig_hash.reserve(item_count.saturating_sub(file.item_sig_hash.len()));
@@ -1032,7 +1032,7 @@ impl<'a> SpanMapView<'a> {
 }
 
 impl SpanMap {
-    pub fn from_view(view: ZirView<'_>) -> Self using alloc: Alloc<'_> {
+    pub fn from_view(view: ZirView<'_>, alloc: Alloc<'_>) -> Self {
         let spans = SpanMapView::from_view(view);
         let mut map = guard(Self {
             item_file_starts: Vec::new(),
@@ -1220,13 +1220,14 @@ fn join_cutoff(old: &mut [CutoffRow], new: &mut [CutoffRow], mut emit: impl FnMu
     }
 }
 
-pub fn verify_early_cutoff(old: ZirView<'_>, new: ZirView<'_>) -> CutoffPlan using alloc: Alloc<'_> {
+pub fn verify_early_cutoff(old: ZirView<'_>, new: ZirView<'_>, alloc: Alloc<'_>) -> CutoffPlan {
     verify_early_cutoff_with::<CanonicalPolicy>(old, new)
 }
 
 pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
     old: ZirView<'_>, new: ZirView<'_>,
-) -> CutoffPlan using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CutoffPlan {
     let mut before = cutoff_rows::<P>(old);
     let mut after = cutoff_rows::<P>(new);
     let mut stats = EarlyCutoffStats::default();
@@ -1251,8 +1252,7 @@ pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
     CutoffPlan { stats, decisions: decisions.into_inner() }
 }
 
-fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>) -> Guarded<'a, Vec<CutoffRow>>
-    using alloc: Alloc<'a>
+fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<CutoffRow>>
 {
     // Only planted policies rehash. The canonical join needs no exports-body query.
     let keys = if P::OMIT_EXPORTED_BODY_FROM_SIG {
@@ -1282,7 +1282,7 @@ mod tests {
         verify_early_cutoff,
     };
 
-    fn expansion_body(site: u8, renumber: bool) -> Result<[u8; 32], std::string::String> using alloc: Alloc<'_> {
+    fn expansion_body(site: u8, renumber: bool, alloc: Alloc<'_>) -> Result<[u8; 32], std::string::String> {
         use blaze_expand::{Ctx, CtxNode, DefSite, Delim, Fragment, Mark, MarkOf, TokenOrigin,
             TokenStream, Transparency};
         use blaze_surface::{ContentId, CrateItemKey};

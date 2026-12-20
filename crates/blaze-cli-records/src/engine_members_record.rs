@@ -304,7 +304,7 @@ pub struct Writer<'w> {
 const COUNT_AT: usize = 8 + 32 + 32 + 8;
 
 /// Writer offsets are payload-relative. Full verification uses absolute directory offsets.
-fn index_member(offsets: &mut Vec<MemberOffset>, m: &Member<'_>, span: (u32, u32)) using alloc: Alloc<'_> {
+fn index_member(offsets: &mut Vec<MemberOffset>, m: &Member<'_>, span: (u32, u32), alloc: Alloc<'_>) {
     let (offset, len) = span;
     let unit = MemberOffset { key: m.unit.name, at: m.at, offset, len };
     offsets.push(unit);
@@ -348,18 +348,18 @@ impl<'w> Writer<'w> {
         }
     }
 
-    fn write_member(&mut self, m: &Member<'_>) using alloc: Alloc<'_> {
+    fn write_member(&mut self, m: &Member<'_>, alloc: Alloc<'_>) {
         debug_assert!(self.last.map_or(true, |last| last < m.at), "members are written in the crate list's order");
         self.last = Some(m.at);
         let rel_start = self.payloads.len();
-        fn count(into: &mut Vec<u8>, n: usize) using alloc: Alloc<'_> {
+        fn count(into: &mut Vec<u8>, n: usize, alloc: Alloc<'_>) {
             into.extend_from_slice(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes());
         }
-        fn bytes(into: &mut Vec<u8>, b: &[u8]) using alloc: Alloc<'_> {
+        fn bytes(into: &mut Vec<u8>, b: &[u8], alloc: Alloc<'_>) {
             count(into, b.len());
             into.extend_from_slice(b);
         }
-        fn name(into: &mut Vec<u8>, name: Name) using alloc: Alloc<'_> {
+        fn name(into: &mut Vec<u8>, name: Name, alloc: Alloc<'_>) {
             into.push(name.kind.wire_byte());
             into.extend_from_slice(&name.subject.0);
         }
@@ -604,7 +604,7 @@ fn lower_bound_index(index_bytes: &[u8], count: usize, needle: &[u8; NAME_LEN]) 
 }
 
 /// Decodes one member from `c` (shared by [`View::open`] and [`IndexedView`] selective decode).
-fn decode_one_member<'r>(c: &mut Cursor<'r>) -> Result<Member<'r>, MembersRefused> using alloc: Alloc<'r> {
+fn decode_one_member<'r>(c: &mut Cursor<'r>, alloc: Alloc<'r>) -> Result<Member<'r>, MembersRefused> {
     let at = c.read_u32("a member's place")?;
     let unit_name = c.name("a member's unit")?;
     let mut prefix = [0u8; 8];

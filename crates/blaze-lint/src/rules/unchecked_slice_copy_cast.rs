@@ -44,7 +44,8 @@ fn after_group(v: &View<'_, '_>, i: usize) -> Option<usize> {
 /// nor T: Trait<Pod> supplies a proof for T.
 fn predicates<'u>(
     v: &View<'u, '_>, mut i: usize, end: usize, params: &mut Params<'u>, declarations: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     while i < end {
         if v.punct(i, b'#') && v.punct(i + 1, b'[') {
             let Some(close) = v.closing(i + 1) else { return };
@@ -103,7 +104,7 @@ fn second_type_arg(v: &View<'_, '_>, mut i: usize, end: usize) -> Option<usize> 
 }
 
 /// The engine places this same mask in the live scope and each child unit.
-pub(crate) fn impl_copy_params(v: &View<'_, '_>, i: usize, body: usize) -> u32 using alloc: Alloc<'_> {
+pub(crate) fn impl_copy_params(v: &View<'_, '_>, i: usize, body: usize, alloc: Alloc<'_>) -> u32 {
     if !v.punct(i + 1, b'<') {
         return 0;
     }
@@ -358,7 +359,8 @@ fn payload_type(v: &View<'_, '_>, start: usize, end: usize, params: &Params<'_>,
 
 fn scan<'u>(
     v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, params: &Params<'u>, inferred: Destination,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut locals = Map::new();
     let mut shadows: Vec<(usize, &'u str, Option<Pointer>)> = Vec::new();
     let mut blocks = Vec::new();

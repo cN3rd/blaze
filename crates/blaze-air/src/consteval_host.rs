@@ -64,8 +64,8 @@ impl SynthDeps {
         Some(self)
     }
 
-    fn matches(&self, host: &impl ConstEvalHost, arena: &ComptimeTypeArena) -> Result<bool, Error>
-    using alloc: Alloc<'_> {
+    fn matches(&self, host: &impl ConstEvalHost, arena: &ComptimeTypeArena, alloc: Alloc<'_>) -> Result<bool, Error>
+{
         for dep in self.0.iter().flatten() {
             let ty = match dep.kind {
                 SynthKind::Struct => arena.get_synthesized(SynthesizedStructKey(dep.key.0)).map(|s| s.ty),
@@ -327,7 +327,8 @@ mod body_digest {
     // traversal, even when the missing definition is in a lazy branch.
     pub(super) fn compute(
         host: &impl ConstEvalHost, arena: &ComptimeTypeArena, root: Root<'_>,
-    ) -> Result<Option<[u8; 32]>, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<[u8; 32]>, Error> {
         let mut seen = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<TypeKey>| s.drop_with(alloc));
         let mut types = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<ComptimeType>| s.drop_with(alloc));
         let hash = match &root {
@@ -382,7 +383,7 @@ mod body_digest {
             Ok(())
         }
 
-        fn inputs(&mut self, args: &[Value<'_>], body: Expr<'_>) -> Result<(), Stop> using alloc: Alloc<'_> {
+        fn inputs(&mut self, args: &[Value<'_>], body: Expr<'_>, alloc: Alloc<'_>) -> Result<(), Stop> {
             self.charge(args.len())?;
             self.number(args.len());
             for &arg in args {
@@ -398,7 +399,7 @@ mod body_digest {
 
         // Handles are local to this walk. Encode only canonical keys and declaration-order
         // metadata, expanding shared nodes and recursive back edges just once.
-        fn schema(&mut self, ty: ComptimeType, depth: usize) -> Result<(), Stop> using alloc: Alloc<'_> {
+        fn schema(&mut self, ty: ComptimeType, depth: usize, alloc: Alloc<'_>) -> Result<(), Stop> {
             if depth >= MAX_CYCLE_DEPTH {
                 return Err(Stop::Incomplete);
             }
@@ -509,7 +510,7 @@ mod body_digest {
             Ok(())
         }
 
-        fn expr(&mut self, expr: Expr<'_>, depth: usize) -> Result<(), Stop> using alloc: Alloc<'_> {
+        fn expr(&mut self, expr: Expr<'_>, depth: usize, alloc: Alloc<'_>) -> Result<(), Stop> {
             if depth >= MAX_CYCLE_DEPTH {
                 return Err(Stop::Incomplete);
             }
@@ -589,8 +590,8 @@ mod body_digest {
             Ok(())
         }
 
-        fn binary(&mut self, tag: u8, a: &Expr<'_>, b: &Expr<'_>, depth: usize) -> Result<(), Stop>
-        using alloc: Alloc<'_> {
+        fn binary(&mut self, tag: u8, a: &Expr<'_>, b: &Expr<'_>, depth: usize, alloc: Alloc<'_>) -> Result<(), Stop>
+{
             self.hash.update(&[tag]);
             self.expr(*a, depth)?;
             self.expr(*b, depth)
@@ -610,8 +611,8 @@ struct Eval<'s, 'h, H> {
 }
 
 impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
-    fn record_synthesis(&mut self, kind: SynthKind, ty: ComptimeType) -> Result<(), Error>
-    using alloc: Alloc<'_> {
+    fn record_synthesis(&mut self, kind: SynthKind, ty: ComptimeType, alloc: Alloc<'_>) -> Result<(), Error>
+{
         use body_digest::Root;
         if let Some(deps) = &mut self.synth_deps {
             if let Some(key) = self.arena.key_of(ty)
@@ -632,7 +633,8 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
 
     fn call(
         &mut self, function: TypeKey, args: &[Value<'h>], depth: usize,
-    ) -> Result<(Value<'h>, Option<usize>), Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(Value<'h>, Option<usize>), Error> {
         for (index, &arg) in args.iter().enumerate() {
             arg.validate(self.arena, index)?;
         }
@@ -697,7 +699,8 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
 
     fn expr(
         &mut self, instance: TypeKey, args: &[Value<'h>], body: Expr<'h>, depth: usize,
-    ) -> Result<Value<'h>, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Value<'h>, Error> {
         if depth >= self.limits.max_depth {
             return Err(Error::DepthExceeded);
         }
@@ -840,7 +843,8 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
 pub fn eval_comptime_type_fn<'a>(
     host: &mut impl ConstEvalHost, arena: &mut ComptimeTypeArena, function: TypeKey,
     args: &[ComptimeArgVal<'a>], limits: ComptimeEvalLimits,
-) -> Result<ComptimeArgVal<'a>, ComptimeEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeArgVal<'a>, ComptimeEvalError> {
     evaluate(host, arena, function, args, limits, |value, _| match value {
         Value::Type(ty) => Ok(Value::Type(ty)),
         Value::Int(n) => Ok(Value::Int(n)),
@@ -854,7 +858,8 @@ pub fn eval_comptime_type_fn<'a>(
 pub fn eval_comptime_type_only(
     host: &mut impl ConstEvalHost, arena: &mut ComptimeTypeArena, function: TypeKey,
     args: &[ComptimeArgVal<'_>], limits: ComptimeEvalLimits,
-) -> Result<ComptimeType, ComptimeEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, ComptimeEvalError> {
     evaluate(host, arena, function, args, limits, |value, index| value.ty(index))
 }
 
@@ -863,7 +868,8 @@ fn evaluate<R>(
     host: &mut impl ConstEvalHost, arena: &mut ComptimeTypeArena, function: TypeKey,
     args: &[ComptimeArgVal<'_>], limits: ComptimeEvalLimits,
     finish: impl for<'v> FnOnce(Value<'v>, Option<usize>) -> Result<R, Error>,
-) -> Result<R, Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<R, Error> {
     let mut active = LinearGuard::new(Vec::new(), move |v: Vec<ComptimeTypeKey>| v.drop_with(alloc));
     let mut completed = LinearGuard::new(BTreeMap::new(), move |m: BTreeMap<ComptimeTypeKey, CachedComptimeType>| {
         m.drop_with(alloc);

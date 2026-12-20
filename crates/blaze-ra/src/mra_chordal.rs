@@ -427,7 +427,8 @@ impl Partition<'_> {
 /// the source class remembers the split destination for the rest of that step.
 fn lex_bfs(
     graph: &Csr<'_, ()>, vertices: &[usize], order: &mut Vec<usize>, pos: &mut [usize],
-) -> Result<(), MRaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), MRaError> {
     // The sentinel must miss both slices. Removing the pivot before refining
     // leaves at most n - 1 nonempty classes, so n slots include a spare even
     // when all u32::MAX usable vertex IDs are present.
@@ -474,7 +475,8 @@ fn lex_bfs(
 /// For edge-defined values verify this property before using the order.
 fn verify_peo_chordal(
     graph: &Csr<'_, ()>, order: &[usize], pos: &[usize], preorder: &mut Vec<usize>,
-) -> Option<usize> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<usize> {
     let mut head = scratch_vec(Vec::from_elem(NONE, pos.len()));
     let mut next = scratch_vec(Vec::from_elem(NONE, pos.len()));
     let mut mark = scratch_vec(Vec::from_elem(NONE, pos.len()));
@@ -606,7 +608,8 @@ fn cap_pressure(
 fn interference<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     heads: &[u32], events: &[Event], loc: &[AllocLoc], out: &mut Vec<Edge<()>>, planted_any: &mut bool,
     mut discover: impl FnMut(usize, u32) -> Result<(), MRaError>,
-) -> Result<(), MRaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), MRaError> {
     let mut planted = None;
     sweep(heads, events, |active, v, point| {
         if slice_at(loc, to_idx(v), AllocLoc::Unassigned) != AllocLoc::Unassigned {
@@ -837,7 +840,8 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     spills: &mut SpillSlots,
     stats: &mut MRaStats,
     planted: &mut bool,
-) -> Result<(), MRaError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), MRaError> {
     let eligible = |m: &VRegMeta| m.bank == kind && m.range_len != 0 && !m.has(VRegMeta::COLD_SPLIT);
     if !meta.iter().zip(loc.iter()).any(|(m, slot)| eligible(m) && *slot == AllocLoc::Unassigned) {
         return Ok(());

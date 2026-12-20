@@ -290,7 +290,8 @@ pub fn resign_macho_after_patch(
     bytes: &mut blaze_own::cap::Vec<u8>,
     slot_offset: usize,
     slot_len: usize,
-) -> Result<(), &'static str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), &'static str> {
     const MH_MAGIC_64: u32 = 0xFEED_FACF;
     const LC_SEGMENT_64: u32 = 0x19;
     const LC_CODE_SIGNATURE: u32 = 0x1D;
@@ -679,7 +680,7 @@ pub fn read_geometry_sidecar(sidecar_path: &str) -> Option<LauncherGeometry> {
     LauncherGeometry::decode(&bytes)
 }
 
-fn sidecar_temp<'a>(sidecar_path: &str, pid: u32) -> Guarded<'a, String> using alloc: Alloc<'a> {
+fn sidecar_temp<'a>(sidecar_path: &str, pid: u32, alloc: Alloc<'a>) -> Guarded<'a, String> {
     let mut tmp = guard(String::with_capacity(sidecar_path.len().saturating_add(24)), alloc);
     format_into(&mut tmp.0, format_args!("{sidecar_path}.tmp.{pid}"));
     tmp
@@ -1196,7 +1197,7 @@ impl fmt::Display for JitManifestError {
 impl<'a> JitBuildManifest<'a> {
     /// Serializes this manifest into deterministic `key=value\n` UTF-8 text (all paths hex-encoded
     /// so arbitrary spaces/newlines never corrupt line parsing).
-    pub fn encode<'b>(&self) -> Guarded<'b, String> using alloc: Alloc<'b> {
+    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Guarded<'b, String> {
         let mut text = guard(String::new(), alloc);
         let out = &mut text.0;
         format_into(out, format_args!(

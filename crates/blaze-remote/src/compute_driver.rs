@@ -40,8 +40,8 @@ use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, replace_linear};
 fn try_push_linear<T>(
     #[blaze::consumes] vec: &mut Vec<T>,
     #[blaze::consumes] value: T,
+    alloc: Alloc<'_>,
 ) -> Result<(), AllocFailure>
-using alloc: Alloc<'_>
 where
     T: for<'a> DropWith<Alloc<'a>>,
 {
@@ -106,7 +106,8 @@ impl MemBlobStore {
     pub fn try_insert_bytes(
         &mut self,
         bytes: &[u8],
-    ) -> Result<Digest, TransportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Digest, TransportError> {
         let digest = b3::hash(bytes);
         self.insert_hashed(digest, bytes)?;
         Ok(digest)
@@ -117,7 +118,8 @@ impl MemBlobStore {
         &mut self,
         digest: Digest,
         bytes: &[u8],
-    ) -> Result<(), TransportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TransportError> {
         let actual = b3::hash(bytes);
         if actual != digest {
             return Err(TransportError::Protocol(ProtocolError::BlobDigestMismatch {
@@ -132,7 +134,8 @@ impl MemBlobStore {
         &mut self,
         digest: Digest,
         bytes: &[u8],
-    ) -> Result<(), TransportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TransportError> {
         // Every blob in this store must fit one BZQC01 BlobChunk.
         if bytes.len() > MAX_BLOB_BYTES {
             return Err(TransportError::Protocol(ProtocolError::BlobTooLarge {
@@ -275,7 +278,8 @@ pub trait ComputeTransport {
         &mut self,
         now_ms: u64,
         out_buf: &mut Vec<u8>,
-    ) -> Result<Option<TransportEvent>, TransportError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<Option<TransportEvent>, TransportError>;
 
     /// Notifies the transport that `slice_id` on `peer` was cancelled after a hedge win.
     fn cancel_slice(&mut self, _peer: PeerId, _slice_id: u64) {}
@@ -427,7 +431,8 @@ impl ComputeSessionDriver {
         #[blaze::consumes] transport: &mut T,
         blobs: &B,
         verifier: &V,
-    ) -> Result<ClusterOutcome, DriverError> using alloc: Alloc<'_>
+        alloc: Alloc<'_>,
+    ) -> Result<ClusterOutcome, DriverError>
     where
         T: ComputeTransport,
         B: BlobSource,
@@ -447,7 +452,8 @@ impl ComputeSessionDriver {
         #[blaze::consumes] actions: Vec<ClusterAction>,
         transport: &mut T,
         blobs: &B,
-    ) -> Result<ClusterOutcome, DriverError> using alloc: Alloc<'_>
+        alloc: Alloc<'_>,
+    ) -> Result<ClusterOutcome, DriverError>
     where
         T: ComputeTransport,
         B: BlobSource,
@@ -474,7 +480,8 @@ impl ComputeSessionDriver {
         transport: &mut T,
         blobs: &B,
         verifier: &V,
-    ) -> Result<ClusterOutcome, DriverError> using alloc: Alloc<'_>
+        alloc: Alloc<'_>,
+    ) -> Result<ClusterOutcome, DriverError>
     where
         T: ComputeTransport,
         B: BlobSource,
@@ -506,7 +513,8 @@ impl ComputeSessionDriver {
         #[blaze::consumes] transport: &mut T,
         blobs: &B,
         verifier: &V,
-    ) -> Result<ClusterStats, DriverError> using alloc: Alloc<'_>
+        alloc: Alloc<'_>,
+    ) -> Result<ClusterStats, DriverError>
     where
         T: ComputeTransport,
         B: BlobSource,
@@ -569,7 +577,8 @@ impl ComputeSessionDriver {
         wire_in: &mut Vec<u8>,
         wire_out: &mut Vec<u8>,
         blob_scratch: &mut Vec<u8>,
-    ) -> Result<ClusterOutcome, DriverError> using alloc: Alloc<'_>
+        alloc: Alloc<'_>,
+    ) -> Result<ClusterOutcome, DriverError>
     where
         T: ComputeTransport,
         B: BlobSource,
@@ -662,7 +671,8 @@ impl ComputeSessionDriver {
         blobs: &B,
         wire_out: &mut Vec<u8>,
         blob_scratch: &mut Vec<u8>,
-    ) -> Result<ClusterOutcome, DriverError> using alloc: Alloc<'_>
+        alloc: Alloc<'_>,
+    ) -> Result<ClusterOutcome, DriverError>
     where
         T: ComputeTransport,
         B: BlobSource,
@@ -1040,7 +1050,8 @@ where
     pub fn try_new_in(
         config: SimTransportConfig,
         executor: F,
-    ) -> Result<SimComputeTransport<F>, TransportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SimComputeTransport<F>, TransportError> {
         let arena_cap = if config.send_arena_bytes == 0 { 1 } else { config.send_arena_bytes };
         let slots_cap = if config.send_queue_slots == 0 { 1 } else { config.send_queue_slots };
         let scratch_cap = if config.worker_output_scratch_bytes == 0 {
@@ -1089,7 +1100,8 @@ where
     pub fn try_add_peer(
         &mut self,
         config: SimPeerConfig,
-    ) -> Result<(), TransportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TransportError> {
         let peer_id = config.peer_id;
         let insert_at = match self.peer_index.binary_search_by_key(&peer_id, |(id, _)| *id) {
             Ok(at) => {
@@ -1198,7 +1210,8 @@ where
     fn drain_send_queue(
         &mut self,
         now_ms: u64,
-    ) -> Result<(), TransportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TransportError> {
         let slot_count = self.send_slot_count;
         let mut idx = 0usize;
         let mut drain_err: Option<TransportError> = None;
@@ -1253,7 +1266,8 @@ where
         peer_id: PeerId,
         cancelled: Option<u64>,
         #[blaze::consumes] frame: WireFrame,
-    ) -> Result<(), TransportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TransportError> {
         let Some(&peer_idx) = sorted_map_get(self.peer_index.as_slice(), &peer_id) else {
             frame.drop_with(alloc);
             return Err(TransportError::UnknownPeer { peer_id });
@@ -1514,7 +1528,8 @@ where
         peer_id: PeerId,
         slice_id: Option<u64>,
         #[blaze::consumes] bytes: Vec<u8>,
-    ) -> Result<(), TransportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TransportError> {
         let seq = self.next_seq;
         self.next_seq = self.next_seq.saturating_add(1);
         let reply = InFlightReply { cancelled: false, seq, deliver_at_ms, peer_id, slice_id, bytes };
@@ -1604,7 +1619,8 @@ where
         &mut self,
         now_ms: u64,
         out_buf: &mut Vec<u8>,
-    ) -> Result<Option<TransportEvent>, TransportError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<TransportEvent>, TransportError> {
         // 1. Drain any staged outbound frames into simulated workers first.
         if self.send_slot_count > 0 {
             self.drain_send_queue(now_ms)?;
@@ -1806,14 +1822,16 @@ mod tests {
     fn build_submission(
         spec: TaskSpec,
         required: &[Digest],
-    ) -> TaskSubmission using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> TaskSubmission {
         TaskSubmission { spec, required_blobs: Vec::from_slice(required) }
     }
 
     fn push_submission(
         tasks: &mut Vec<TaskSubmission>,
         #[blaze::consumes] sub: TaskSubmission,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         if let Err(err) = try_push_linear(tasks, sub) {
             panic!("push_submission failed: {err:?}");
         }

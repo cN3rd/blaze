@@ -316,7 +316,8 @@ fn name_state<'m, 'a>(
     names: &'m mut Table<'a, NameState<'a>>,
     order: &mut Vec<&'a [u8]>,
     name: &'a [u8],
-) -> Result<&'m mut NameState<'a>, ResolveError<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<&'m mut NameState<'a>, ResolveError<'a>> {
     let mut fresh = false;
     let state = names.try_get_or_insert_with(&name, |n| {
         fresh = true;
@@ -349,7 +350,7 @@ fn merge<'a>(platform: Platform, name: &'a [u8], old: Definition<'a>, new: Defin
 }
 
 impl<'i, 'a> Resolver<'i, 'a> {
-    fn resolve(mut self, wanted: Wanted<'a>) -> Result<(), ResolveError<'a>> using alloc: Alloc<'a> {
+    fn resolve(mut self, wanted: Wanted<'a>, alloc: Alloc<'a>) -> Result<(), ResolveError<'a>> {
         for &name in wanted.rust {
             self.rust.try_get_or_insert_with(&name, |n| (*n, ())).map_err(ResolveError::Alloc)?;
         }
@@ -374,7 +375,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
     /// Reads every input in link order into slots; fills the lazy table from the members of the
     /// archives that are not whole; records the slots pulled whatever the roots (plain objects
     /// and whole archives' members), in link order.
-    fn read_inputs(&mut self, eager: &mut Vec<u32>) -> Result<(), ResolveError<'a>> using alloc: Alloc<'a> {
+    fn read_inputs(&mut self, eager: &mut Vec<u32>, alloc: Alloc<'a>) -> Result<(), ResolveError<'a>> {
         let inputs = self.inputs;
         for (index, input) in inputs.iter().enumerate() {
             let limit = |what| move |cause| ResolveError::InputOverflow { from: input.from, what, cause };
@@ -422,7 +423,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
         Ok(())
     }
 
-    fn add_slot(&mut self, slot: Slot<'a>, from: Origin<'a>) -> Result<u32, ResolveError<'a>> using alloc: Alloc<'_> {
+    fn add_slot(&mut self, slot: Slot<'a>, from: Origin<'a>, alloc: Alloc<'_>) -> Result<u32, ResolveError<'a>> {
         let slot = LinearGuard::new(slot, |slot| slot.drop_with(alloc));
         let index = u32::try_from(self.slots.len()).map_err(|cause| ResolveError::InputOverflow { from, what: "slot index", cause })?;
         self.slots.try_push(LinearGuard::dismiss(slot)).map_err(|refused| {
@@ -434,7 +435,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
 
     /// Pops the worklist in FIFO order until it is empty; a name that is neither defined nor a
     /// Rust export and is lazy pulls its member.
-    fn drain_queue(&mut self) -> Result<(), ResolveError<'a>> using alloc: Alloc<'_> {
+    fn drain_queue(&mut self, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
         let mut head = 0;
         while let Some(&name) = self.queue.get(head) {
             head += 1;
@@ -450,7 +451,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
 
     /// Pulls one slot (nothing when it is pulled already): its COMDAT groups first, then its
     /// global definitions, then its undefined references onto the worklist.
-    fn pull(&mut self, slot: u32) -> Result<(), ResolveError<'a>> using alloc: Alloc<'_> {
+    fn pull(&mut self, slot: u32, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
         let Resolver { platform, inputs, slots, rust, names, name_order, groups, queue, plan, .. } = self;
         let Plan { objects, dropped, .. } = plan;
         // `slot` came from `add_slot` (the lazy table or the eager list): always in range.
@@ -550,7 +551,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
     /// pulled object or Rust export), records a strong undefined reference to `stub.backing()`
     /// and drains the archive pull queue so backing symbols resolve through the exact same
     /// pulled-object -> Rust-export -> dynamic-import precedence as a real archive member.
-    fn pull_nonshared_backings(&mut self) -> Result<(), ResolveError<'a>> using alloc: Alloc<'_> {
+    fn pull_nonshared_backings(&mut self, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
         use crate::synthetic::NonsharedStub;
 
         if !self.platform.is_linux() {
@@ -593,7 +594,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
 
     /// The plan: names sorted, words and imports sorted, each name's index into them assigned by
     /// walking the sorted lists together (both are subsequences of the sorted names).
-    fn finish(self) -> Result<(), ResolveError<'a>> using alloc: Alloc<'_> {
+    fn finish(self, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
         use crate::synthetic::NonsharedStub;
 
         // Layout always exports the descriptor. A second definition would give

@@ -390,7 +390,7 @@ impl UtterancePlan {
 
     /// Releases all owned buffers back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.normalized_text.free();
         self.phonemes.free();
         self.frames.free();
@@ -411,7 +411,8 @@ impl<'a> DropWith<Alloc<'a>> for UtterancePlan {
 fn push_bounded_str(
     out: &mut CompactString,
     s: &str,
-) -> Result<(), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TtsError> {
     if out.len().saturating_add(s.len()) > MAX_NORMALIZED_BYTES {
         return Err(TtsError::OutputLimitExceeded {
             what: "normalized_text",
@@ -421,7 +422,7 @@ fn push_bounded_str(
     out.try_push_str(s).map_err(TtsError::Allocation)
 }
 
-fn push_word_sep(out: &mut CompactString) -> Result<(), TtsError> using alloc: Alloc<'_> {
+fn push_word_sep(out: &mut CompactString, alloc: Alloc<'_>) -> Result<(), TtsError> {
     if !out.is_empty() && !out.as_str().ends_with(' ') {
         push_bounded_str(out, " ")?;
     }
@@ -431,7 +432,8 @@ fn push_word_sep(out: &mut CompactString) -> Result<(), TtsError> using alloc: A
 fn push_word(
     out: &mut CompactString,
     word: &str,
-) -> Result<(), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TtsError> {
     if word.is_empty() {
         return Ok(());
     }
@@ -469,7 +471,8 @@ const TENS: [&str; 10] = [
 fn expand_under_1000(
     n: u32,
     out: &mut CompactString,
-) -> Result<(), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TtsError> {
     let hundreds = n / 100;
     let rem = n % 100;
     if hundreds > 0 {
@@ -502,7 +505,8 @@ fn expand_under_1000(
 fn expand_u32_words(
     n: u32,
     out: &mut CompactString,
-) -> Result<(), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TtsError> {
     if n == 0 {
         return push_word(out, "zero");
     }
@@ -546,7 +550,8 @@ fn parse_u32_ascii(bytes: &[u8]) -> Option<u32> {
 fn expand_digit_by_digit(
     digits: &[u8],
     out: &mut CompactString,
-) -> Result<(), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TtsError> {
     for &b in digits {
         if b.is_ascii_digit() {
             let idx = usize::from(b - b'0');
@@ -561,7 +566,8 @@ fn expand_digit_by_digit(
 fn expand_numeric_token(
     token: &str,
     out: &mut CompactString,
-) -> Result<bool, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, TtsError> {
     let signless = token.strip_prefix('-');
     let body = signless.unwrap_or(token);
     let number = body.trim_end_matches(|c: char| c.is_ascii_alphabetic());
@@ -642,7 +648,8 @@ fn expand_abbreviation(token: &str) -> Option<&'static str> {
 fn push_lowercase_word(
     word: &str,
     out: &mut CompactString,
-) -> Result<(), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TtsError> {
     let mut first = true;
     for &b in word.as_bytes() {
         if b.is_ascii_alphabetic() || b == b'\'' {
@@ -679,7 +686,7 @@ fn check_input_len(input: &str) -> Result<(), TtsError> {
 /// - `"26.3"` -> `"twenty six point three"`
 /// - `"Blaze 2040 runs on GPU at 24 kHz!"` ->
 ///   `"blaze two thousand forty runs on gee pee you at twenty four kilohertz!"`
-pub fn normalize_text(input: &str) -> Result<CompactString, TtsError> using alloc: Alloc<'_> {
+pub fn normalize_text(input: &str, alloc: Alloc<'_>) -> Result<CompactString, TtsError> {
     check_input_len(input)?;
     let mut out = LinearGuard::new(CompactString::new(), |s| s.drop_with(alloc));
     for raw in input.split_ascii_whitespace() {
@@ -883,7 +890,8 @@ fn lookup_lexicon(word: &str) -> Option<&'static [PhStress]> {
 pub fn word_to_phonemes(
     word: &str,
     out: &mut CompactVec<(Phoneme, Stress)>,
-) -> Result<(), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TtsError> {
     check_input_len(word)?;
     if word.is_empty() {
         return Ok(());
@@ -1151,7 +1159,8 @@ fn scale_duration_frames(base: u16, stress: Stress, phrase_final: bool, speech_r
 fn push_planned(
     planned: &mut CompactVec<PlannedPhoneme>,
     item: PlannedPhoneme,
-) -> Result<(), TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TtsError> {
     if planned.len() >= MAX_PLANNED_PHONEMES {
         return Err(TtsError::OutputLimitExceeded {
             what: "planned_phonemes",
@@ -1166,7 +1175,8 @@ fn push_planned(
 pub fn plan_utterance(
     text: &str,
     opts: ProsodyOpts,
-) -> Result<UtterancePlan, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<UtterancePlan, TtsError> {
     let base_f0 = f32_clamp(opts.base_f0_hz, 60.0, 400.0);
     let pitch_range = f32_clamp(opts.pitch_range, 0.05, 0.70);
     let speech_rate = f32_clamp(opts.speech_rate, 0.5, 2.0);

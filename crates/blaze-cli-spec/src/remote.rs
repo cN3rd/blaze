@@ -730,7 +730,8 @@ fn detect_brew(rest: &[Token<'_>]) -> Option<RemoteProvider> {
 fn detect_blaze<'s>(
     completed: &[Token<'_>],
     active_text: &'s str,
-) -> Option<(RemoteProvider, &'s str, usize)> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<(RemoteProvider, &'s str, usize)> {
     use crate::blaze_app::{CompleteTarget, resolve_blaze_target};
     use bstd::cli::ValueCompleter;
 
@@ -769,7 +770,7 @@ pub fn build_endpoint<'a>(
     with alloc = alloc { endpoint(provider, query.trim()) }
 }
 
-fn endpoint<'a>(provider: RemoteProvider, q: &str) -> Option<RemoteEndpoint<'a>> using alloc: Alloc<'a> {
+fn endpoint<'a>(provider: RemoteProvider, q: &str, alloc: Alloc<'a>) -> Option<RemoteEndpoint<'a>> {
     if q.len() < 2 || q.chars().any(char::is_control) {
         return None;
     }
@@ -810,7 +811,7 @@ fn endpoint<'a>(provider: RemoteProvider, q: &str) -> Option<RemoteEndpoint<'a>>
     Some(RemoteEndpoint { url, gh_api_path: None, cache_key, alloc })
 }
 
-fn push_percent_encoded(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn push_percent_encoded(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for &b in s.as_bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
             out.push(char::from(b));
@@ -914,7 +915,8 @@ fn parse_github_item<'a>(
     scanner: &mut JsonScanner<'_>,
     insert_git_url: bool,
     emit: &mut impl FnMut(RemoteCandidate<'a>),
-) -> bool using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> bool {
     let mut row = RemoteCandidate::empty(alloc);
     let mut language = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
@@ -961,7 +963,8 @@ fn parse_github_item<'a>(
 fn parse_crate<'a>(
     scanner: &mut JsonScanner<'_>,
     emit: &mut impl FnMut(RemoteCandidate<'a>),
-) -> bool using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> bool {
     let mut row = RemoteCandidate::empty(alloc);
     let mut stable = String::new();
     let mut max_ver = String::new();
@@ -995,7 +998,8 @@ fn parse_crate<'a>(
 fn parse_npm_item<'a>(
     scanner: &mut JsonScanner<'_>,
     emit: &mut impl FnMut(RemoteCandidate<'a>),
-) -> bool using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> bool {
     let mut row = RemoteCandidate::empty(alloc);
     let mut version = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
@@ -1035,7 +1039,8 @@ fn parse_npm_item<'a>(
 fn parse_formula<'a>(
     scanner: &mut JsonScanner<'_>,
     emit: &mut impl FnMut(RemoteCandidate<'a>),
-) -> bool using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> bool {
     let mut row = RemoteCandidate::empty(alloc);
     let mut stable = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
@@ -1128,7 +1133,8 @@ impl<'b> JsonScanner<'b> {
     fn visit_optional_object(
         &mut self,
         on_entry: impl FnMut(&str, &mut Self) -> bool,
-    ) -> bool using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> bool {
         if self.peek_non_ws() == Some(b'{') {
             self.visit_object(on_entry)
         } else {
@@ -1139,7 +1145,8 @@ impl<'b> JsonScanner<'b> {
     fn visit_object(
         &mut self,
         mut on_entry: impl FnMut(&str, &mut Self) -> bool,
-    ) -> bool using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> bool {
         if self.depth >= MAX_JSON_DEPTH || !self.expect_byte(b'{') {
             return false;
         }
@@ -1186,7 +1193,8 @@ impl<'b> JsonScanner<'b> {
         &mut self,
         field: &str,
         mut on_item: impl FnMut(&mut Self) -> bool,
-    ) -> bool using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> bool {
         // A provider message may omit the results field. If present, it
         // must be one array of objects, never multiple concatenated pages.
         let mut seen = false;
@@ -1237,8 +1245,7 @@ impl<'b> JsonScanner<'b> {
     }
 
     /// Read a JSON object key, borrowing directly when no escape sequences appear.
-    fn parse_key<'s>(&mut self, escaped: &'s mut String) -> Option<&'s str>
-    using alloc: Alloc<'_>
+    fn parse_key<'s>(&mut self, escaped: &'s mut String, alloc: Alloc<'_>) -> Option<&'s str>
     where
         'b: 's,
     {
@@ -1270,7 +1277,7 @@ impl<'b> JsonScanner<'b> {
     }
 
     // Replace an earlier field on duplicate keys, including an explicit null.
-    fn read_text(&mut self, text: &mut String) -> bool using alloc: Alloc<'_> {
+    fn read_text(&mut self, text: &mut String, alloc: Alloc<'_>) -> bool {
         text.clear();
         if self.peek_non_ws() == Some(b'"') {
             self.scan_string(|chunk| {
@@ -1283,7 +1290,7 @@ impl<'b> JsonScanner<'b> {
         }
     }
 
-    fn read_optional_text(&mut self, slot: &mut Option<String>) -> bool using alloc: Alloc<'_> {
+    fn read_optional_text(&mut self, slot: &mut Option<String>, alloc: Alloc<'_>) -> bool {
         let text = crate::fill_missing(slot, String::new);
         let ok = self.read_text(text);
         if text.is_empty() {
@@ -1300,7 +1307,7 @@ impl<'b> JsonScanner<'b> {
         true
     }
 
-    fn decode_string(&mut self, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
+    fn decode_string(&mut self, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
         self.scan_string(|chunk| out.push_str(chunk))
     }
 

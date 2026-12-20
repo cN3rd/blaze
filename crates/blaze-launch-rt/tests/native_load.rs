@@ -144,7 +144,7 @@ fn lib_system() -> Linked<'static> {
 /// one GOT cell bound to libc's `puts`, the BNL2 descriptor at `DATA_AT` (one Rust word at
 /// `WORDS_AT`, one initializer cell at `INITS_AT` rebased to `c_ret`, no pointer rows, the names
 /// table at `ZERO_AT` in the zero fill: the child reads no name), 16 bytes of zero fill.
-fn image() -> Image<'static> using alloc: Alloc<'_> {
+fn image(alloc: Alloc<'_>) -> Image<'static> {
     let rows: [(Region, u64, u64, u8); 12] = [
         (Region::Text, START, 12, 2),
         (Region::Const, START + 12, 0, 0),

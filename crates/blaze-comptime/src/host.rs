@@ -575,7 +575,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         with alloc = self.buffers.1 { self.advance(now, event) }
     }
 
-    fn advance(&mut self, now: Nanos, event: Event<'_>) -> Result<(), HostError> using alloc: Alloc<'_> {
+    fn advance(&mut self, now: Nanos, event: Event<'_>, alloc: Alloc<'_>) -> Result<(), HostError> {
         if self.state.ended() {
             // Facts about a process already over: nothing is left to do with them.
             return match event {
@@ -671,17 +671,17 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
     }
 
     /// Queues `answer` as the next frame and waits for the next call.
-    fn reply(&mut self, answer: Answer<'_>) using alloc: Alloc<'_> {
+    fn reply(&mut self, answer: Answer<'_>, alloc: Alloc<'_>) {
         let result = put(&mut self.work.0.send, self.wire, &answer);
         self.sent(result);
     }
 
-    fn refuse(&mut self, call: CallKind, name: &[u8], grant: Grant, error: SysError) using alloc: Alloc<'_> {
+    fn refuse(&mut self, call: CallKind, name: &[u8], grant: Grant, error: SysError, alloc: Alloc<'_>) {
         self.findings.push(call, name, grant, self.grants.limits);
         self.reply(Answer::Error(error));
     }
 
-    fn frame(&mut self, body: &[u8]) using alloc: Alloc<'_> {
+    fn frame(&mut self, body: &[u8], alloc: Alloc<'_>) {
         let exhausted = self.calls >= self.grants.fuel.calls;
         self.calls = self.calls.saturating_add(1); // Report the attempted call when representable.
         if exhausted {
@@ -868,7 +868,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
     }
 
     /// A lookup (`want`) or a tracked path (`None`).
-    fn look(&mut self, call: CallKind, path: &[u8], want: Option<Want>) using alloc: Alloc<'_> {
+    fn look(&mut self, call: CallKind, path: &[u8], want: Option<Want>, alloc: Alloc<'_>) {
         let root = match resolve(self.grants.mounts, path, self.grants.limits.most_path, &mut self.work.0.scratch) {
             Ok(root) => root,
             Err(blaze_roots::Unmounted::Path(_)) => return self.refuse(call, path, Grant::Unaddressable, SysError::NotFound),
@@ -904,7 +904,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         self.state = HostState::Answering;
     }
 
-    fn looked(&mut self, found: Found<'_>) using alloc: Alloc<'_> {
+    fn looked(&mut self, found: Found<'_>, alloc: Alloc<'_>) {
         let (root, want, listed) = match self.pending.take() {
             Some(Pending::Look { root, want, listed }) => (root, Some(want), listed),
             Some(Pending::Track { root, listed }) => (root, None, listed),
@@ -980,7 +980,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         self.sent(result);
     }
 
-    fn spawned(&mut self, status: i32, stdout: &[u8], stderr: &[u8]) using alloc: Alloc<'_> {
+    fn spawned(&mut self, status: i32, stdout: &[u8], stderr: &[u8], alloc: Alloc<'_>) {
         let Some(Pending::Spawn { parts }) = self.pending.take() else {
             return self.crashed(Crash::Order { got: CallKind::Spawn });
         };
@@ -1001,7 +1001,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         self.reply(Answer::Spawned { status, stdout, stderr });
     }
 
-    fn write(&mut self, stream: Stream, bytes: &[u8]) using alloc: Alloc<'_> {
+    fn write(&mut self, stream: Stream, bytes: &[u8], alloc: Alloc<'_>) {
         if self.grants.is_macro() {
             // A macro's prints go nowhere, as on the wasm path (sandbox.rs `fd_write`).
             return self.reply(Answer::Done);
@@ -1048,7 +1048,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         }
     }
 
-    fn look_output(&mut self, want: Want) using alloc: Alloc<'_> {
+    fn look_output(&mut self, want: Want, alloc: Alloc<'_>) {
         let path = self.work.0.scratch.as_slice();
         let entry = if path.is_empty() { Some(None) } else { self.find(path).map(Some) };
         let work = &mut self.work.0;
@@ -1091,7 +1091,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         self.sent(result);
     }
 
-    fn out_op(&mut self, call: CallKind, path: &[u8], op: OutOp<'_>) using alloc: Alloc<'_> {
+    fn out_op(&mut self, call: CallKind, path: &[u8], op: OutOp<'_>, alloc: Alloc<'_>) {
         let output = self.grants.roots.output();
         match resolve(self.grants.mounts, path, self.grants.limits.most_path, &mut self.work.0.scratch) {
             Ok(root) if Some(root) == output => {}
@@ -1166,7 +1166,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
 
     /// Checks caps and returns the file at `at` (creating it only once every cap passes, so
     /// `NoSpace` never leaks a ghost 0-byte file).
-    fn prepare_write(&mut self, at: Option<usize>, target_len: u64, grow_only: bool, caps: crate::grant::OutputCaps) -> Result<usize, SysError> using alloc: Alloc<'_> {
+    fn prepare_write(&mut self, at: Option<usize>, target_len: u64, grow_only: bool, caps: crate::grant::OutputCaps, alloc: Alloc<'_>) -> Result<usize, SysError> {
         let Ok(target) = usize::try_from(target_len) else {
             return Err(SysError::NoSpace);
         };
@@ -1203,7 +1203,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         }
     }
 
-    fn create(&mut self, dir: bool, caps: crate::grant::OutputCaps) -> Result<usize, SysError> using alloc: Alloc<'_> {
+    fn create(&mut self, dir: bool, caps: crate::grant::OutputCaps, alloc: Alloc<'_>) -> Result<usize, SysError> {
         if !self.parent_is_dir(&self.work.0.scratch) {
             return Err(SysError::NotFound);
         }
@@ -1213,7 +1213,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         self.insert_sorted(dir, 0)
     }
 
-    fn insert_sorted(&mut self, dir: bool, capacity: usize) -> Result<usize, SysError> using alloc: Alloc<'_> {
+    fn insert_sorted(&mut self, dir: bool, capacity: usize, alloc: Alloc<'_>) -> Result<usize, SysError> {
         let pos = match self.buffers.0.files.binary_search_by(|file| file.path.as_slice().cmp(&self.work.0.scratch)) {
             Ok(_) => return Err(SysError::Exists),
             Err(pos) => pos,
@@ -1229,7 +1229,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         Ok(pos)
     }
 
-    fn rename(&mut self, at: Option<usize>, to: &[u8]) -> Result<(), SysError> using alloc: Alloc<'_> {
+    fn rename(&mut self, at: Option<usize>, to: &[u8], alloc: Alloc<'_>) -> Result<(), SysError> {
         let output = self.grants.roots.output();
         match resolve(self.grants.mounts, to, self.grants.limits.most_path, &mut self.work.0.spare) {
             Ok(root) if Some(root) == output => {}
@@ -1315,7 +1315,8 @@ fn resolve(
     path: &[u8],
     most: u32,
     out: &mut Vec<u8>,
-) -> Result<RootId, blaze_roots::Unmounted> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<RootId, blaze_roots::Unmounted> {
     let mut relative = blaze_own::Vec::new_in(alloc);
     let root = mounts.resolve(path, most, &mut relative)?;
     out.clear();
@@ -1329,7 +1330,8 @@ fn admitted_names<'n>(
     rel: RelPath<'_>,
     ignore_globs: bool,
     kept: &mut Vec<&'n str>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut child = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
     for name in names.iter() {
         let Ok(name) = core::str::from_utf8(name) else { continue };
@@ -1377,7 +1379,7 @@ enum OutOp<'f> {
 }
 
 /// Reserve room for one whole word and its NUL before copying any of its parts.
-fn append_word(out: &mut Vec<u8>, wire: WireLimits, parts: &[&[u8]]) -> bool using alloc: Alloc<'_> {
+fn append_word(out: &mut Vec<u8>, wire: WireLimits, parts: &[&[u8]], alloc: Alloc<'_>) -> bool {
     let most = wide(wire.most_words.min(wire.most_frame)).min(usize::MAX >> 1);
     let Some(mut room) = most.checked_sub(out.len()).and_then(|n| n.checked_sub(1)) else { return false };
     for part in parts {
@@ -1396,7 +1398,7 @@ fn append_word(out: &mut Vec<u8>, wire: WireLimits, parts: &[&[u8]]) -> bool usi
 
 /// `answer` into `send` as the one frame there; an answer past the frame cap is the real
 /// system's "file too large".
-fn put(send: &mut Vec<u8>, wire: WireLimits, answer: &Answer<'_>) -> Result<(), WireError> using alloc: Alloc<'_> {
+fn put(send: &mut Vec<u8>, wire: WireLimits, answer: &Answer<'_>, alloc: Alloc<'_>) -> Result<(), WireError> {
     send.clear();
     match write_answer(answer, send, wire) {
         Ok(()) => Ok(()),

@@ -274,8 +274,8 @@ fn table_limit<T>(len: usize) -> Result<usize, AlgebraError> {
     Ok(limit)
 }
 
-fn filled_table<T: Copy>(len: usize, value: T) -> Result<cap::Vec<T>, AlgebraError>
-using alloc: Alloc<'_> {
+fn filled_table<T: Copy>(len: usize, value: T, alloc: Alloc<'_>) -> Result<cap::Vec<T>, AlgebraError>
+{
     let limit = table_limit::<T>(len)?;
     let mut table = cap::Vec::new();
     let Ok(()) = table.try_reserve_exact(len.min(INITIAL_CAPACITY)) else {

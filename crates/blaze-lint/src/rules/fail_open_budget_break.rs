@@ -101,7 +101,8 @@ struct Scan<'a> {
 impl<'a> Scan<'a> {
     fn check(
         &mut self, v: &View<'a, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         let Self { loops, blocks, headers, labels, breaks } = self;
         blocks.try_push(Block::default())?;
         let mut guard_open = None;

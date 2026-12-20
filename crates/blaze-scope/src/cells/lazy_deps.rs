@@ -182,7 +182,7 @@ impl<'a> Held<'a> {
     }
 
     /// Of `modules`, those that are modules of the crate with no scope here yet.
-    fn unsolved(&self, modules: &[ItemKey]) -> GuardedVec<'a, ItemKey> using alloc: Alloc<'a> {
+    fn unsolved(&self, modules: &[ItemKey], alloc: Alloc<'a>) -> GuardedVec<'a, ItemKey> {
         let mut out = GuardedVec::new_in(alloc);
         out.extend(modules.iter().copied().filter(|&m| is_module_of(self.modules, &self.solves, m) && !self.scopes.contains_key(&m)));
         out

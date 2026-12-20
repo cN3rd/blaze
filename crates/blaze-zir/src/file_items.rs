@@ -65,7 +65,7 @@ pub fn outline<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline<'a
 
 /// [`outline`], each entry's text fed to its digests as `F` says: [`ByTokens`] is [`outline`];
 /// [`ByBytes`], every entry by its bytes, is the control that puts trivia back in the keys.
-pub fn outline_fed_by<'a, F: Feed>(text: &str, edition: Edition) -> Outline<'a> using alloc: Alloc<'a> {
+pub fn outline_fed_by<'a, F: Feed>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline<'a> {
     source_outline::<SideBySide, F>(text, edition, Bodies::Skipped, Extensions::NONE, detect_verification_enabled(text))
 }
 
@@ -87,7 +87,8 @@ impl OutlineScratch<'_> {
         &mut self,
         text: &str,
         edition: Edition,
-    ) -> Outline<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Outline<'a> {
         walk::rows::outline::<SideBySide, F>(
             text,
             parser_edition(edition),
@@ -105,7 +106,8 @@ impl OutlineScratch<'_> {
         text: &str,
         tokens: &TokenColumns<'_>,
         edition: Edition,
-    ) -> Result<Outline<'a>, TokensRefused> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Outline<'a>, TokensRefused> {
         walk::rows::outline_tokens::<SideBySide, ByTokens>(
             text,
             tokens,
@@ -144,7 +146,8 @@ impl OutlineScratch<'_> {
         edition: Edition,
         bodies: Bodies,
         extensions: Extensions,
-    ) -> Outline<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Outline<'a> {
         self.outline_with_syntax(text, edition, bodies, extensions, detect_verification_enabled(text))
     }
 
@@ -156,7 +159,8 @@ impl OutlineScratch<'_> {
         bodies: Bodies,
         extensions: Extensions,
         verification: parser::VerificationEnabled,
-    ) -> Outline<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Outline<'a> {
         walk::rows::outline::<SideBySide, ByTokens>(
             text,
             parser_edition(edition),
@@ -175,7 +179,8 @@ impl OutlineScratch<'_> {
         text: &str,
         edition: Edition,
         bodies: Bodies,
-    ) -> Outline<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Outline<'a> {
         let (extensions, verification) = crate::syntax_settings(text);
         self.outline_with_syntax(text, edition, bodies, extensions, verification)
     }
@@ -186,7 +191,8 @@ impl OutlineScratch<'_> {
         text: &str,
         edition: Edition,
         bodies: Bodies,
-    ) -> Outline<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Outline<'a> {
         walk::rows::outline::<C, ByTokens>(
             text,
             parser_edition(edition),
@@ -306,7 +312,8 @@ pub fn outline_hashed_by<'a, C: Compress>(
     text: &str,
     edition: Edition,
     bodies: Bodies,
-) -> Outline<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Outline<'a> {
     source_outline::<C, ByTokens>(text, edition, bodies, Extensions::NONE, detect_verification_enabled(text))
 }
 
@@ -316,7 +323,8 @@ fn source_outline<'a, C: Compress, F: Feed>(
     bodies: Bodies,
     extensions: Extensions,
     verification: parser::VerificationEnabled,
-) -> Outline<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Outline<'a> {
     let mut scratch = OutlineScratch::new_in(alloc);
     walk::rows::outline::<C, F>(text, parser_edition(edition), bodies, extensions, verification, &mut scratch);
     scratch.into_outline()
@@ -390,7 +398,7 @@ impl Outline<'_> {
         }
     }
 
-    fn copy_rows<'b>(&self) -> Outline<'b> using alloc: Alloc<'b> {
+    fn copy_rows<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
         Outline {
             items: guard(Vec::from_slice(&self.items), alloc),
             topology: None,

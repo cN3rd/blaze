@@ -441,7 +441,8 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
     target: ItemKey,
     caller: ItemKey,
     include_prelude: bool,
-) -> Result<GuardedVec<'a, ItemKey>, PathError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<GuardedVec<'a, ItemKey>, PathError> {
     let missing = PathError { module: caller, at: 0, why: Why::NotRead { module: caller, layer: Unheld::Step } };
     let chain = world.chain(caller).ok_or(missing)?;
     let head = world.root_of(caller).ok_or(missing)?.head();

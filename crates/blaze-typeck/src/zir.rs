@@ -127,7 +127,8 @@ pub fn lower_zir_item_to_typeck<'a>(
     values: &mut dyn blaze_zir::body::ValueNames,
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> {
     if zir.item_source_range(item).is_none() {
         return Err(ZirTypeckError::NoItem(item));
     }
@@ -145,7 +146,8 @@ pub fn lower_zir_item_to_typeck_expanding<'a>(
     expand: &mut dyn blaze_zir::body::Expand,
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> {
     if zir.item_source_range(item).is_none() {
         return Err(ZirTypeckError::NoItem(item));
     }
@@ -161,7 +163,8 @@ fn typeck_item<'a>(
     owner: ItemKey,
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> {
     check_lowering(&view)?;
     let mut body = to_typeck(&view, owner, tys, types).map_err(ZirTypeckError::Typeck)?;
     // Body replay skips root parameter types. Read the signature's own type
@@ -904,7 +907,7 @@ impl Guarded<'_, TypeckBody> {
     }
 
     /// Preserve a projection's occurrence IDs when changing arenas.
-    pub fn copy_in<'a>(&self) -> Guarded<'a, TypeckBody> using alloc: Alloc<'a> {
+    pub fn copy_in<'a>(&self, alloc: Alloc<'a>) -> Guarded<'a, TypeckBody> {
         self.clone_in(alloc)
     }
 
@@ -1002,7 +1005,7 @@ impl TypeckBody {
 
     /// Keep the converted columns after releasing the conversion arena.
     /// Type indices still refer to the caller's portable type table.
-    pub fn copy_in<'a>(&self) -> Guarded<'a, TypeckBody> using alloc: Alloc<'a> {
+    pub fn copy_in<'a>(&self, alloc: Alloc<'a>) -> Guarded<'a, TypeckBody> {
         self.clone_in(alloc)
     }
 }
@@ -1163,7 +1166,7 @@ const fn range(r: blaze_surface::Range) -> tc::Range {
 /// Adds `id` of edition `ed` to the canonical runs `runs` (`BodyView::expr_editions`): a row
 /// only where the edition differs from the run `id` would otherwise fall in (the last row's,
 /// or `body` before any). Called with ascending ids, so the rows ascend.
-pub(crate) fn push_run<I>(runs: &mut Vec<(I, tc::Edition)>, id: I, ed: tc::Edition, body: tc::Edition) using alloc: Alloc<'_> {
+pub(crate) fn push_run<I>(runs: &mut Vec<(I, tc::Edition)>, id: I, ed: tc::Edition, body: tc::Edition, alloc: Alloc<'_>) {
     let cur = runs.last().map_or(body, |&(_, e)| e);
     if ed != cur {
         runs.push((id, ed));
@@ -1358,7 +1361,7 @@ const INITIAL_ROWS: usize = 4096;
 
 /// Scratch rows are ordinary values. Release their buffer on refusal as well as success.
 #[inline]
-fn scratch_vec<'a, T>(capacity: usize) -> GuardedVec<'a, T> using alloc: Alloc<'a> {
+fn scratch_vec<'a, T>(capacity: usize, alloc: Alloc<'a>) -> GuardedVec<'a, T> {
     GuardedVec::with_capacity_in(capacity.min(INITIAL_ROWS), alloc)
 }
 
@@ -1400,7 +1403,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// never `'_`, an omitted lifetime, or a lifetime bound by an inner `for<..>` binder).
     /// Keying by structural `(path, own)` avoids depending on sibling types' lifetime slot counts
     /// (e.g. `&mut Vec<(X64Loc, X64Loc), Alloc<'a>>`).
-    fn record_closure_param_regions(&mut self, closure: ExprId, param: u32, root: TypeId) -> Result<(), Refused> using alloc: Alloc<'_> {
+    fn record_closure_param_regions(&mut self, closure: ExprId, param: u32, root: TypeId, alloc: Alloc<'_>) -> Result<(), Refused> {
         #[derive(Clone, Copy)]
         enum Frame {
             Visit(TypeId, Option<u64>),
@@ -1568,7 +1571,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// itself are not asked (a literal, `-` of one, a path or a local, through parentheses),
     /// so a call costs a question only for an argument written as an expression. A gap is a
     /// hole with the gap listed ([`Conv::term`]).
-    fn legacy_args(&mut self, callee: ExprId, args: List) -> Result<(), Refused> using alloc: Alloc<'_> {
+    fn legacy_args(&mut self, callee: ExprId, args: List, alloc: Alloc<'_>) -> Result<(), Refused> {
         let Expr::Path(path) = self.v.expr(callee)? else { return Ok(()) };
         for (position, &a) in self.v.ids(args)?.iter().enumerate() {
             let arg = ExprId(a);
@@ -1595,21 +1598,21 @@ impl Conv<'_, '_, '_, '_, '_> {
         Ok(())
     }
 
-    fn exprs(&mut self, l: List) -> Result<List, Refused> using alloc: Alloc<'_> {
+    fn exprs(&mut self, l: List, alloc: Alloc<'_>) -> Result<List, Refused> {
         let ids = self.v.ids(l)?;
         let list = list_span(self.out.expr_lists.len(), l.len)?;
         self.out.expr_lists.extend_from_iter(ids.iter().map(|&i| ExprId(i)));
         Ok(list)
     }
 
-    fn pats(&mut self, l: List) -> Result<List, Refused> using alloc: Alloc<'_> {
+    fn pats(&mut self, l: List, alloc: Alloc<'_>) -> Result<List, Refused> {
         let ids = self.v.ids(l)?;
         let list = list_span(self.out.pat_lists.len(), l.len)?;
         self.out.pat_lists.extend_from_iter(ids.iter().map(|&i| PatId(i)));
         Ok(list)
     }
 
-    fn stmts(&mut self, l: List) -> Result<List, Refused> using alloc: Alloc<'_> {
+    fn stmts(&mut self, l: List, alloc: Alloc<'_>) -> Result<List, Refused> {
         let ids = self.v.ids(l)?;
         let list = list_span(self.out.stmt_lists.len(), l.len)?;
         self.out.stmt_lists.extend_from_iter(ids.iter().map(|&i| StmtId(i)));
@@ -1622,7 +1625,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// and a list of lifetimes alone leaves the types to inference, as `Cow::<'a>::from`
     /// does in Rust (lifetimes may be written without the types after them). The path
     /// segment or method scope places each written constant in its enclosing block.
-    fn type_args(&mut self, l: List, r: BodyRange, on: ArgList) -> Result<(List, bool), Refused> using alloc: Alloc<'_> {
+    fn type_args(&mut self, l: List, r: BodyRange, on: ArgList, alloc: Alloc<'_>) -> Result<(List, bool), Refused> {
         let rows = self.v.rows(l)?;
         let mut at = scratch_vec::<PTy>(0);
         // Where each argument in `at` is written (BodyView::type_list_ranges), index for index.
@@ -1680,7 +1683,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// The caller's answer for a const term written at `r`: its type, or a hole (`_`, which
     /// the checker makes a const variable) with the gap listed ([`TypeckBody::const_gaps`]):
     /// the body goes on.
-    fn term(&mut self, term: ConstTerm, site: ConstSite, r: BodyRange) -> Result<PTy, Refused> using alloc: Alloc<'_> {
+    fn term(&mut self, term: ConstTerm, site: ConstSite, r: BodyRange, alloc: Alloc<'_>) -> Result<PTy, Refused> {
         match term {
             ConstTerm::Is(t) => Ok(t),
             ConstTerm::Gap(why) => {
@@ -1703,7 +1706,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// parameter's declared type. A block or a path is the caller's ([`Types::const_term`]);
     /// what it cannot value, and a negated literal without a suffix, is a hole with its gap
     /// listed ([`Conv::term`]), never the body's refusal.
-    fn const_arg(&mut self, c: ConstIdx, place: ArgList, index: u32) -> Result<PTy, Refused> using alloc: Alloc<'_> {
+    fn const_arg(&mut self, c: ConstIdx, place: ArgList, index: u32, alloc: Alloc<'_>) -> Result<PTy, Refused> {
         let r = self.v.const_range(c)?;
         let text = self.v.text_at(r)?.trim();
         let unbraced = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')).map(str::trim);
@@ -1737,7 +1740,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     /// A body path; `anchors` admits a qualified path (`<T as Tr>::x`, `<T>::x`), which names a
     /// value only. `ns` is the namespace its site resolves it in ([`PathNs`]).
-    fn path(&mut self, p: PathIdx, anchors: bool, ns: PathNs) -> Result<PathIdx, Refused> using alloc: Alloc<'_> {
+    fn path(&mut self, p: PathIdx, anchors: bool, ns: PathNs, alloc: Alloc<'_>) -> Result<PathIdx, Refused> {
         let r = self.v.path_range(p)?;
         let path = self.v.path(p)?;
         if let Some(l) = path.lang {
@@ -1828,7 +1831,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     }
 
     /// The trait of a path anchor, `Tr` of `<T as Tr>::x`, as a path with no anchor of its own.
-    fn trait_path(&mut self, p: PathIdx, scope: ScopeId) -> Result<PathIdx, Refused> using alloc: Alloc<'_> {
+    fn trait_path(&mut self, p: PathIdx, scope: ScopeId, alloc: Alloc<'_>) -> Result<PathIdx, Refused> {
         let r = self.v.path_range(p)?;
         let path = self.v.path(p)?;
         if path.lang.is_some() {
@@ -1858,7 +1861,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// Synthesizes a single-segment inferred-enum `BodyPath` for `.Variant` (unit, tuple, or
     /// struct variant expression or pattern). Resolved bidirectionally in `blaze-typeck` against
     /// the expected enum type and lowered through the exact same `Def::Ctor` path as `Enum::Variant`.
-    fn inferred_variant_path(&mut self, name: NameIdx, ns: PathNs) -> Result<PathIdx, Refused> using alloc: Alloc<'_> {
+    fn inferred_variant_path(&mut self, name: NameIdx, ns: PathNs, alloc: Alloc<'_>) -> Result<PathIdx, Refused> {
         let variant_name = self.name(name)?;
         let written = range(self.v.site(self.v.name_range(name)?)?);
         let segments = list_span(self.out.segments.len(), 1)?;
@@ -1892,7 +1895,8 @@ impl Conv<'_, '_, '_, '_, '_> {
         r: BodyRange,
         segs: &mut GuardedVec<'_, tc::Segment>,
         ranges: &mut GuardedVec<'_, tc::Range>,
-    ) -> Result<(), Refused> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Refused> {
         // Each row's index among ALL of `p`'s segment rows ([`ArgAt::segment`]): `rows` is a
         // suffix of them.
         let all = self.v.segments(self.v.path(p)?)?.len();
@@ -1943,7 +1947,7 @@ impl Conv<'_, '_, '_, '_, '_> {
         })
     }
 
-    fn expr(&mut self, e: ExprId, macro_written: bool) -> Result<tc::Expr, Refused> using alloc: Alloc<'_> {
+    fn expr(&mut self, e: ExprId, macro_written: bool, alloc: Alloc<'_>) -> Result<tc::Expr, Refused> {
         let r = self.v.expr_range(e)?;
         Ok(match self.v.expr(e)? {
             Expr::Missing => tc::Expr::Missing,
@@ -2267,7 +2271,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     /// `format_args!`: its arguments in order, and per placeholder what it asks of its
     /// argument (the spec's trait) and of the arguments its width and precision name (`usize`).
-    fn format_args(&mut self, row: RowIdx, r: BodyRange) -> Result<tc::Expr, Refused> using alloc: Alloc<'_> {
+    fn format_args(&mut self, row: RowIdx, r: BodyRange, alloc: Alloc<'_>) -> Result<tc::Expr, Refused> {
         let f = self.v.format_args(self.v.row(row)?)?;
         let arg_rows = self.v.rows(f.args)?;
         let args = list_span(self.out.expr_lists.len(), f.args.len)?;
@@ -2324,7 +2328,7 @@ impl Conv<'_, '_, '_, '_, '_> {
         Ok(None)
     }
 
-    fn pat(&mut self, p: PatId) -> Result<tc::Pat, Refused> using alloc: Alloc<'_> {
+    fn pat(&mut self, p: PatId, alloc: Alloc<'_>) -> Result<tc::Pat, Refused> {
         let r = self.v.pat_range(p)?;
         let pat = self.v.pat(p)?;
         if matches!(pat, Pat::Lit(Lit::Int(_) | Lit::Byte | Lit::Char) | Pat::NegLit(Lit::Int(_))) {
@@ -2421,7 +2425,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// layers, `match` and `if` are followed (an array's or tuple's written elements are not
     /// spelled there), and a closure under anything else records nothing, so its signature is
     /// laid by the stricter reading.
-    fn record_let_fn_ptr_regions(&mut self, root_ty: TypeId, root_expr: ExprId) -> Result<(), Refused> using alloc: Alloc<'_> {
+    fn record_let_fn_ptr_regions(&mut self, root_ty: TypeId, root_expr: ExprId, alloc: Alloc<'_>) -> Result<(), Refused> {
         type Pending = (TypeId, ExprId, LetPeel);
         let mut stack = scratch_vec::<Pending>(0);
         // A well-formed initializer is a tree. Charge on enqueue so a malformed
@@ -2542,7 +2546,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             (2, ["Box", "new", ..]) | (4, ["std" | "alloc", "boxed", "Box", "new"])))
     }
 
-    fn stmt(&mut self, s: StmtId) -> Result<tc::Stmt, Refused> using alloc: Alloc<'_> {
+    fn stmt(&mut self, s: StmtId, alloc: Alloc<'_>) -> Result<tc::Stmt, Refused> {
         Ok(match self.v.stmt(s)? {
             Stmt::Let { pat, ty, init, else_ } => {
                 let lowered_ty = self.opt_ty(ty)?;
@@ -2570,7 +2574,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     /// Records the whole region signature of a written callable type annotation (`Box<dyn Fn(..)>`,
     /// `&mut dyn FnMut(..)`, `fn(..)`, or alias thereof) under `(expr, WRITTEN_CALLABLE)`.
-    fn record_callable_type_regions(&mut self, expr: tc::ExprId, tid: TypeId) -> Result<(), Refused> using alloc: Alloc<'_> {
+    fn record_callable_type_regions(&mut self, expr: tc::ExprId, tid: TypeId, alloc: Alloc<'_>) -> Result<(), Refused> {
         if !matches!(
             self.v.ty(tid)?,
             TypeRef::FnPtr { .. }
@@ -2599,7 +2603,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     /// Collects all `region` names from any `TypeRef::InRegion { ty, region }` inside `root`,
     /// recording them for every binding pattern inside `pat` (or `pat` itself).
-    fn record_pat_type_regions(&mut self, pat: PatId, root: TypeId) -> Result<(), Refused> using alloc: Alloc<'_> {
+    fn record_pat_type_regions(&mut self, pat: PatId, root: TypeId, alloc: Alloc<'_>) -> Result<(), Refused> {
         let mut names = [Name(0); 16];
         let count = collect_type_regions(self.v, root, &mut names)?;
         if count == 0 {
@@ -2639,7 +2643,7 @@ impl Conv<'_, '_, '_, '_, '_> {
         Ok(())
     }
 
-    fn record_expr_type_regions(&mut self, expr: ExprId, root: TypeId) -> Result<(), Refused> using alloc: Alloc<'_> {
+    fn record_expr_type_regions(&mut self, expr: ExprId, root: TypeId, alloc: Alloc<'_>) -> Result<(), Refused> {
         let mut names = [Name(0); 16];
         let count = collect_type_regions(self.v, root, &mut names)?;
         for &nm in names.iter().take(count) {
@@ -2812,7 +2816,8 @@ pub fn to_typeck<'a>(
     owner: ItemKey,
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
-) -> Result<Guarded<'a, TypeckBody>, Refused> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, TypeckBody>, Refused> {
     let header = |word: usize| view.head.get(word).copied().ok_or(BadRow { column: "body header", tag: u16::MAX });
     if header(head::MODE)? == 0 {
         return Err(Refused::NoBody);
@@ -3134,7 +3139,7 @@ fn fields_call(v: &ZirBodyView<'_>, iter: ExprId) -> Result<Option<TypeId>, Refu
 /// `variants::<T>()` site with `{}` (blanking the synthetic `variants::<T>()` call and callee),
 /// and blanks every unreachable expression and pattern inside `body` and `pat` to `Missing` so
 /// writeback never reports `Unreached`.
-fn wire_inline_fors(out: &mut TypeckBody) -> Result<(), Refused> using alloc: Alloc<'_> {
+fn wire_inline_fors(out: &mut TypeckBody, alloc: Alloc<'_>) -> Result<(), Refused> {
     enum Work {
         Expr(ExprId),
         Pat(PatId),
@@ -3730,7 +3735,8 @@ pub fn lacks_fields_of_bound<'a>(
     view: &ZirBodyView<'a>,
     bound: Bound,
     out: &mut Vec<&'a str>,
-) -> Result<bool, Refused> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, Refused> {
     visit_lacks_fields(view, bound, |field| out.push(field))
 }
 
@@ -3776,7 +3782,8 @@ fn visit_lacks_fields<'a>(
 /// parameters (`fn f<R: Lacks<"hp">>`) and `where` clauses (`where R: Lacks<"hp">`).
 pub fn extract_lacks_bounds<'a, 'v>(
     view: &ZirBodyView<'v>,
-) -> Result<Guarded<'a, Vec<LoweredLacks<'v>>>, Refused> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, Vec<LoweredLacks<'v>>>, Refused> {
     let mut out = Guarded::new(Vec::<LoweredLacks<'v>>::new(), alloc);
     let mut append = |row_name: &'v str, bounds: List| -> Result<(), Refused> {
         for &brow in view.rows(bounds)? {
@@ -3825,7 +3832,8 @@ fn lower_record_type_in(
     range: blaze_surface::Range,
     types: &mut dyn Types,
     tys: &mut PortableTys<'_>,
-) -> Result<PTy, Refused> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PTy, Refused> {
     let rows = view.rows(fields)?;
     use blaze_hash::cap::Map;
 

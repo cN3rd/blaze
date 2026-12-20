@@ -422,7 +422,7 @@ struct ClockCache {
 const _: () = assert!(core::mem::size_of::<ClockCache>() == 48);
 
 impl ClockCache {
-    fn new(capacity: usize) -> Result<Self, DbError> using alloc: Alloc<'_> {
+    fn new(capacity: usize, alloc: Alloc<'_>) -> Result<Self, DbError> {
         // The cache cannot contain more distinct pages than the volume bitmap.
         let max_pages = usize::try_from(MAX_BITMAP_BLOCKS)?;
         let cap = capacity.clamp(1, max_pages);

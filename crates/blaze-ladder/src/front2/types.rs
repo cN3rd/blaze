@@ -3090,7 +3090,7 @@ fn mentions_param0(tys: tc::PTys<'_>, root: PTy, alloc: Alloc<'_>) -> bool {
     false
 }
 
-pub(super) fn type_children_into(tys: tc::PTys<'_>, node: PNode, out: &mut CapVec<PTy>) -> Result<(), tc::CheckError> using alloc: Alloc<'_> {
+pub(super) fn type_children_into(tys: tc::PTys<'_>, node: PNode, out: &mut CapVec<PTy>, alloc: Alloc<'_>) -> Result<(), tc::CheckError> {
     struct Children<'v, 'a>(&'v mut CapVec<PTy>, Alloc<'a>);
 
     impl Extend<PTy> for Children<'_, '_> {

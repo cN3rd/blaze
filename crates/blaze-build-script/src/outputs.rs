@@ -416,7 +416,7 @@ impl<'a> Outputs<'a> {
         with alloc = alloc { Self::empty(out_dir) }
     }
 
-    fn empty(out_dir: &str) -> Self using alloc: Alloc<'a> {
+    fn empty(out_dir: &str, alloc: Alloc<'a>) -> Self {
         Outputs {
             out_dir: GuardedString::from_str(out_dir),
             cfgs: GuardedVec::new(),
@@ -450,7 +450,7 @@ impl<'a> Outputs<'a> {
         with alloc = alloc { Self::parse_output(output, out_dir, limits) }
     }
 
-    fn parse_output(output: &[u8], out_dir: &str, limits: OutputLimits) -> Result<Self, OutputError> using alloc: Alloc<'a> {
+    fn parse_output(output: &[u8], out_dir: &str, limits: OutputLimits, alloc: Alloc<'a>) -> Result<Self, OutputError> {
         let mut out = Self::empty(out_dir);
         let mut remaining = MAX_DIRECTIVES;
         for (at, line) in instr::lines(output, limits)? {
@@ -499,7 +499,7 @@ impl<'a> Outputs<'a> {
         Ok(out)
     }
 
-    fn take(&mut self, instr: Instr<'_>) using alloc: Alloc<'a> {
+    fn take(&mut self, instr: Instr<'_>, alloc: Alloc<'a>) {
         match instr {
             Instr::Cfg { name, value } => self.cfgs.push((GuardedString::from_str(name), value.map(|v| GuardedString::from_str_in(v, alloc)))),
             Instr::CheckCfg(spec) => self.check_cfgs.push(GuardedString::from_str(spec)),
@@ -577,7 +577,7 @@ impl<'a> Outputs<'a> {
     }
 
     /// Append the record to a caller-provided capability buffer.
-    pub fn encode(&self, out: &mut blaze_own::cap::Vec<u8>) using alloc: Alloc<'_> {
+    pub fn encode(&self, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) {
         self.write_record(&mut |bytes| with alloc = alloc { out.extend_from_slice(bytes) });
     }
 

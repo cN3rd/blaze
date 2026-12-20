@@ -322,7 +322,7 @@ impl<'k> SetEntry<'k> {
         }
     }
 
-    fn expansion_in<'a>(&self) -> Result<Expansion<'a>, RecordError> using alloc: Alloc<'a> {
+    fn expansion_in<'a>(&self, alloc: Alloc<'a>) -> Result<Expansion<'a>, RecordError> {
         let set = &self.set;
         let range = |column, record| set.range(column, self.index)
             .map_err(|error| RecordError::Kept { column: record, index: self.index, error });
@@ -454,7 +454,7 @@ struct Uses<'b> {
 /// `uses`. A made entry's columns are the record's (a literal's suffix length from the record's
 /// suffix column, into its atom); a kept one's are the earlier set's, its atoms and key ids
 /// looked up there.
-fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses<'_>) -> Result<Shape<'s>, KeptError> using alloc: Alloc<'_> {
+fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses<'_>, alloc: Alloc<'_>) -> Result<Shape<'s>, KeptError> {
     let bad = |what: &'static str| KeptError::Table { what, index };
     let atoms_error = |error| KeptError::Atoms { error };
     let stream_error = |error| KeptError::Stream { index, error };
@@ -611,7 +611,8 @@ fn same(key: CallKey, a: SetSource<'_>, b: SetSource<'_>, alloc: Alloc<'_>) -> R
 /// sequence alone (rule 25). No hashing: one sort of the use indices.
 fn intern<'b, T: Ord>(
     uses: &[T],
-) -> Result<(Guarded<'b, CapVec<u32>>, Guarded<'b, CapVec<u32>>), KeptError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<(Guarded<'b, CapVec<u32>>, Guarded<'b, CapVec<u32>>), KeptError> {
     let n = uses.len();
     let n32 = narrow(n)?;
     let mut order_storage = guard(CapVec::<u32>::try_with_capacity(n).map_err(oom)?, alloc);
@@ -653,7 +654,7 @@ fn intern<'b, T: Ord>(
     Ok((group_storage, first_of_storage))
 }
 
-fn put_leb(out: &mut CapVec<u8>, value: u64) -> Result<(), KeptError> using alloc: Alloc<'_> {
+fn put_leb(out: &mut CapVec<u8>, value: u64, alloc: Alloc<'_>) -> Result<(), KeptError> {
     let (bytes, len) = blaze_leb128::encode_u64(value);
     out.try_extend_from_slice(bytes.get(..len).ok_or(KeptError::TooLarge)?).map_err(oom)
 }
@@ -672,7 +673,8 @@ pub fn write_set<'b>(entries: &mut [(CallKey, SetSource<'_>)], alloc: Alloc<'b>)
 pub fn write_set_planted<'b>(
     entries: &mut [(CallKey, SetSource<'_>)],
     plant: SetPlant,
-) -> Result<GuardedVec<'b, u8>, KeptError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<GuardedVec<'b, u8>, KeptError> {
     narrow(entries.len())?;
     entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let mut key_storage = guard(CapVec::<CallKey>::try_with_capacity(entries.len()).map_err(oom)?, alloc);

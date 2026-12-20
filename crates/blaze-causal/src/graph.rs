@@ -103,7 +103,7 @@ impl<A: Allocator> fmt::Debug for CausalGraph<A> {
 impl<'a> CausalGraph<Alloc<'a>> {
     /// Checks pre-attributed rows, retaining invalid input for diagnostics only.
     /// Supply the same allocation capability used to build the row buffer.
-    pub fn from_rows(#[blaze::consumes] rows: cap::Vec<CausalRow<Alloc<'a>>>) -> Self using alloc: Alloc<'a> {
+    pub fn from_rows(#[blaze::consumes] rows: cap::Vec<CausalRow<Alloc<'a>>>, alloc: Alloc<'a>) -> Self {
         let rows = LinearGuard::new(rows, |v| v.drop_with(alloc));
         let valid = crate::parquet::validate_forest(rows.as_slice(), alloc).is_ok();
         CausalGraph { rows: LinearGuard::dismiss(rows), alloc, valid }
@@ -287,7 +287,7 @@ impl<A: Allocator> CausalGraph<A> {
 impl<A: Allocator + Copy> CausalGraph<A> {
     /// Returns up to `limit` causal roots ranked deterministically by
     /// `(subtree_dur_ns DESC, fanout_total DESC, root_idx ASC)`.
-    pub fn top_roots(&self, limit: usize) -> Result<cap::Vec<RootAttribution<A>>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn top_roots(&self, limit: usize, alloc: Alloc<'_>) -> Result<cap::Vec<RootAttribution<A>>, AllocFailure> {
         self.top_roots_planted(limit, NoPlant)
     }
 
@@ -296,7 +296,8 @@ impl<A: Allocator + Copy> CausalGraph<A> {
         &self,
         limit: usize,
         plant: impl Planted<CausalPlant>,
-    ) -> Result<cap::Vec<RootAttribution<A>>, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<cap::Vec<RootAttribution<A>>, AllocFailure> {
         let strings = self.alloc;
         if limit == 0 {
             return Ok(cap::Vec::new());
@@ -341,7 +342,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
     /// Ranks up to `limit` `(definer_label, cell_kind)` pairs that triggered the most wasted
     /// (`identical == true`) work, ordered deterministically by
     /// `(wasted_dur_ns DESC, identical_triggers DESC, definer_label ASC, cell_kind ASC)`.
-    pub fn overbroad_cells(&self, limit: usize) -> Result<cap::Vec<OverbroadCell<A>>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn overbroad_cells(&self, limit: usize, alloc: Alloc<'_>) -> Result<cap::Vec<OverbroadCell<A>>, AllocFailure> {
         if limit == 0 {
             return Ok(cap::Vec::new());
         }
@@ -461,7 +462,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
     /// deterministically by `(depth ASC, task_idx ASC)`.
     ///
     /// Works for both roots (`depth == 0`) and intermediate tasks in `O(E)` traversal time.
-    pub fn impact_cone(&self, root_idx: u32) -> Result<cap::Vec<u32>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn impact_cone(&self, root_idx: u32, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, AllocFailure> {
         let n = self.rows.len();
         let target = root_idx.widen_to::<usize>();
         if !self.has_rooted_path(root_idx) {

@@ -39,12 +39,12 @@ impl Mem {
 }
 
 impl GitFiles for Mem {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Some((bytes, _)) = self.files.get(rel) else { return false };
         into.extend_from_slice(bytes);
         true
     }
-    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Some((bytes, _)) = self.files.get(rel) else { return false };
         let (Ok(at), Ok(len)) = (usize::try_from(at), usize::try_from(len)) else { return false };
         let Some(range) = bytes.get(at..).and_then(|rest| rest.get(..len)) else { return false };
@@ -59,7 +59,7 @@ impl GitFiles for Mem {
         let prefix = format!("{rel}/");
         self.files.keys().any(|k| rel.is_empty() || k.starts_with(&prefix)).then(|| FileStat { kind: FileKind::Dir, ..file(0, 1000, 0) })
     }
-    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>) using alloc: Alloc<'a> {
+    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
         let prefix = if rel.is_empty() { std::string::String::new() } else { format!("{rel}/") };
         let mut last: Option<&str> = None;
         for key in self.files.keys() {
@@ -1083,11 +1083,11 @@ mod after {
     }
 
     impl GitFiles for Counting<'_> {
-        fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+        fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
             self.asked.push((Fact::Read, rel.to_owned()));
             self.mem.read(rel, into)
         }
-        fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+        fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
             self.asked.push((Fact::Read, rel.to_owned()));
             self.mem.read_range(rel, at, len, into)
         }
@@ -1095,7 +1095,7 @@ mod after {
             self.asked.push((Fact::Stat, rel.to_owned()));
             self.mem.stat(rel)
         }
-        fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>) using alloc: Alloc<'a> {
+        fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
             self.asked.push((Fact::List, rel.to_owned()));
             self.mem.list(rel, into);
         }

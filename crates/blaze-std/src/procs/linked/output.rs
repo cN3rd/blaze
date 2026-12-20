@@ -601,8 +601,7 @@ impl Spawner {
     /// UTF-8 ([`PartFault::NotText`]), a start blaze-core refuses, a read or wait that fails, the
     /// task's deadline passing first ([`OutputFault::Run`]), a stream past its most
     /// ([`OutputFault::TooMuch`]), or no memory ([`OutputFault::Stopped`]).
-    pub fn output<'s>(&self, cx: &Cx, spec: &OutputSpec<'s>) -> Result<Collected, OutputError<'s>>
-    using alloc: Alloc<'_>
+    pub fn output<'s>(&self, cx: &Cx, spec: &OutputSpec<'s>, alloc: Alloc<'_>) -> Result<Collected, OutputError<'s>>
     {
         let refuse = |fault| OutputError { program: spec.program, fault };
         let scratch = Alloc::of(cx.frame());
@@ -639,7 +638,8 @@ impl Spawner {
         started: Started<Run>,
         spec: &OutputSpec<'_>,
         plant: P,
-    ) -> Result<Collected, OutputFault> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Collected, OutputFault> {
         let Started { child, pipes: Pipes { stdout, stderr } } = started;
         let task = cx.deadline();
         let mut core = Collector::new(spec.stdout, spec.stderr, spec.own_group, plant);
@@ -709,7 +709,7 @@ impl Spawner {
 }
 
 /// `parts` as text for [`RunSpec::args`].
-fn texts<'p>(out: &mut Vec<&'p str>, parts: &[&'p OsStr]) -> Result<(), OutputFault> using alloc: Alloc<'_> {
+fn texts<'p>(out: &mut Vec<&'p str>, parts: &[&'p OsStr], alloc: Alloc<'_>) -> Result<(), OutputFault> {
     out.try_reserve(parts.len())
         .map_err(|_| OutputFault::Stopped(Stopped::OutOfMemory { arena: OUTPUT_SPAN, asked: parts.len() * size_of::<&str>() }))?;
     for (at, arg) in parts.iter().enumerate() {
@@ -719,8 +719,7 @@ fn texts<'p>(out: &mut Vec<&'p str>, parts: &[&'p OsStr]) -> Result<(), OutputFa
 }
 
 /// `pairs` as text for [`RunSpec::env`].
-fn env_texts<'p>(out: &mut Vec<(&'p str, &'p str)>, pairs: &[(&'p OsStr, &'p OsStr)]) -> Result<(), OutputFault>
-using alloc: Alloc<'_>
+fn env_texts<'p>(out: &mut Vec<(&'p str, &'p str)>, pairs: &[(&'p OsStr, &'p OsStr)], alloc: Alloc<'_>) -> Result<(), OutputFault>
 {
     out.try_reserve(pairs.len())
         .map_err(|_| OutputFault::Stopped(Stopped::OutOfMemory { arena: OUTPUT_SPAN, asked: pairs.len() * size_of::<(&str, &str)>() }))?;

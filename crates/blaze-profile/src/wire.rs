@@ -98,19 +98,19 @@ impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for DecodedProfil
 }
 
 #[inline]
-fn push_u32(out: &mut Vec<u8>, v: u32) -> Result<(), ProfileError> using alloc: Alloc<'_> {
+fn push_u32(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) -> Result<(), ProfileError> {
     out.try_extend_from_slice(&v.to_le_bytes())?;
     Ok(())
 }
 
 #[inline]
-fn push_u64(out: &mut Vec<u8>, v: u64) -> Result<(), ProfileError> using alloc: Alloc<'_> {
+fn push_u64(out: &mut Vec<u8>, v: u64, alloc: Alloc<'_>) -> Result<(), ProfileError> {
     out.try_extend_from_slice(&v.to_le_bytes())?;
     Ok(())
 }
 
 #[inline]
-fn push_len_prefixed_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), ProfileError> using alloc: Alloc<'_> {
+fn push_len_prefixed_bytes(out: &mut Vec<u8>, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), ProfileError> {
     let len = u32::try_from(bytes.len()).map_err(|cause| ProfileError::WireInteger { field: "byte string length", cause })?;
     push_u32(out, len)?;
     out.try_extend_from_slice(bytes)?;
@@ -134,7 +134,8 @@ fn encode<'id>(
     brand: Brand<'id>,
     registry: &SharedCodeRegistry<'id>,
     log: &GenerationLog<'id>,
-) -> Result<EncodedProfile<'id>, ProfileError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EncodedProfile<'id>, ProfileError> {
     // Enforce encode/decode parity limits and referential integrity up front.
     if registry.live_page_count() > MAX_WIRE_PAGES
         || registry.app_count() > MAX_WIRE_APPS
@@ -466,7 +467,8 @@ pub fn decode_profile<'id, A: Allocator>(
 fn decode<'id, A: Allocator>(
     brand: &BrandedAlloc<'id, A>,
     wire: &[u8],
-) -> Result<DecodedProfile<'id>, ProfileError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DecodedProfile<'id>, ProfileError> {
     // Bound the work before hashing a potentially hostile contract and table.
     let header = ManifestHeader::parse(wire).map_err(ProfileError::WireManifest)?;
     if header.mode != ExtentManifestMode::ProfileGraph || header.role != ManifestRole::Profile {

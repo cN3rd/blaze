@@ -1323,7 +1323,7 @@ impl ComptimeTypeArena {
     }
 
     /// Interns a UTF-8 string into the flat text pool.
-    fn intern_str(&mut self, s: &str) -> Result<TextSpan, TypeSynthesisError> using alloc: Alloc<'_> {
+    fn intern_str(&mut self, s: &str, alloc: Alloc<'_>) -> Result<TextSpan, TypeSynthesisError> {
         let start = u32::try_from(self.text.len()).map_err(|_| TypeSynthesisError::AllocFailed)?;
         let len = u32::try_from(s.len()).map_err(|_| TypeSynthesisError::AllocFailed)?;
         start.checked_add(len).ok_or(TypeSynthesisError::AllocFailed)?;
@@ -1336,7 +1336,8 @@ impl ComptimeTypeArena {
         &mut self,
         kind: TypeExprKind,
         key: TypeKey,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         if let Some(&(ty, _)) = self.index.get(&key) {
             return if self.kind_of(ty) == Some(kind) {
                 Ok(ty)
@@ -1358,7 +1359,7 @@ impl ComptimeTypeArena {
         Ok(ComptimeType(id))
     }
 
-    fn rollback_types(&mut self, len: usize) using alloc: Alloc<'_> {
+    fn rollback_types(&mut self, len: usize, alloc: Alloc<'_>) {
         while self.ty_keys.len() > len {
             let key = self.ty_keys.pop().expect("nonempty type column");
             self.index.remove(&key).expect("interned type in rollback range");
@@ -1371,8 +1372,7 @@ impl ComptimeTypeArena {
     }
 
     /// Interns a primitive type (`u32`, `f32`, `bool`, `str`, ...).
-    pub fn prim(&mut self, prim: PrimType) -> Result<ComptimeType, TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn prim(&mut self, prim: PrimType, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError>
     {
         self.push_type(TypeExprKind::Primitive(prim), prim.type_key())
     }
@@ -1383,7 +1383,8 @@ impl ComptimeTypeArena {
         &mut self,
         key: TypeKey,
         name: &str,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         if let Some(&(ty, _)) = self.index.get(&key) {
             if let Some(TypeExprKind::Named { name: span, .. }) = self.kind_of(ty) {
                 if self.str_at(span) == name {
@@ -1402,20 +1403,18 @@ impl ComptimeTypeArena {
     }
 
     /// Interns the canonical owned Blaze string type (`bstd::text::String` / `String`).
-    pub fn string(&mut self) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    pub fn string(&mut self, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError> {
         self.named(TypeKey::of_named("bstd::text::String"), "String")
     }
 
     /// Constructs `Box<inner>` (`Type::box_of(ty)`).
-    pub fn box_of(&mut self, inner: ComptimeType) -> Result<ComptimeType, TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn box_of(&mut self, inner: ComptimeType, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError>
     {
         self.generic_app(TypeKey::of_named("bstd::boxed::Box"), "Box", &[inner])
     }
 
     /// Constructs `Option<inner>` (`Type::option_of(ty)`).
-    pub fn option_of(&mut self, inner: ComptimeType) -> Result<ComptimeType, TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn option_of(&mut self, inner: ComptimeType, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError>
     {
         let inner_key = self
             .key_of(inner)
@@ -1424,8 +1423,7 @@ impl ComptimeTypeArena {
     }
 
     /// Constructs `[inner]` / slice (`Type::slice_of(ty)`).
-    pub fn slice_of(&mut self, inner: ComptimeType) -> Result<ComptimeType, TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn slice_of(&mut self, inner: ComptimeType, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError>
     {
         let inner_key = self
             .key_of(inner)
@@ -1434,8 +1432,7 @@ impl ComptimeTypeArena {
     }
 
     /// Constructs `Vec<inner>` (`Type::vec_of(ty)`).
-    pub fn vec_of(&mut self, inner: ComptimeType) -> Result<ComptimeType, TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn vec_of(&mut self, inner: ComptimeType, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError>
     {
         let inner_key = self
             .key_of(inner)
@@ -1448,7 +1445,8 @@ impl ComptimeTypeArena {
         &mut self,
         mutable: bool,
         inner: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         let inner_key = self
             .key_of(inner)
             .ok_or(TypeSynthesisError::UnknownTypeHandle { field_index: 0, handle: inner })?;
@@ -1460,7 +1458,8 @@ impl ComptimeTypeArena {
         &mut self,
         elem: ComptimeType,
         len: u64,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         let elem_key = self
             .key_of(elem)
             .ok_or(TypeSynthesisError::UnknownTypeHandle { field_index: 0, handle: elem })?;
@@ -1474,7 +1473,8 @@ impl ComptimeTypeArena {
         ctor_key: TypeKey,
         ctor_name: &str,
         args: &[ComptimeType],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         if args.len() > MAX_GENERIC_ARGS {
             return Err(TypeSynthesisError::TooManyGenericArgs {
                 count: args.len(),
@@ -1525,7 +1525,8 @@ impl ComptimeTypeArena {
     pub fn pending_self(
         &mut self,
         key: SynthesizedStructKey,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         self.push_type(TypeExprKind::PendingSelf(key), key.as_type_key())
     }
 
@@ -1536,7 +1537,8 @@ impl ComptimeTypeArena {
         key: TypeKey,
         repr: StructRepr,
         fields: &[FieldDesc<'_>],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         if fields.len() > MAX_SYNTHESIZED_FIELDS {
             return Err(TypeSynthesisError::TooManyFields {
                 count: fields.len(),
@@ -1562,7 +1564,8 @@ impl ComptimeTypeArena {
         key: TypeKey,
         repr: StructRepr,
         fields: &[DocumentedFieldDesc<'_>],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         if fields.len() > MAX_SYNTHESIZED_FIELDS {
             return Err(TypeSynthesisError::TooManyFields {
                 count: fields.len(),
@@ -1671,7 +1674,8 @@ impl ComptimeTypeArena {
         comptime_fn_key: TypeKey,
         arg_types: &[ComptimeType],
         desc: StructDesc<'_>,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         self.struct_from_internal(comptime_fn_key, arg_types, desc, None, &[])
     }
 
@@ -1683,7 +1687,8 @@ impl ComptimeTypeArena {
         arg_types: &[ComptimeType],
         desc: StructDesc<'_>,
         docs: &[&str],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         self.struct_from_internal(comptime_fn_key, arg_types, desc, None, docs)
     }
 
@@ -1696,7 +1701,8 @@ impl ComptimeTypeArena {
         arg_types: &[ComptimeType],
         desc: StructDesc<'_>,
         self_key_hint: Option<SynthesizedStructKey>,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         self.struct_from_internal(comptime_fn_key, arg_types, desc, self_key_hint, &[])
     }
 
@@ -1707,7 +1713,8 @@ impl ComptimeTypeArena {
         desc: StructDesc<'_>,
         self_key_hint: Option<SynthesizedStructKey>,
         docs: &[&str],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         if desc.fields.len() > MAX_SYNTHESIZED_FIELDS {
             return Err(TypeSynthesisError::TooManyFields {
                 count: desc.fields.len(),
@@ -1862,7 +1869,8 @@ impl ComptimeTypeArena {
         comptime_fn_key: TypeKey,
         arg_types: &[ComptimeType],
         desc: EnumDesc<'_>,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         if let Err(reason) = validate_ident(desc.name) {
             return Err(TypeSynthesisError::InvalidVariantName {
                 variant_index: 0,
@@ -1880,7 +1888,8 @@ impl ComptimeTypeArena {
         desc: EnumDesc<'_>,
         source_struct: Option<ComptimeType>,
         field_meta: &[(&str, u16, ComptimeType, TypeKey, u32)],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         let max_variants = desc.repr.max_variants();
         if desc.variants.len() > max_variants {
             return Err(TypeSynthesisError::TooManyVariants {
@@ -2008,8 +2017,7 @@ impl ComptimeTypeArena {
     /// Evaluates `KeyOf<T>` (`Type::key_of(T)`): synthesizes a compact 1-byte `#[repr(u8)]` unit
     /// enum with one variant per reflected field of `T`, carrying compile-time field metadata
     /// (`field_name`, `field_index`, `field_ty`, `field_ty_id`, `byte_offset`).
-    pub fn synthesize_key_of(&mut self, target: ComptimeType) -> Result<ComptimeType, TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn synthesize_key_of(&mut self, target: ComptimeType, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError>
     {
         synthesize_key_of(self, target)
     }
@@ -2042,7 +2050,8 @@ impl ComptimeTypeArena {
         &mut self,
         target: ComptimeType,
         keys: &[&str],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_pick(self, target, keys)
     }
 
@@ -2053,21 +2062,20 @@ impl ComptimeTypeArena {
         &mut self,
         target: ComptimeType,
         keys: &[&str],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_omit(self, target, keys)
     }
 
     /// Evaluates `Partial<T>` (`Type::partial`): wraps every field of `T` in `Option<V>`.
-    pub fn partial(&mut self, target: ComptimeType) -> Result<ComptimeType, TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn partial(&mut self, target: ComptimeType, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError>
     {
         synthesize_partial(self, target)
     }
 
     /// Evaluates `Required<T>` (`Type::required`): unwraps one layer of `Option<V>` back to `V`
     /// on every field of `T` (exact structural inverse of `Partial<T>`).
-    pub fn required(&mut self, target: ComptimeType) -> Result<ComptimeType, TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn required(&mut self, target: ComptimeType, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError>
     {
         synthesize_required(self, target)
     }
@@ -2078,7 +2086,8 @@ impl ComptimeTypeArena {
         &mut self,
         target: ComptimeType,
         lifetime: &str,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_borrowed(self, target, lifetime)
     }
 
@@ -2090,15 +2099,15 @@ impl ComptimeTypeArena {
         target: ComptimeType,
         lifetime: &str,
         owned_keys: &[&str],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_borrowed_except(self, target, lifetime, owned_keys)
     }
 
     /// Evaluates `Archived<T>` (`Type::archived`): rewrites `String -> RelStr`,
     /// `Vec<U> -> RelSlice<Archived<U>>`, `Box<U> -> RelPtr<Archived<U>>`, and multi-byte numeric
     /// primitives to `Le*`, pinning `#[repr(wire)]` layout.
-    pub fn archived(&mut self, target: ComptimeType) -> Result<ComptimeType, TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn archived(&mut self, target: ComptimeType, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError>
     {
         synthesize_archived(self, target)
     }
@@ -2329,7 +2338,8 @@ impl ComptimeTypeArena {
         target_a: SynthesizedStructKey,
         target_b: SynthesizedStructKey,
         visits: &mut usize,
-    ) -> Result<bool, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, TypeSynthesisError> {
         let mut stack = LinearGuard::new(
             CapVec::<(ComptimeType, usize)>::new(),
             move |v: CapVec<(ComptimeType, usize)>| with alloc = alloc { v.free() },
@@ -2400,7 +2410,8 @@ impl ComptimeTypeArena {
         &self,
         ty: ComptimeType,
         out: &mut CapVec<u8>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         self.format_type_name_bounded(ty, out, 0, &mut 0)
     }
 
@@ -2410,7 +2421,8 @@ impl ComptimeTypeArena {
         out: &mut CapVec<u8>,
         depth: usize,
         visits: &mut usize,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         if *visits >= MAX_CYCLE_VISITS {
             return out.try_extend_from_slice(b"...");
         }
@@ -2844,7 +2856,8 @@ fn push_pascal_variant_name(
     field_name: &str,
     field_index: usize,
     out: &mut CapVec<u8>,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     let start = out.len();
     let stripped = strip_raw_ident(field_name);
     let mut cap_next = true;
@@ -2877,8 +2890,7 @@ fn push_pascal_variant_name(
 }
 
 /// Appends decimal ASCII digits of `n` to `out` without `core::fmt`.
-pub(crate) fn push_u64_decimal(mut n: u64, out: &mut CapVec<u8>) -> Result<(), AllocFailure>
-using alloc: Alloc<'_>
+pub(crate) fn push_u64_decimal(mut n: u64, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     let mut buf = [0u8; 20];
     let mut i = buf.len();
@@ -2895,8 +2907,7 @@ using alloc: Alloc<'_>
 }
 
 /// Appends lowercase hexadecimal digits for `bytes` to `out`.
-fn push_hex_prefix(bytes: &[u8], out: &mut CapVec<u8>) -> Result<(), AllocFailure>
-using alloc: Alloc<'_>
+fn push_hex_prefix(bytes: &[u8], out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     for &b in bytes {
@@ -2922,7 +2933,8 @@ impl Type {
     pub fn prim(
         arena: &mut ComptimeTypeArena,
         prim: PrimType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.prim(prim)
     }
 
@@ -2932,14 +2944,14 @@ impl Type {
         arena: &mut ComptimeTypeArena,
         key: TypeKey,
         name: &str,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.named(key, name)
     }
 
     /// Interns the canonical owned string type (`bstd::text::String`).
     #[inline]
-    pub fn string(arena: &mut ComptimeTypeArena) -> Result<ComptimeType, TypeSynthesisError>
-    using alloc: Alloc<'_>
+    pub fn string(arena: &mut ComptimeTypeArena, alloc: Alloc<'_>) -> Result<ComptimeType, TypeSynthesisError>
     {
         arena.string()
     }
@@ -2949,7 +2961,8 @@ impl Type {
     pub fn box_of(
         arena: &mut ComptimeTypeArena,
         ty: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.box_of(ty)
     }
 
@@ -2958,7 +2971,8 @@ impl Type {
     pub fn option_of(
         arena: &mut ComptimeTypeArena,
         ty: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.option_of(ty)
     }
 
@@ -2967,7 +2981,8 @@ impl Type {
     pub fn slice_of(
         arena: &mut ComptimeTypeArena,
         ty: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.slice_of(ty)
     }
 
@@ -2976,7 +2991,8 @@ impl Type {
     pub fn vec_of(
         arena: &mut ComptimeTypeArena,
         ty: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.vec_of(ty)
     }
 
@@ -2986,7 +3002,8 @@ impl Type {
         arena: &mut ComptimeTypeArena,
         mutable: bool,
         ty: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.ref_of(mutable, ty)
     }
 
@@ -2996,7 +3013,8 @@ impl Type {
         arena: &mut ComptimeTypeArena,
         elem: ComptimeType,
         len: u64,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.array_of(elem, len)
     }
 
@@ -3007,7 +3025,8 @@ impl Type {
         ctor_key: TypeKey,
         ctor_name: &str,
         args: &[ComptimeType],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.generic_app(ctor_key, ctor_name, args)
     }
 
@@ -3018,7 +3037,8 @@ impl Type {
         comptime_fn_key: TypeKey,
         arg_types: &[ComptimeType],
         desc: StructDesc<'_>,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.struct_from(comptime_fn_key, arg_types, desc)
     }
 
@@ -3029,7 +3049,8 @@ impl Type {
         comptime_fn_key: TypeKey,
         arg_types: &[ComptimeType],
         desc: EnumDesc<'_>,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         arena.enum_from(comptime_fn_key, arg_types, desc)
     }
 
@@ -3040,7 +3061,8 @@ impl Type {
     pub fn key_of(
         arena: &mut ComptimeTypeArena,
         target: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_key_of(arena, target)
     }
 
@@ -3061,7 +3083,8 @@ impl Type {
         arena: &mut ComptimeTypeArena,
         target: ComptimeType,
         keys: &[&str],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_pick(arena, target, keys)
     }
 
@@ -3071,7 +3094,8 @@ impl Type {
         arena: &mut ComptimeTypeArena,
         target: ComptimeType,
         keys: &[&str],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_omit(arena, target, keys)
     }
 
@@ -3080,7 +3104,8 @@ impl Type {
     pub fn partial(
         arena: &mut ComptimeTypeArena,
         target: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_partial(arena, target)
     }
 
@@ -3089,7 +3114,8 @@ impl Type {
     pub fn required(
         arena: &mut ComptimeTypeArena,
         target: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_required(arena, target)
     }
 
@@ -3098,7 +3124,8 @@ impl Type {
     pub fn diff(
         arena: &mut ComptimeTypeArena,
         target: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_diff(arena, target)
     }
 
@@ -3107,7 +3134,8 @@ impl Type {
     pub fn soa_columns(
         arena: &mut ComptimeTypeArena,
         target: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_soa_columns(arena, target)
     }
 
@@ -3118,7 +3146,8 @@ impl Type {
         arena: &mut ComptimeTypeArena,
         target: ComptimeType,
         lifetime: &str,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_borrowed(arena, target, lifetime)
     }
 
@@ -3130,7 +3159,8 @@ impl Type {
         target: ComptimeType,
         lifetime: &str,
         owned_keys: &[&str],
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_borrowed_except(arena, target, lifetime, owned_keys)
     }
 
@@ -3141,7 +3171,8 @@ impl Type {
     pub fn archived(
         arena: &mut ComptimeTypeArena,
         target: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_archived(arena, target)
     }
 }
@@ -3263,7 +3294,8 @@ pub fn synthesize_borrowed(
     arena: &mut ComptimeTypeArena,
     target: ComptimeType,
     lifetime: &str,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     let valid_lt = validate_lifetime(lifetime)?;
     let mut visits = 0usize;
     let mut in_progress = LinearGuard::new(
@@ -3280,7 +3312,8 @@ fn synthesize_borrowed_bounded(
     depth: usize,
     in_progress: &mut CapVec<ComptimeType>,
     visits: &mut usize,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     if depth >= MAX_CYCLE_DEPTH {
         return Err(TypeSynthesisError::DepthLimitExceeded { max_depth: MAX_CYCLE_DEPTH });
     }
@@ -3315,7 +3348,8 @@ fn borrow_type_bounded(
     depth: usize,
     in_progress: &mut CapVec<ComptimeType>,
     visits: &mut usize,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     if depth >= MAX_CYCLE_DEPTH {
         return Err(TypeSynthesisError::DepthLimitExceeded { max_depth: MAX_CYCLE_DEPTH });
     }
@@ -3409,7 +3443,8 @@ pub fn synthesize_borrowed_except(
     target: ComptimeType,
     lifetime: &str,
     owned_keys: &[&str],
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     let valid_lt = validate_lifetime(lifetime)?;
     if owned_keys.len() > MAX_SYNTHESIZED_FIELDS {
         return Err(TypeSynthesisError::TooManyFields {
@@ -3477,7 +3512,8 @@ pub fn synthesize_borrowed_except(
 pub fn synthesize_archived(
     arena: &mut ComptimeTypeArena,
     target: ComptimeType,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     let mut visits = 0usize;
     let mut in_progress = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
@@ -3492,7 +3528,8 @@ fn synthesize_archived_bounded(
     depth: usize,
     in_progress: &mut CapVec<ComptimeType>,
     visits: &mut usize,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     if depth >= MAX_CYCLE_DEPTH {
         return Err(TypeSynthesisError::DepthLimitExceeded { max_depth: MAX_CYCLE_DEPTH });
     }
@@ -3530,7 +3567,8 @@ fn archive_type_bounded(
     depth: usize,
     in_progress: &mut CapVec<ComptimeType>,
     visits: &mut usize,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     if depth >= MAX_CYCLE_DEPTH {
         return Err(TypeSynthesisError::DepthLimitExceeded { max_depth: MAX_CYCLE_DEPTH });
     }
@@ -3639,7 +3677,8 @@ fn archive_type_bounded(
 pub fn synthesize_partial(
     arena: &mut ComptimeTypeArena,
     target: ComptimeType,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     synthesize_mapped_fields(arena, partial_fn_key(), target, StructRepr::Rust, |a, ty, al| {
         with alloc = al { a.option_of(ty) }
     })
@@ -3651,7 +3690,8 @@ pub fn synthesize_partial(
 pub fn synthesize_required(
     arena: &mut ComptimeTypeArena,
     target: ComptimeType,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     let repr = arena.struct_repr_of(target).unwrap_or(StructRepr::Rust);
     synthesize_mapped_fields(arena, required_fn_key(), target, repr, |a, ty, _| {
         Ok(a.unwrap_option_type(ty))
@@ -3663,7 +3703,8 @@ pub fn synthesize_required(
 pub fn synthesize_diff(
     arena: &mut ComptimeTypeArena,
     target: ComptimeType,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     synthesize_mapped_fields(arena, diff_fn_key(), target, StructRepr::Rust, |a, ty, al| {
         with alloc = al { a.option_of(ty) }
     })
@@ -3674,7 +3715,8 @@ pub fn synthesize_diff(
 pub fn synthesize_soa_columns(
     arena: &mut ComptimeTypeArena,
     target: ComptimeType,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     synthesize_mapped_fields(arena, soa_columns_fn_key(), target, StructRepr::Rust, |a, ty, al| {
         with alloc = al { a.vec_of(ty) }
     })
@@ -3686,7 +3728,8 @@ pub fn synthesize_soa_columns(
 pub fn synthesize_key_of(
     arena: &mut ComptimeTypeArena,
     target: ComptimeType,
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     let Some(repr) = arena.struct_repr_of(target) else {
         return Err(TypeSynthesisError::NotAStruct { ty: target });
     };
@@ -3840,7 +3883,8 @@ pub fn synthesize_pick(
     arena: &mut ComptimeTypeArena,
     target: ComptimeType,
     keys: &[&str],
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     if keys.len() > MAX_SYNTHESIZED_FIELDS {
         return Err(TypeSynthesisError::TooManyFields {
             count: keys.len(),
@@ -3883,7 +3927,8 @@ pub fn synthesize_omit(
     arena: &mut ComptimeTypeArena,
     target: ComptimeType,
     keys: &[&str],
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     if keys.len() > MAX_SYNTHESIZED_FIELDS {
         return Err(TypeSynthesisError::TooManyFields {
             count: keys.len(),
@@ -3927,7 +3972,8 @@ fn synthesize_from_snapshot(
     target: ComptimeType,
     repr: StructRepr,
     snapshot: &[(TextSpan, ComptimeType, FieldVis, TextSpan)],
-) -> Result<ComptimeType, TypeSynthesisError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, TypeSynthesisError> {
     let mut name_bytes = LinearGuard::new(
         CapVec::<u8>::new(),
         move |v: CapVec<u8>| with alloc = alloc { v.free() },
@@ -3991,6 +4037,7 @@ pub fn synthesize_mapped_fields<F>(
     target: ComptimeType,
     repr: StructRepr,
     mut map_field_ty: F,
+    alloc: Alloc<'_>,
 ) -> Result<ComptimeType, TypeSynthesisError>
 where
     F: FnMut(
@@ -3998,7 +4045,6 @@ where
         ComptimeType,
         Alloc<'_>,
     ) -> Result<ComptimeType, TypeSynthesisError>,
-using alloc: Alloc<'_>
 {
     // Copy source field metadata out first so `arena` can be mutated to intern transformed types.
     let mut src_fields = LinearGuard::new(

@@ -314,7 +314,8 @@ pub fn read_le_i128(bytes: &[u8], offset: usize) -> Option<i128> {
 fn extend_checked(
     out: &mut ByteVec<u8>,
     bytes: &[u8],
-) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DeriveRecordError> {
     out.try_extend_from_slice(bytes).map_err(DeriveRecordError::AllocFailed)
 }
 
@@ -325,7 +326,8 @@ fn pad_zeros_to(
     target_rel_offset: usize,
     payload_len: usize,
     field: &'static str,
-) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DeriveRecordError> {
     let current_rel = out
         .len()
         .checked_sub(record_start)
@@ -388,7 +390,8 @@ pub fn write_preamble(
     flags: u32,
     total_len: u64,
     schema_hash: SchemaHash,
-) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DeriveRecordError> {
     out.try_reserve(PREAMBLE_LEN).map_err(DeriveRecordError::AllocFailed)?;
     extend_checked(out, &magic)?;
     extend_checked(out, &version.to_le_bytes())?;
@@ -403,7 +406,8 @@ pub fn append_digest(
     out: &mut ByteVec<u8>,
     start: usize,
     body_len: usize,
-) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DeriveRecordError> {
     let end = start
         .checked_add(body_len)
         .ok_or(DeriveRecordError::LengthOverflow { field: "digest" })?;
@@ -600,7 +604,8 @@ pub trait PodRow: Copy + Sized + 'static {
     fn encode_row(
         &self,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError>;
 
     /// Deterministically decodes one row from `bytes` (which has length `Self::WIRE_SIZE`).
     fn decode_row(bytes: &[u8]) -> Option<Self>;
@@ -949,7 +954,8 @@ pub trait FieldSpec {
         input: &Self::Input<'_>,
         plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError>;
 
     /// Writes any trailing payload bytes (with canonical zero alignment padding).
     fn write_payload(
@@ -958,7 +964,8 @@ pub trait FieldSpec {
         plan: EncodePlan,
         record_start: usize,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError>;
 
     /// Checks the field and advances the header and payload cursors.
     fn open_full<'b>(
@@ -996,7 +1003,7 @@ pub trait RecordScalar: Copy + Sized + 'static {
     fn decode_le(bytes: &[u8], offset: usize) -> Self;
 
     #[inline]
-    fn encode_le(&self, out: &mut ByteVec<u8>) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    fn encode_le(&self, out: &mut ByteVec<u8>, alloc: Alloc<'_>) -> Result<(), DeriveRecordError> {
         extend_checked(out, self.le_bytes().as_ref())
     }
 }
@@ -1024,7 +1031,8 @@ impl<T: RecordScalar> FieldSpec for T {
         input: &Self::Input<'_>,
         _plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         input.encode_le(out)
     }
 
@@ -1035,7 +1043,8 @@ impl<T: RecordScalar> FieldSpec for T {
         _plan: EncodePlan,
         _record_start: usize,
         _out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         Ok(())
     }
 
@@ -1186,7 +1195,7 @@ impl<const N: usize> RecordScalar for [u8; N] {
     fn le_bytes(self) -> Self::Bytes { self }
 
     #[inline]
-    fn encode_le(&self, out: &mut ByteVec<u8>) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    fn encode_le(&self, out: &mut ByteVec<u8>, alloc: Alloc<'_>) -> Result<(), DeriveRecordError> {
         extend_checked(out, self)
     }
 
@@ -1223,7 +1232,7 @@ impl<T: ScalarRow> PodRow for T {
     const SCHEMA: SchemaHash = <T as RecordScalar>::SCHEMA;
 
     #[inline]
-    fn encode_row(&self, out: &mut ByteVec<u8>) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    fn encode_row(&self, out: &mut ByteVec<u8>, alloc: Alloc<'_>) -> Result<(), DeriveRecordError> {
         self.encode_le(out)
     }
 
@@ -1246,8 +1255,8 @@ impl<T: ScalarRow> SortedPodRow for T {
 }
 
 #[inline]
-fn write_descriptor(plan: EncodePlan, out: &mut ByteVec<u8>) -> Result<(), DeriveRecordError>
-using alloc: Alloc<'_> {
+fn write_descriptor(plan: EncodePlan, out: &mut ByteVec<u8>, alloc: Alloc<'_>) -> Result<(), DeriveRecordError>
+{
     out.try_reserve(DESCRIPTOR_LEN).map_err(DeriveRecordError::AllocFailed)?;
     extend_checked(out, &usize_to_u64(plan.offset).to_le_bytes())?;
     extend_checked(out, &usize_to_u64(plan.count).to_le_bytes())
@@ -1411,7 +1420,8 @@ impl FieldSpec for Bytes {
         _input: &Self::Input<'_>,
         plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         write_descriptor(plan, out)
     }
 
@@ -1421,7 +1431,8 @@ impl FieldSpec for Bytes {
         plan: EncodePlan,
         record_start: usize,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         pad_zeros_to(out, record_start, plan.offset, input.len(), field)?;
         extend_checked(out, input)
     }
@@ -1485,7 +1496,8 @@ impl FieldSpec for Str {
         _input: &Self::Input<'_>,
         plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         write_descriptor(plan, out)
     }
 
@@ -1495,7 +1507,8 @@ impl FieldSpec for Str {
         plan: EncodePlan,
         record_start: usize,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         pad_zeros_to(out, record_start, plan.offset, input.len(), field)?;
         extend_checked(out, input.as_bytes())
     }
@@ -1560,7 +1573,8 @@ fn write_rows_payload<R: PodRow>(
     plan: EncodePlan,
     record_start: usize,
     out: &mut ByteVec<u8>,
-) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DeriveRecordError> {
     check_row_layout(field, R::WIRE_SIZE, R::ALIGN)?;
     let payload_len = rows.len().checked_mul(R::WIRE_SIZE)
         .ok_or(DeriveRecordError::LengthOverflow { field })?;
@@ -1616,7 +1630,8 @@ impl<R: PodRow> FieldSpec for Rows<R> {
         _input: &Self::Input<'_>,
         plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         write_descriptor(plan, out)
     }
 
@@ -1626,7 +1641,8 @@ impl<R: PodRow> FieldSpec for Rows<R> {
         plan: EncodePlan,
         record_start: usize,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         write_rows_payload::<R>(field, input, plan, record_start, out)
     }
 
@@ -1709,7 +1725,8 @@ impl<R: SortedPodRow> FieldSpec for SortedRows<R> {
         _input: &Self::Input<'_>,
         plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         write_descriptor(plan, out)
     }
 
@@ -1719,7 +1736,8 @@ impl<R: SortedPodRow> FieldSpec for SortedRows<R> {
         plan: EncodePlan,
         record_start: usize,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         write_rows_payload::<R>(field, input, plan, record_start, out)
     }
 
@@ -1793,7 +1811,8 @@ mod tests {
         fn encode_row(
             &self,
             out: &mut ByteVec<u8>,
-        ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+            alloc: Alloc<'_>,
+        ) -> Result<(), DeriveRecordError> {
             out.try_extend_from_slice(&self.key.to_le_bytes())
                 .map_err(DeriveRecordError::AllocFailed)?;
             // Inject both explicit failure and a short write after the key.
@@ -1863,11 +1882,11 @@ mod tests {
         const SCHEMA_HASH: SchemaHash =
             super::compute_schema_hash(Self::NAME, Self::MAGIC, Self::VERSION, Self::FIELDS);
 
-        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_>;
+        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError>;
 
-        fn encode(&self, out: &mut ByteVec<u8>, digest: bool)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        fn encode(&self, out: &mut ByteVec<u8>, digest: bool, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError> {
             let start = out.len();
             let result = self.append(out, digest, start);
             if result.is_err() {
@@ -1876,8 +1895,8 @@ mod tests {
             result
         }
 
-        fn begin(out: &mut ByteVec<u8>, body: usize, digest: bool)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        fn begin(out: &mut ByteVec<u8>, body: usize, digest: bool, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError> {
             let total = body.checked_add(if digest { DIGEST_LEN } else { 0 })
                 .ok_or(DeriveRecordError::LengthOverflow { field: Self::NAME })?;
             out.try_reserve(total)
@@ -1964,8 +1983,8 @@ mod tests {
             meta::<SortedRows<SymRow>>("sorted_index"),
         ];
 
-        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError> {
             let mut body = Self::HEADER_LEN;
             let tag = u8::plan_encode("tag", &self.tag, &mut body)?;
             let kind = u16::plan_encode("kind", &self.kind, &mut body)?;
@@ -2053,8 +2072,8 @@ mod tests {
             meta::<SortedRows<u64>>("keys"),
         ];
 
-        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError> {
             let mut body = Self::HEADER_LEN;
             let id = u64::plan_encode("id", &self.id, &mut body)?;
             let nums = Rows::<u32>::plan_encode("nums", &self.nums, &mut body)?;
@@ -2110,8 +2129,8 @@ mod tests {
             meta::<Str>("label"),
         ];
 
-        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError> {
             let mut body = Self::HEADER_LEN;
             let id = u64::plan_encode("id", &self.id, &mut body)?;
             let label = Str::plan_encode("label", &self.label, &mut body)?;
@@ -2167,7 +2186,8 @@ mod tests {
         entries: &[SymRow],
         sorted: &[SymRow],
         with_digest: bool,
-    ) -> ByteVec<u8> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ByteVec<u8> {
         let rec = FullRecord {
             tag: 0xAB,
             kind: 0x1234,

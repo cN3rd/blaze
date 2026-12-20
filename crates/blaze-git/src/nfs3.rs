@@ -148,7 +148,8 @@ impl<'a> Nfs3Conn<'a> {
         store: &impl ObjectStore<'a>,
         now_sec: u32,
         tx_out: &mut CapVec<u8>,
-    ) -> Result<u32, ()> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<u32, ()> {
         if self.over_limit {
             return Err(());
         }
@@ -225,7 +226,8 @@ pub fn handle_rpc_call<'a>(
     store: &impl ObjectStore<'a>,
     now_sec: u32,
     out: &mut CapVec<u8>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     out.clear();
     let mut r = XdrReader::new(call);
     let Some(xid) = r.u32() else { return };
@@ -277,8 +279,8 @@ pub fn handle_rpc_call<'a>(
     }
 }
 
-fn handle_mount3(xid: u32, proc_id: u32, r: &mut XdrReader<'_>, out: &mut CapVec<u8>) -> Option<()>
-using alloc: Alloc<'_> {
+fn handle_mount3(xid: u32, proc_id: u32, r: &mut XdrReader<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Option<()>
+{
     if matches!(proc_id, MNT_PROC_MNT | MNT_PROC_UMNT) && r.opaque()? != b"/" {
         return None;
     }
@@ -324,7 +326,8 @@ fn handle_nfs3<'a>(
     store: &impl ObjectStore<'a>,
     now_sec: u32,
     out: &mut CapVec<u8>,
-) -> Option<()> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<()> {
     match proc_id {
         NFS_PROC_NULL => {
             r.accept(xid, out)?;
@@ -772,7 +775,7 @@ impl<'b> XdrReader<'b> {
         (self.at == self.buf.len()).then_some(())
     }
 
-    fn accept(&self, xid: u32, out: &mut CapVec<u8>) -> Option<()> using alloc: Alloc<'_> {
+    fn accept(&self, xid: u32, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Option<()> {
         self.finish()?;
         write_rpc_reply_header(xid, ACCEPT_SUCCESS, out);
         Some(())
@@ -860,16 +863,16 @@ fn pad4(len: usize) -> Option<usize> {
 }
 
 #[inline]
-fn put_u32(out: &mut CapVec<u8>, v: u32) using alloc: Alloc<'_> {
+fn put_u32(out: &mut CapVec<u8>, v: u32, alloc: Alloc<'_>) {
     out.extend_from_slice(&v.to_be_bytes());
 }
 
 #[inline]
-fn put_u64(out: &mut CapVec<u8>, v: u64) using alloc: Alloc<'_> {
+fn put_u64(out: &mut CapVec<u8>, v: u64, alloc: Alloc<'_>) {
     out.extend_from_slice(&v.to_be_bytes());
 }
 
-fn put_opaque(out: &mut CapVec<u8>, data: &[u8]) -> Option<()> using alloc: Alloc<'_> {
+fn put_opaque(out: &mut CapVec<u8>, data: &[u8], alloc: Alloc<'_>) -> Option<()> {
     put_u32(out, u32::try_from(data.len()).ok()?);
     out.extend_from_slice(data);
     let pad = (4 - (data.len() & 3)) & 3;
@@ -879,12 +882,12 @@ fn put_opaque(out: &mut CapVec<u8>, data: &[u8]) -> Option<()> using alloc: Allo
     Some(())
 }
 
-fn put_fh(out: &mut CapVec<u8>, ino: u64) using alloc: Alloc<'_> {
+fn put_fh(out: &mut CapVec<u8>, ino: u64, alloc: Alloc<'_>) {
     put_u32(out, 8);
     out.extend_from_slice(&ino.to_be_bytes());
 }
 
-fn write_rpc_reply_header(xid: u32, accept_stat: u32, out: &mut CapVec<u8>) using alloc: Alloc<'_> {
+fn write_rpc_reply_header(xid: u32, accept_stat: u32, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
     put_u32(out, xid);
     put_u32(out, RPC_REPLY);
     put_u32(out, MSG_ACCEPTED);
@@ -893,7 +896,7 @@ fn write_rpc_reply_header(xid: u32, accept_stat: u32, out: &mut CapVec<u8>) usin
     put_u32(out, accept_stat);
 }
 
-fn put_fattr3(out: &mut CapVec<u8>, a: VfsAttr) using alloc: Alloc<'_> {
+fn put_fattr3(out: &mut CapVec<u8>, a: VfsAttr, alloc: Alloc<'_>) {
     let ftype = match a.kind {
         VfsKind::File => NF3REG,
         VfsKind::Dir => NF3DIR,
@@ -920,7 +923,7 @@ fn put_fattr3(out: &mut CapVec<u8>, a: VfsAttr) using alloc: Alloc<'_> {
     put_u32(out, 0); // ctime.nsec
 }
 
-fn put_post_op_attr(out: &mut CapVec<u8>, attr: Option<VfsAttr>) using alloc: Alloc<'_> {
+fn put_post_op_attr(out: &mut CapVec<u8>, attr: Option<VfsAttr>, alloc: Alloc<'_>) {
     match attr {
         Some(a) => {
             put_u32(out, 1);
@@ -930,7 +933,7 @@ fn put_post_op_attr(out: &mut CapVec<u8>, attr: Option<VfsAttr>) using alloc: Al
     }
 }
 
-fn put_fs_status(out: &mut CapVec<u8>, result: Result<VfsAttr, VfsError>) -> bool using alloc: Alloc<'_> {
+fn put_fs_status(out: &mut CapVec<u8>, result: Result<VfsAttr, VfsError>, alloc: Alloc<'_>) -> bool {
     match result {
         Ok(attr) => {
             put_u32(out, NFS3_OK);
@@ -945,7 +948,7 @@ fn put_fs_status(out: &mut CapVec<u8>, result: Result<VfsAttr, VfsError>) -> boo
     }
 }
 
-fn put_wcc_data(out: &mut CapVec<u8>, post: Option<VfsAttr>) using alloc: Alloc<'_> {
+fn put_wcc_data(out: &mut CapVec<u8>, post: Option<VfsAttr>, alloc: Alloc<'_>) {
     put_u32(out, 0); // pre_op_attr = None
     put_post_op_attr(out, post);
 }

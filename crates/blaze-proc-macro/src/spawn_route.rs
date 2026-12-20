@@ -536,7 +536,8 @@ pub(crate) fn same_guest_dir(cwd_override: &str, mount: &str) -> bool {
 pub(crate) fn guest_dir_under_rel<'a>(
     cwd_override: &str,
     base: &str,
-) -> Option<crate::guarded::Guarded<'a, blaze_own::cap::String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<crate::guarded::Guarded<'a, blaze_own::cap::String>> {
     if !cwd_override.starts_with('/')
         || !base.starts_with('/')
         || cwd_override.contains('\0')
@@ -589,7 +590,7 @@ pub(crate) enum ProbeCwd<'a> {
 }
 
 /// Classifies `cwd_override` for a compiler probe against `mount` and `out_dir`.
-pub(crate) fn classify_probe_cwd<'a>(cwd_override: &str, mount: &str, out_dir: &str) -> ProbeCwd<'a> using alloc: Alloc<'a> {
+pub(crate) fn classify_probe_cwd<'a>(cwd_override: &str, mount: &str, out_dir: &str, alloc: Alloc<'a>) -> ProbeCwd<'a> {
     if same_guest_dir(cwd_override, mount) {
         return ProbeCwd::MountOrOutDir;
     }
@@ -944,7 +945,7 @@ impl ScriptSandbox {
     /// listing observations followed by the checkout sweep. Listings cover negative lookups
     /// (including an empty root); file digests cover edits under an unchanged directory.
     /// A noncanonical or too-large grant keeps the ordinary opaque spawn observation.
-    fn record_executor_tree(&mut self, tree: &[(String, Vec<u8>)]) -> bool using alloc: Alloc<'_> {
+    fn record_executor_tree(&mut self, tree: &[(String, Vec<u8>)], alloc: Alloc<'_>) -> bool {
         use crate::script_sandbox::{READS_CAP, file_answer, listing_answer};
         let room = READS_CAP.saturating_sub(self.reads.len());
         if room < 2 || tree.len() > room - 2 || tree.windows(2).any(|pair| matches!(pair, [a, b] if a.0 >= b.0)) {

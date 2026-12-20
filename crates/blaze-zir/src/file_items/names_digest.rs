@@ -16,7 +16,7 @@ mod tests {
 
     /// Every form the names-message encoder has an arm for, then enough entries to fill more than one batch,
     /// one of them with an attribute longer than a batch's bytes.
-    fn fixture<'a>() -> Guarded<'a, String> using alloc: Alloc<'a> {
+    fn fixture<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
         let mut text = string(alloc);
         text.push_str(
             "#![no_std]\n\

@@ -57,7 +57,7 @@ impl<'a> BinderPath<'a> {
     }
 
     /// Called once per fn pointer or trait object, including those without slots.
-    pub(crate) fn enter(&mut self, depth: u32) -> Result<(), CheckError> using alloc: blaze_own::Alloc<'_> {
+    pub(crate) fn enter(&mut self, depth: u32, alloc: blaze_own::Alloc<'_>) -> Result<(), CheckError> {
         self.open.value_mut().truncate(idx(depth));
         self.open.value_mut().try_push(self.next).map_err(|r| crate::error::table_alloc(r.why))?;
         // The column walk is bounded by MOST_REGION_STEPS.

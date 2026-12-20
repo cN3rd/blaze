@@ -74,8 +74,9 @@ pub(crate) fn add_block<'a>(
     w: &mut World<'a>,
     parent: Entity,
     block: Block,
+    alloc: Alloc<'a>,
 ) -> Result<Entity, EcsError>
-using alloc: Alloc<'a> {
+{
     let e = w.spawn()?;
     w.set_parent(e, parent)?;
     w.set(e, block)?;
@@ -88,8 +89,9 @@ pub(crate) fn cite_keys<'a>(
     refs_root: Entity,
     block_entity: Entity,
     keys: &[&str],
+    alloc: Alloc<'a>,
 ) -> Result<(), SiteGenError>
-using alloc: Alloc<'a> {
+{
     for &key in keys {
         let mut found = None;
         for &child in w.parent_children_slice(refs_root) {
@@ -108,8 +110,8 @@ using alloc: Alloc<'a> {
 
 /// Construct the complete Blaze site `World` using `blaze-ecs` `Parent` hierarchy, prefabs,
 /// and typed relations.
-pub fn build_site_world<'a>() -> Result<SiteWorld<'a>, SiteGenError>
-using alloc: Alloc<'a> {
+pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenError>
+{
     fn release_world<'a>(#[blaze::consumes] (world, alloc): (World<'a>, Alloc<'a>)) {
         world.drop_with(alloc);
     }
@@ -275,8 +277,9 @@ fn build_install_page<'a>(
     page_prefab: Entity,
     site_root: Entity,
     nav_reference: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<Entity, SiteGenError>
-using alloc: Alloc<'a> {
+{
     let page = w.instantiate(page_prefab)?;
     w.set_name(page, "site.install")?;
     w.set_parent(page, site_root)?;
@@ -365,8 +368,9 @@ fn build_charter_page<'a>(
     page_prefab: Entity,
     site_root: Entity,
     nav_reference: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<Entity, SiteGenError>
-using alloc: Alloc<'a> {
+{
     let page = w.instantiate(page_prefab)?;
     w.set_name(page, "site.charter")?;
     w.set_parent(page, site_root)?;

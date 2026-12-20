@@ -78,7 +78,7 @@ impl<'a> DropWith<Alloc<'a>> for EvalOutputs {
 
 impl EvalOutputs {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
@@ -104,7 +104,8 @@ impl EvalOutputs {
 pub fn eval_f32(
     graph: &ComputeGraph,
     inputs: &[&[f32]],
-) -> Result<EvalOutputs, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EvalOutputs, EvalError> {
     graph.verify().map_err(EvalError::InvalidGraph)?;
     eval_graph(graph, inputs)
 }
@@ -115,7 +116,8 @@ pub fn eval_f32_verified(
     graph: &ComputeGraph,
     proof: &VerifiedGraph,
     inputs: &[&[f32]],
-) -> Result<EvalOutputs, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EvalOutputs, EvalError> {
     if proof.digest() != graph.content_id() {
         return Err(EvalError::ProofGraphMismatch);
     }
@@ -139,7 +141,8 @@ pub(crate) fn tensor_len(shape: Shape) -> Option<usize> {
 fn eval_graph(
     graph: &ComputeGraph,
     inputs: &[&[f32]],
-) -> Result<EvalOutputs, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EvalOutputs, EvalError> {
     let nodes = graph.nodes();
     let mut values = LinearGuard::new(
         Vec::try_with_capacity(nodes.len()).map_err(EvalError::Allocation)?,
@@ -280,7 +283,8 @@ fn eval_map(
     kind: ElemOp,
     cols_2d: usize,
     target_ty: ScalarTy,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
     let mut out = Vec::try_with_capacity(a.len()).map_err(EvalError::Allocation)?;
     match kind {
         ElemOp::Add => {
@@ -333,7 +337,8 @@ fn eval_matmul(
     n: usize,
     k: usize,
     transpose_rhs: bool,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
     let mut out = Vec::try_from_elem(0.0_f32, output_len).map_err(EvalError::Allocation)?;
     if out.is_empty() || k == 0 {
         return Ok(out);
@@ -361,7 +366,8 @@ fn eval_softmax(
     rank: u8,
     axis: u8,
     cols: usize,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
     let mut out = Vec::try_from_elem(0.0_f32, input.len()).map_err(EvalError::Allocation)?;
     if input.is_empty() {
         return Ok(out);
@@ -447,7 +453,8 @@ fn eval_reduce(
     op: MonoidOp,
     axis: u8,
     fused_map: Option<(ElemOp, ScalarTy)>,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
     let (outer, axis_len, inner) = reduce_strides(in_shape, axis)?;
     let count = outer.checked_mul(inner).ok_or(EvalError::ProofGraphMismatch)?;
     if count.checked_mul(axis_len) != Some(input.len()) {
@@ -490,7 +497,7 @@ struct FlashEval<'b> {
 
 /// Tiled FlashAttention-2 online-softmax evaluator using only `O(tile_k)` scratch memory (never
 /// materializing the `O(seq_len^2)` attention matrix).
-fn eval_flash_attention(p: FlashEval<'_>) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+fn eval_flash_attention(p: FlashEval<'_>, alloc: Alloc<'_>) -> Result<Vec<f32>, EvalError> {
     let FlashEval { q, k, v, seq_len, head_dim, causal, tile_k, scale } = p;
     let mut out = Vec::try_from_elem(0.0_f32, q.len()).map_err(EvalError::Allocation)?;
     if out.is_empty() {
@@ -773,7 +780,8 @@ fn eval_fft2d(
     width: usize,
     height: usize,
     inverse: bool,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
     let is_complex = shape.rank == 3 && shape.dim(2) == Some(2);
     let total = width.checked_mul(height).ok_or(EvalError::AuxSizeOverflow { shape })?;
     if !width.is_power_of_two() || !height.is_power_of_two()
@@ -874,7 +882,8 @@ fn eval_stencil2d(
     radius: u8,
     boundary: BoundaryMode,
     fused_map: Option<(ElemOp, ScalarTy)>,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
     let stride = u32_to_usize(width);
     if stride.checked_mul(u32_to_usize(height)) != Some(input.len()) {
         return Err(EvalError::ProofGraphMismatch);

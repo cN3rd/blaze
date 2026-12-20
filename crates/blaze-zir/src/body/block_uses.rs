@@ -97,7 +97,8 @@ pub fn in_scope<'a, 'b>(
     scope: ScopeId,
     name: u64,
     own_item: bool,
-) -> Result<InScope<'a, 'b>, TextAt> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<InScope<'a, 'b>, TextAt> {
     let mut found = InScope {
         uses: vector::<BlockUse<'b>>(alloc).freeze(),
         locals: vector::<&'b str>(alloc).freeze(),
@@ -146,7 +147,8 @@ pub fn ask(
     name: NameIdx,
     own_item: bool,
     names: &mut dyn ValueNames,
-) -> Result<Asked, TextAt> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Asked, TextAt> {
     let found = in_scope(v, scope, v.name(name)?, own_item)?;
     ask_found(v, name, &found, names)
 }
@@ -180,7 +182,8 @@ impl<'a, 'b> Lookup<'a, 'b> {
 
     pub(super) fn resolve(
         &mut self, v: &ZirBodyView<'b>, scope: ScopeId, name: NameIdx, names: &mut dyn ValueNames,
-    ) -> Result<(Option<ValueName>, Asked), TextAt> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(Option<ValueName>, Asked), TextAt> {
         let hash = v.name(name)?;
         let (owner, uses) = self.items.lookup(v, scope, hash)?;
         let local = owner.map(|(_, answer)| answer);
@@ -220,7 +223,8 @@ pub fn read_row(name: NameIdx, scope: ScopeId, own_item: bool, asked: Asked) -> 
 pub fn reads_hold(
     view: &ZirBodyView<'_>,
     names: &mut dyn ValueNames,
-) -> Result<bool, TextAt> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, TextAt> {
     let mut blocks = Lookup::new(alloc);
     for row in view.value_reads.iter() {
         let Some(answer) = ValueName::of_code(row.tag) else {

@@ -475,7 +475,7 @@ impl<'a> EcsQueryAst<'a> {
     /// Free all backing buffers via `using alloc: Alloc<'_>` (must be the same allocator that
     /// allocated this AST).
     #[inline]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -708,8 +708,8 @@ const fn is_ident_continue_byte(b: u32) -> bool {
 }
 
 /// Parses a Flecs 4.2 query DSL string into a flat, zero-stored-allocator [`EcsQueryAst`].
-pub fn parse_ecs_query<'a>(dsl: &'a str) -> Result<EcsQueryAst<'a>, EcsQueryError>
-using alloc: Alloc<'_> {
+pub fn parse_ecs_query<'a>(dsl: &'a str, alloc: Alloc<'_>) -> Result<EcsQueryAst<'a>, EcsQueryError>
+{
     let mut cur = DslCursor::new(dsl)?;
     if cur.is_eof() {
         return Err(EcsQueryError::EmptyQuery);
@@ -1231,8 +1231,8 @@ fn span_text(text: &[u8], span: TextSpan) -> &str {
     text.get(lo..hi).and_then(|bytes| core::str::from_utf8(bytes).ok()).unwrap_or("")
 }
 
-fn intern_text(text: &mut cap::Vec<u8>, s: &str) -> Result<TextSpan, EcsQueryError>
-using alloc: Alloc<'_> {
+fn intern_text(text: &mut cap::Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<TextSpan, EcsQueryError>
+{
     let Ok(start) = u32::try_from(text.len()) else {
         return Err(EcsQueryError::AllocFailed);
     };
@@ -1276,7 +1276,7 @@ impl EcsSchema {
     /// Create a schema pre-populated with Flecs 4.2 built-in relations and traits
     /// (`ChildOf`, `IsA`, `Prefab`, `Exclusive`, `Transitive`, `Symmetric`, `OnDeleteCascade`,
     /// `DontFragment`, `OrderedChildren`, `Traversable`, `Acyclic`).
-    pub fn with_builtins() -> Result<Self, EcsQueryError> using alloc: Alloc<'_> {
+    pub fn with_builtins(alloc: Alloc<'_>) -> Result<Self, EcsQueryError> {
         let mut schema = query_guard(Self::new(), alloc);
         schema.register_relation_full("ChildOf", true, true, false, false)?;
         schema.register_relation_full("IsA", true, false, false, false)?;
@@ -1307,7 +1307,7 @@ impl EcsSchema {
 
     /// Construct an [`EcsSchema`] directly from all components, built-ins, and named entities
     /// currently registered in a live [`World`].
-    pub fn from_world(world: &World<'_>) -> Result<Self, EcsQueryError> using alloc: Alloc<'_> {
+    pub fn from_world(world: &World<'_>, alloc: Alloc<'_>) -> Result<Self, EcsQueryError> {
         let mut schema = query_guard(Self::new(), alloc);
 
         for meta in world.components() {
@@ -1353,8 +1353,8 @@ impl EcsSchema {
         Ok(LinearGuard::dismiss(schema))
     }
 
-    fn push_item(&mut self, name: &str, kind: EcsItemKind) -> Result<(), EcsQueryError>
-    using alloc: Alloc<'_> {
+    fn push_item(&mut self, name: &str, kind: EcsItemKind, alloc: Alloc<'_>) -> Result<(), EcsQueryError>
+{
         if self.names.len() >= MAX_SCHEMA_ITEMS {
             return Err(EcsQueryError::TooManySchemaItems { max: MAX_SCHEMA_ITEMS });
         }
@@ -1388,8 +1388,9 @@ impl EcsSchema {
         name: &str,
         type_key: TypeKey,
         rust_type: &str,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsQueryError>
-    using alloc: Alloc<'_> {
+{
         if self.lookup(name).is_some() {
             return Err(EcsQueryError::DuplicateSchemaItem { name: TextHead::of(name) });
         }
@@ -1407,15 +1408,15 @@ impl EcsSchema {
 
     /// Register a data-bearing component backed by Rust type `T`, deriving its [`TypeKey`]
     /// deterministically from `core::any::type_name::<T>()`.
-    pub fn register_component_typed<T: 'static>(&mut self, name: &str) -> Result<(), EcsQueryError>
-    using alloc: Alloc<'_> {
+    pub fn register_component_typed<T: 'static>(&mut self, name: &str, alloc: Alloc<'_>) -> Result<(), EcsQueryError>
+{
         let type_key = TypeKey::of_named(core::any::type_name::<T>());
         self.register_component(name, type_key, name)
     }
 
     /// Register a zero-sized tag.
-    pub fn register_tag(&mut self, name: &str) -> Result<(), EcsQueryError>
-    using alloc: Alloc<'_> {
+    pub fn register_tag(&mut self, name: &str, alloc: Alloc<'_>) -> Result<(), EcsQueryError>
+{
         self.push_item(name, EcsItemKind::Tag)
     }
 
@@ -1425,8 +1426,9 @@ impl EcsSchema {
         name: &str,
         traversable: bool,
         exclusive: bool,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsQueryError>
-    using alloc: Alloc<'_> {
+{
         self.register_relation_full(name, traversable, exclusive, false, false)
     }
 
@@ -1438,8 +1440,9 @@ impl EcsSchema {
         exclusive: bool,
         symmetric: bool,
         transitive: bool,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsQueryError>
-    using alloc: Alloc<'_> {
+{
         self.push_item(
             name,
             EcsItemKind::Relation { traversable, exclusive, symmetric, transitive },
@@ -1447,8 +1450,8 @@ impl EcsSchema {
     }
 
     /// Register a named target entity (e.g. `Bob` in `(Likes, Bob)`).
-    pub fn register_entity(&mut self, name: &str) -> Result<(), EcsQueryError>
-    using alloc: Alloc<'_> {
+    pub fn register_entity(&mut self, name: &str, alloc: Alloc<'_>) -> Result<(), EcsQueryError>
+{
         self.push_item(name, EcsItemKind::Entity)
     }
 
@@ -1513,7 +1516,7 @@ impl EcsSchema {
     /// Free all backing buffers via `using alloc: Alloc<'_>` (must be the same allocator that
     /// populated this schema).
     #[inline]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -1569,8 +1572,9 @@ fn subject_binding_depth(subject: TermSubject<'_>, vars: &[BoundVar<'_>]) -> Opt
 
 fn collect_bound_vars<'a>(
     ast: &EcsQueryAst<'a>,
+    alloc: Alloc<'_>,
 ) -> Result<cap::Vec<BoundVar<'a>>, EcsQueryError>
-using alloc: Alloc<'_> {
+{
     let mut vars = query_guard(cap::Vec::<BoundVar<'a>>::new(), alloc);
 
     // Fixed-point binding over positive required (`And`) pairs: `$this` is depth 0; any pair
@@ -1626,8 +1630,8 @@ using alloc: Alloc<'_> {
 /// 3. Every `$var` reference is bound by a positive required pair reachable from `$this`.
 /// 4. Zero mutable aliasing conflicts (`[inout]`/`[out]` + `[in]` or double `[inout]` on the same
 ///    subject & component, or mutable access to shared `up`/`self|up`/`$var` entities).
-pub fn validate_ecs_query(schema: &EcsSchema, ast: &EcsQueryAst<'_>) -> Result<(), EcsQueryError>
-using alloc: Alloc<'_> {
+pub fn validate_ecs_query(schema: &EcsSchema, ast: &EcsQueryAst<'_>, alloc: Alloc<'_>) -> Result<(), EcsQueryError>
+{
     if ast.terms().is_empty() {
         return Err(EcsQueryError::EmptyQuery);
     }
@@ -1865,8 +1869,9 @@ pub fn synthesize_ecs_query_row(
     arena: &mut ComptimeTypeArena,
     schema: &EcsSchema,
     ast: &EcsQueryAst<'_>,
+    alloc: Alloc<'_>,
 ) -> Result<SynthesizedEcsQueryRow, EcsQueryError>
-using alloc: Alloc<'_> {
+{
     // Strict read-only validation BEFORE mutating `arena`!
     validate_ecs_query(schema, ast)?;
 
@@ -2013,8 +2018,9 @@ fn push_component_field_name(
     out: &mut cap::Vec<u8>,
     subject: TermSubject<'_>,
     comp_name: &str,
+    alloc: Alloc<'_>,
 ) -> Result<(), EcsQueryError>
-using alloc: Alloc<'_> {
+{
     let start = out.len();
     match subject {
         TermSubject::This => {}
@@ -2052,8 +2058,9 @@ fn push_escaped_ident(
     out: &mut cap::Vec<u8>,
     ident: &str,
     unescapable_suffix: &str,
+    alloc: Alloc<'_>,
 ) -> Result<(), EcsQueryError>
-using alloc: Alloc<'_> {
+{
     if matches!(ident, "crate" | "self" | "Self" | "super" | "_") {
         out.try_extend_from_slice(ident.as_bytes())?;
         out.try_extend_from_slice(unescapable_suffix.as_bytes())?;
@@ -2066,8 +2073,8 @@ using alloc: Alloc<'_> {
     Ok(())
 }
 
-fn push_snake_bytes(out: &mut cap::Vec<u8>, s: &str) -> Result<(), EcsQueryError>
-using alloc: Alloc<'_> {
+fn push_snake_bytes(out: &mut cap::Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<(), EcsQueryError>
+{
     let bytes = s.as_bytes();
     let mut prev: Option<u8> = None;
     for (i, &b) in bytes.iter().enumerate() {
@@ -2097,8 +2104,9 @@ pub fn format_ecs_row_type(
     arena: &ComptimeTypeArena,
     ty: ComptimeType,
     out: &mut cap::Vec<u8>,
+    alloc: Alloc<'_>,
 ) -> Result<(), AllocFailure>
-using alloc: Alloc<'_> {
+{
     format_row_type_bounded(arena, ty, out, 0)
 }
 
@@ -2107,8 +2115,9 @@ fn format_row_type_bounded(
     ty: ComptimeType,
     out: &mut cap::Vec<u8>,
     depth: usize,
+    alloc: Alloc<'_>,
 ) -> Result<(), AllocFailure>
-using alloc: Alloc<'_> {
+{
     if depth >= 32 {
         return out.try_extend_from_slice(b"...");
     }
@@ -2180,8 +2189,8 @@ using alloc: Alloc<'_> {
     }
 }
 
-fn push_u64_decimal(out: &mut cap::Vec<u8>, mut v: u64) -> Result<(), AllocFailure>
-using alloc: Alloc<'_> {
+fn push_u64_decimal(out: &mut cap::Vec<u8>, mut v: u64, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+{
     let mut digits = [0u8; 20];
     let mut len = 0usize;
     if v == 0 {
@@ -2308,7 +2317,7 @@ impl EcsQueryPlan {
     /// Free all backing buffers via `using alloc: Alloc<'_>` (must be the same allocator that
     /// populated this schema).
     #[inline]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -2412,8 +2421,9 @@ fn static_estimate_for_tier(tier: CostTier) -> (u32, u64) {
 pub fn plan_ecs_query(
     schema: &EcsSchema,
     ast: &EcsQueryAst<'_>,
+    alloc: Alloc<'_>,
 ) -> Result<EcsQueryPlan, EcsQueryError>
-using alloc: Alloc<'_> {
+{
     plan_ecs_query_with_estimator(schema, ast, |_, tier| static_estimate_for_tier(tier))
 }
 
@@ -2439,8 +2449,8 @@ fn plan_ecs_query_with_estimator<F>(
     schema: &EcsSchema,
     ast: &EcsQueryAst<'_>,
     mut estimate: F,
+    alloc: Alloc<'_>,
 ) -> Result<EcsQueryPlan, EcsQueryError>
-using alloc: Alloc<'_>
 where
     F: FnMut(EcsQueryClause, CostTier) -> (u32, u64),
 {
@@ -2772,7 +2782,7 @@ impl CompiledEcsQuery {
     /// Free all backing buffers via `using alloc: Alloc<'_>` (must be the same allocator that populated this schema).
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -2840,7 +2850,7 @@ impl CachedDslQuery {
     }
 
     /// Incrementally sync newly created tables since the last sync.
-    pub fn sync(&mut self, world: &World<'_>) -> Result<(), EcsQueryError> using alloc: Alloc<'_> {
+    pub fn sync(&mut self, world: &World<'_>, alloc: Alloc<'_>) -> Result<(), EcsQueryError> {
         let tables = world.tables();
         if self.restore_epoch.is_some_and(|epoch| epoch != world.restore_epoch) {
             self.last_exec_tick = 0;
@@ -2872,7 +2882,7 @@ impl CachedDslQuery {
     /// Free all backing buffers via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -2965,8 +2975,9 @@ fn live_cardinality_for_term(world: &World<'_>, term: EcsQueryTerm<'_>) -> (u32,
 pub fn compile_ecs_query(
     world: &World<'_>,
     dsl: &str,
+    alloc: Alloc<'_>,
 ) -> Result<CompiledEcsQuery, EcsQueryError>
-using alloc: Alloc<'_> {
+{
     let schema = query_guard(EcsSchema::from_world(world)?, alloc);
     let ast = parse_ecs_query(dsl)?;
     let result = compile_parsed_ecs_query(world, &schema, &ast);
@@ -2980,8 +2991,9 @@ pub fn compile_ecs_query_with_row(
     world: &World<'_>,
     arena: &mut ComptimeTypeArena,
     dsl: &str,
+    alloc: Alloc<'_>,
 ) -> Result<(CompiledEcsQuery, SynthesizedEcsQueryRow), EcsQueryError>
-using alloc: Alloc<'_> {
+{
     let schema = query_guard(EcsSchema::from_world(world)?, alloc);
     let ast = query_guard(parse_ecs_query(dsl)?, alloc);
     let row = synthesize_ecs_query_row(arena, &schema, &ast)?;
@@ -2993,8 +3005,9 @@ fn compile_parsed_ecs_query(
     world: &World<'_>,
     schema: &EcsSchema,
     ast: &EcsQueryAst<'_>,
+    alloc: Alloc<'_>,
 ) -> Result<CompiledEcsQuery, EcsQueryError>
-using alloc: Alloc<'_> {
+{
     let plan = query_guard(
         plan_ecs_query_with_estimator(schema, ast, |clause, tier| match clause {
             EcsQueryClause::Single(idx) => match ast.terms().get(u32_to_usize(idx)) {
@@ -3683,14 +3696,14 @@ const _: () = assert!(core::mem::size_of::<MatchedRow>() == 40);
 impl<'a> World<'a> {
     /// Compile a Flecs 4.2 query DSL string once against this world's live archetype tables.
     #[inline]
-    pub fn compile_dsl_query(&self, dsl: &str) -> Result<CompiledEcsQuery, EcsQueryError>
-    using alloc: Alloc<'_> {
+    pub fn compile_dsl_query(&self, dsl: &str, alloc: Alloc<'_>) -> Result<CompiledEcsQuery, EcsQueryError>
+{
         compile_ecs_query(self, dsl)
     }
 
     /// Compile and incrementally cache a Flecs 4.2 query DSL string against this world.
-    pub fn compile_cached_dsl_query(&self, dsl: &str) -> Result<CachedDslQuery, EcsQueryError>
-    using alloc: Alloc<'_> {
+    pub fn compile_cached_dsl_query(&self, dsl: &str, alloc: Alloc<'_>) -> Result<CachedDslQuery, EcsQueryError>
+{
         let compiled = compile_ecs_query(self, dsl)?;
         let mut cached = CachedDslQuery {
             compiled,
@@ -3712,8 +3725,7 @@ impl<'a> World<'a> {
     /// order.
     ///
     /// Returns the number of matched rows visited.
-    pub fn exec_dsl_query<F>(&mut self, dsl: &str, f: F) -> Result<usize, EcsQueryError>
-    using alloc: Alloc<'_>
+    pub fn exec_dsl_query<F>(&mut self, dsl: &str, f: F, alloc: Alloc<'_>) -> Result<usize, EcsQueryError>
     where
         F: FnMut(&mut DslRow<'_, 'a>) -> Result<(), EcsError>,
     {
@@ -3727,8 +3739,8 @@ impl<'a> World<'a> {
         &mut self,
         cached: &mut CachedDslQuery,
         f: F,
+        alloc: Alloc<'_>,
     ) -> Result<usize, EcsQueryError>
-    using alloc: Alloc<'_>
     where
         F: FnMut(&mut DslRow<'_, 'a>) -> Result<(), EcsError>,
     {
@@ -3755,8 +3767,8 @@ impl<'a> World<'a> {
         &mut self,
         compiled: &CompiledEcsQuery,
         f: F,
+        alloc: Alloc<'_>,
     ) -> Result<usize, EcsQueryError>
-    using alloc: Alloc<'_>
     where
         F: FnMut(&mut DslRow<'_, 'a>) -> Result<(), EcsError>,
     {
@@ -3769,8 +3781,8 @@ impl<'a> World<'a> {
         cached_tables: Option<&[TableId]>,
         changed_since: u64,
         mut f: F,
+        alloc: Alloc<'_>,
     ) -> Result<usize, EcsQueryError>
-    using alloc: Alloc<'_>
     where
         F: FnMut(&mut DslRow<'_, 'a>) -> Result<(), EcsError>,
     {
@@ -4352,8 +4364,9 @@ fn entity_matches_id_full(
     is_sparse_pair: Option<(Entity, Option<Entity>)>,
     is_transitive: bool,
     wildcard: Entity,
+    alloc: Alloc<'_>,
 ) -> Result<bool, EcsQueryError>
-using alloc: Alloc<'_> {
+{
     let (tid, row) = world.entity_table(entity)?;
     if let Id::Component(cid) = id {
         if world.is_sparse_comp(cid) {
@@ -4389,8 +4402,9 @@ fn eval_or_branch(
     branch: CompiledBranch,
     frame_v: &[Entity],
     wildcard: Entity,
+    alloc: Alloc<'_>,
 ) -> Result<bool, EcsQueryError>
-using alloc: Alloc<'_> {
+{
     match branch {
         CompiledBranch::Id { subject, id, is_sparse_tag, is_sparse_pair } => {
             let Some(subj) = resolve_live_subject(this_entity, subject, frame_v) else {
@@ -4441,8 +4455,9 @@ fn eval_bind_pair_step(
     (frame_v, frame_t): (&[Entity], &[Entity]),
     next_vars: &mut cap::Vec<Entity>,
     next_trav: &mut cap::Vec<Entity>,
+    alloc: Alloc<'_>,
 ) -> Result<usize, EcsQueryError>
-using alloc: Alloc<'_> {
+{
     let PairBinding { rel: rel_elem, target: target_elem, any_only, rel_is_sparse } = binding;
     let (tid, _) = world.entity_table(subject)?;
     let table = world.table(tid)?;
@@ -4555,8 +4570,9 @@ fn find_component_up(
     cid: ComponentId,
     rel: Entity,
     include_self: bool,
+    alloc: Alloc<'_>,
 ) -> Result<Option<Entity>, EcsQueryError>
-using alloc: Alloc<'_> {
+{
     let mut queue = query_guard(cap::Vec::<Entity>::new(), alloc);
     let mut visited = query_guard(blaze_own::cap::BTreeSet::new(), alloc);
     visited.try_insert(start).map_err(|r| EcsError::Alloc(r.why))?;
@@ -4639,7 +4655,7 @@ mod tests {
         heap().alloc()
     }
 
-    fn demo_schema() -> Result<EcsSchema, EcsQueryError> using alloc: Alloc<'_> {
+    fn demo_schema(alloc: Alloc<'_>) -> Result<EcsSchema, EcsQueryError> {
         let mut s = query_guard(EcsSchema::with_builtins()?, alloc);
         s.register_component_typed::<Position>("Position")?;
         s.register_component_typed::<Velocity>("Velocity")?;

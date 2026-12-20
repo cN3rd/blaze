@@ -1300,7 +1300,8 @@ fn collect_block_edge_probs(
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
     edge_slot: &mut [usize],
     out: &mut Vec<(usize, u64)>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.clear();
     let term = view.terminator(Block(u32_or_max(block)));
     let op = view.op(term);
@@ -1367,7 +1368,8 @@ fn solve_frequencies_and_edges(
     cfg: &CfgInfo<'_>,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
     freq: &mut FreqInfo,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let blocks = cfg.blocks;
 
     // 1. Build coalesced outgoing edge probabilities in CSR order `0..blocks` directly in
@@ -1504,7 +1506,8 @@ fn materialize_chain(
     head: usize,
     next_blk: &[usize],
     out: &mut Vec<usize>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.clear();
     let mut cur = head;
     let limit = next_blk.len();
@@ -1550,7 +1553,8 @@ fn build_merge_cand(
     split_x: usize,
     split_y: usize,
     cand: &mut Vec<usize>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     cand.clear();
     let (x1, x2) = bx.split_at(split_x.min(bx.len()));
     let (y1, y2) = by.split_at(split_y.min(by.len()));
@@ -1693,7 +1697,8 @@ fn evaluate_edge_merge(
     cand: &mut Vec<usize>,
     block_pos: &mut [usize],
     block_off: &mut [u64],
-) -> (i128, MergeMode) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (i128, MergeMode) {
     let x_has_entry = bx.first().copied() == Some(0);
     let y_has_entry = by.first().copied() == Some(0);
     let has_split_x = split_x > 0 && split_x < bx.len();
@@ -1765,7 +1770,8 @@ fn ext_tsp_order(
     cfg: &CfgInfo<'_>,
     freq: &FreqInfo,
     order: &mut Vec<usize>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let blocks = cfg.blocks;
 
     // Initialize flat single-slab SoA intrusive singleton chains + scoring scratch for every block.
@@ -2037,7 +2043,8 @@ fn greedy_trace_order(
     cfg: &CfgInfo<'_>,
     freq: &FreqInfo,
     order: &mut Vec<usize>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let blocks = cfg.blocks;
     let mut placed = LinearGuard::new(Vec::<bool>::from_elem(false, blocks), |v| v.free());
 

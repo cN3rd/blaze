@@ -87,7 +87,7 @@ pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Re
 }
 
 /// One section header.
-fn section(out: &mut cap::Vec<u8>, name: u32, kind: u32, offset: u64, size: u64, link: u32, info: u32, entry: u64) using alloc: Alloc<'_> {
+fn section(out: &mut cap::Vec<u8>, name: u32, kind: u32, offset: u64, size: u64, link: u32, info: u32, entry: u64, alloc: Alloc<'_>) {
     out.extend_from_slice(&name.to_le_bytes());
     out.extend_from_slice(&kind.to_le_bytes());
     out.extend_from_slice(&[0; 16]); // flags and virtual address
@@ -102,7 +102,7 @@ fn section(out: &mut cap::Vec<u8>, name: u32, kind: u32, offset: u64, size: u64,
 /// The ELF file of `bodies`: a header, four section headers (null, `.symtab`, `.strtab`,
 /// `.shstrtab`), then the three sections' bytes. Validate the full layout before
 /// allocating so the symbol and name sections can go directly into the final file.
-pub fn file(bodies: &[(u64, u64, Box<str>)]) -> Result<cap::Vec<u8>, SymbolsError> using alloc: Alloc<'_> {
+pub fn file(bodies: &[(u64, u64, Box<str>)], alloc: Alloc<'_>) -> Result<cap::Vec<u8>, SymbolsError> {
     let symbols = 64 + 4 * 64 + NAMES.len();
     let overflow = SymbolsError::Create { errno: Errno::Overflow };
     let names = bodies.len().checked_add(1)

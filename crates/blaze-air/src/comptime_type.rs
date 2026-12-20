@@ -252,7 +252,8 @@ impl ComptimeTypeTable {
         &mut self,
         key: ComptimeTypeKey,
         def: ComptimeTypeDef<'_>,
-    ) -> Result<(SynthTypeId, bool), SynthTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(SynthTypeId, bool), SynthTypeError> {
         let incoming = def.canonicalize(key)?;
         if let Some(id) = self.lookup(key) {
             let previous = self.digest(id).ok_or(SynthTypeError::MissingDigest { id })?;

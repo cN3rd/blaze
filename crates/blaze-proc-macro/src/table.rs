@@ -462,7 +462,7 @@ fn dense_produced<'a>(atoms: &Result<Atoms<'_>, Corrupt>, list: &[u8], answer: &
 }
 
 /// A dense answer over `atoms` in the loose form: [`answer_pieces`]'s bytes for the same answer.
-fn loosen<'a>(atoms: &Atoms<'_>, answer: &[u8]) -> Result<Scratch<'a, u8>, Corrupt> using alloc: Alloc<'a> {
+fn loosen<'a>(atoms: &Atoms<'_>, answer: &[u8], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, Corrupt> {
     let mut c = Cursor { bytes: answer };
     let (count, runs, rows) = dense_head(&mut c)?;
     // Measure the repeated atom text, not the compressed ids. Count, kind,
@@ -543,7 +543,7 @@ fn run_bytes((tag, first, len, stride): (u8, u32, u32, u32)) -> [u8; RUN] {
 
 /// A loose answer's part: its tokens interned in `builder` (their ids appended to `ids`), its
 /// origins as greedy maximal runs and the rest of it appended to `made`.
-fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec<u32>, made: &mut CapVec<u8>) -> Result<Part<'r>, Corrupt> using alloc: Alloc<'_> {
+fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec<u32>, made: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<Part<'r>, Corrupt> {
     let mut c = Cursor { bytes };
     let count = c.loose_count()?;
     let first_id = ids.len();
@@ -583,7 +583,7 @@ fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec
 /// A found row's part: its rows' atoms (of `old`, the found table's) interned in `builder`,
 /// each once (`remap`: an old atom's interned id, `u32::MAX` while it has none: an interned
 /// id is below that), its tail as it lies.
-fn kept_part<'r>(bytes: &'r [u8], old: Option<&Atoms<'_>>, remap: &mut [u32], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec<u32>) -> Result<Part<'r>, Corrupt> using alloc: Alloc<'_> {
+fn kept_part<'r>(bytes: &'r [u8], old: Option<&Atoms<'_>>, remap: &mut [u32], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec<u32>, alloc: Alloc<'_>) -> Result<Part<'r>, Corrupt> {
     let past = Corrupt::Shape("a token row past the table's atoms");
     let mut c = Cursor { bytes };
     let (count, runs, rows) = dense_head(&mut c)?;

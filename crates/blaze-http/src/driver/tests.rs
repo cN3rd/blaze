@@ -100,7 +100,7 @@ fn shared(waker: Waker) -> Arc<Shared, SharedAlloc<'static>> {
 }
 
 /// The body the scripted server answers a path of `len` with.
-fn body_of(len: usize) -> Vec<u8> using alloc: Alloc<'_> {
+fn body_of(len: usize, alloc: Alloc<'_>) -> Vec<u8> {
     let mut body = Vec::with_capacity(len);
     for i in 0..len {
         let [low, ..] = (i.wrapping_mul(31) ^ len).to_le_bytes();
@@ -320,7 +320,7 @@ impl Seen {
 }
 
 /// The requests one run asks: paths of the scripted server, by origin.
-fn requests() -> Vec<(Text, Text)> using alloc: Alloc<'_> {
+fn requests(alloc: Alloc<'_>) -> Vec<(Text, Text)> {
     let mut asked = Vec::new();
     for (i, len) in [0usize, 10, 70_000, 200_000].into_iter().enumerate() {
         asked.push((
@@ -334,7 +334,7 @@ fn requests() -> Vec<(Text, Text)> using alloc: Alloc<'_> {
 }
 
 /// One run under `seed`: the requests asked at once, driven to their ends, then the oracle.
-fn run(seed: u64, faults: Faults, plant: Plant) -> Result<(), Text> using alloc: Alloc<'_> {
+fn run(seed: u64, faults: Faults, plant: Plant, alloc: Alloc<'_>) -> Result<(), Text> {
     let faulty = faults.fail_one_in != 0;
     let mut sim = Sim::new(seed, faults);
     sim.name("origin.test", &[IpAddr::V4(Ipv4Addr::LOCALHOST)]);

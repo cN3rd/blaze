@@ -3107,7 +3107,7 @@ pub fn to_cli_spec_in<'a>(subcommand: Option<&str>, alloc: Alloc<'a>) -> CliSpec
     cli
 }
 
-fn collect_flags(spec: &CommandSpec<'_>, flags: &mut Vec<CompletionFlag>) using alloc: Alloc<'_> {
+fn collect_flags(spec: &CommandSpec<'_>, flags: &mut Vec<CompletionFlag>, alloc: Alloc<'_>) {
     for f in spec.flags {
         if f.hidden {
             continue;

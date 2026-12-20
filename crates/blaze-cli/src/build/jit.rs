@@ -95,7 +95,8 @@ impl crate::engine_check::EarlyCalls {
         &mut self,
         children: DeclaredCalls,
         probe: &mut blaze_own::cap::Vec<blaze_typeck::ItemKey>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         for (item, name) in children {
             if self.orders.len() + 1 >= super::walk::WALK_LOOKAHEAD {
                 break;

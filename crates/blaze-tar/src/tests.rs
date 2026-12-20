@@ -141,7 +141,7 @@ impl crate::write::Output for (&mut Vec<u8>, Alloc<'_>) {
     }
 }
 
-fn write_all(entries: &[(String, Make<'_>, StdVec<u8>)], plant: impl Planted<TarPlant>) -> Vec<u8> using alloc: Alloc<'_> {
+fn write_all(entries: &[(String, Make<'_>, StdVec<u8>)], plant: impl Planted<TarPlant>, alloc: Alloc<'_>) -> Vec<u8> {
     let mut w = PlantedWriter::new_planted(plant);
     let mut out = Vec::new();
     let mut sink = (&mut out, alloc);
@@ -222,7 +222,7 @@ impl TripPlant {
     }
 }
 
-fn round_trip(tape: &Tape, plant: impl Planted<TarPlant>) -> Result<(), Broken<TripBroken>> using alloc: Alloc<'_> {
+fn round_trip(tape: &Tape, plant: impl Planted<TarPlant>, alloc: Alloc<'_>) -> Result<(), Broken<TripBroken>> {
     let entries = entries(tape, ROUND_TRIP);
     let archive = write_all(&entries, plant);
     {
@@ -879,7 +879,7 @@ fn headers(archive: &[u8]) -> StdVec<(u8, u64)> {
 const BOUNDS: Shape = Shape { most_entries: 4, most_depth: 2, most_bytes: 1200 };
 
 /// An archive written here, read under drawn bounds: refused only at a bound it passes.
-fn bounds(tape: &Tape) -> Result<(), Broken<BoundBroken>> using alloc: Alloc<'_> {
+fn bounds(tape: &Tape, alloc: Alloc<'_>) -> Result<(), Broken<BoundBroken>> {
     let limits: Limits = tape.limits();
     let entries = entries(tape, BOUNDS);
     let archive = write_all(&entries, NoPlant);

@@ -618,7 +618,8 @@ fn record_index(index: usize) -> Result<u32, RecordLayoutError> {
 /// deterministic BLAKE3 [`SchemaHash`].
 pub fn check_blaze_record_layout<'a>(
     input: &RecordLayoutInput<'_>,
-) -> Result<VerifiedRecordLayout, RecordLayoutError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<VerifiedRecordLayout, RecordLayoutError> {
     // Reject duplicate field names.
     for (i, fi) in input.fields.iter().enumerate() {
         for (off, fj) in input.fields.get(i + 1..).unwrap_or(&[]).iter().enumerate() {
@@ -766,7 +767,8 @@ pub fn check_adt_wire_layout<'a, W: World>(
     world: &W,
     adt: ItemKey,
     wire_version: u16,
-) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, CheckError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, CheckError> {
     let mut reads = Reads::new_in(world, alloc);
     match check_adt_wire_layout_in(&mut reads, adt, wire_version) {
         Ok(verdict) => Ok(verdict),
@@ -783,7 +785,8 @@ pub fn check_adt_wire_layout_in<'a, 'w, W: World>(
     reads: &mut Reads<'w, 'a, W>,
     adt: ItemKey,
     wire_version: u16,
-) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, Stop> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, Stop> {
     if wire_version == 0 {
         return Ok(Err(RecordLayoutError::NotConcreteStruct {
             adt,
@@ -810,7 +813,8 @@ pub fn check_adt_blaze_record_layout<'a, W: World>(
     magic: [u8; 8],
     version: u32,
     require_natural_alignment: bool,
-) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, CheckError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, CheckError> {
     let mut reads = Reads::new_in(world, alloc);
     match check_adt_blaze_record_layout_in(
         &mut reads,
@@ -835,7 +839,8 @@ pub fn check_adt_blaze_record_layout_in<'a, 'w, W: World>(
     magic: [u8; 8],
     version: u32,
     require_natural_alignment: bool,
-) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, Stop> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, Stop> {
     check_adt_layout_core(
         reads,
         adt,
@@ -858,7 +863,8 @@ fn check_adt_layout_core<'a, 'w, W: World>(
     initial_align: u32,
     domain_tag: &[u8],
     require_natural_alignment: bool,
-) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, Stop> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, Stop> {
     let Some(def) = reads.adt(adt)? else {
         return Ok(Err(RecordLayoutError::NotConcreteStruct {
             adt,

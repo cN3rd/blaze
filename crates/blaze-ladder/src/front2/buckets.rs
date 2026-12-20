@@ -927,7 +927,7 @@ fn file_by_text<'n, S: NamesSource<'n>>(names: S, module: LibKey, trait_text: &s
 /// with its segments and returns whether it is global. `None` for a segment that is no plain
 /// identifier (`r#a`, a macro's `$crate`): such an impl is filed from its header's text, where
 /// the lowering spells the segment.
-fn row_path_into<'p>(path: &'p str, out: &mut CapVec<&'p str>) -> Option<bool> using alloc: blaze_own::Alloc<'_> {
+fn row_path_into<'p>(path: &'p str, out: &mut CapVec<&'p str>, alloc: blaze_own::Alloc<'_>) -> Option<bool> {
     out.clear();
     let (abs, rest) = match path.strip_prefix("::") {
         Some(rest) => (true, rest),

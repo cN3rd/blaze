@@ -56,7 +56,7 @@ pub trait Graph {
     /// The body `instance` is compiled from, or `None` when it has none.
     fn body(&self, instance: InstanceKey) -> Option<Body>;
     /// Pushes every call edge out of `instance`'s body onto `out`, in any order.
-    fn callees(&self, instance: InstanceKey, out: &mut Vec<Edge>) using alloc: Alloc<'_>;
+    fn callees(&self, instance: InstanceKey, out: &mut Vec<Edge>, alloc: Alloc<'_>);
 }
 
 /// The offer's bounds: the largest one body taken, the most instructions taken in all, and how
@@ -144,7 +144,8 @@ fn offer_inner<'a>(
     graph: &dyn Graph,
     bound: OfferBound,
     ignore_total: bool,
-) -> Result<GuardedVec<'a, Callee>, OfferError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<GuardedVec<'a, Callee>, OfferError> {
     // A decision is final whether accepted or refused. Sort only the output.
     let mut decided = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
     let mut taken = GuardedVec::<Callee>::new();
@@ -181,7 +182,8 @@ fn expand(
     graph: &dyn Graph,
     edges: &mut Vec<Edge>,
     heap: &mut Vec<Candidate>,
-) -> Result<(), OfferError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), OfferError> {
     edges.clear();
     graph.callees(instance, edges);
     edges.sort_unstable_by(|a, b| a.callee.cmp(&b.callee).then(b.heat.cmp(&a.heat)));
@@ -204,7 +206,7 @@ fn expand(
 }
 
 /// Adds `candidate` to the binary heap whose best is at index 0.
-fn push(heap: &mut Vec<Candidate>, candidate: Candidate) using alloc: Alloc<'_> {
+fn push(heap: &mut Vec<Candidate>, candidate: Candidate, alloc: Alloc<'_>) {
     heap.push(candidate);
     let mut at = heap.len() - 1;
     while at > 0 {

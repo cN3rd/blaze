@@ -318,7 +318,7 @@ fn include_readers<'a, K: Copy + Ord>(
 
 /// The modules outside `asked` on a cycle of reads with it: of the groups `got`'s reads reach
 /// through the records, those that read back into `asked`. Each group visited once.
-fn closing<'a>(asked: &[ItemKey], got: &[NameGroup<'a>], records: &dyn GroupRecords) -> GuardedVec<'a, ItemKey> using alloc: Alloc<'a> {
+fn closing<'a>(asked: &[ItemKey], got: &[NameGroup<'a>], records: &dyn GroupRecords, alloc: Alloc<'a>) -> GuardedVec<'a, ItemKey> {
     let inside = |k: ItemKey| asked.binary_search(&k).is_ok();
     // Forward: each group outside reached, by its first member.
     let mut reached: ABTreeMap<'a, ItemKey, GroupRef<'_>> = ABTreeMap::new_in(alloc);

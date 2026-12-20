@@ -1242,7 +1242,8 @@ fn resolve_token_path(
     by_qualified: &Map<&str, usize>,
     by_short: &Map<&str, usize>,
     method_by_name: &Map<&str, Option<usize>>,
-) -> Option<usize> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<usize> {
     let first_pair = *segs.first()?;
     let first = source.get(first_pair.0..first_pair.1)?;
 
@@ -1285,8 +1286,7 @@ fn resolve_token_path(
     by_short.get(last).copied()
 }
 
-fn qualified_index(by_qualified: &Map<&str, usize>, parent: &str, name: &str) -> Option<usize>
-using alloc: Alloc<'_>
+fn qualified_index(by_qualified: &Map<&str, usize>, parent: &str, name: &str, alloc: Alloc<'_>) -> Option<usize>
 {
     let mut pair = guard(String::with_capacity(parent.len().saturating_add(name.len()).min(4096) + 2), alloc);
     pair.0.push_str(parent);
@@ -1328,7 +1328,8 @@ fn extract_clean_signature<'mem>(
     source: &str,
     item: &Item,
     attrs: &[Attr],
-) -> Covariant<'mem, String> using alloc: Alloc<'mem> {
+    alloc: Alloc<'mem>,
+) -> Covariant<'mem, String> {
     let sig_file = item.in_file(item.signature);
     let sig_start = usize::try_from(sig_file.start).unwrap_or(0).min(source.len());
     let sig_end = usize::try_from(sig_file.end).unwrap_or(sig_start).min(source.len());
@@ -1390,7 +1391,8 @@ fn extract_doc_from_slice<'mem>(
     item: Option<&Item>,
     attrs: &[Attr],
     max_chars: usize,
-) -> Option<Covariant<'mem, String>> using alloc: Alloc<'mem> {
+    alloc: Alloc<'mem>,
+) -> Option<Covariant<'mem, String>> {
     let mut out = Covariant::new(String::new(), alloc);
     let mut chars = 0usize;
     let mut truncated = false;
@@ -1428,7 +1430,8 @@ fn append_cleaned_doc_attr(
     chars: &mut usize,
     max_chars: usize,
     truncated: &mut bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if let Some(rest) = raw.strip_prefix("///").or_else(|| raw.strip_prefix("//!")) {
         let line = rest.strip_prefix(' ').unwrap_or(rest).trim_end();
         push_doc_line(line, out, chars, max_chars, truncated);
@@ -1465,7 +1468,8 @@ fn push_doc_line(
     chars: &mut usize,
     max_chars: usize,
     truncated: &mut bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if line.is_empty() && out.is_empty() {
         return;
     }

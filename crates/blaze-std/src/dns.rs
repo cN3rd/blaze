@@ -643,7 +643,8 @@ pub fn encode_query_into(
     qtype: RecordType,
     rd: bool,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
     let wire_name_len = validate_name_wire_len(name)?;
     let start_len = out.len();
     let total_add = HEADER_LEN + wire_name_len + 4;
@@ -672,7 +673,8 @@ fn encode_query_inner(
     name: &str,
     qtype: RecordType,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
     encode_header_into(header, 1, 0, 0, 0, out)?;
     encode_name_into(name, out)?;
     out.try_extend_from_slice(&qtype.to_u16().to_be_bytes())?;
@@ -687,7 +689,8 @@ fn encode_query_inner(
 pub fn encode_message_into<A: Allocator>(
     msg: &Message<A>,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
     let qdcount = u16::try_from(msg.questions.len()).map_err(|_| DnsError::TooManyRecords {
         count: msg.questions.len(),
         limit: usize::from(u16::MAX),
@@ -720,7 +723,8 @@ fn encode_message_inner<A: Allocator>(
     nscount: u16,
     arcount: u16,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
     encode_header_into(msg.header, qdcount, ancount, nscount, arcount, out)?;
     for question in msg.questions.as_slice() {
         encode_name_into(question.name.as_str(), out)?;
@@ -1034,7 +1038,8 @@ fn encode_header_into(
     nscount: u16,
     arcount: u16,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
     let rcode_raw = header.rcode.to_u8();
     if header.opcode > 0x0F || rcode_raw > 0x0F {
         return Err(DnsError::InvalidHeaderField);
@@ -1081,7 +1086,7 @@ fn validate_name_wire_len(name: &str) -> Result<usize, DnsError> {
     Ok(wire_len)
 }
 
-fn encode_name_into(name: &str, out: &mut cap::Vec<u8>) -> Result<(), DnsError> using alloc: Alloc<'_> {
+fn encode_name_into(name: &str, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), DnsError> {
     let wire_len = validate_name_wire_len(name)?;
     out.try_reserve(wire_len)?;
     if name.is_empty() || name == "." {
@@ -1109,7 +1114,8 @@ fn encode_name_into(name: &str, out: &mut cap::Vec<u8>) -> Result<(), DnsError> 
 fn encode_record_into<A: Allocator>(
     record: &Record<A>,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
     validate_rdata_matches_type(record.rtype, &record.rdata)?;
     encode_name_into(record.name.as_str(), out)?;
     out.try_extend_from_slice(&record.rtype.to_u16().to_be_bytes())?;

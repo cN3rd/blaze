@@ -95,7 +95,8 @@ pub(crate) fn names_digests<C: Compress>(
     attrs: &[Attr],
     out: &mut Guarded<'_, Vec<ContentId>>,
     scratch: &mut Vec<u8>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // The outline can outlive the scratch that batches its messages.
     let output = out.alloc();
     let additional = items.len().saturating_sub(out.len());
@@ -179,7 +180,8 @@ pub fn names_digest(
     item: &Item,
     attrs: &[Attr],
     calls_macros: bool,
-) -> ContentId using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> ContentId {
     let mut hasher = blaze_ids::Hasher::of(&NAMES);
     let mut sink = Message(|bytes: &[u8]| {
         hasher.update(bytes);
@@ -197,7 +199,8 @@ fn message(
     item: &Item,
     attrs: &[Attr],
     calls_macros: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let Some(source) = item.range.get(text) else {
         sink.part(b"invalid item range").id(&item.hash);
         return;

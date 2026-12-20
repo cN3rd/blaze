@@ -97,7 +97,7 @@ pub struct EncodedRecordV2 {
 }
 
 /// Writes the 16-byte `BGOB` v2 file header into `out`.
-pub fn write_slab_v2_header(out: &mut cap::Vec<u8>) -> Result<(), GitError> using alloc: Alloc<'_> {
+pub fn write_slab_v2_header(out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), GitError> {
     out.try_extend_from_slice(&slab_header(2))
         .map_err(|why| GitError::allocation(GitFile::Slab, out.len(), why))
 }
@@ -113,7 +113,8 @@ pub fn encode_record_v2(
     compression: SlabCompression,
     file_tag: GitFile,
     out: &mut cap::Vec<u8>,
-) -> Result<EncodedRecordV2, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EncodedRecordV2, GitError> {
     let offset = crate::offset(out.len());
     if offset >= (1u64 << 48) || body.len() > MAX_OBJECT_BYTES {
         return Err(GitError { file: file_tag, at: offset, kind: ErrorKind::BudgetExceeded });
@@ -156,7 +157,8 @@ pub fn read_record_v2_planted<'b, P: Planted<GitEnginePlant>>(
     skip_crc_plant: GitEnginePlant,
     out: &mut cap::Vec<u8>,
     plant: P,
-) -> Result<RecordV2<'b>, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<RecordV2<'b>, GitError> {
     if offset < crate::offset(SLAB_V2_HEADER_LEN) {
         return Err(GitError { file: file_tag, at: offset, kind: ErrorKind::Malformed });
     }
@@ -176,7 +178,8 @@ fn read_record<'b, P: Planted<GitEnginePlant>>(
     skip_crc_plant: GitEnginePlant,
     plant: P,
     write: impl FnMut(&[u8]),
-) -> Result<RecordV2<'b>, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<RecordV2<'b>, GitError> {
     let rec = RecordHeader::parse(bytes, offset, RECORD_V2_HEADER_LEN, file_tag)?;
     let (codec, payload, next_offset) = rec.decode(max_bytes, skip_crc_plant, plant, alloc, write)?;
     Ok(RecordV2 {
@@ -200,8 +203,8 @@ pub struct SlabV2Writer<'a> {
 }
 
 impl<'a> SlabV2Writer<'a> {
-    pub fn new(slab_id: u16, compression: SlabCompression) -> Result<SlabV2Writer<'a>, GitError>
-    using alloc: Alloc<'a> {
+    pub fn new(slab_id: u16, compression: SlabCompression, alloc: Alloc<'a>) -> Result<SlabV2Writer<'a>, GitError>
+{
         let mut buf = Scratch::new();
         write_slab_v2_header(&mut buf)?;
         Ok(SlabV2Writer { slab_id, compression, buf, entries: Scratch::new() })
@@ -330,7 +333,8 @@ impl<'b> SlabV2Reader<'b> {
         max_bytes: usize,
         out: &mut cap::Vec<u8>,
         plant: P,
-    ) -> Result<RecordV2<'b>, GitError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<RecordV2<'b>, GitError> {
         read_record_v2_planted(
             self.bytes,
             offset,
@@ -347,7 +351,8 @@ impl<'b> SlabV2Reader<'b> {
         &self,
         slab_id: u16,
         out: &mut cap::Vec<DualIndexEntry>,
-    ) -> Result<(), GitError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), GitError> {
         let original_len = out.len();
         let mut pos = SLAB_V2_HEADER_LEN;
         while pos < self.bytes.len() {
@@ -420,7 +425,8 @@ impl VerifiedDualIndex {
 pub fn encode_dual_index(
     entries: &[DualIndexEntry],
     out: &mut cap::Vec<u8>,
-) -> Result<u32, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, GitError> {
     out.clear();
     if entries.len() > MAX_ROWS {
         return Err(GitError { file: GitFile::SlabIndex, at: 8, kind: ErrorKind::BudgetExceeded });
@@ -854,7 +860,8 @@ impl<'b> WalReader<'b> {
         &self,
         out: &mut cap::Vec<WalEntry>,
         plant: P,
-    ) -> Result<(), GitError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), GitError> {
         let start = out.len();
         let result = self.scan_into(out, plant);
         if result.is_err() {
@@ -867,7 +874,8 @@ impl<'b> WalReader<'b> {
         &self,
         out: &mut cap::Vec<WalEntry>,
         plant: P,
-    ) -> Result<(), GitError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), GitError> {
         let start = out.len();
         let mut pos = WAL_HEADER_LEN;
         while pos < self.bytes.len() {
@@ -949,7 +957,8 @@ fn compact_wal<'a>(
     existing_index: Option<DualIndex<'_>>,
     wal: WalReader<'_>,
     new_slab_id: u16,
-) -> Result<CompactedWal<'a>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<CompactedWal<'a>, GitError> {
     let mut wal_entries = Scratch::new();
     wal.scan_records_planted(&mut wal_entries, NoPlant)?;
 
@@ -1089,7 +1098,7 @@ impl<'a> WorkspaceSuperblock<'a> {
         with alloc = out.alloc() { self.encode_into(out) }
     }
 
-    fn encode_into(&self, out: &mut cap::Vec<u8>) -> Result<(), GitError> using alloc: Alloc<'_> {
+    fn encode_into(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), GitError> {
         let ref_bytes = self.head_ref.as_str().as_bytes();
         let ref_len: u16 = crate::narrow(ref_bytes.len(), GitError {
             file: GitFile::WorkspaceSuperblock,

@@ -50,7 +50,8 @@ fn build_test_elf64<'a>(
     entry: u64,
     code_vaddr: u64,
     interp: Option<&str>,
-) -> GuardedVec<'a, u8> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> GuardedVec<'a, u8> {
     let phnum: u16 = if interp.is_some() { 2 } else { 1 };
     let phoff = u64::try_from(ELF64_EHDR_SIZE).unwrap_or(64);
     let interp_bytes = interp.map(|s| s.as_bytes());

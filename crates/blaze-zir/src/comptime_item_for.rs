@@ -258,14 +258,16 @@ impl DropWith<Alloc<'_>> for ExpandedFileItemFors {
 /// or `fn` bodies). Strictly gated on `!view.extensions.is_none()`.
 pub fn extract_item_comptime_for_blocks<'a>(
     view: ZirView<'a>,
-) -> CapVec<ZirItemComptimeForBlock<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ZirItemComptimeForBlock<'a>> {
     // The public collector cannot return an error. Never return a partial list.
     try_extract_item_for_blocks(view).unwrap_or_else(|_| CapVec::new())
 }
 
 fn try_extract_item_for_blocks<'a>(
     view: ZirView<'a>,
-) -> Result<CapVec<ZirItemComptimeForBlock<'a>>, ItemComptimeForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CapVec<ZirItemComptimeForBlock<'a>>, ItemComptimeForError> {
     if view.extensions.is_none() {
         return Ok(CapVec::new());
     }
@@ -498,7 +500,8 @@ pub fn expand_item_comptime_for_to_slab(
     block: ZirItemComptimeForBlock<'_>,
     edition: Edition,
     extensions: Extensions,
-) -> Result<ExpandedItemForSlab, ItemComptimeForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ExpandedItemForSlab, ItemComptimeForError> {
     if extensions.is_none() {
         return Err(ItemComptimeForError::ExtensionsDisabled);
     }
@@ -536,7 +539,8 @@ pub fn expand_file_item_comptime_fors(
     source: &str,
     edition: Edition,
     extensions: Extensions,
-) -> Result<ExpandedFileItemFors, ItemComptimeForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ExpandedFileItemFors, ItemComptimeForError> {
     if extensions.is_none() || !source.contains("comptime") {
         return Ok(ExpandedFileItemFors::Unchanged);
     }
@@ -623,8 +627,7 @@ fn expanded_len(current: usize, additional: usize) -> Result<usize, ItemComptime
         })
 }
 
-fn append_expansion(out: &mut CapString, text: &str) -> Result<(), ItemComptimeForError>
-using alloc: Alloc<'_>
+fn append_expansion(out: &mut CapString, text: &str, alloc: Alloc<'_>) -> Result<(), ItemComptimeForError>
 {
     expanded_len(out.len(), text.len())?;
     out.try_push_str(text)?;
@@ -646,7 +649,8 @@ fn lower_and_validate_expanded_slab<'a>(
     edition: Edition,
     extensions: Extensions,
     verification: parser::VerificationEnabled,
-) -> Result<scratch::Guarded<'a, ZirSlab>, ItemComptimeForError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<scratch::Guarded<'a, ZirSlab>, ItemComptimeForError> {
     let file = crate::lower::parse(text, edition, extensions, verification, true).map_err(parse_error_to_item_for_error)?;
     let slab = scratch::guard(ZirSlab { file }, alloc);
     slab.view().validate().map_err(ParseError::record).map_err(parse_error_to_item_for_error)?;
@@ -669,7 +673,8 @@ fn expand_block_into(
     depth: usize,
     total_expanded: &mut usize,
     out: &mut CapString,
-) -> Result<(), ItemComptimeForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ItemComptimeForError> {
     if depth >= MAX_ITEM_FOR_NESTING {
         return Err(ItemComptimeForError::NestingLimitExceeded {
             max: MAX_ITEM_FOR_NESTING,
@@ -771,7 +776,8 @@ fn emit_with_outer_attrs(
     extensions: Extensions,
     verification: parser::VerificationEnabled,
     out: &mut CapString,
-) -> Result<(), ItemComptimeForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ItemComptimeForError> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return Ok(());
@@ -833,7 +839,8 @@ fn substitution_sites<'id>(
     extensions: Extensions,
     verification: parser::VerificationEnabled,
     entry: TopEntryPoint,
-) -> Result<BrandedVec<'id, Substitution>, ItemComptimeForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<BrandedVec<'id, Substitution>, ItemComptimeForError> {
     if bindings.is_empty() {
         return Ok(BrandedVec::new());
     }
@@ -1030,7 +1037,8 @@ pub fn substitute_type_bindings(
     bindings: &[(&str, &str)],
     edition: Edition,
     out: &mut CapString,
-) -> Result<(), ItemComptimeForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ItemComptimeForError> {
     if bindings.is_empty() {
         return append_expansion(out, body);
     }
@@ -1054,7 +1062,8 @@ fn render_substitutions(
     bindings: &[(&str, &str)],
     sites: &[Substitution],
     out: &mut CapString,
-) -> Result<(), ItemComptimeForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ItemComptimeForError> {
     scratch::try_append(out, |out| {
         let invalid = ItemComptimeForError::ExpandedLoweringFailed {
             detail: TextHead::of("invalid comptime for substitution span or binding slot"),
@@ -1135,7 +1144,8 @@ fn resolve_type_rows<'id, 'a>(
     edition: Edition,
     extensions: Extensions,
     verification: parser::VerificationEnabled,
-) -> Result<BrandedVec<'id, TypeRow<'a>>, ItemComptimeForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<BrandedVec<'id, TypeRow<'a>>, ItemComptimeForError> {
     let target = iter_target.trim();
     if u32::try_from(target.len()).is_err() {
         return Err(parse_error_to_item_for_error(ParseError::TooLarge));
@@ -1291,7 +1301,8 @@ fn split_top_level_commas<'id, 'a>(
     inner: &'a str,
     edition: Edition,
     tuple: Option<(usize, &str)>,
-) -> Result<BrandedVec<'id, &'a str>, ItemComptimeForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<BrandedVec<'id, &'a str>, ItemComptimeForError> {
     let lexed = LexedStr::new(edition, inner);
     if lexed.errors().next().is_some() {
         return Err(ItemComptimeForError::NonTypeElement { element: TextHead::of(inner) });

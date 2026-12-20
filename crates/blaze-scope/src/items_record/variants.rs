@@ -80,7 +80,8 @@ pub(super) fn append<'a, V>(
     out: &mut RecordBytes<'_>,
     enums: &HashMap<ItemKey, V, Alloc<'a>>,
     total_variants: usize,
-) -> Result<(), ItemsRecordError> using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+) -> Result<(), ItemsRecordError>
 where
     V: core::ops::Deref<Target = [Variant<&'a str>]>,
 {

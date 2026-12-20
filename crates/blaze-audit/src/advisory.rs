@@ -229,14 +229,14 @@ impl<'a, 'd, 't, 'id> Fields<'a, 'd, 't, 'id> {
         }
     }
 
-    fn list(&self, key: &str, out: &mut Vec<String>) -> Result<(), AdvisoryRefused> using alloc: Alloc<'_> {
+    fn list(&self, key: &str, out: &mut Vec<String>, alloc: Alloc<'_>) -> Result<(), AdvisoryRefused> {
         if let Some(items) = self.table.get(key) {
             self.read_list(items, out)?;
         }
         Ok(())
     }
 
-    fn read_list(&self, items: Item<'d, 't, 'id>, out: &mut Vec<String>) -> Result<(), AdvisoryRefused> using alloc: Alloc<'_> {
+    fn read_list(&self, items: Item<'d, 't, 'id>, out: &mut Vec<String>, alloc: Alloc<'_>) -> Result<(), AdvisoryRefused> {
         let key = items.key();
         if !items.is_array() {
             return Err(self.bad(format!("has `{}.{key}`, which is not a list of strings{}", self.part, place(&items))));
@@ -251,8 +251,8 @@ impl<'a, 'd, 't, 'id> Fields<'a, 'd, 't, 'id> {
     }
 }
 
-fn reqs(file: &str, part: &str, ranges: &[String], mut out: Option<&mut Vec<VersionReq<Global>>>)
-    -> Result<(), AdvisoryRefused> using alloc: Alloc<'_> {
+fn reqs(file: &str, part: &str, ranges: &[String], mut out: Option<&mut Vec<VersionReq<Global>>>, alloc: Alloc<'_>)
+    -> Result<(), AdvisoryRefused> {
     for range in ranges {
         let req = VersionReq::parse_in(range, blaze_semver::Limits::CARGO, Global).map_err(|why| AdvisoryRefused::Bad {
             file: file.to_owned(),
@@ -299,7 +299,7 @@ fn table_of<'d, 't, 'id>(
 
 impl Advisory {
     /// The advisory at `file` (its path within the database, `crates/<package>/<id>.md`).
-    pub fn parse(file: &str, bytes: &[u8]) -> Result<Advisory, AdvisoryRefused> using alloc: Alloc<'_> {
+    pub fn parse(file: &str, bytes: &[u8], alloc: Alloc<'_>) -> Result<Advisory, AdvisoryRefused> {
         // Bound even the copy into an error before checking the exact name below.
         if file.len() > crate::tree::MOST_PATH_BYTES {
             return Err(AdvisoryRefused::Bad {
@@ -544,7 +544,7 @@ impl Database {
     /// under `crates/` (the `rust/` advisories of the toolchain, the README, the repository's
     /// own files) are not crates' advisories and are passed over; every `.md` under `crates/`
     /// must be one.
-    pub fn parse(files: &[(&str, &[u8])]) -> Result<Database, AdvisoryRefused> using alloc: Alloc<'_> {
+    pub fn parse(files: &[(&str, &[u8])], alloc: Alloc<'_>) -> Result<Database, AdvisoryRefused> {
         if files.len() > crate::tree::MOST_FILES {
             return Err(AdvisoryRefused::Bad {
                 file: "database".to_owned(),

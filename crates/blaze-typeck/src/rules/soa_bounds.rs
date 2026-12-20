@@ -233,7 +233,7 @@ impl SoaLenEnv {
     }
 
     /// Allocates a fresh, distinct [`SymLen`] representing a new symbolic length class.
-    pub fn fresh_sym_len(&mut self) -> Result<SymLen, CheckError> using alloc: Alloc<'_> {
+    pub fn fresh_sym_len(&mut self, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let id = crate::table_index(self.parents.len())?;
         // Reserve the entire row before changing any column length.
         self.parents.try_reserve(1).map_err(table_alloc)?;
@@ -295,7 +295,7 @@ impl SoaLenEnv {
     }
 
     /// Sets or updates `container`'s bound symbolic length.
-    fn bind_container_sym(&mut self, container: ContainerRef, sym: SymLen) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    fn bind_container_sym(&mut self, container: ContainerRef, sym: SymLen, alloc: Alloc<'_>) -> Result<(), CheckError> {
         if let Some(entry) = self.containers.iter_mut().find(|(c, _)| *c == container) {
             entry.1 = sym;
         } else {
@@ -305,7 +305,7 @@ impl SoaLenEnv {
     }
 
     /// Registers an independent container (`Vec`, slice, array) with a fresh [`SymLen`].
-    pub fn register_container(&mut self, container: ContainerRef) -> Result<SymLen, CheckError> using alloc: Alloc<'_> {
+    pub fn register_container(&mut self, container: ContainerRef, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         self.containers.try_reserve(1).map_err(table_alloc)?;
         let sym = self.fresh_sym_len()?;
         self.bind_container_sym(container, sym)?;
@@ -314,7 +314,7 @@ impl SoaLenEnv {
 
     /// Registers a `Soa<T>` binding and all of its named columns under **one** shared [`SymLen`]
     /// (`col_a.len == col_b.len == soa.len`).
-    pub fn register_soa(&mut self, soa: PatId, column_names: &[Name]) -> Result<SymLen, CheckError> using alloc: Alloc<'_> {
+    pub fn register_soa(&mut self, soa: PatId, column_names: &[Name], alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let slots = column_names.len().checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
         self.containers.try_reserve(slots).map_err(table_alloc)?;
         let sym = self.fresh_sym_len()?;
@@ -327,7 +327,7 @@ impl SoaLenEnv {
 
     /// Registers a `Soa<T>` binding from a [`SoaColumnLayout`], binding `soa` and every column in
     /// `layout` to a single shared [`SymLen`].
-    pub fn register_soa_layout(&mut self, soa: PatId, layout: &SoaColumnLayout<'_, '_>) -> Result<SymLen, CheckError> using alloc: Alloc<'_> {
+    pub fn register_soa_layout(&mut self, soa: PatId, layout: &SoaColumnLayout<'_, '_>, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let slots = layout.columns().len().checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
         self.containers.try_reserve(slots).map_err(table_alloc)?;
         let sym = self.fresh_sym_len()?;
@@ -346,14 +346,15 @@ impl SoaLenEnv {
         soa: PatId,
         plan: &SoaLayoutPlan<A>,
         field_names: &[Name],
-    ) -> Result<SymLen, CheckError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymLen, CheckError> {
         let count = plan.field_count().min(field_names.len());
         self.register_soa(soa, field_names.get(..count).ok_or(CheckError::Limit(Limit::Table))?)
     }
 
     /// Binds a local slice variable derived from `source` (`let col_a = soa.col_a()`) to the exact
     /// same symbolic length as `source`.
-    pub fn bind_column_slice(&mut self, slice_local: PatId, source: ContainerRef) -> Result<Option<SymLen>, CheckError> using alloc: Alloc<'_> {
+    pub fn bind_column_slice(&mut self, slice_local: PatId, source: ContainerRef, alloc: Alloc<'_>) -> Result<Option<SymLen>, CheckError> {
         let Some(sym) = self.len_of(source) else { return Ok(None) };
         self.bind_container_sym(ContainerRef::Local(slice_local), sym)?;
         Ok(Some(sym))
@@ -387,7 +388,7 @@ impl SoaLenEnv {
     /// Assigns a fresh [`SymLen`] to `container`; if `container` is `ContainerRef::Local(soa)`,
     /// every registered `SoaField { soa, .. }` is also rebound to that same fresh [`SymLen`] so
     /// sibling columns remain mutually equal while pre-mutation indices are rejected.
-    pub fn invalidate_container(&mut self, container: ContainerRef) -> Result<SymLen, CheckError> using alloc: Alloc<'_> {
+    pub fn invalidate_container(&mut self, container: ContainerRef, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let fresh = self.register_container(container)?;
         if let ContainerRef::Local(soa) = container {
             for (c, sym) in self.containers.iter_mut() {
@@ -449,7 +450,8 @@ impl SoaLenEnv {
         idx_local: PatId,
         base: IdxIntTy,
         container: ContainerRef,
-    ) -> Result<LenRefinedIdx, BoundsCheckRejected> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<LenRefinedIdx, BoundsCheckRejected> {
         if base.is_signed() {
             return Err(BoundsCheckRejected::SignedIndexNotProvenNonNegative {
                 index_local: idx_local,
@@ -470,7 +472,8 @@ impl SoaLenEnv {
         idx_local: PatId,
         base: IdxIntTy,
         container: ContainerRef,
-    ) -> Result<LenRefinedIdx, BoundsCheckRejected> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<LenRefinedIdx, BoundsCheckRejected> {
         let Some(len) = self.len_of(container) else {
             return Err(BoundsCheckRejected::UnknownContainer { target: container });
         };
@@ -480,7 +483,8 @@ impl SoaLenEnv {
 
     fn record_guard(
         &mut self, local: PatId, base: IdxIntTy, len: SymLen, origin: RefinementOrigin,
-    ) -> Result<LenRefinedIdx, blaze_own::AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<LenRefinedIdx, blaze_own::AllocFailure> {
         let refined = LenRefinedIdx::new(base, len);
         self.narrowings.try_push(NarrowEntry { local, binding: Some((refined, origin)) }).map_err(|r| r.why)?;
         Ok(refined)
@@ -488,7 +492,7 @@ impl SoaLenEnv {
 
     /// Binds a local already typed as a [`LenRefinedIdx`] (e.g. a function parameter
     /// `idx: u32 is 0..soa.len` or a `BrandedIdx<'id>`).
-    pub fn bind_refined_idx(&mut self, idx_local: PatId, refined: LenRefinedIdx) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    pub fn bind_refined_idx(&mut self, idx_local: PatId, refined: LenRefinedIdx, alloc: Alloc<'_>) -> Result<(), CheckError> {
         let canonical = LenRefinedIdx::new(refined.base, self.canonical_len(refined.bound));
         self.narrowings.try_push(NarrowEntry {
             local: idx_local,
@@ -503,7 +507,8 @@ impl SoaLenEnv {
         idx_local: PatId,
         base: IdxIntTy,
         col_root: PatId,
-    ) -> Result<ForIndicesBinding, BoundsCheckRejected> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ForIndicesBinding, BoundsCheckRejected> {
         let container = ContainerRef::Local(col_root);
         let Some(len_sym) = self.len_of(container) else {
             return Err(BoundsCheckRejected::UnknownContainer { target: container });
@@ -527,7 +532,7 @@ impl SoaLenEnv {
 
     /// Binds a local typed as a path-dependent [`PathDepIdx`] (`i: Idx<nodes>`) directly in scope
     /// (for example a function parameter taking `i: Idx<nodes>` without a rank-2 closure).
-    pub fn bind_path_dep_idx(&mut self, idx_local: PatId, base: IdxIntTy, idx: PathDepIdx) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    pub fn bind_path_dep_idx(&mut self, idx_local: PatId, base: IdxIntTy, idx: PathDepIdx, alloc: Alloc<'_>) -> Result<(), CheckError> {
         let canonical_len = self.canonical_len(idx.len_sym);
         let refined = LenRefinedIdx::new(base, canonical_len);
         self.narrowings.try_push(NarrowEntry {
@@ -537,7 +542,7 @@ impl SoaLenEnv {
     }
 
     /// Invalidates `idx_local`'s refinement within the current scope (e.g. after `idx = ...`).
-    pub fn invalidate_idx(&mut self, idx_local: PatId) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    pub fn invalidate_idx(&mut self, idx_local: PatId, alloc: Alloc<'_>) -> Result<(), CheckError> {
         self.narrowings.try_push(NarrowEntry { local: idx_local, binding: None }).map_err(|r| table_alloc(r.why))
     }
 
@@ -609,7 +614,7 @@ impl SoaLenEnv {
 
     /// Appends a verified [`BoundsCheckElided`] witness for LIR consumption.
     #[inline]
-    pub fn record_witness(&mut self, witness: BoundsCheckElided) -> Result<(), BoundsCheckRejected> using alloc: Alloc<'_> {
+    pub fn record_witness(&mut self, witness: BoundsCheckElided, alloc: Alloc<'_>) -> Result<(), BoundsCheckRejected> {
         self.witnesses.try_push(witness).map_err(|r| BoundsCheckRejected::Allocation(r.why.into()))
     }
 
@@ -623,7 +628,8 @@ impl SoaLenEnv {
         target: ContainerRef,
         proof: &IndexBoundProof,
         origin: RefinementOrigin,
-    ) -> Result<BoundsCheckElided, blaze_own::AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<BoundsCheckElided, blaze_own::AllocFailure> {
         let hint = proof.assume_bounds_hint();
         let base = IdxIntTy::from_ty(hint.index_ty).unwrap_or(IdxIntTy::USIZE);
         let proven_len = self.canonical_len(hint.sym_len);
@@ -690,7 +696,8 @@ pub fn check_soa_column_index(
     expr: ExprId,
     target: ContainerRef,
     index_local: PatId,
-) -> Result<BoundsCheckElided, BoundsCheckRejected> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<BoundsCheckElided, BoundsCheckRejected> {
     let witness = verify_soa_column_index(env, expr, target, index_local)?;
     env.record_witness(witness)?;
     Ok(witness)
@@ -719,7 +726,8 @@ pub fn check_trait_index_bounds(
     index_local: PatId,
     contract: &TraitIndexRefinement,
     idx: IndexRefinementArg<'_, '_>,
-) -> Result<BoundsCheckElided, IndexProofError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<BoundsCheckElided, IndexProofError> {
     let proof = contract.discharge(idx)?;
     Ok(env.record_index_proof(expr, index_local, target, &proof, RefinementOrigin::TraitAssocRefinement)?)
 }
@@ -738,7 +746,8 @@ pub fn check_soa_column_trait_bounds(
     layout: &SoaColumnLayout<'_, '_>,
     column_name: &str,
     idx: IndexRefinementArg<'_, '_>,
-) -> Result<BoundsCheckElided, IndexProofError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<BoundsCheckElided, IndexProofError> {
     let proof = match idx {
         IndexRefinementArg::LenRefined(ref refined) => {
             contract.discharge_soa_column(layout, column_name, refined)?
@@ -861,7 +870,8 @@ impl SoaSplitBorrowCheck {
         soa: PatId,
         a: SoaColumnAccess,
         b: SoaColumnAccess,
-    ) -> Result<InBoundsProof, SoaSplitBorrowError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<InBoundsProof, SoaSplitBorrowError> {
         Self::verify_pair_disjoint(plan, a, b)?;
         let col_a = verify_soa_column_index(
             env,
@@ -897,7 +907,8 @@ impl SoaSplitBorrowCheck {
         plan: &SoaLayoutPlan<A>,
         soa: PatId,
         accesses: &[SoaColumnAccess],
-    ) -> Result<blaze_own::cap::Vec<BoundsCheckElided>, SoaSplitBorrowError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<blaze_own::cap::Vec<BoundsCheckElided>, SoaSplitBorrowError> {
         for (i, &acc_a) in accesses.iter().enumerate() {
             if plan.place_of(acc_a.field_id).is_none() {
                 return Err(SoaSplitBorrowError::UnknownField { field_id: acc_a.field_id });

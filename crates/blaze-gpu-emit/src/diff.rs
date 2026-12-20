@@ -102,7 +102,7 @@ pub struct AuxInput {
 }
 
 /// Allocates and populates the flat row-major `f32` buffer for an [`AuxInputKind`].
-pub fn fill_aux_matrix(kind: AuxInputKind) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+pub fn fill_aux_matrix(kind: AuxInputKind, alloc: Alloc<'_>) -> Result<Vec<f32>, EvalError> {
     let shape = kind.shape();
     let len = crate::eval::tensor_len(shape).ok_or(EvalError::AuxSizeOverflow { shape })?;
     match kind {
@@ -174,7 +174,7 @@ impl<'a> DropWith<Alloc<'a>> for ReverseDiffResult {
 
 impl ReverseDiffResult {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
@@ -197,7 +197,8 @@ impl ReverseDiffResult {
         &self,
         primal_inputs: &[&[f32]],
         cotangent: Option<&[f32]>,
-    ) -> Result<EvalOutputs, EvalError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<EvalOutputs, EvalError> {
         let total_slots = max_input_slot_plus_one(&self.graph)
             .ok_or(EvalError::ProofGraphMismatch)?;
         let mut aux_bufs = LinearGuard::new(
@@ -291,7 +292,7 @@ impl<'a> DropWith<Alloc<'a>> for ForwardDiffResult {
 
 impl ForwardDiffResult {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
@@ -308,7 +309,8 @@ impl ForwardDiffResult {
         &self,
         primal_inputs: &[&[f32]],
         tangent_inputs: &[&[f32]],
-    ) -> Result<EvalOutputs, EvalError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<EvalOutputs, EvalError> {
         let total_slots = max_input_slot_plus_one(&self.graph)
             .ok_or(EvalError::ProofGraphMismatch)?;
         let mut aux_bufs = LinearGuard::new(
@@ -477,7 +479,7 @@ impl SymBuilder {
     }
 
     /// Scaling an arbitrary primal by zero can yield negative zero or NaN.
-    fn materialize(&mut self, v: SymVal, anchor: ComputeNodeId) -> Result<ComputeNodeId, DiffError> using alloc: Alloc<'_> {
+    fn materialize(&mut self, v: SymVal, anchor: ComputeNodeId, alloc: Alloc<'_>) -> Result<ComputeNodeId, DiffError> {
         let (shape, ty, policy) = self.sym_meta(v)?;
         let bits = match v {
             SymVal::Node(id) => return Ok(id),
@@ -499,7 +501,8 @@ impl SymBuilder {
         kind: AuxInputKind,
         ty: ScalarTy,
         policy: NumericPolicy,
-    ) -> Result<ComputeNodeId, DiffError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComputeNodeId, DiffError> {
         if let Some(&node_id) = self.aux_nodes.get(&(kind, ty)) {
             return Ok(node_id);
         }
@@ -517,7 +520,7 @@ impl SymBuilder {
     }
 
     /// Keep dynamic scales in order, including zero factors and intermediate rounding.
-    fn scale(&mut self, v: SymVal, factor: f32, policy: NumericPolicy) -> Result<SymVal, DiffError> using alloc: Alloc<'_> {
+    fn scale(&mut self, v: SymVal, factor: f32, policy: NumericPolicy, alloc: Alloc<'_>) -> Result<SymVal, DiffError> {
         let (shape, ty, _) = self.sym_meta(v)?;
         if factor == 1.0 {
             self.simplifications += 1;
@@ -538,7 +541,7 @@ impl SymBuilder {
 
     /// Symbolic negation (`-v`).
     #[inline]
-    fn neg(&mut self, v: SymVal, policy: NumericPolicy) -> Result<SymVal, DiffError> using alloc: Alloc<'_> {
+    fn neg(&mut self, v: SymVal, policy: NumericPolicy, alloc: Alloc<'_>) -> Result<SymVal, DiffError> {
         self.scale(v, -1.0, policy)
     }
 
@@ -548,13 +551,14 @@ impl SymBuilder {
         id: ComputeNodeId,
         contribution: SymVal,
         policy: NumericPolicy,
-    ) -> Result<(), DiffError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DiffError> {
         let slot = adjoints.get_mut(id.index()).ok_or(DiffError::InvalidNode)?;
         *slot = self.add(*slot, contribution, policy)?;
         Ok(())
     }
 
-    fn add(&mut self, a: SymVal, b: SymVal, policy: NumericPolicy) -> Result<SymVal, DiffError> using alloc: Alloc<'_> {
+    fn add(&mut self, a: SymVal, b: SymVal, policy: NumericPolicy, alloc: Alloc<'_>) -> Result<SymVal, DiffError> {
         Ok(match (a, b) {
             (SymVal::Zero { .. }, other) | (other, SymVal::Zero { .. }) => {
                 self.simplifications += 1;
@@ -578,7 +582,7 @@ impl SymBuilder {
         })
     }
 
-    fn sub(&mut self, a: SymVal, b: SymVal, policy: NumericPolicy) -> Result<SymVal, DiffError> using alloc: Alloc<'_> {
+    fn sub(&mut self, a: SymVal, b: SymVal, policy: NumericPolicy, alloc: Alloc<'_>) -> Result<SymVal, DiffError> {
         Ok(match (a, b) {
             (other, SymVal::Zero { .. }) => {
                 self.simplifications += 1;
@@ -606,7 +610,7 @@ impl SymBuilder {
         })
     }
 
-    fn mul(&mut self, a: SymVal, b: SymVal, policy: NumericPolicy) -> Result<SymVal, DiffError> using alloc: Alloc<'_> {
+    fn mul(&mut self, a: SymVal, b: SymVal, policy: NumericPolicy, alloc: Alloc<'_>) -> Result<SymVal, DiffError> {
         let (shape, ty, _) = self.sym_meta(a)?;
         Ok(match (a, b) {
             (SymVal::Zero { .. }, _) | (_, SymVal::Zero { .. }) => {
@@ -642,7 +646,8 @@ impl SymBuilder {
         out_shape: Shape,
         ty: ScalarTy,
         policy: NumericPolicy,
-    ) -> Result<SymVal, DiffError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymVal, DiffError> {
         if lhs.is_zero() || rhs.is_zero() {
             self.simplifications += 1;
             return Ok(SymVal::zero(out_shape, ty, policy));
@@ -652,7 +657,7 @@ impl SymBuilder {
         Ok(SymVal::Node(self.graph.matmul(nl, nr, transpose_rhs, policy)))
     }
 
-    fn lower_tri_mask(&mut self, anchor: ComputeNodeId, policy: NumericPolicy) -> Result<ComputeNodeId, DiffError> using alloc: Alloc<'_> {
+    fn lower_tri_mask(&mut self, anchor: ComputeNodeId, policy: NumericPolicy, alloc: Alloc<'_>) -> Result<ComputeNodeId, DiffError> {
         let node = self.graph.node(anchor).ok_or(DiffError::InvalidNode)?;
         let zeros = self.materialize(SymVal::zero(node.shape, node.ty, policy), anchor)?;
         let masked = self.graph.causal_mask(zeros, policy);
@@ -670,7 +675,8 @@ impl SymBuilder {
         cols: u32,
         ty: ScalarTy,
         policy: NumericPolicy,
-    ) -> Result<SymVal, DiffError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymVal, DiffError> {
         let out_shape = Shape::d2(cols, rows);
         if x.is_zero() {
             self.simplifications += 1;
@@ -692,7 +698,8 @@ impl SymBuilder {
         cols: u32,
         ty: ScalarTy,
         policy: NumericPolicy,
-    ) -> Result<SymVal, DiffError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SymVal, DiffError> {
         let shape = self.graph.node(y).ok_or(DiffError::InvalidNode)?.shape;
         if shape.rank != 2 {
             // If `v` is uniform or zero, even 1D softmax derivative is identically zero because
@@ -748,7 +755,8 @@ fn clone_primal_node(
     builder: &mut SymBuilder,
     node: &ComputeNode,
     primal_map: &[Option<ComputeNodeId>],
-) -> Result<(ComputeNodeId, Option<UnrolledFlash>), DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(ComputeNodeId, Option<UnrolledFlash>), DiffError> {
     match node.op {
         ComputeOp::Input { slot, shape, ty } => {
             Ok((builder.graph.input(slot, shape, ty, node.policy), None))
@@ -859,7 +867,8 @@ pub fn differentiate_reverse(
     graph: &ComputeGraph,
     output: ComputeNodeId,
     seed: CotangentSeed,
-) -> Result<ReverseDiffResult, DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ReverseDiffResult, DiffError> {
     if graph.nodes().is_empty() {
         return Err(DiffError::EmptyGraph);
     }
@@ -1357,7 +1366,8 @@ pub fn differentiate_reverse(
 /// Hessian-vector products `H(x) v` with zero numerical approximation).
 pub fn differentiate_forward(
     graph: &ComputeGraph,
-) -> Result<ForwardDiffResult, DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ForwardDiffResult, DiffError> {
     if graph.nodes().is_empty() || graph.outputs().is_empty() {
         return Err(DiffError::EmptyGraph);
     }

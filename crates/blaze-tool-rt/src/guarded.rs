@@ -119,12 +119,12 @@ pub fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
 pub struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
 
 impl<'a, T> Scratch<'a, T> {
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
     /// Bound the initial reservation. Longer inputs grow the vector as items arrive.
-    pub fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
+    pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::with_capacity(capacity.min(1024)), alloc))
     }
 
@@ -183,7 +183,7 @@ impl<T> Iterator for ScratchIntoIter<'_, T> {
     }
 }
 
-pub fn format_into(out: &mut String, args: fmt::Arguments<'_>) using alloc: Alloc<'_> {
+pub fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>) {
     struct Writer<'s, 'a>(&'s mut String, Alloc<'a>);
 
     impl fmt::Write for Writer<'_, '_> {

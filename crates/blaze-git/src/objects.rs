@@ -221,7 +221,7 @@ pub struct DiffDir<'a> {
 }
 
 impl<'a> DiffDir<'a> {
-    fn child_path(&self, name: &[u8]) -> Result<Guarded<'a, String>, GitError> using alloc: Alloc<'a> {
+    fn child_path(&self, name: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'a, String>, GitError> {
         if self.prefix.0.len() + usize::from(!self.prefix.0.is_empty()) + name.len() > crate::MAX_PATH_BYTES {
             return Err(GitError {
                 file: GitFile::TreeObject(self.tree_oid), at: 0, kind: ErrorKind::BudgetExceeded,
@@ -274,7 +274,8 @@ impl<'a> StagedDiff<'a> {
         detail: Detail,
         limits: Limits,
         plant: impl Planted<GitStatusPlant>,
-    ) -> StagedDiff<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> StagedDiff<'a> {
         let mut diff = StagedDiff {
             queue: guard(Vec::new(), alloc),
             counts: StagedCounts::default(),
@@ -314,7 +315,7 @@ impl<'a> StagedDiff<'a> {
     }
 
     /// Collect all tree OIDs needed by currently queued directories.
-    pub fn needed_trees(&self, out: &mut Vec<Oid>) -> Result<(), GitError> using alloc: Alloc<'_> {
+    pub fn needed_trees(&self, out: &mut Vec<Oid>, alloc: Alloc<'_>) -> Result<(), GitError> {
         out.clear();
         let mut seen = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
         self.append_missing_trees(out, &mut seen.0, |_| false)
@@ -327,7 +328,8 @@ impl<'a> StagedDiff<'a> {
         out: &mut Vec<Oid>,
         seen: &mut Set<Oid, BuildKeyHasher>,
         cached: impl Fn(&Oid) -> bool,
-    ) -> Result<(), GitError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), GitError> {
         if self.is_done() {
             return Ok(());
         }
@@ -358,7 +360,8 @@ impl<'a> StagedDiff<'a> {
         &mut self,
         index: IndexView<'_>,
         mut resolve_tree: impl FnMut(Oid) -> Option<&'t [u8]>,
-    ) -> Result<(), GitError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<(), GitError>
     {
         if self.is_done() {
             self.queue.0.clear();
@@ -391,7 +394,8 @@ impl<'a> StagedDiff<'a> {
         index: IndexView<'_>,
         dir: &DiffDir<'a>,
         tree_bytes: &[u8],
-    ) -> Result<(), GitError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<(), GitError>
     {
         let prefix_len = if dir.prefix.0.is_empty() { 0 } else { dir.prefix.0.len() + 1 };
         let mut tree_iter = TreeIter::new(dir.tree_oid, tree_bytes);
@@ -529,7 +533,7 @@ impl<'a> StagedDiff<'a> {
         Ok(())
     }
 
-    fn record_staged_bytes(&mut self, path: &[u8], status: FileStatus) using alloc: Alloc<'a> {
+    fn record_staged_bytes(&mut self, path: &[u8], status: FileStatus, alloc: Alloc<'a>) {
         if self.detail != Detail::Full {
             return;
         }
@@ -543,7 +547,8 @@ impl<'a> StagedDiff<'a> {
         index: IndexView<'_>,
         te: TreeEntry<'_>,
         dir: &DiffDir<'a>,
-    ) -> Result<(), GitError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<(), GitError>
     {
         if te.is_dir() {
             // Even a non-empty Git tree may consist entirely of empty directories.
@@ -567,7 +572,7 @@ impl<'a> StagedDiff<'a> {
         }
     }
 
-    fn record_index_only(&mut self, index: IndexView<'_>, entries: &[IndexEntry]) using alloc: Alloc<'a> {
+    fn record_index_only(&mut self, index: IndexView<'_>, entries: &[IndexEntry], alloc: Alloc<'a>) {
         for entry in entries {
             if !entry.intent_to_add {
                 self.counts.added = self.counts.added.saturating_add(1);
@@ -589,7 +594,8 @@ impl<'a> StagedDiff<'a> {
         cache_node: Option<u32>,
         index_start: usize,
         index_end: usize,
-    ) -> Result<(), GitError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<(), GitError>
     {
         let most = self.limits.most_dir_depth.min(u16::try_from(crate::MAX_PATH_DEPTH - 1).unwrap_or(u16::MAX));
         if parent.depth >= most {
@@ -742,7 +748,7 @@ impl<'a> AheadBehindWalker<'a> {
         }
     }
 
-    fn new_inner(head: Oid, upstream: Oid, limits: Limits) -> Self using alloc: Alloc<'a> {
+    fn new_inner(head: Oid, upstream: Oid, limits: Limits, alloc: Alloc<'a>) -> Self {
         let mut colors = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default()), alloc);
         let info_cache = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default()), alloc);
         let heap = guard(Heap4::new(), alloc);
@@ -802,7 +808,8 @@ impl<'a> AheadBehindWalker<'a> {
         &mut self,
         graph: Option<&CommitGraph<'_, '_>>,
         plant: impl Planted<GitStatusPlant>,
-    ) -> WalkStep using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> WalkStep {
         if let Some(div) = self.done {
             return WalkStep::Done(div);
         }
@@ -916,8 +923,7 @@ impl<'a> AheadBehindWalker<'a> {
         WalkStep::Done(div)
     }
 
-    fn lookup_info(&mut self, oid: Oid, graph: Option<&CommitGraph<'_, '_>>) -> Option<CommitInfo>
-        using alloc: Alloc<'a>
+    fn lookup_info(&mut self, oid: Oid, graph: Option<&CommitGraph<'_, '_>>, alloc: Alloc<'a>) -> Option<CommitInfo>
     {
         if let Some(&info) = self.info_cache.0.get(&oid) {
             return Some(info);

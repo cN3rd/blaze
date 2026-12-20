@@ -159,11 +159,11 @@ fn pinned_name(name: &str) -> &str {
     }
 }
 
-fn own_tool(tool: &Tool) -> Tool using alloc: Alloc<'_> {
+fn own_tool(tool: &Tool, alloc: Alloc<'_>) -> Tool {
     Tool { name: String::from_str(tool.name.as_str()), digest: tool.digest, guest_path: String::from_str(tool.guest_path.as_str()) }
 }
 
-fn own_input(input: &Input) -> Input using alloc: Alloc<'_> {
+fn own_input(input: &Input, alloc: Alloc<'_>) -> Input {
     match input {
         Input::File { path, digest } => Input::File { path: String::from_str(path.as_str()), digest: *digest },
         Input::Tree { path, digest } => Input::Tree { path: String::from_str(path.as_str()), digest: *digest },
@@ -226,7 +226,7 @@ fn rule(error: &RequestError) -> RequestRule {
 
 /// Makes one `Outputs::c_requests` entry (argv joined by NUL) a spawn request for the
 /// deterministic sandbox. Pure: the same text and context give the same request, so one key.
-pub fn to_spawn(argv_nul: &str, at: &CContext<'_>) -> Result<SpawnRequest, CRequestError> using alloc: Alloc<'_> {
+pub fn to_spawn(argv_nul: &str, at: &CContext<'_>, alloc: Alloc<'_>) -> Result<SpawnRequest, CRequestError> {
     let offset = |n| len32(n).map_err(CRequestError::TooLong);
     offset(argv_nul.len())?;
     let mut start = 0usize;

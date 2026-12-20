@@ -269,7 +269,8 @@ fn cert_scenario<'a>(
     files: &str,
     exe: &str,
     mode: &str,
-) -> Option<GuardedVec<'a, (&'static str, GuardedString<'a>, Option<blaze_ids::ContentId>)>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<GuardedVec<'a, (&'static str, GuardedString<'a>, Option<blaze_ids::ContentId>)>> {
     let mut pkg_real = GuardedString::new();
     blaze_own::text::format_into(&mut pkg_real, format_args!("{ws_real}/{pkg_rel}"));
     let mut out_dir = GuardedString::new();
@@ -380,7 +381,7 @@ fn cert_scenario<'a>(
     )
 }
 
-fn confined_certification_proves_exact_reads_and_catches_liars() using alloc: Alloc<'_> {
+fn confined_certification_proves_exact_reads_and_catches_liars(alloc: Alloc<'_>) {
     let pid = process::id();
     let mut root_name = GuardedString::new();
     blaze_own::text::format_into(&mut root_name, format_args!("blaze-native-cert-{pid}"));

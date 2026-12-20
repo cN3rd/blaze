@@ -819,7 +819,8 @@ impl<'id> SwarmPeerScheduler<'id> {
         endpoint: &str,
         stats: PeerStats,
         availability: AvailabilitySpan,
-    ) -> Result<(), StreamExecError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), StreamExecError> {
         if self.peers.len() >= MAX_SWARM_PEERS {
             return Err(StreamExecError::AllocFailure);
         }
@@ -1964,7 +1965,8 @@ impl SpeculativeRaceCoordinator {
         source_id: SourceId,
         transport: RaceTransport,
         stats: PeerStats,
-    ) -> Result<(), RaceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), RaceError> {
         for existing in self.sources.as_mut_slice() {
             if existing.source_id == source_id {
                 if existing.stats.state == PeerState::BannedTamper {
@@ -1991,8 +1993,8 @@ impl SpeculativeRaceCoordinator {
 
     /// Launches a 0-RTT speculative race across the fastest healthy LAN `IXTP01` peer AND
     /// Cloudflare R2 (`BZWC01`/HTTP/3) edge simultaneously (zero sequential LAN-probe barrier).
-    pub fn race_fetch(&mut self, spec: RaceFetchSpec) -> Result<RaceStartStatus, RaceError>
-    using alloc: Alloc<'_> {
+    pub fn race_fetch(&mut self, spec: RaceFetchSpec, alloc: Alloc<'_>) -> Result<RaceStartStatus, RaceError>
+{
         let max_bytes = match spec.kind {
             RaceTargetKind::StartupSpine { .. } => u64::from(STREAM_CHUNK_SIZE),
             RaceTargetKind::CodeRecord { namespace } => {
@@ -2051,7 +2053,7 @@ impl SpeculativeRaceCoordinator {
 
     /// Periodic sans-IO timer tick: revives expired `DeadTransient` sources and dispatches any
     /// unverified target that currently has zero active legs.
-    pub fn on_tick(&mut self, now_us: u64) -> Result<usize, RaceError> using alloc: Alloc<'_> {
+    pub fn on_tick(&mut self, now_us: u64, alloc: Alloc<'_>) -> Result<usize, RaceError> {
         for src in self.sources.as_mut_slice() {
             let _ = src.stats.maybe_revive(now_us);
         }
@@ -2075,8 +2077,8 @@ impl SpeculativeRaceCoordinator {
     /// Verifies an arriving payload against BLAKE3 (and CAS namespace trust for `CodeRecord`s),
     /// commits the FIRST verified winner, and IMMEDIATELY emits `RaceAction::CancelInFlight` for
     /// every slower losing leg.
-    pub fn on_payload_received(&mut self, delivery: RaceDelivery<'_>) -> Result<bool, RaceError>
-    using alloc: Alloc<'_> {
+    pub fn on_payload_received(&mut self, delivery: RaceDelivery<'_>, alloc: Alloc<'_>) -> Result<bool, RaceError>
+{
         let (idx, target_idx) = self.delivery_leg(delivery.source_id, delivery.req_id)?;
         if self.target_at(target_idx)?.kind == RaceTargetKind::StoreBundleSegment {
             return Err(RaceError::UntrustedPayload);
@@ -2196,7 +2198,8 @@ impl SpeculativeRaceCoordinator {
         payload: &[u8],
         now_us: u64,
         verify: impl FnOnce([u8; 32]) -> Result<T, StoreBundleVerificationError>,
-    ) -> Result<Option<T>, RaceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<T>, RaceError> {
         let (idx, target_idx) = self.delivery_leg(source_id, req_id)?;
         let target = self.target_at(target_idx)?;
         if target.kind != RaceTargetKind::StoreBundleSegment {
@@ -2256,7 +2259,7 @@ impl SpeculativeRaceCoordinator {
         Ok((leg, target))
     }
 
-    fn reserve_actions(&mut self, additional: usize) -> Result<(), RaceError> using alloc: Alloc<'_> {
+    fn reserve_actions(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), RaceError> {
         if self.actions.len().saturating_add(additional)
             > MAX_BATCH_PAYLOAD_BYTES / core::mem::size_of::<RaceAction>()
         {
@@ -2270,7 +2273,8 @@ impl SpeculativeRaceCoordinator {
         leg: RaceInFlightLeg,
         target: RaceTargetState,
         now_us: u64,
-    ) -> Result<bool, RaceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, RaceError> {
         let expected_bytes = u64::from(target.byte_len);
         // Reserve space for ALL CancelInFlight + CommitVerifiedPayload actions BEFORE mutating
         // target.verified so allocation failure never strands a target without a commit!
@@ -2340,7 +2344,8 @@ impl SpeculativeRaceCoordinator {
         req_id: ReqId,
         now_us: u64,
         is_connection_reset: bool,
-    ) -> Result<(), RaceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), RaceError> {
         let (leg_idx, _) = self.delivery_leg(source_id, req_id)?;
         let (leg, target) = self.take_leg(leg_idx)?;
         for src in self.sources.as_mut_slice() {
@@ -2367,7 +2372,8 @@ impl SpeculativeRaceCoordinator {
         leg: RaceInFlightLeg,
         reason: BanReason,
         now_us: u64,
-    ) -> Result<bool, RaceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, RaceError> {
         match leg.transport {
             RaceTransport::LanIxtp01UdpFec => {
                 // Reserve the whole batch before banning the source or retiring its other legs.
@@ -2427,8 +2433,8 @@ impl SpeculativeRaceCoordinator {
         }
     }
 
-    fn dispatch_race_legs(&mut self, target_idx: usize, now_us: u64) -> Result<u8, RaceError>
-    using alloc: Alloc<'_> {
+    fn dispatch_race_legs(&mut self, target_idx: usize, now_us: u64, alloc: Alloc<'_>) -> Result<u8, RaceError>
+{
         for src in self.sources.as_mut_slice() {
             let _ = src.stats.maybe_revive(now_us);
         }
@@ -2467,7 +2473,8 @@ impl SpeculativeRaceCoordinator {
         source_id: SourceId,
         transport: RaceTransport,
         now_us: u64,
-    ) -> Result<(), RaceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), RaceError> {
         let state = self.targets.as_mut_slice().get_mut(target_idx).ok_or(RaceError::UntrustedPayload)?;
         let target = *state;
         let active_legs = state.active_legs.checked_add(1).ok_or(RaceError::UntrustedPayload)?;
@@ -2601,7 +2608,7 @@ impl SpeculativeRaceCoordinator {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }

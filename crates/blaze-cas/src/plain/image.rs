@@ -103,7 +103,7 @@ impl StartupImage {
 
     /// Its bytes in the caller's buffer. Leave the optional hint empty if the
     /// row count or the encoded buffer cannot be represented.
-    pub fn encode_into(&self, out: &mut Vec<u8>) using alloc: Alloc<'_> {
+    pub fn encode_into(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
         out.clear();
         let Ok(count) = u32::try_from(self.placed.len()) else { return };
         let Some(size) = ROW.checked_mul(self.placed.len()).and_then(|rows| HEADER.checked_add(rows)) else { return };
@@ -123,7 +123,7 @@ impl StartupImage {
     }
 
     /// The image `bytes` hold for the program `manifest` names, its rows in `alloc`.
-    pub fn decode_in(bytes: &[u8], manifest: &ContentId) -> Result<Self, ImageError> using alloc: Alloc<'_> {
+    pub fn decode_in(bytes: &[u8], manifest: &ContentId, alloc: Alloc<'_>) -> Result<Self, ImageError> {
         let short = || ImageError::Short { len: bytes.len().widen_to::<u64>(), wanted: HEADER.widen_to::<u64>() };
         let u32_at = |at: usize| {
             bytes.get(at..).and_then(crate::prefix::<4>).copied().map(u32::from_le_bytes).ok_or_else(short)
@@ -172,8 +172,8 @@ impl StartupImage {
     /// beside each. Rows the store does not hold are left out: the child asks for them as it
     /// would with no image. Into `out`, cleared first (the caller's frame).
     /// An unencodable row count yields no hint.
-    pub fn read_order(&self, mut locate: impl FnMut(&Key) -> Option<Placed>, out: &mut Vec<(u32, Placed)>)
-        -> Result<(), AllocFailure> using alloc: Alloc<'_>
+    pub fn read_order(&self, mut locate: impl FnMut(&Key) -> Option<Placed>, out: &mut Vec<(u32, Placed)>, alloc: Alloc<'_>)
+        -> Result<(), AllocFailure>
     {
         out.clear();
         let Ok(count) = u32::try_from(self.placed.len()) else { return Ok(()) };

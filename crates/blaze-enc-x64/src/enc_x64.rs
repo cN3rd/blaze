@@ -187,7 +187,7 @@ pub fn mov_rr(buf: &mut impl ByteSink, w64: bool, dst: XReg, src: XReg) {
 
 /// Optimal immediate materialization: `xor r32, r32` for 0, `mov r32, imm32` for u32,
 /// sign-extended `mov r64, imm32` for i32, or `movabs r64, imm64`.
-pub fn mov_imm64(buf: &mut cap::Vec<u8>, dst: XReg, val: u64) using alloc: Alloc<'_> {
+pub fn mov_imm64(buf: &mut cap::Vec<u8>, dst: XReg, val: u64, alloc: Alloc<'_>) {
     if val == 0 {
         // `xor dst32, dst32` (2-3 bytes, zero-extends to 64-bit, breaks dependency chain!).
         emit_rex(&mut (&mut *buf, alloc), false, dst, 0, dst);
@@ -228,7 +228,8 @@ pub fn lea_sib(
     idx: XReg,
     scale_log2: u8,
     disp: i32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     emit_rex(&mut (&mut *buf, alloc), w64, dst, idx, base);
     buf.push(0x8d);
     emit_mem_sib(&mut (&mut *buf, alloc), dst, base, idx, scale_log2, disp);
@@ -267,7 +268,8 @@ pub fn alu_rr_sized(
     op: SizedAlu,
     dst: XReg,
     src: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let op_byte = match op {
         SizedAlu::Add => 0x00,
         SizedAlu::Sub => 0x28,
@@ -314,27 +316,27 @@ pub fn test_rr(buf: &mut impl ByteSink, w64: bool, a: XReg, b: XReg) {
     buf.push(modrm(3, b, a));
 }
 
-pub fn test_ri(buf: &mut cap::Vec<u8>, w64: bool, a: XReg, imm: u32) using alloc: Alloc<'_> {
+pub fn test_ri(buf: &mut cap::Vec<u8>, w64: bool, a: XReg, imm: u32, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), w64, 0, 0, a);
     buf.push(0xf7);
     buf.push(modrm(3, 0, a));
     buf.extend_from_slice(&imm.to_le_bytes());
 }
 
-pub fn neg_r(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg) using alloc: Alloc<'_> {
+pub fn neg_r(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), w64, 0, 0, dst);
     buf.push(0xf7);
     buf.push(modrm(3, 3, dst));
 }
 
-pub fn not_r(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg) using alloc: Alloc<'_> {
+pub fn not_r(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), w64, 0, 0, dst);
     buf.push(0xf7);
     buf.push(modrm(3, 2, dst));
 }
 
 /// `imul dst, src` (2-operand signed/unsigned low-bits multiply).
-pub fn imul_rr(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn imul_rr(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), w64, dst, 0, src);
     buf.push(0x0f);
     buf.push(0xaf);
@@ -342,7 +344,7 @@ pub fn imul_rr(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg) using al
 }
 
 /// 3-operand `imul dst, src, imm32`!
-pub fn imul_rri(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg, imm: i32) using alloc: Alloc<'_> {
+pub fn imul_rri(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg, imm: i32, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), w64, dst, 0, src);
     if let Ok(d8) = i8::try_from(imm) {
         buf.push(0x6b);
@@ -356,41 +358,41 @@ pub fn imul_rri(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg, imm: i3
 }
 
 /// `mul r64` (`RDX:RAX = RAX * src`, unsigned 128-bit product — powers magic-multiply `udiv` & `umulhi`!).
-pub fn mul_r64(buf: &mut cap::Vec<u8>, src: XReg) using alloc: Alloc<'_> {
+pub fn mul_r64(buf: &mut cap::Vec<u8>, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, 0, 0, src));
     buf.push(0xf7);
     buf.push(modrm(3, 4, src));
 }
 
 /// `imul r64` (`RDX:RAX = RAX * src`, signed 128-bit product — powers `smulhi`!).
-pub fn imul_1op_r64(buf: &mut cap::Vec<u8>, src: XReg) using alloc: Alloc<'_> {
+pub fn imul_1op_r64(buf: &mut cap::Vec<u8>, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, 0, 0, src));
     buf.push(0xf7);
     buf.push(modrm(3, 5, src));
 }
 
 /// `div r64` (`RAX = RDX:RAX / src`, `RDX = RDX:RAX % src`, unsigned).
-pub fn div_r64(buf: &mut cap::Vec<u8>, src: XReg) using alloc: Alloc<'_> {
+pub fn div_r64(buf: &mut cap::Vec<u8>, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, 0, 0, src));
     buf.push(0xf7);
     buf.push(modrm(3, 6, src));
 }
 
 /// `idiv r64` (`RAX = RDX:RAX / src`, `RDX = RDX:RAX % src`, signed).
-pub fn idiv_r64(buf: &mut cap::Vec<u8>, src: XReg) using alloc: Alloc<'_> {
+pub fn idiv_r64(buf: &mut cap::Vec<u8>, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, 0, 0, src));
     buf.push(0xf7);
     buf.push(modrm(3, 7, src));
 }
 
 /// `cqo` (`RDX:RAX = sign_extend(RAX)`).
-pub fn cqo(buf: &mut cap::Vec<u8>) using alloc: Alloc<'_> {
+pub fn cqo(buf: &mut cap::Vec<u8>, alloc: Alloc<'_>) {
     buf.push(0x48);
     buf.push(0x99);
 }
 
 /// Shift/rotate by immediate `imm8`: `ext`: `rol=0, ror=1, shl=4, shr=5, sar=7`.
-pub fn shift_ri(buf: &mut cap::Vec<u8>, w64: bool, ext: u8, dst: XReg, imm: u8) using alloc: Alloc<'_> {
+pub fn shift_ri(buf: &mut cap::Vec<u8>, w64: bool, ext: u8, dst: XReg, imm: u8, alloc: Alloc<'_>) {
     assert!(ext < 8, "shift opcode extension exceeds three bits");
     emit_rex(&mut (&mut *buf, alloc), w64, 0, 0, dst);
     if imm == 1 {
@@ -404,7 +406,7 @@ pub fn shift_ri(buf: &mut cap::Vec<u8>, w64: bool, ext: u8, dst: XReg, imm: u8) 
 }
 
 /// Shift/rotate by `CL`: `ext`: `rol=0, ror=1, shl=4, shr=5, sar=7`.
-pub fn shift_cl(buf: &mut cap::Vec<u8>, w64: bool, ext: u8, dst: XReg) using alloc: Alloc<'_> {
+pub fn shift_cl(buf: &mut cap::Vec<u8>, w64: bool, ext: u8, dst: XReg, alloc: Alloc<'_>) {
     assert!(ext < 8, "shift opcode extension exceeds three bits");
     emit_rex(&mut (&mut *buf, alloc), w64, 0, 0, dst);
     buf.push(0xd3);
@@ -412,7 +414,7 @@ pub fn shift_cl(buf: &mut cap::Vec<u8>, w64: bool, ext: u8, dst: XReg) using all
 }
 
 /// `cmovcc dst, src` (conditional move: `if cc { dst = src }`).
-pub fn cmovcc(buf: &mut cap::Vec<u8>, w64: bool, cc: Cc, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn cmovcc(buf: &mut cap::Vec<u8>, w64: bool, cc: Cc, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), w64, dst, 0, src);
     buf.push(0x0f);
     buf.push(0x40 | cc.code());
@@ -420,7 +422,7 @@ pub fn cmovcc(buf: &mut cap::Vec<u8>, w64: bool, cc: Cc, dst: XReg, src: XReg) u
 }
 
 /// `setcc dst8` followed by zero-extending `movzx dst32, dst8`.
-pub fn setcc_zext(buf: &mut cap::Vec<u8>, cc: Cc, dst: XReg) using alloc: Alloc<'_> {
+pub fn setcc_zext(buf: &mut cap::Vec<u8>, cc: Cc, dst: XReg, alloc: Alloc<'_>) {
     if dst >= 4 {
         buf.push(rex(false, 0, 0, dst));
     }
@@ -430,7 +432,7 @@ pub fn setcc_zext(buf: &mut cap::Vec<u8>, cc: Cc, dst: XReg) using alloc: Alloc<
     movzx_b(buf, dst, dst);
 }
 
-pub fn movzx_b(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn movzx_b(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     if dst >= 8 || src >= 4 {
         buf.push(rex(false, dst, 0, src));
     }
@@ -439,60 +441,60 @@ pub fn movzx_b(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<
     buf.push(modrm(3, dst, src));
 }
 
-pub fn movzx_w(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn movzx_w(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, src);
     buf.push(0x0f);
     buf.push(0xb7);
     buf.push(modrm(3, dst, src));
 }
 
-pub fn movsx_b(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn movsx_b(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, dst, 0, src));
     buf.push(0x0f);
     buf.push(0xbe);
     buf.push(modrm(3, dst, src));
 }
 
-pub fn movsx_w(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn movsx_w(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, dst, 0, src));
     buf.push(0x0f);
     buf.push(0xbf);
     buf.push(modrm(3, dst, src));
 }
 
-pub fn movsxd(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn movsxd(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, dst, 0, src));
     buf.push(0x63);
     buf.push(modrm(3, dst, src));
 }
 
 /// `movsxd dst, dword ptr [base + idx*(1<<scale_log2)]` (PIC jump-table load).
-pub fn movsxd_sib(buf: &mut cap::Vec<u8>, dst: XReg, base: XReg, idx: XReg, scale_log2: u8) using alloc: Alloc<'_> {
+pub fn movsxd_sib(buf: &mut cap::Vec<u8>, dst: XReg, base: XReg, idx: XReg, scale_log2: u8, alloc: Alloc<'_>) {
     buf.push(rex(true, dst, idx, base));
     buf.push(0x63);
     emit_mem_sib(&mut (&mut *buf, alloc), dst, base, idx, scale_log2, 0);
 }
 
-pub fn bswap(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg) using alloc: Alloc<'_> {
+pub fn bswap(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), w64, 0, 0, dst);
     buf.push(0x0f);
     buf.push(0xc8 | (dst & 7));
 }
 
 /// `bsr dst, src` (baseline x86-64 bit scan reverse: index of most significant set bit).
-pub fn bsr(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn bsr(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), w64, dst, 0, src);
     buf.extend_from_slice(&[0x0f, 0xbd, modrm(3, dst, src)]);
 }
 
 /// `bsf dst, src` (baseline x86-64 bit scan forward: index of least significant set bit).
-pub fn bsf(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn bsf(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), w64, dst, 0, src);
     buf.extend_from_slice(&[0x0f, 0xbc, modrm(3, dst, src)]);
 }
 
 /// `popcnt dst, src` (SSE4.2 / base on modern x86-64).
-pub fn popcnt(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn popcnt(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(0xf3);
     emit_rex(&mut (&mut *buf, alloc), w64, dst, 0, src);
     buf.push(0x0f);
@@ -501,7 +503,7 @@ pub fn popcnt(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg) using all
 }
 
 /// `lzcnt dst, src` (ABM / BMI1 / x86-64-v3).
-pub fn lzcnt(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn lzcnt(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(0xf3);
     emit_rex(&mut (&mut *buf, alloc), w64, dst, 0, src);
     buf.push(0x0f);
@@ -510,7 +512,7 @@ pub fn lzcnt(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg) using allo
 }
 
 /// `tzcnt dst, src` (BMI1 / x86-64-v3).
-pub fn tzcnt(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn tzcnt(buf: &mut cap::Vec<u8>, w64: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(0xf3);
     emit_rex(&mut (&mut *buf, alloc), w64, dst, 0, src);
     buf.push(0x0f);
@@ -621,7 +623,8 @@ pub fn load_sib(
     base: XReg,
     idx: XReg,
     scale_log2: u8,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     load_sib_disp(buf, bytes, dst, base, idx, scale_log2, 0);
 }
 
@@ -634,7 +637,8 @@ pub fn load_sib_disp(
     idx: XReg,
     scale_log2: u8,
     disp: i32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     emit_gpr_mem(&mut (&mut *buf, alloc), GprMemOp::Load, bytes, dst, base, Some((idx, scale_log2)), disp);
 }
 
@@ -656,33 +660,34 @@ pub fn store_sib(
     base: XReg,
     idx: XReg,
     scale_log2: u8,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     emit_gpr_mem(&mut (&mut *buf, alloc), GprMemOp::Store, bytes, src, base, Some((idx, scale_log2)), 0);
 }
 
 /// `mfence` (SeqCst full memory barrier).
-pub fn mfence(buf: &mut cap::Vec<u8>) using alloc: Alloc<'_> {
+pub fn mfence(buf: &mut cap::Vec<u8>, alloc: Alloc<'_>) {
     buf.extend_from_slice(&[0x0f, 0xae, 0xf0]);
 }
 
 /// `lock xadd [ptr], val` across 1, 2, 4, or 8 bytes (returns old value in `val`).
-pub fn lock_xadd(buf: &mut cap::Vec<u8>, bytes: u8, ptr: XReg, val: XReg) using alloc: Alloc<'_> {
+pub fn lock_xadd(buf: &mut cap::Vec<u8>, bytes: u8, ptr: XReg, val: XReg, alloc: Alloc<'_>) {
     emit_gpr_mem(&mut (&mut *buf, alloc), GprMemOp::LockXadd, bytes, val, ptr, None, 0);
 }
 
 /// `xchg [ptr], val` across 1, 2, 4, or 8 bytes (implicit LOCK on x86-64; returns old value in `val`).
-pub fn xchg_mem(buf: &mut cap::Vec<u8>, bytes: u8, ptr: XReg, val: XReg) using alloc: Alloc<'_> {
+pub fn xchg_mem(buf: &mut cap::Vec<u8>, bytes: u8, ptr: XReg, val: XReg, alloc: Alloc<'_>) {
     emit_gpr_mem(&mut (&mut *buf, alloc), GprMemOp::Xchg, bytes, val, ptr, None, 0);
 }
 
 /// `lock cmpxchg [ptr], new_val` across 1, 2, 4, or 8 bytes (compares against `RAX`, sets `ZF=1` on swap).
-pub fn lock_cmpxchg(buf: &mut cap::Vec<u8>, bytes: u8, ptr: XReg, new_val: XReg) using alloc: Alloc<'_> {
+pub fn lock_cmpxchg(buf: &mut cap::Vec<u8>, bytes: u8, ptr: XReg, new_val: XReg, alloc: Alloc<'_>) {
     emit_gpr_mem(&mut (&mut *buf, alloc), GprMemOp::LockCmpxchg, bytes, new_val, ptr, None, 0);
 }
 
 // --- Scalar SSE2 Floating-Point (`f32`/`f64`) ---
 
-pub fn movfp_rr(buf: &mut cap::Vec<u8>, double: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn movfp_rr(buf: &mut cap::Vec<u8>, double: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(if double { 0xf2 } else { 0xf3 });
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, src);
     buf.push(0x0f);
@@ -690,7 +695,7 @@ pub fn movfp_rr(buf: &mut cap::Vec<u8>, double: bool, dst: XReg, src: XReg) usin
     buf.push(modrm(3, dst, src));
 }
 
-pub fn load_fp_disp(buf: &mut cap::Vec<u8>, double: bool, dst: XReg, base: XReg, disp: i32) using alloc: Alloc<'_> {
+pub fn load_fp_disp(buf: &mut cap::Vec<u8>, double: bool, dst: XReg, base: XReg, disp: i32, alloc: Alloc<'_>) {
     buf.push(if double { 0xf2 } else { 0xf3 });
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, base);
     buf.push(0x0f);
@@ -698,7 +703,7 @@ pub fn load_fp_disp(buf: &mut cap::Vec<u8>, double: bool, dst: XReg, base: XReg,
     emit_mem_base_disp(&mut (&mut *buf, alloc), dst, base, disp);
 }
 
-pub fn store_fp_disp(buf: &mut cap::Vec<u8>, double: bool, src: XReg, base: XReg, disp: i32) using alloc: Alloc<'_> {
+pub fn store_fp_disp(buf: &mut cap::Vec<u8>, double: bool, src: XReg, base: XReg, disp: i32, alloc: Alloc<'_>) {
     buf.push(if double { 0xf2 } else { 0xf3 });
     emit_rex(&mut (&mut *buf, alloc), false, src, 0, base);
     buf.push(0x0f);
@@ -707,7 +712,7 @@ pub fn store_fp_disp(buf: &mut cap::Vec<u8>, double: bool, src: XReg, base: XReg
 }
 
 /// Scalar SSE2 binary op: `add=0x58, mul=0x59, sub=0x5c, min=0x5d, div=0x5e, max=0x5f`.
-pub fn fp_bin(buf: &mut cap::Vec<u8>, double: bool, op: u8, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn fp_bin(buf: &mut cap::Vec<u8>, double: bool, op: u8, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(if double { 0xf2 } else { 0xf3 });
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, src);
     buf.push(0x0f);
@@ -716,14 +721,14 @@ pub fn fp_bin(buf: &mut cap::Vec<u8>, double: bool, op: u8, dst: XReg, src: XReg
 }
 
 /// Scalar SSE/SSE2 `sqrtss`/`sqrtsd dst, src`.
-pub fn sqrts(buf: &mut cap::Vec<u8>, double: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn sqrts(buf: &mut cap::Vec<u8>, double: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(if double { 0xf2 } else { 0xf3 });
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, src);
     buf.extend_from_slice(&[0x0f, 0x51, modrm(3, dst, src)]);
 }
 
 /// Bitwise SSE/SSE2 FP op: `and=0x54, andn=0x55, or=0x56, xor=0x57`.
-pub fn fp_bitwise(buf: &mut cap::Vec<u8>, double: bool, opc: u8, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn fp_bitwise(buf: &mut cap::Vec<u8>, double: bool, opc: u8, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     if double {
         buf.push(0x66);
     }
@@ -732,28 +737,28 @@ pub fn fp_bitwise(buf: &mut cap::Vec<u8>, double: bool, opc: u8, dst: XReg, src:
 }
 
 /// `cvtss2sd dst, src` (`f32 -> f64`).
-pub fn cvtss2sd(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn cvtss2sd(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(0xf3);
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, src);
     buf.extend_from_slice(&[0x0f, 0x5a, modrm(3, dst, src)]);
 }
 
 /// `cvtsd2ss dst, src` (`f64 -> f32`).
-pub fn cvtsd2ss(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn cvtsd2ss(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(0xf2);
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, src);
     buf.extend_from_slice(&[0x0f, 0x5a, modrm(3, dst, src)]);
 }
 
 /// `cvtsi2ss`/`cvtsi2sd dst_xmm, src_gpr` (signed `i32`/`i64 -> f32`/`f64`).
-pub fn cvtsi2s(buf: &mut cap::Vec<u8>, double: bool, w64: bool, dst_xmm: XReg, src_gpr: XReg) using alloc: Alloc<'_> {
+pub fn cvtsi2s(buf: &mut cap::Vec<u8>, double: bool, w64: bool, dst_xmm: XReg, src_gpr: XReg, alloc: Alloc<'_>) {
     buf.push(if double { 0xf2 } else { 0xf3 });
     emit_rex(&mut (&mut *buf, alloc), w64, dst_xmm, 0, src_gpr);
     buf.extend_from_slice(&[0x0f, 0x2a, modrm(3, dst_xmm, src_gpr)]);
 }
 
 /// `cvttss2si`/`cvttsd2si dst_gpr, src_xmm` (truncating `f32`/`f64 -> i32`/`i64`).
-pub fn cvtts2si(buf: &mut cap::Vec<u8>, double: bool, w64: bool, dst_gpr: XReg, src_xmm: XReg) using alloc: Alloc<'_> {
+pub fn cvtts2si(buf: &mut cap::Vec<u8>, double: bool, w64: bool, dst_gpr: XReg, src_xmm: XReg, alloc: Alloc<'_>) {
     buf.push(if double { 0xf2 } else { 0xf3 });
     emit_rex(&mut (&mut *buf, alloc), w64, dst_gpr, 0, src_xmm);
     buf.extend_from_slice(&[0x0f, 0x2c, modrm(3, dst_gpr, src_xmm)]);
@@ -761,7 +766,7 @@ pub fn cvtts2si(buf: &mut cap::Vec<u8>, double: bool, w64: bool, dst_gpr: XReg, 
 
 /// `cvtss2si`/`cvtsd2si dst_gpr, src_xmm` (round according to MXCSR).
 #[cfg(test)]
-fn cvts2si(buf: &mut cap::Vec<u8>, double: bool, w64: bool, dst_gpr: XReg, src_xmm: XReg) using alloc: Alloc<'_> {
+fn cvts2si(buf: &mut cap::Vec<u8>, double: bool, w64: bool, dst_gpr: XReg, src_xmm: XReg, alloc: Alloc<'_>) {
     buf.push(if double { 0xf2 } else { 0xf3 });
     emit_rex(&mut (&mut *buf, alloc), w64, dst_gpr, 0, src_xmm);
     buf.extend_from_slice(&[0x0f, 0x2d, modrm(3, dst_gpr, src_xmm)]);
@@ -774,7 +779,7 @@ pub fn rounds(buf: &mut impl ByteSink, double: bool, dst: XReg, src: XReg, imm8:
     buf.extend_from_slice(&[0x0f, 0x3a, if double { 0x0b } else { 0x0a }, modrm(3, dst, src), imm8]);
 }
 
-pub fn ucomis(buf: &mut cap::Vec<u8>, double: bool, a: XReg, b: XReg) using alloc: Alloc<'_> {
+pub fn ucomis(buf: &mut cap::Vec<u8>, double: bool, a: XReg, b: XReg, alloc: Alloc<'_>) {
     if double {
         buf.push(0x66);
     }
@@ -785,7 +790,7 @@ pub fn ucomis(buf: &mut cap::Vec<u8>, double: bool, a: XReg, b: XReg) using allo
 }
 
 /// `movq xmm, gpr` (or `movd` for `f32`).
-pub fn mov_gpr_to_xmm(buf: &mut cap::Vec<u8>, double: bool, dst_xmm: XReg, src_gpr: XReg) using alloc: Alloc<'_> {
+pub fn mov_gpr_to_xmm(buf: &mut cap::Vec<u8>, double: bool, dst_xmm: XReg, src_gpr: XReg, alloc: Alloc<'_>) {
     buf.push(0x66);
     emit_rex(&mut (&mut *buf, alloc), double, dst_xmm, 0, src_gpr);
     buf.push(0x0f);
@@ -794,7 +799,7 @@ pub fn mov_gpr_to_xmm(buf: &mut cap::Vec<u8>, double: bool, dst_xmm: XReg, src_g
 }
 
 /// `movq gpr, xmm` (or `movd` for `f32`).
-pub fn mov_xmm_to_gpr(buf: &mut cap::Vec<u8>, double: bool, dst_gpr: XReg, src_xmm: XReg) using alloc: Alloc<'_> {
+pub fn mov_xmm_to_gpr(buf: &mut cap::Vec<u8>, double: bool, dst_gpr: XReg, src_xmm: XReg, alloc: Alloc<'_>) {
     buf.push(0x66);
     emit_rex(&mut (&mut *buf, alloc), double, src_xmm, 0, dst_gpr);
     buf.push(0x0f);
@@ -805,7 +810,7 @@ pub fn mov_xmm_to_gpr(buf: &mut cap::Vec<u8>, double: bool, dst_gpr: XReg, src_x
 // --- Control Flow, Calls, Relocations, Traps ---
 
 /// `jcc rel8` (2-byte short conditional jump).
-pub fn jcc_rel8(buf: &mut cap::Vec<u8>, cc: Cc, disp8: i8) using alloc: Alloc<'_> {
+pub fn jcc_rel8(buf: &mut cap::Vec<u8>, cc: Cc, disp8: i8, alloc: Alloc<'_>) {
     buf.extend_from_slice(&[0x70 | cc.code(), u8::from_le_bytes(disp8.to_le_bytes())]);
 }
 
@@ -853,7 +858,7 @@ pub fn jmp_rip_got(buf: &mut impl ByteSink) -> usize {
 }
 
 /// `mov dst, [rip + disp32]` (GOT load; returns byte offset of disp32 for `RelocKind::GotPc32`).
-pub fn mov_rip_got(buf: &mut cap::Vec<u8>, dst: XReg) -> usize using alloc: Alloc<'_> {
+pub fn mov_rip_got(buf: &mut cap::Vec<u8>, dst: XReg, alloc: Alloc<'_>) -> usize {
     buf.push(rex(true, dst, 0, 0));
     buf.push(0x8b);
     buf.push(modrm(0, dst, 5));
@@ -863,7 +868,7 @@ pub fn mov_rip_got(buf: &mut cap::Vec<u8>, dst: XReg) -> usize using alloc: Allo
 }
 
 /// `lea dst, [rip + disp32]` (PC-relative address; returns byte offset of disp32 for `RelocKind::Pc32`).
-pub fn lea_rip_rel(buf: &mut cap::Vec<u8>, dst: XReg) -> usize using alloc: Alloc<'_> {
+pub fn lea_rip_rel(buf: &mut cap::Vec<u8>, dst: XReg, alloc: Alloc<'_>) -> usize {
     buf.push(rex(true, dst, 0, 0));
     buf.push(0x8d);
     buf.push(modrm(0, dst, 5));
@@ -893,7 +898,7 @@ pub fn ud2(buf: &mut impl ByteSink) {
 }
 
 /// Emits optimal multi-byte Intel/AMD NOP padding up to `n` bytes (for 16-byte loop header alignment).
-pub fn emit_nops(buf: &mut cap::Vec<u8>, mut n: usize) using alloc: Alloc<'_> {
+pub fn emit_nops(buf: &mut cap::Vec<u8>, mut n: usize, alloc: Alloc<'_>) {
     const NOPS: [&[u8]; 9] = [
         &[],
         &[0x90],
@@ -935,7 +940,7 @@ pub fn movdqu_store(buf: &mut impl ByteSink, src: XReg, base: XReg, disp: i32) {
 }
 
 /// `movdqa dst, src` (128-bit XMM register-to-register copy: `66 [REX] 0F 6F /r`).
-pub fn movdqa_rr(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn movdqa_rr(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(0x66);
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, src);
     buf.extend_from_slice(&[0x0f, 0x6f, modrm(3, dst, src)]);
@@ -943,14 +948,14 @@ pub fn movdqa_rr(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Allo
 
 /// `66 [REX] 0F <opc> /r`: packed integer SSE2 ALU (`paddb=FC`, `paddw=FD`, `paddd=FE`, `paddq=D4`,
 /// `psubb=F8`, `psubw=F9`, `psubd=FA`, `psubq=FB`, `pand=DB`, `por=EB`, `pxor=EF`, `pmullw=D5`).
-pub fn vec_int_bin(buf: &mut cap::Vec<u8>, opc: u8, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn vec_int_bin(buf: &mut cap::Vec<u8>, opc: u8, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(0x66);
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, src);
     buf.extend_from_slice(&[0x0f, opc, modrm(3, dst, src)]);
 }
 
 /// Packed FP SSE/SSE2 ALU: `addps/pd=0x58`, `mulps/pd=0x59`, `subps/pd=0x5C`.
-pub fn vec_fp_bin(buf: &mut cap::Vec<u8>, double: bool, opc: u8, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn vec_fp_bin(buf: &mut cap::Vec<u8>, double: bool, opc: u8, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     if double {
         buf.push(0x66);
     }
@@ -969,7 +974,7 @@ pub enum MovmskWidth {
 /// A lane's top bit into `dst`'s bit per lane, the rest zero: `pmovmskb` (`66 0F D7`, byte lanes),
 /// `movmskps` (`0F 50`, 32-bit lanes) or `movmskpd` (`66 0F 50`, 64-bit lanes);
 /// the VEX.256 form of each (`vpmovmskb ymm` and kin) when `l256`.
-pub fn movmsk(buf: &mut cap::Vec<u8>, l256: bool, width: MovmskWidth, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn movmsk(buf: &mut cap::Vec<u8>, l256: bool, width: MovmskWidth, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     let (prefix66, opc) = match width {
         MovmskWidth::B8 => (true, 0xd7),
         MovmskWidth::B32 => (false, 0x50),
@@ -988,26 +993,26 @@ pub fn movmsk(buf: &mut cap::Vec<u8>, l256: bool, width: MovmskWidth, dst: XReg,
 }
 
 /// `packsswb dst, src` (`66 [REX] 0F 63 /r`): `dst`'s then `src`'s 16-bit lanes saturated to bytes.
-pub fn packsswb(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn packsswb(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     vec_int_bin(buf, 0x63, dst, src);
 }
 
 /// `pshufd dst, src, imm8` (`66 [REX] 0F 70 /r ib`).
-pub fn pshufd(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, imm8: u8) using alloc: Alloc<'_> {
+pub fn pshufd(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, imm8: u8, alloc: Alloc<'_>) {
     buf.push(0x66);
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, src);
     buf.extend_from_slice(&[0x0f, 0x70, modrm(3, dst, src), imm8]);
 }
 
 /// `punpcklqdq dst, src` (`66 [REX] 0F 6C /r`): duplicates low 64-bit lane into both halves.
-pub fn punpcklqdq(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn punpcklqdq(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(0x66);
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, src);
     buf.extend_from_slice(&[0x0f, 0x6c, modrm(3, dst, src)]);
 }
 
 /// `psrldq xmm, imm8` (`66 [REX] 0F 73 /3 ib`): logical right shift of 128-bit vector by `imm8` bytes.
-pub fn psrldq(buf: &mut cap::Vec<u8>, dst: XReg, imm8: u8) using alloc: Alloc<'_> {
+pub fn psrldq(buf: &mut cap::Vec<u8>, dst: XReg, imm8: u8, alloc: Alloc<'_>) {
     buf.push(0x66);
     emit_rex(&mut (&mut *buf, alloc), false, 0, 0, dst);
     buf.extend_from_slice(&[0x0f, 0x73, modrm(3, 3, dst), imm8]);
@@ -1029,7 +1034,8 @@ fn emit_vex3(
     vvvv: XReg,
     l256: bool,
     pp: u8,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     assert!((r | x | b | vvvv) < 16, "VEX register outside 0..16");
     assert!(matches!(mmmmm, 1..=3) && pp < 4, "invalid VEX map or prefix");
     let b1 = (u8::from((r >> 3) == 0) << 7)
@@ -1041,7 +1047,7 @@ fn emit_vex3(
 }
 
 /// BMI2 `mulx hi, lo, src`: computes `(hi:lo) = rdx * src` without touching `rax` or `rflags`!
-pub fn bmi2_mulx(buf: &mut cap::Vec<u8>, hi: XReg, lo: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn bmi2_mulx(buf: &mut cap::Vec<u8>, hi: XReg, lo: XReg, src: XReg, alloc: Alloc<'_>) {
     emit_vex3(buf, true, hi, 0, src, 2, lo, false, 3); // VEX.LZ.F2.0F38.W1 F6 /r
     buf.extend_from_slice(&[0xf6, modrm(3, hi, src)]);
 }
@@ -1062,7 +1068,8 @@ pub fn bmi2_shiftx(
     dst: XReg,
     src: XReg,
     cnt: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let pp = match op {
         Bmi2Shift::Shl => 1,
         Bmi2Shift::Ashr => 2,
@@ -1080,7 +1087,8 @@ pub fn fma3_vfmadd213(
     dst: XReg,
     src1: XReg,
     src2: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     fma3_vfmadd213_w(buf, false, double, packed, dst, src1, src2);
 }
 
@@ -1093,7 +1101,8 @@ pub fn fma3_vfmadd213_w(
     dst: XReg,
     src1: XReg,
     src2: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     emit_vex3(buf, double, dst, 0, src2, 2, src1, l256, 1); // VEX.{128,256}.66.0F38.W{0,1} A8/A9 /r
     buf.extend_from_slice(&[if packed { 0xa8 } else { 0xa9 }, modrm(3, dst, src2)]);
 }
@@ -1106,7 +1115,8 @@ pub fn fma3_vfmadd231(
     dst: XReg,
     src1: XReg,
     src2: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     fma3_vfmadd231_w(buf, false, double, packed, dst, src1, src2);
 }
 
@@ -1119,7 +1129,8 @@ pub fn fma3_vfmadd231_w(
     dst: XReg,
     src1: XReg,
     src2: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     emit_vex3(buf, double, dst, 0, src2, 2, src1, l256, 1); // VEX.{128,256}.66.0F38.W{0,1} B8/B9 /r
     buf.extend_from_slice(&[if packed { 0xb8 } else { 0xb9 }, modrm(3, dst, src2)]);
 }
@@ -1133,7 +1144,8 @@ pub fn fma3_vfmadd231_mem(
     src1: XReg,
     base: XReg,
     disp: i32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     fma3_vfmadd231_mem_w(buf, false, double, packed, dst, src1, base, disp);
 }
 
@@ -1147,7 +1159,8 @@ pub fn fma3_vfmadd231_mem_w(
     src1: XReg,
     base: XReg,
     disp: i32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     emit_vex3(buf, double, dst, 0, base, 2, src1, l256, 1);
     buf.push(if packed { 0xb8 } else { 0xb9 });
     emit_mem_base_disp(&mut (&mut *buf, alloc), dst, base, disp);
@@ -1161,7 +1174,8 @@ pub fn avx_vec_int_bin_w(
     dst: XReg,
     src1: XReg,
     src2: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     emit_vex3(buf, false, dst, 0, src2, 1, src1, l256, 1); // VEX.{128,256}.66.0F.WIG <opc> /r
     buf.extend_from_slice(&[opc, modrm(3, dst, src2)]);
 }
@@ -1177,7 +1191,8 @@ pub fn avx_vec_int_0f38_w(
     dst: XReg,
     src1: XReg,
     src2: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     emit_vex3(buf, w64, dst, 0, src2, 2, src1, l256, 1); // VEX.{128,256}.66.0F38.W{0,1} <opc> /r
     buf.extend_from_slice(&[opc, modrm(3, dst, src2)]);
 }
@@ -1189,7 +1204,8 @@ pub fn avx_vec_int_0f38(
     dst: XReg,
     src1: XReg,
     src2: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     avx_vec_int_0f38_w(buf, l256, false, opc, dst, src1, src2);
 }
 
@@ -1202,27 +1218,28 @@ pub fn avx_vec_fp_bin_w(
     dst: XReg,
     src1: XReg,
     src2: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     emit_vex3(buf, false, dst, 0, src2, 1, src1, l256, u8::from(double));
     buf.extend_from_slice(&[opc, modrm(3, dst, src2)]);
 }
 
 /// AVX `vmovdqu xmm/ymm, [base + disp]` (`VEX.{128,256}.F3.0F.WIG 6F /r`).
-pub fn vmovdqu_load(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, base: XReg, disp: i32) using alloc: Alloc<'_> {
+pub fn vmovdqu_load(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, base: XReg, disp: i32, alloc: Alloc<'_>) {
     emit_vex3(buf, false, dst, 0, base, 1, 0, l256, 2);
     buf.push(0x6f);
     emit_mem_base_disp(&mut (&mut *buf, alloc), dst, base, disp);
 }
 
 /// AVX `vmovdqu [base + disp], xmm/ymm` (`VEX.{128,256}.F3.0F.WIG 7F /r`).
-pub fn vmovdqu_store(buf: &mut cap::Vec<u8>, l256: bool, src: XReg, base: XReg, disp: i32) using alloc: Alloc<'_> {
+pub fn vmovdqu_store(buf: &mut cap::Vec<u8>, l256: bool, src: XReg, base: XReg, disp: i32, alloc: Alloc<'_>) {
     emit_vex3(buf, false, src, 0, base, 1, 0, l256, 2);
     buf.push(0x7f);
     emit_mem_base_disp(&mut (&mut *buf, alloc), src, base, disp);
 }
 
 /// AVX `vmovdqa dst, src` (`VEX.{128,256}.66.0F.WIG 6F /r`).
-pub fn vmovdqa_rr(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn vmovdqa_rr(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     emit_vex3(buf, false, dst, 0, src, 1, 0, l256, 1);
     buf.extend_from_slice(&[0x6f, modrm(3, dst, src)]);
 }
@@ -1234,7 +1251,8 @@ pub fn avx2_vpbroadcast(
     width: OperandWidth,
     dst: XReg,
     src_xmm: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let opc = match width {
         OperandWidth::B8 => 0x78u8,
         OperandWidth::B16 => 0x79,
@@ -1246,7 +1264,7 @@ pub fn avx2_vpbroadcast(
 }
 
 /// AVX2 `vextracti128 dst_xmm, src_ymm, imm8` (`VEX.256.66.0F3A.W0 39 /r ib`).
-pub fn avx2_vextracti128(buf: &mut cap::Vec<u8>, dst_xmm: XReg, src_ymm: XReg, imm8: u8) using alloc: Alloc<'_> {
+pub fn avx2_vextracti128(buf: &mut cap::Vec<u8>, dst_xmm: XReg, src_ymm: XReg, imm8: u8, alloc: Alloc<'_>) {
     assert!(imm8 < 2, "invalid 128-bit half of a YMM register");
     emit_vex3(buf, false, src_ymm, 0, dst_xmm, 3, 0, true, 1);
     buf.extend_from_slice(&[0x39, modrm(3, src_ymm, dst_xmm), imm8]);
@@ -1261,14 +1279,15 @@ pub fn avx2_vpblendvb(
     src_false: XReg,
     src_true: XReg,
     mask: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     assert!(mask < 16, "VPBLENDVB mask register outside 0..16");
     emit_vex3(buf, false, dst, 0, src_true, 3, src_false, l256, 1);
     buf.extend_from_slice(&[0x4c, modrm(3, dst, src_true), mask << 4]);
 }
 
 /// AVX `vzeroupper` (`C5 F8 77`): clears upper YMM halves before returning/calling into SSE code.
-pub fn vzeroupper(buf: &mut cap::Vec<u8>) using alloc: Alloc<'_> {
+pub fn vzeroupper(buf: &mut cap::Vec<u8>, alloc: Alloc<'_>) {
     buf.extend_from_slice(&[0xc5, 0xf8, 0x77]);
 }
 
@@ -1278,62 +1297,62 @@ pub fn vzeroupper(buf: &mut cap::Vec<u8>) using alloc: Alloc<'_> {
 // -----------------------------------------------------------------------------
 
 /// `adc dst, src` (64-bit add with carry flag: `REX.W 11 /r`, `rm = dst, reg = src`).
-pub fn adc_rr(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn adc_rr(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, src, 0, dst));
     buf.extend_from_slice(&[0x11, modrm(3, src, dst)]);
 }
 
 /// `adc dst, [base + disp]` (64-bit add with carry from memory: `REX.W 13 /r`).
-pub fn adc_rm(buf: &mut cap::Vec<u8>, dst: XReg, base: XReg, disp: i32) using alloc: Alloc<'_> {
+pub fn adc_rm(buf: &mut cap::Vec<u8>, dst: XReg, base: XReg, disp: i32, alloc: Alloc<'_>) {
     buf.push(rex(true, dst, 0, base));
     buf.push(0x13);
     emit_mem_base_disp(&mut (&mut *buf, alloc), dst, base, disp);
 }
 
 /// `adc dst, imm` (64-bit add with carry immediate: `REX.W 83 /2 ib` or `81 /2 id`).
-pub fn adc_ri(buf: &mut cap::Vec<u8>, dst: XReg, imm: i32) using alloc: Alloc<'_> {
+pub fn adc_ri(buf: &mut cap::Vec<u8>, dst: XReg, imm: i32, alloc: Alloc<'_>) {
     alu_ri(&mut (&mut *buf, alloc), true, 2, dst, imm);
 }
 
 /// `sbb dst, src` (64-bit subtract with borrow flag: `REX.W 19 /r`, `rm = dst, reg = src`).
-pub fn sbb_rr(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn sbb_rr(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, src, 0, dst));
     buf.extend_from_slice(&[0x19, modrm(3, src, dst)]);
 }
 
 /// `sbb dst, [base + disp]` (64-bit subtract with borrow from memory: `REX.W 1B /r`).
-pub fn sbb_rm(buf: &mut cap::Vec<u8>, dst: XReg, base: XReg, disp: i32) using alloc: Alloc<'_> {
+pub fn sbb_rm(buf: &mut cap::Vec<u8>, dst: XReg, base: XReg, disp: i32, alloc: Alloc<'_>) {
     buf.push(rex(true, dst, 0, base));
     buf.push(0x1b);
     emit_mem_base_disp(&mut (&mut *buf, alloc), dst, base, disp);
 }
 
 /// `shld dst, src, cl` (64-bit double-precision left shift: `REX.W 0F A5 /r`).
-pub fn shld_cl(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn shld_cl(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, src, 0, dst));
     buf.extend_from_slice(&[0x0f, 0xa5, modrm(3, src, dst)]);
 }
 
 /// `shld dst, src, imm8` (64-bit double-precision left shift by imm: `REX.W 0F A4 /r ib`).
-pub fn shld_ri(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, imm: u8) using alloc: Alloc<'_> {
+pub fn shld_ri(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, imm: u8, alloc: Alloc<'_>) {
     buf.push(rex(true, src, 0, dst));
     buf.extend_from_slice(&[0x0f, 0xa4, modrm(3, src, dst), imm]);
 }
 
 /// `shrd dst, src, cl` (64-bit double-precision right shift: `REX.W 0F AD /r`).
-pub fn shrd_cl(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn shrd_cl(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     buf.push(rex(true, src, 0, dst));
     buf.extend_from_slice(&[0x0f, 0xad, modrm(3, src, dst)]);
 }
 
 /// `shrd dst, src, imm8` (64-bit double-precision right shift by imm: `REX.W 0F AC /r ib`).
-pub fn shrd_ri(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, imm: u8) using alloc: Alloc<'_> {
+pub fn shrd_ri(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, imm: u8, alloc: Alloc<'_>) {
     buf.push(rex(true, src, 0, dst));
     buf.extend_from_slice(&[0x0f, 0xac, modrm(3, src, dst), imm]);
 }
 
 /// SSSE3 `pshufb dst_xmm, idx_xmm` (16-byte vectorized LUT lookup: `66 [REX] 0F 38 00 /r`).
-pub fn pshufb_xmm(buf: &mut cap::Vec<u8>, dst: XReg, idx: XReg) using alloc: Alloc<'_> {
+pub fn pshufb_xmm(buf: &mut cap::Vec<u8>, dst: XReg, idx: XReg, alloc: Alloc<'_>) {
     buf.push(0x66);
     emit_rex(&mut (&mut *buf, alloc), false, dst, 0, idx);
     buf.extend_from_slice(&[0x0f, 0x38, 0x00, modrm(3, dst, idx)]);
@@ -1344,7 +1363,7 @@ pub fn pshufb_xmm(buf: &mut cap::Vec<u8>, dst: XReg, idx: XReg) using alloc: All
 /// - `2`: `66 F2 [REX] 0F 38 F1 /r` (`crc32 r32, r16`).
 /// - `4`: `F2 [REX] 0F 38 F1 /r` (`crc32 r32, r32`).
 /// - `8`: `F2 REX.W 0F 38 F1 /r` (`crc32 r64, r64`; zero-extends 32-bit CRC result to 64 bits).
-pub fn crc32_rr(buf: &mut cap::Vec<u8>, width: OperandWidth, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn crc32_rr(buf: &mut cap::Vec<u8>, width: OperandWidth, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     match width {
         OperandWidth::B8 => {
             buf.push(0xf2);
@@ -1372,94 +1391,94 @@ pub fn crc32_rr(buf: &mut cap::Vec<u8>, width: OperandWidth, dst: XReg, src: XRe
 }
 
 /// AVX2 `vpshufb dst, tbl, idx` (16B/32B non-destructive vectorized LUT: `VEX.{128,256}.66.0F38.W0 00 /r`).
-pub fn avx2_vpshufb(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, tbl: XReg, idx: XReg) using alloc: Alloc<'_> {
+pub fn avx2_vpshufb(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, tbl: XReg, idx: XReg, alloc: Alloc<'_>) {
     emit_vex3(buf, false, dst, 0, idx, 2, tbl, l256, 1);
     buf.extend_from_slice(&[0x00, modrm(3, dst, idx)]);
 }
 
 /// `prefetcht0 [base + disp]` (`[REX] 0F 18 /1`): L1 temporal cache prefetch.
-pub fn prefetcht0(buf: &mut cap::Vec<u8>, base: XReg, disp: i32) using alloc: Alloc<'_> {
+pub fn prefetcht0(buf: &mut cap::Vec<u8>, base: XReg, disp: i32, alloc: Alloc<'_>) {
     emit_rex(&mut (&mut *buf, alloc), false, 0, 0, base);
     buf.extend_from_slice(&[0x0f, 0x18]);
     emit_mem_base_disp(&mut (&mut *buf, alloc), 1, base, disp);
 }
 
 /// AVX2 `vpshufb xmm_dst, xmm_src, xmm_mask` (`VEX.128.66.0F38.WIG 00 /r`): 16-byte parallel LUT.
-pub fn vpshufb_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, mask: XReg) using alloc: Alloc<'_> {
+pub fn vpshufb_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, mask: XReg, alloc: Alloc<'_>) {
     avx2_vpshufb(buf, false, dst, src, mask);
 }
 
 /// AVX2 `vpshufb ymm_dst, ymm_src, ymm_mask` (`VEX.256.66.0F38.WIG 00 /r`): 32-byte parallel LUT.
-pub fn vpshufb_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, mask: XReg) using alloc: Alloc<'_> {
+pub fn vpshufb_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, mask: XReg, alloc: Alloc<'_>) {
     avx2_vpshufb(buf, true, dst, src, mask);
 }
 
 /// FMA3 `vfmadd231ps xmm_dst, xmm_src1, xmm_src2` (`VEX.128.66.0F38.W0 B8 /r`).
-pub fn vfmadd231ps_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+pub fn vfmadd231ps_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     fma3_vfmadd231_w(buf, false, false, true, dst, src1, src2);
 }
 
 /// FMA3 `vfmadd231pd xmm_dst, xmm_src1, xmm_src2` (`VEX.128.66.0F38.W1 B8 /r`).
-pub fn vfmadd231pd_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+pub fn vfmadd231pd_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     fma3_vfmadd231_w(buf, false, true, true, dst, src1, src2);
 }
 
 /// FMA3 `vfmadd231ps ymm_dst, ymm_src1, ymm_src2` (`VEX.256.66.0F38.W0 B8 /r`).
-pub fn vfmadd231ps_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+pub fn vfmadd231ps_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     fma3_vfmadd231_w(buf, true, false, true, dst, src1, src2);
 }
 
 /// FMA3 `vfmadd231pd ymm_dst, ymm_src1, ymm_src2` (`VEX.256.66.0F38.W1 B8 /r`).
-pub fn vfmadd231pd_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+pub fn vfmadd231pd_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     fma3_vfmadd231_w(buf, true, true, true, dst, src1, src2);
 }
 
 /// AVX2 `vpminsd dst, src1, src2` (`VEX.{128,256}.66.0F38.WIG 39 /r`).
-pub fn vpminsd(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+pub fn vpminsd(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     avx_vec_int_0f38(buf, l256, 0x39, dst, src1, src2);
 }
 
 /// AVX2 `vpmaxsd dst, src1, src2` (`VEX.{128,256}.66.0F38.WIG 3D /r`).
-pub fn vpmaxsd(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+pub fn vpmaxsd(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     avx_vec_int_0f38(buf, l256, 0x3d, dst, src1, src2);
 }
 
 /// AVX2 `vpminud dst, src1, src2` (`VEX.{128,256}.66.0F38.WIG 3B /r`).
-pub fn vpminud(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+pub fn vpminud(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     avx_vec_int_0f38(buf, l256, 0x3b, dst, src1, src2);
 }
 
 /// AVX2 `vpmaxud dst, src1, src2` (`VEX.{128,256}.66.0F38.WIG 3F /r`).
-pub fn vpmaxud(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+pub fn vpmaxud(buf: &mut cap::Vec<u8>, l256: bool, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     avx_vec_int_0f38(buf, l256, 0x3f, dst, src1, src2);
 }
 
 /// AVX2 `vpmaddubsw xmm_dst, xmm_src1_u8, xmm_src2_i8` (`VEX.128.66.0F38.WIG 04 /r`).
 #[cfg(test)]
-fn vpmaddubsw_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+fn vpmaddubsw_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     avx_vec_int_0f38(buf, false, 0x04, dst, src1, src2);
 }
 
 /// AVX2 `vpmaddwd xmm_dst, xmm_src1, xmm_src2` (`VEX.128.66.0F.WIG F5 /r`).
 #[cfg(test)]
-fn vpmaddwd_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+fn vpmaddwd_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     avx_vec_int_bin_w(buf, false, 0xf5, dst, src1, src2);
 }
 
 /// AVX2 `vpmaddwd ymm_dst, ymm_src1, ymm_src2` (`VEX.256.66.0F.WIG F5 /r`).
-pub fn vpmaddwd_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+pub fn vpmaddwd_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     avx_vec_int_bin_w(buf, true, 0xf5, dst, src1, src2);
 }
 
 /// AVX2 `vpsignb xmm_dst, xmm_src1, xmm_src2` (`VEX.128.66.0F38.WIG 08 /r`).
 #[cfg(test)]
-fn vpsignb_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+fn vpsignb_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     avx_vec_int_0f38(buf, false, 0x08, dst, src1, src2);
 }
 
 /// AVX2 `vpabsb xmm_dst, xmm_src` (`VEX.128.66.0F38.WIG 1C /r`).
 #[cfg(test)]
-fn vpabsb_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+fn vpabsb_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     emit_vex3(buf, false, dst, 0, src, 2, 0, false, 1);
     buf.extend_from_slice(&[0x1c, modrm(3, dst, src)]);
 }
@@ -1467,23 +1486,23 @@ fn vpabsb_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'
 /// AVX2 `vpmov[sz]x*` (`VEX.{128,256}.66.0F38.WIG opc /r`):
 /// - `0x20..=0x25`: sign-extend (`bw`, `bd`, `bq`, `wd`, `wq`, `dq`)
 /// - `0x30..=0x35`: zero-extend (`bw`, `bd`, `bq`, `wd`, `wq`, `dq`)
-pub fn vpmovx_rr(buf: &mut cap::Vec<u8>, l256: bool, opc: u8, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn vpmovx_rr(buf: &mut cap::Vec<u8>, l256: bool, opc: u8, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     emit_vex3(buf, false, dst, 0, src, 2, 0, l256, 1);
     buf.extend_from_slice(&[opc, modrm(3, dst, src)]);
 }
 
 /// AVX2 `vpmovsxbw ymm_dst, xmm_src` (`VEX.256.66.0F38.WIG 20 /r`): sign-extends 16x `i8` -> 16x `i16`.
-pub fn vpmovsxbw_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn vpmovsxbw_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     vpmovx_rr(buf, true, 0x20, dst, src);
 }
 
 /// AVX2 `vpmovzxbw ymm_dst, xmm_src` (`VEX.256.66.0F38.WIG 30 /r`): zero-extends 16x `u8` -> 16x `i16`.
-pub fn vpmovzxbw_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+pub fn vpmovzxbw_ymm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     vpmovx_rr(buf, true, 0x30, dst, src);
 }
 
 /// AVX2 `vphaddd xmm_dst, xmm_src1, xmm_src2` (`VEX.128.66.0F38.WIG 02 /r`): horizontal `i32` pair sum.
-pub fn vphaddd_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg) using alloc: Alloc<'_> {
+pub fn vphaddd_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src1: XReg, src2: XReg, alloc: Alloc<'_>) {
     avx_vec_int_0f38(buf, false, 0x02, dst, src1, src2);
 }
 
@@ -1498,7 +1517,8 @@ pub fn emit_evex512(
     mm: u8,
     vvvv: XReg,
     pp: u8,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     assert!((reg | idx | rm | vvvv) < 16, "EVEX encoder supports registers 0..16");
     assert!(matches!(mm, 1..=3) && pp < 4, "invalid EVEX map or prefix");
     let r = u8::from(reg < 8) << 7;
@@ -1514,14 +1534,14 @@ pub fn emit_evex512(
 
 /// AVX-512 `vmovdqu64 zmm, [base + disp]` (`EVEX.512.F3.0F.W1 6F /r`, 64-byte load!).
 /// Note: EVEX disp8 is compressed (`disp8 * 64`), so `disp` scaled by 64 fits in 1 byte!
-pub fn avx512_vmovdqu64_load(buf: &mut cap::Vec<u8>, dst: XReg, base: XReg, disp: i32) using alloc: Alloc<'_> {
+pub fn avx512_vmovdqu64_load(buf: &mut cap::Vec<u8>, dst: XReg, base: XReg, disp: i32, alloc: Alloc<'_>) {
     emit_evex512(buf, true, dst, 0, base, 1, 0, 2);
     buf.push(0x6f);
     emit_mem_scaled_disp(&mut (&mut *buf, alloc), dst, base, disp, 64);
 }
 
 /// AVX-512 `vmovdqu64 [base + disp], zmm` (`EVEX.512.F3.0F.W1 7F /r`, 64-byte store!).
-pub fn avx512_vmovdqu64_store(buf: &mut cap::Vec<u8>, src: XReg, base: XReg, disp: i32) using alloc: Alloc<'_> {
+pub fn avx512_vmovdqu64_store(buf: &mut cap::Vec<u8>, src: XReg, base: XReg, disp: i32, alloc: Alloc<'_>) {
     emit_evex512(buf, true, src, 0, base, 1, 0, 2);
     buf.push(0x7f);
     emit_mem_scaled_disp(&mut (&mut *buf, alloc), src, base, disp, 64);
@@ -1536,13 +1556,14 @@ pub fn avx512_int_bin(
     dst: XReg,
     src1: XReg,
     src2: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     emit_evex512(buf, w64, dst, 0, src2, 1, src1, 1);
     buf.extend_from_slice(&[opc, modrm(3, dst, src2)]);
 }
 
 /// AVX-512 `vextracti64x4 ymm_dst, zmm_src, imm8` (`EVEX.512.66.0F3A.W1 3B /r ib`).
-pub fn avx512_vextracti64x4(buf: &mut cap::Vec<u8>, dst_ymm: XReg, src_zmm: XReg, imm8: u8) using alloc: Alloc<'_> {
+pub fn avx512_vextracti64x4(buf: &mut cap::Vec<u8>, dst_ymm: XReg, src_zmm: XReg, imm8: u8, alloc: Alloc<'_>) {
     assert!(imm8 < 2, "invalid 256-bit half of a ZMM register");
     emit_evex512(buf, true, src_zmm, 0, dst_ymm, 3, 0, 1);
     buf.extend_from_slice(&[0x3b, modrm(3, src_zmm, dst_ymm), imm8]);

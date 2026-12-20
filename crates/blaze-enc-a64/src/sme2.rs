@@ -1336,7 +1336,7 @@ struct SmeBuf {
 }
 
 impl SmeBuf {
-    fn new(cap: usize) -> Self using alloc: Alloc<'_> {
+    fn new(cap: usize, alloc: Alloc<'_>) -> Self {
         Self { words: blaze_own::cap::Vec::with_capacity(cap), branches: Ok(()) }
     }
 
@@ -1346,7 +1346,7 @@ impl SmeBuf {
     }
 
     #[inline]
-    fn emit(&mut self, word: u32) using alloc: Alloc<'_> {
+    fn emit(&mut self, word: u32, alloc: Alloc<'_>) {
         self.words.push(word);
     }
 
@@ -1378,14 +1378,14 @@ impl SmeBuf {
     }
 
     #[inline]
-    fn emit_b_to(&mut self, target: usize) using alloc: Alloc<'_> {
+    fn emit_b_to(&mut self, target: usize, alloc: Alloc<'_>) {
         let at = self.pos();
         self.emit(enc::b(0));
         self.patch_b(at, target);
     }
 
     #[inline]
-    fn emit_b_cond_to(&mut self, cond: Cond, target: usize) using alloc: Alloc<'_> {
+    fn emit_b_cond_to(&mut self, cond: Cond, target: usize, alloc: Alloc<'_>) {
         let at = self.pos();
         self.emit(enc::b_cond(cond, 0));
         self.patch_b_cond(at, cond, target);
@@ -1422,7 +1422,7 @@ impl SmeBuf {
     }
 
     #[blaze::consumes]
-    fn into_words(self) -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+    fn into_words(self, alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
         let Self { words, branches } = self;
         let words = LinearGuard::new(words, |words| words.free());
         if branches.is_err() {
@@ -1432,7 +1432,7 @@ impl SmeBuf {
     }
 
     #[blaze::consumes]
-    fn into_bytes(self) -> blaze_own::cap::Vec<u8> using alloc: Alloc<'_> {
+    fn into_bytes(self, alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
         let words = LinearGuard::new(self.into_words(), |words| words.free());
         let mut out = LinearGuard::new(
             blaze_own::cap::Vec::with_capacity(core::mem::size_of_val(words.as_slice())),
@@ -1445,7 +1445,7 @@ impl SmeBuf {
     }
 
     #[blaze::consumes]
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         let Self { words, .. } = self;
         words.free();
     }
@@ -1455,7 +1455,7 @@ impl SmeBuf {
 /// __arm_tpidr2_save protocol so these standalone leaves need no relocation.
 /// Save dormant slices before clearing TPIDR2_EL0 or touching ZA. The caller
 /// checks the cleared pointer to decide whether to restore its saved slices.
-fn emit_private_za_start(buf: &mut SmeBuf) using alloc: Alloc<'_> {
+fn emit_private_za_start(buf: &mut SmeBuf, alloc: Alloc<'_>) {
     buf.emit(0xd53b_d0a0 | X9); // mrs x9, TPIDR2_EL0
     let no_block = buf.pos();
     buf.emit(enc::cbz(X9, 0));
@@ -1487,7 +1487,7 @@ fn emit_private_za_start(buf: &mut SmeBuf) using alloc: Alloc<'_> {
 
 /// Emits early-exit check + AAPCS64 streaming prologue saving FP/LR, X19..=X28, D8..=D15,
 /// copying arguments `(c, a, b, m, n, k, flags)` into `X19..=X25`, and executing `smstart`.
-fn emit_gemm_prologue(buf: &mut SmeBuf) using alloc: Alloc<'_> {
+fn emit_gemm_prologue(buf: &mut SmeBuf, alloc: Alloc<'_>) {
     // Early exit before `smstart` for empty output or no-op `k <= 0`:
     //   if m <= 0 || n <= 0 || (k <= 0 && (flags & 1) != 0) { return; }
     buf.emit(enc::cmp_imm(X3, 0));
@@ -1545,7 +1545,7 @@ fn emit_gemm_prologue(buf: &mut SmeBuf) using alloc: Alloc<'_> {
 }
 
 /// Emits `smstop`, optional dynamic stack release (`mov sp, fp`), callee-saved restore, and `ret`.
-fn emit_gemm_epilogue(buf: &mut SmeBuf, restore_sp: bool) using alloc: Alloc<'_> {
+fn emit_gemm_epilogue(buf: &mut SmeBuf, restore_sp: bool, alloc: Alloc<'_>) {
     buf.emit(smstop());
 
     if restore_sp {
@@ -1567,7 +1567,7 @@ fn emit_gemm_epilogue(buf: &mut SmeBuf, restore_sp: bool) using alloc: Alloc<'_>
 
 /// Probes and allocates `X13` bytes (`>= 128`, 16B-aligned) on `SP` in 4 KiB chunks,
 /// returning a 128-byte-aligned base pointer in `X17` (cache-line aligned on Apple Silicon).
-fn emit_stack_probe_align_128(buf: &mut SmeBuf) using alloc: Alloc<'_> {
+fn emit_stack_probe_align_128(buf: &mut SmeBuf, alloc: Alloc<'_>) {
     let probe_loop = buf.pos();
     buf.emit(enc::subs_imm(X14, X13, 1, true)); // X14 = X13 - 4096
     let br_probe_last = buf.pos();
@@ -1591,7 +1591,7 @@ fn emit_stack_probe_align_128(buf: &mut SmeBuf) using alloc: Alloc<'_> {
 /// - `svl_s <= 16` (SVL <= 512b, e.g. Apple M4/M5): `16 * svl_s` (= 256 -> 32 KiB)
 /// - `svl_s == 32` (SVL = 1024b): `4 * svl_s` (= 128 -> 32 KiB)
 /// - `svl_s > 32` (SVL = 2048b): `svl_s` (= 64 -> 32 KiB)
-fn emit_compute_kb_max_groups(buf: &mut SmeBuf, rd: u32) using alloc: Alloc<'_> {
+fn emit_compute_kb_max_groups(buf: &mut SmeBuf, rd: u32, alloc: Alloc<'_>) {
     buf.emit(enc::cmp_imm(X26, 16));
     buf.emit(enc::lsl_imm(X13, X26, 4));
     buf.emit(enc::lsl_imm(X14, X26, 2));
@@ -1604,7 +1604,7 @@ fn emit_compute_kb_max_groups(buf: &mut SmeBuf, rd: u32) using alloc: Alloc<'_> 
 /// into the 128-byte-aligned `A_pack` cursor `X9`, using `p5 = ptrue.s` and `pn8 = ptrue pn8.s`.
 ///
 /// Advances `X9` by `X11 * 2 * SVL_bytes`.
-fn emit_drain_za01v_to_apack(buf: &mut SmeBuf) using alloc: Alloc<'_> {
+fn emit_drain_za01v_to_apack(buf: &mut SmeBuf, alloc: Alloc<'_>) {
     buf.emit(enc::movz(X12, 0, 0)); // c = 0
     buf.emit(enc::sub_imm(X13, X11, 3, false)); // sub_k - 3
     buf.emit(enc::cmp(X12, X13));
@@ -1649,7 +1649,7 @@ fn emit_drain_za01v_to_apack(buf: &mut SmeBuf) using alloc: Alloc<'_> {
 
 /// Loads `top_rows` (`X1`) rows of `C[i.., j..]` into `za0h.s, za1h.s` and `bot_rows` (`X2`)
 /// rows into `za2h.s, za3h.s` using 2-vector `ld1w` (`pn9`), `X9 = c_ij`, `X27 = c_row_bytes`, `p5 = ptrue.s`.
-fn emit_load_c_2x2_s(buf: &mut SmeBuf) using alloc: Alloc<'_> {
+fn emit_load_c_2x2_s(buf: &mut SmeBuf, alloc: Alloc<'_>) {
     buf.emit(enc::mov(X11, X9)); // c_ptr = c_ij
     buf.emit(enc::movz(X12, 0, 0)); // r = 0
     buf.emit(enc::sub_imm(X13, X1, 1, false));
@@ -1721,7 +1721,7 @@ fn emit_load_c_2x2_s(buf: &mut SmeBuf) using alloc: Alloc<'_> {
 
 /// Stores `top_rows` (`X1`) rows from `za0h.s, za1h.s` and `bot_rows` (`X2`) rows from `za2h.s, za3h.s`
 /// back to `C[i.., j..]` using 2-vector `st1w` (`pn9`), `X9 = c_ij`, `X27 = c_row_bytes`, `p5 = ptrue.s`.
-fn emit_store_c_2x2_s(buf: &mut SmeBuf) using alloc: Alloc<'_> {
+fn emit_store_c_2x2_s(buf: &mut SmeBuf, alloc: Alloc<'_>) {
     buf.emit(enc::mov(X11, X9)); // c_ptr = c_ij
     buf.emit(enc::movz(X12, 0, 0)); // r = 0
     buf.emit(enc::sub_imm(X13, X1, 1, false));
@@ -1795,11 +1795,11 @@ fn emit_store_c_2x2_s(buf: &mut SmeBuf) using alloc: Alloc<'_> {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const f32, b: *const f32, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f32_words() -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_f32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
     build_sme2_gemm_f32().into_words()
 }
 
-fn build_sme2_gemm_f32() -> SmeBuf using alloc: Alloc<'_> {
+fn build_sme2_gemm_f32(alloc: Alloc<'_>) -> SmeBuf {
     let mut buf = LinearGuard::new(SmeBuf::new(320), |buf| buf.free());
 
     emit_gemm_prologue(&mut buf);
@@ -2083,7 +2083,7 @@ fn build_sme2_gemm_f32() -> SmeBuf using alloc: Alloc<'_> {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const f32, b: *const f32, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f32() -> blaze_own::cap::Vec<u8> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_f32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
     build_sme2_gemm_f32().into_bytes()
 }
 
@@ -2092,11 +2092,11 @@ pub fn emit_sme2_gemm_f32() -> blaze_own::cap::Vec<u8> using alloc: Alloc<'_> {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f64, a: *const f64, b: *const f64, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f64_words() -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_f64_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
     build_sme2_gemm_f64().into_words()
 }
 
-fn build_sme2_gemm_f64() -> SmeBuf using alloc: Alloc<'_> {
+fn build_sme2_gemm_f64(alloc: Alloc<'_>) -> SmeBuf {
     let tiles: u32 = 4;
     let k_pred: u32 = 5;
     let mut buf = LinearGuard::new(SmeBuf::new(192), |buf| buf.free());
@@ -2291,7 +2291,7 @@ fn build_sme2_gemm_f64() -> SmeBuf using alloc: Alloc<'_> {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f64, a: *const f64, b: *const f64, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f64() -> blaze_own::cap::Vec<u8> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_f64(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
     build_sme2_gemm_f64().into_bytes()
 }
 
@@ -2306,7 +2306,7 @@ const fn int8_mopa_s(signed: bool, zada: u32, pn: u32, pm: u32, zn: u32, zm: u32
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 INT8 (`SMOPA`/`UMOPA`) GEMM
 /// micro-kernel as instruction words (`za0.s..=za3.s` = `2*SVL_s × 2*SVL_s` `i32`/`u32` accumulators).
-fn build_sme2_gemm_int8(signed: bool) -> SmeBuf using alloc: Alloc<'_> {
+fn build_sme2_gemm_int8(signed: bool, alloc: Alloc<'_>) -> SmeBuf {
     let mut buf = LinearGuard::new(SmeBuf::new(384), |buf| buf.free());
 
     emit_gemm_prologue(&mut buf);
@@ -2664,7 +2664,7 @@ fn build_sme2_gemm_int8(signed: bool) -> SmeBuf using alloc: Alloc<'_> {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut i32, a: *const i8, b: *const i8, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_i8_i32_words() -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_i8_i32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
     build_sme2_gemm_int8(true).into_words()
 }
 
@@ -2673,7 +2673,7 @@ pub fn emit_sme2_gemm_i8_i32_words() -> blaze_own::cap::Vec<u32> using alloc: Al
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut i32, a: *const i8, b: *const i8, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_i8_i32() -> blaze_own::cap::Vec<u8> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_i8_i32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
     build_sme2_gemm_int8(true).into_bytes()
 }
 
@@ -2682,7 +2682,7 @@ pub fn emit_sme2_gemm_i8_i32() -> blaze_own::cap::Vec<u8> using alloc: Alloc<'_>
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut u32, a: *const u8, b: *const u8, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_u8_u32_words() -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_u8_u32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
     build_sme2_gemm_int8(false).into_words()
 }
 
@@ -2691,7 +2691,7 @@ pub fn emit_sme2_gemm_u8_u32_words() -> blaze_own::cap::Vec<u32> using alloc: Al
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut u32, a: *const u8, b: *const u8, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_u8_u32() -> blaze_own::cap::Vec<u8> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_u8_u32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
     build_sme2_gemm_int8(false).into_bytes()
 }
 
@@ -2711,7 +2711,7 @@ const fn fp16_widening_mopa_s(is_bf16: bool, zada: u32, pn: u32, pm: u32, zn: u3
 /// hardware transpose (`ld1h` + horizontal `mova.s` + vertical `mova.s`), while `B` rows are
 /// interleaved in 2 instructions (`zip1.h`/`zip2.h`). Doubles memory-bandwidth efficiency relative
 /// to `f32` `FMOPA` at 2,010 GFLOPS/P-core on Apple M4/M5.
-fn build_sme2_gemm_fp16_widening(is_bf16: bool) -> SmeBuf using alloc: Alloc<'_> {
+fn build_sme2_gemm_fp16_widening(is_bf16: bool, alloc: Alloc<'_>) -> SmeBuf {
     let mut buf = LinearGuard::new(SmeBuf::new(384), |buf| buf.free());
 
     emit_gemm_prologue(&mut buf);
@@ -3028,7 +3028,7 @@ fn build_sme2_gemm_fp16_widening(is_bf16: bool) -> SmeBuf using alloc: Alloc<'_>
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const u16, b: *const u16, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_bf16_f32_words() -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_bf16_f32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
     build_sme2_gemm_fp16_widening(true).into_words()
 }
 
@@ -3037,7 +3037,7 @@ pub fn emit_sme2_gemm_bf16_f32_words() -> blaze_own::cap::Vec<u32> using alloc: 
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const u16, b: *const u16, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_bf16_f32() -> blaze_own::cap::Vec<u8> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_bf16_f32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
     build_sme2_gemm_fp16_widening(true).into_bytes()
 }
 
@@ -3046,7 +3046,7 @@ pub fn emit_sme2_gemm_bf16_f32() -> blaze_own::cap::Vec<u8> using alloc: Alloc<'
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const u16, b: *const u16, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f16_f32_words() -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_f16_f32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
     build_sme2_gemm_fp16_widening(false).into_words()
 }
 
@@ -3055,7 +3055,7 @@ pub fn emit_sme2_gemm_f16_f32_words() -> blaze_own::cap::Vec<u32> using alloc: A
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const u16, b: *const u16, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f16_f32() -> blaze_own::cap::Vec<u8> using alloc: Alloc<'_> {
+pub fn emit_sme2_gemm_f16_f32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
     build_sme2_gemm_fp16_widening(false).into_bytes()
 }
 
@@ -3121,7 +3121,8 @@ pub fn emit_sme2_epilogue_za_bias_add_s_words(
     rv_array: u32,
     off3: u32,
     bias_z_base: u32,
-) -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> blaze_own::cap::Vec<u32> {
     let mut out = LinearGuard::new(blaze_own::cap::Vec::with_capacity(1), |v| v.drop_with(alloc));
     match width {
         Sme2EpilogueWidth::TwoVec => out.push(fadd_za_s_vgx2(rv_array, off3, bias_z_base)),
@@ -3137,7 +3138,8 @@ pub fn emit_sme2_epilogue_za_bias_add_s_words(
 /// with ZERO 1-vector SSVE instructions.
 pub fn emit_sme2_epilogue_za_scale_bias_relu_s_words(
     cfg: Sme2EpilogueConfig,
-) -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> blaze_own::cap::Vec<u32> {
     let work = cfg.width.check_work_group(cfg.work_z_base);
     // Bias has the same group alignment and size as work.
     assert!(!work.contains(&cfg.bias_z_base), "MOVA would overwrite bias");
@@ -3178,7 +3180,8 @@ pub fn emit_sme2_epilogue_tile_relu_store_s_words(
     zero_z: u32,
     pn_pred: u32,
     dst_ptr_reg: u32,
-) -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> blaze_own::cap::Vec<u32> {
     let work = width.check_work_group(work_z_base);
     assert!(!work.contains(&zero_z), "MOVA would overwrite ReLU zero");
     let mut out = LinearGuard::new(blaze_own::cap::Vec::with_capacity(3), |v| v.drop_with(alloc));
@@ -3203,11 +3206,11 @@ pub fn emit_sme2_epilogue_tile_relu_store_s_words(
 ///
 /// Signature:
 /// `extern "C" fn(out: *mut f32, src: *const f32, bias: *const f32, len: i64, scale_bits: u32)`
-pub fn emit_sme2_epilogue_f32_kernel_words(apply_relu: bool) -> blaze_own::cap::Vec<u32> using alloc: Alloc<'_> {
+pub fn emit_sme2_epilogue_f32_kernel_words(apply_relu: bool, alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
     build_sme2_epilogue_f32_kernel(apply_relu).into_words()
 }
 
-fn build_sme2_epilogue_f32_kernel(apply_relu: bool) -> SmeBuf using alloc: Alloc<'_> {
+fn build_sme2_epilogue_f32_kernel(apply_relu: bool, alloc: Alloc<'_>) -> SmeBuf {
     let mut buf = LinearGuard::new(SmeBuf::new(64), |buf| buf.free());
 
     // Early exit before `smstart` if `len <= 0`.
@@ -3268,7 +3271,7 @@ fn build_sme2_epilogue_f32_kernel(apply_relu: bool) -> SmeBuf using alloc: Alloc
 ///
 /// Signature:
 /// `extern "C" fn(out: *mut f32, src: *const f32, bias: *const f32, len: i64, scale_bits: u32)`
-pub fn emit_sme2_epilogue_f32_kernel(apply_relu: bool) -> blaze_own::cap::Vec<u8> using alloc: Alloc<'_> {
+pub fn emit_sme2_epilogue_f32_kernel(apply_relu: bool, alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
     build_sme2_epilogue_f32_kernel(apply_relu).into_bytes()
 }
 

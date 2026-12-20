@@ -711,7 +711,8 @@ impl<'b> ZirBodyView<'b> {
     pub fn marks_in<'x>(
         &self,
         r: BodyRange,
-    ) -> Result<Guarded<'x, cap::Vec<(u32, crate::body::mark_site::TextMark)>>, TextAt> using alloc: Alloc<'x> {
+        alloc: Alloc<'x>,
+    ) -> Result<Guarded<'x, cap::Vec<(u32, crate::body::mark_site::TextMark)>>, TextAt> {
         use blaze_expand::origin_column::MARK;
         if r.lens != self.lens {
             return Err(TextAt::OtherView(r));
@@ -739,7 +740,8 @@ impl<'b> ZirBodyView<'b> {
     /// expanded buffer). Returns `Ok(None)` when the view recorded no marked expansion tokens.
     pub fn expanded_marks<'x>(
         &self,
-    ) -> Result<Option<(&'b str, Guarded<'x, cap::Vec<(u32, crate::body::mark_site::TextMark)>>)>, TextAt> using alloc: Alloc<'x> {
+        alloc: Alloc<'x>,
+    ) -> Result<Option<(&'b str, Guarded<'x, cap::Vec<(u32, crate::body::mark_site::TextMark)>>)>, TextAt> {
         use blaze_expand::origin_column::{MARK, TextMark};
         if self.mark_starts.is_empty() {
             return Ok(None);

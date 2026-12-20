@@ -88,7 +88,7 @@ pub(crate) fn checked_segments<'a>(segments: Vec<SegmentRef, Alloc<'a>>, alloc: 
 }
 
 #[cfg(feature = "sign")]
-fn padded(out: &mut cap::Vec<u8>, text: &str) using alloc: Alloc<'_> {
+fn padded(out: &mut cap::Vec<u8>, text: &str, alloc: Alloc<'_>) {
     // All three names are held in FixedString<PART_MOST>.
     let end = out.len() + PART_MOST;
     out.extend_from_slice(text.as_bytes());

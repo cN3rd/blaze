@@ -66,7 +66,7 @@ impl Suite for Smoke {
         }
     }
 
-    fn entered(&self, _: &mut cap::Vec<FnName>) using alloc: Alloc<'_> {}
+    fn entered(&self, _: &mut cap::Vec<FnName>, alloc: Alloc<'_>) {}
 
     fn control(&self, _: &str) -> Result<(), i32> {
         // No spec names a socket, so no child takes this step.

@@ -209,7 +209,8 @@ pub struct PureCheckInput<'a> {
 /// passing fast path allocates nothing.
 pub fn check_blaze_pure<'a>(
     input: &PureCheckInput<'_>,
-) -> Result<Result<PureProof, Vec<PureViolation>>, crate::AllocationCause> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<PureProof, Vec<PureViolation>>, crate::AllocationCause> {
     let mut violations = crate::scratch_vec::<PureViolation>(alloc);
 
     if !input.effects.is_pure() {
@@ -281,7 +282,8 @@ pub fn check_pure_fn_with_effect_row<'a>(
     sig_is_pure: bool,
     declared_effect_row: Option<EffectSet>,
     input: &PureCheckInput<'_>,
-) -> Result<Result<Option<PureProof>, Vec<PureViolation>>, crate::AllocationCause> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<Option<PureProof>, Vec<PureViolation>>, crate::AllocationCause> {
     let requires_pure = sig_is_pure || declared_effect_row == Some(EffectSet::PURE);
     if !requires_pure {
         return Ok(Ok(None));
@@ -399,7 +401,8 @@ impl DropWith<Alloc<'_>> for NonLocalLoweringPlan {
 /// and disallowed effects, and produces a direct-branch [`NonLocalLoweringPlan`].
 pub fn check_inline_fn_call<'a>(
     check: &InlineCallCheck<'_>,
-) -> Result<NonLocalLoweringPlan, PureInlineError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<NonLocalLoweringPlan, PureInlineError> {
     let mut instantiated = check.callee_base_effects;
     let mut branches = crate::scratch_vec::<DirectBranchEdge>(alloc);
 

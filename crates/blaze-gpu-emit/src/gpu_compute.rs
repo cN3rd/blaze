@@ -347,7 +347,7 @@ impl ComputeGraph {
 
     /// Releases the graph and all parallel node and output buffers.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.nodes.free();
         self.outputs.free();
         self.dead.free();
@@ -393,8 +393,7 @@ impl ComputeGraph {
     }
 
     /// Updates the CuTe storage annotation. Returns false if the node ID is out of bounds.
-    pub fn set_tile(&mut self, id: ComputeNodeId, tile: Option<CuteTileAnnotation>) -> bool
-    using alloc: Alloc<'_>
+    pub fn set_tile(&mut self, id: ComputeNodeId, tile: Option<CuteTileAnnotation>, alloc: Alloc<'_>) -> bool
     {
         if self.node(id).is_none() {
             return false;
@@ -425,7 +424,7 @@ impl ComputeGraph {
     }
 
     /// Appends a raw [`ComputeNode`] and returns its [`ComputeNodeId`].
-    pub fn push_node(&mut self, node: ComputeNode) -> ComputeNodeId using alloc: Alloc<'_> {
+    pub fn push_node(&mut self, node: ComputeNode, alloc: Alloc<'_>) -> ComputeNodeId {
         let id = ComputeNodeId(usize_to_u32_sat(self.nodes.len()));
         // Reserve MAX as an invalid handle, never alias an earlier node on exhaustion.
         if id.0 == u32::MAX
@@ -441,14 +440,14 @@ impl ComputeGraph {
     }
 
     /// Marks `id` as a graph output.
-    pub fn add_output(&mut self, id: ComputeNodeId) using alloc: Alloc<'_> {
+    pub fn add_output(&mut self, id: ComputeNodeId, alloc: Alloc<'_>) {
         if self.outputs.len() >= u32_to_usize(u32::MAX) || self.outputs.try_push(id).is_err() {
             self.mutation_error = Some(ComputeGraphError::InvalidBound { node: id });
         }
     }
 
     /// Replaces the graph's output list with a single `id`.
-    pub fn set_output(&mut self, id: ComputeNodeId) using alloc: Alloc<'_> {
+    pub fn set_output(&mut self, id: ComputeNodeId, alloc: Alloc<'_>) {
         self.outputs.clear();
         self.add_output(id);
     }
@@ -460,7 +459,8 @@ impl ComputeGraph {
         shape: Shape,
         ty: ScalarTy,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         self.push_node(ComputeNode { op: ComputeOp::Input { slot, shape, ty }, shape, ty, policy })
     }
 
@@ -470,7 +470,8 @@ impl ComputeGraph {
         input: ComputeNodeId,
         kind: ElemOp,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(input);
         let space = IndexSpace::Dense { len: u32::try_from(shape.elem_count()).unwrap_or(u32::MAX) };
         self.push_node(ComputeNode {
@@ -487,20 +488,19 @@ impl ComputeGraph {
         input: ComputeNodeId,
         factor: f32,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         self.map_unary(input, ElemOp::scale(factor), policy)
     }
 
     /// Adds a unary exponential node (`exp(input)`).
-    pub fn exp(&mut self, input: ComputeNodeId, policy: NumericPolicy) -> ComputeNodeId
-    using alloc: Alloc<'_>
+    pub fn exp(&mut self, input: ComputeNodeId, policy: NumericPolicy, alloc: Alloc<'_>) -> ComputeNodeId
     {
         self.map_unary(input, ElemOp::Exp, policy)
     }
 
     /// Adds a 2D causal upper-triangular `-inf` mask node.
-    pub fn causal_mask(&mut self, input: ComputeNodeId, policy: NumericPolicy) -> ComputeNodeId
-    using alloc: Alloc<'_>
+    pub fn causal_mask(&mut self, input: ComputeNodeId, policy: NumericPolicy, alloc: Alloc<'_>) -> ComputeNodeId
     {
         self.map_unary(input, ElemOp::NegInfMask, policy)
     }
@@ -511,7 +511,8 @@ impl ComputeGraph {
         input: ComputeNodeId,
         target_ty: ScalarTy,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         let (shape, _) = self.node_shape_ty(input);
         let space = IndexSpace::Dense { len: u32::try_from(shape.elem_count()).unwrap_or(u32::MAX) };
         self.push_node(ComputeNode {
@@ -529,7 +530,8 @@ impl ComputeGraph {
         rhs: ComputeNodeId,
         kind: ElemOp,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(lhs);
         let space = IndexSpace::Dense { len: u32::try_from(shape.elem_count()).unwrap_or(u32::MAX) };
         self.push_node(ComputeNode {
@@ -547,7 +549,8 @@ impl ComputeGraph {
         rhs: ComputeNodeId,
         transpose_rhs: bool,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         let (lhs_shape, ty) = self.node_shape_ty(lhs);
         let (rhs_shape, _) = self.node_shape_ty(rhs);
         let [m, k, ..] = lhs_shape.dims;
@@ -567,7 +570,8 @@ impl ComputeGraph {
         input: ComputeNodeId,
         axis: u8,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(input);
         let [first, second, ..] = shape.dims;
         let (rows, cols) =
@@ -587,7 +591,8 @@ impl ComputeGraph {
         op: MonoidOp,
         axis: u8,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         let (in_shape, ty) = self.node_shape_ty(input);
         let out_shape = in_shape.reduce_axis(axis).unwrap_or_else(Shape::scalar);
         self.push_node(ComputeNode {
@@ -605,7 +610,8 @@ impl ComputeGraph {
         max_waves: u32,
         capacity: u32,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(initial);
         self.push_node(ComputeNode {
             op: ComputeOp::Worklist { initial, max_waves, capacity },
@@ -622,7 +628,8 @@ impl ComputeGraph {
         input: ComputeNodeId,
         inverse: bool,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(input);
         let [height, width, ..] = shape.dims;
 
@@ -641,7 +648,8 @@ impl ComputeGraph {
         radius: u8,
         boundary: BoundaryMode,
         policy: NumericPolicy,
-    ) -> ComputeNodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(input);
         let [height, width, ..] = shape.dims;
 
@@ -654,7 +662,7 @@ impl ComputeGraph {
     }
 
     /// Replaces a node in place for e-graph rewrites and clears its previous tile annotation.
-    pub fn replace_node(&mut self, id: ComputeNodeId, node: ComputeNode) using alloc: Alloc<'_> {
+    pub fn replace_node(&mut self, id: ComputeNodeId, node: ComputeNode, alloc: Alloc<'_>) {
         let Some(slot) = self.nodes.get_mut(id.index()) else {
             self.record_invalid_mutation(id);
             return;
@@ -1421,7 +1429,7 @@ impl Default for LoopletProgram {
 impl LoopletProgram {
     /// Frees the node buffer in its original allocator.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.nodes.free();
     }
 
@@ -1481,7 +1489,8 @@ impl LoopletProgram {
     pub fn push(
         &mut self,
         node: LoopletNode,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         let id = LoopletId(usize_to_u32_sat(self.nodes.len()));
         if id.0 == u32::MAX || self.nodes.try_push(node).is_err() {
             return LoopletId(u32::MAX);
@@ -1497,7 +1506,8 @@ impl LoopletProgram {
         buf_slot: u16,
         stride: u32,
         offset: u32,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         self.push(
             LoopletNode { lo, hi, kind: LoopletKind::Lookup { buf_slot, stride, offset } },
         )
@@ -1509,7 +1519,8 @@ impl LoopletProgram {
         lo: u32,
         hi: u32,
         value: f32,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         self.push(LoopletNode { lo, hi, kind: LoopletKind::run_f32(value) })
     }
 
@@ -1520,7 +1531,8 @@ impl LoopletProgram {
         hi: u32,
         body: LoopletId,
         tail: f32,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         let tail_bits = tail.to_bits();
         self.push(LoopletNode { lo, hi, kind: LoopletKind::Spike { body, tail_bits } })
     }
@@ -1534,7 +1546,8 @@ impl LoopletProgram {
         threshold: u32,
         then_branch: LoopletId,
         else_branch: LoopletId,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         self.push(
             LoopletNode {
                 lo,
@@ -1551,7 +1564,8 @@ impl LoopletProgram {
         hi: u32,
         expr_op: ElemOp,
         lhs: LoopletId,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         self.push(
             LoopletNode { lo, hi, kind: LoopletKind::Thunk { expr_op, lhs, rhs: None } },
         )
@@ -1565,7 +1579,8 @@ impl LoopletProgram {
         expr_op: ElemOp,
         lhs: LoopletId,
         rhs: LoopletId,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         self.push(
             LoopletNode { lo, hi, kind: LoopletKind::Thunk { expr_op, lhs, rhs: Some(rhs) } },
         )
@@ -1579,7 +1594,8 @@ impl LoopletProgram {
         split: u32,
         first: LoopletId,
         second: LoopletId,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         self.push(
             LoopletNode { lo, hi, kind: LoopletKind::Sequence { split, first, second } },
         )
@@ -1595,7 +1611,8 @@ impl LoopletProgram {
         pos: u32,
         nnz: u32,
         stride_hint: u32,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         self.push(
             LoopletNode {
                 lo,
@@ -1621,7 +1638,8 @@ impl LoopletProgram {
         pos: u32,
         nnz: u32,
         stride_hint: u32,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         self.push(
             LoopletNode {
                 lo,
@@ -1640,7 +1658,8 @@ impl LoopletProgram {
     /// Simplifies the program's root node (if set) and updates `self.root` to the canonical result.
     pub fn simplify_root(
         &mut self,
-    ) -> Option<LoopletId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<LoopletId> {
         let root = self.root?;
         let simplified = self.simplify(root);
         self.root = Some(simplified);
@@ -1657,7 +1676,8 @@ impl LoopletProgram {
     pub fn simplify(
         &mut self,
         root_id: LoopletId,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         let mut remaining = MAX_LOOPLET_VISITS;
         self.simplify_bounded(root_id, &mut remaining)
     }
@@ -1666,7 +1686,8 @@ impl LoopletProgram {
         &mut self,
         root_id: LoopletId,
         remaining: &mut usize,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         enum Work {
             Visit {
                 id: LoopletId,
@@ -1908,7 +1929,8 @@ impl LoopletProgram {
     pub fn reduce_sum(
         &mut self,
         id: LoopletId,
-    ) -> Option<f32> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<f32> {
         let mut remaining = MAX_LOOPLET_VISITS;
         let simplified = self.simplify_bounded(id, &mut remaining);
         let mut total = 0.0_f32;
@@ -1984,7 +2006,8 @@ impl LoopletProgram {
         root_a: LoopletId,
         root_b: LoopletId,
         combine_op: ElemOp,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         enum Work {
             Visit { a: LoopletId, b: LoopletId, depth: usize },
             FinishSequence { lo: u32, hi: u32, split: u32 },
@@ -2134,7 +2157,8 @@ impl LoopletProgram {
         lo: u32,
         hi: u32,
         remaining: &mut usize,
-    ) -> LoopletId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletId {
         // Restrict the original piecewise function before changing its bounds.
         // A clipped spike must not invent a new tail at the end of a prefix.
         while let Some(node) = self.node(id).copied() {

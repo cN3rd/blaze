@@ -794,7 +794,8 @@ impl LocalMacros {
         view: &View<'_, '_>,
         scope: (usize, u32),
         i: usize,
-    ) -> Result<(usize, u32), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(usize, u32), LintError> {
         let (start, inherited) = scope;
         let mut dependencies = 0;
         let is_extern = i > 0 && view.is_ident(i - 1, "crate");
@@ -835,7 +836,7 @@ impl LocalMacros {
         Ok((i, dependencies))
     }
 
-    fn record(&mut self, view: &View<'_, '_>, i: usize, block: Option<usize>) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn record(&mut self, view: &View<'_, '_>, i: usize, block: Option<usize>, alloc: Alloc<'_>) -> Result<(), LintError> {
         let bit = self.set.bit(view.path_ident(i + 1));
         let item = if view.punct(i, b'!') { i.saturating_sub(1) } else { i };
         if bit == 0 || disabled_cfg(view, item) {
@@ -855,7 +856,7 @@ impl LocalMacros {
         self.bind(view, start, MacroMask { textual: bit, scoped: 0 })
     }
 
-    fn bind(&mut self, view: &View<'_, '_>, start: usize, bits: MacroMask) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn bind(&mut self, view: &View<'_, '_>, start: usize, bits: MacroMask, alloc: Alloc<'_>) -> Result<(), LintError> {
         if bits.textual == 0 && bits.scoped == 0 {
             return Ok(());
         }
@@ -873,7 +874,7 @@ impl LocalMacros {
         self.exported | self.masks.get(i).map_or(0, |mask| mask.textual | mask.scoped)
     }
 
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.masks.free();
     }
 }
@@ -1024,7 +1025,8 @@ fn collect_macro_bindings(
     view: &View<'_, '_>,
     local: &mut LocalMacros,
     blocks: &mut Vec<(usize, u32, usize)>,
-) -> Result<u32, LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, LintError> {
     let mut dependencies = 0;
     let mut args_until = 0;
     let mut i = 0;
@@ -1090,11 +1092,11 @@ fn collect_macro_bindings(
     Ok(dependencies)
 }
 
-fn local_macro_masks(view: &View<'_, '_>) -> Result<LocalMacros, LintError> using alloc: Alloc<'_> {
+fn local_macro_masks(view: &View<'_, '_>, alloc: Alloc<'_>) -> Result<LocalMacros, LintError> {
     macro_masks(view, MacroSet::Evaluated)
 }
 
-fn macro_masks(view: &View<'_, '_>, set: MacroSet) -> Result<LocalMacros, LintError> using alloc: Alloc<'_> {
+fn macro_masks(view: &View<'_, '_>, set: MacroSet, alloc: Alloc<'_>) -> Result<LocalMacros, LintError> {
     let mut local = LocalMacros { set, masks: Vec::new(), exported: 0, extern_root_shadows: 0 };
     let mut blocks = Vec::new();
     let mut bindings = collect_macro_bindings(view, &mut local, &mut blocks);
@@ -1160,7 +1162,7 @@ fn code_tokens<'a>(view: &'a View<'_, '_>, local: &'a LocalMacros) -> impl Itera
 
 /// Root is zero. Each inline module starts a fresh namespace at the token
 /// after its opening brace. The brace itself records the parent for the pop.
-fn module_scopes(v: &View<'_, '_>, scopes: &mut Vec<usize>) -> Result<(), LintError> using alloc: Alloc<'_> {
+fn module_scopes(v: &View<'_, '_>, scopes: &mut Vec<usize>, alloc: Alloc<'_>) -> Result<(), LintError> {
     scopes.clear();
     scopes.try_reserve(v.len())?;
     let mut module = 0;
@@ -1179,13 +1181,14 @@ fn module_scopes(v: &View<'_, '_>, scopes: &mut Vec<usize>) -> Result<(), LintEr
 }
 
 /// Publish only complete edits that fit the fix column.
-fn replacement(buf: &mut Vec<u8>, range: Span, pieces: &[&str]) -> Result<Plan, LintError> using alloc: Alloc<'_> {
+fn replacement(buf: &mut Vec<u8>, range: Span, pieces: &[&str], alloc: Alloc<'_>) -> Result<Plan, LintError> {
     Ok(buffered_text(buf, pieces)?.map_or(Plan::None, |text| Plan::ReplaceBuf { range, text }))
 }
 
 pub(crate) fn buffered_text(
     buf: &mut Vec<u8>, pieces: &[&str],
-) -> Result<Option<crate::Run>, blaze_own::AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<crate::Run>, blaze_own::AllocFailure> {
     let Ok(from) = u32::try_from(buf.len()) else { return Ok(None) };
     let mut to = from;
     for piece in pieces {
@@ -1207,7 +1210,8 @@ pub(crate) fn primitive_integer(name: &str) -> bool {
 
 pub(crate) fn edition_unit(
     rules: &RuleSet, view: &View<'_, '_>, cands: &mut Vec<Cand>, fix_buf: &mut Vec<u8>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if rules.runs(Rule::AmbiguousPositionalArgs) {
         ambiguous_positional_args::check(view, cands, fix_buf)?;
     }
@@ -1228,7 +1232,8 @@ pub(crate) fn edition_token(
     i: usize,
     in_use: bool,
     wrappers: &WrapperLocals,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let Some(tok) = view.tok(i) else { return Ok(()) };
     if tok.in_attr() {
         return Ok(());
@@ -1415,7 +1420,7 @@ impl StreamFindings {
         Sink { refused: &mut self.refused, cands: &mut self.by_rule[bucket], alloc, template }
     }
 
-    fn finish(self, cands: &mut Vec<Cand>) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn finish(self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
         let mut result = self.refused.map_or(Ok(()), Err);
         for findings in self.by_rule {
             if result.is_ok() {
@@ -1468,7 +1473,7 @@ impl<'u> Stream<'u> {
         rules.runs_any(STREAM_MASK.union(QUOTE_READERS))
     }
 
-    pub(crate) fn new(saw: u64) -> Self using alloc: Alloc<'_> {
+    pub(crate) fn new(saw: u64, alloc: Alloc<'_>) -> Self {
         Self {
             saw,
             findings: StreamFindings::new(),
@@ -1494,8 +1499,8 @@ impl<'u> Stream<'u> {
         }
     }
 
-    pub(crate) fn token(&mut self, rules: &RuleSet, view: &View<'u, '_>, cands: &mut Vec<Cand>, i: usize, in_use: bool) -> Result<(), LintError>
-    using alloc: Alloc<'_> {
+    pub(crate) fn token(&mut self, rules: &RuleSet, view: &View<'u, '_>, cands: &mut Vec<Cand>, i: usize, in_use: bool, alloc: Alloc<'_>) -> Result<(), LintError>
+{
         let Some(tok) = view.tok(i) else { return Ok(()) };
         let word = tok.word();
         if (view.scope.query || self.saw & SAW_QUERY != 0) && rules.runs(Rule::QueryOption) {
@@ -1740,7 +1745,7 @@ impl<'u> Stream<'u> {
         self.findings.refused.map_or(Ok(()), |why| Err(LintError::Refused(why)))
     }
 
-    pub(crate) fn finish(mut self, cands: &mut Vec<Cand>) -> Result<(), LintError> using alloc: Alloc<'_> {
+    pub(crate) fn finish(mut self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
         if let Some(local) = self.local_macros {
             local.free();
         }
@@ -2310,13 +2315,13 @@ impl ClosureBounds {
         Self { next: 0, body: None, groups: Vec::new() }
     }
 
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.groups.free();
     }
 
     /// Called in increasing token order. A pipe immediately after a parameter
     /// list opens a nested closure even without an intervening `move`.
-    fn at(&mut self, v: &View<'_, '_>, i: usize, limit: usize) -> Result<Option<(usize, usize)>, LintError> using alloc: Alloc<'_> {
+    fn at(&mut self, v: &View<'_, '_>, i: usize, limit: usize, alloc: Alloc<'_>) -> Result<Option<(usize, usize)>, LintError> {
         if !v.punct(i, b'|') || self.body.is_some_and(|body| i < body) {
             return Ok(None);
         }

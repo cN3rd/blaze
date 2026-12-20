@@ -1358,7 +1358,8 @@ fn hash_adj_callees_into(
     self_sym: Symbol,
     adj_callee_syms: &[Symbol],
     alias_map: Option<&Map<[u8; 32], Symbol, FixedState, SharedAlloc<'static>>>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let mut mapped = guard(CapVec::with_capacity(adj_callee_syms.len()), alloc);
     let mut used_alias = false;
     for &csym in adj_callee_syms {
@@ -1700,7 +1701,7 @@ fn is_dfs_descendant(dfs_in: &[u32], dfs_out: &[u32], ancestor: usize, node: usi
 
 /// Computes static loop nesting depth and loop block count over reachable `BlockKind::Normal`
 /// blocks of `view` using iterative DFS back-edge detection and bounded natural-loop reverse BFS.
-fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat using alloc: Alloc<'_> {
+fn compute_loop_heat(view: blaze_lir::View<'_>, alloc: Alloc<'_>) -> LoopHeat {
     let blocks = view.blocks();
     if blocks == 0 || view.block_kind(Block(0)) != BlockKind::Normal {
         return LoopHeat { max_depth: 0, loop_blocks: 0 };

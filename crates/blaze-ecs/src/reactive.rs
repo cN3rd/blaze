@@ -96,8 +96,8 @@ impl<T: 'static> AnyValueCell for TypedCell<T> {
 
 trait AnyMemoCompute<'a> {
     /// Recompute into `cell` and return `true` iff the output value changed (`new != old`).
-    fn recompute(&mut self, cx: &mut ReadCx<'_, 'a>, cell: &mut dyn AnyValueCell) -> bool
-    using alloc: Alloc<'_>;
+    fn recompute(&mut self, cx: &mut ReadCx<'_, 'a>, cell: &mut dyn AnyValueCell, alloc: Alloc<'_>) -> bool
+;
 }
 
 struct TypedMemoCompute<T: PartialEq + 'static, F> {
@@ -108,8 +108,8 @@ struct TypedMemoCompute<T: PartialEq + 'static, F> {
 impl<'a, T: PartialEq + 'static, F: FnMut(&mut ReadCx<'_, 'a>) -> T> AnyMemoCompute<'a>
     for TypedMemoCompute<T, F>
 {
-    fn recompute(&mut self, cx: &mut ReadCx<'_, 'a>, cell: &mut dyn AnyValueCell) -> bool
-    using alloc: Alloc<'_> {
+    fn recompute(&mut self, cx: &mut ReadCx<'_, 'a>, cell: &mut dyn AnyValueCell, alloc: Alloc<'_>) -> bool
+{
         let _ = alloc;
         let next = (self.f)(cx);
         if cx.error.is_some() || cx.deferred_dep.is_some() {
@@ -127,13 +127,13 @@ impl<'a, T: PartialEq + 'static, F: FnMut(&mut ReadCx<'_, 'a>) -> T> AnyMemoComp
 }
 
 trait AnyEffectFn<'a> {
-    fn run(&mut self, cx: &mut ReadCx<'_, 'a>) using alloc: Alloc<'_>;
+    fn run(&mut self, cx: &mut ReadCx<'_, 'a>, alloc: Alloc<'_>);
 }
 
 struct TypedEffectFn<F>(F);
 
 impl<'a, F: FnMut(&mut ReadCx<'_, 'a>)> AnyEffectFn<'a> for TypedEffectFn<F> {
-    fn run(&mut self, cx: &mut ReadCx<'_, 'a>) using alloc: Alloc<'_> {
+    fn run(&mut self, cx: &mut ReadCx<'_, 'a>, alloc: Alloc<'_>) {
         let _ = alloc;
         (self.0)(cx);
     }
@@ -258,8 +258,8 @@ impl<'a> ReactiveGraph<'a> {
     }
 
     /// Create a new fine-grained reactive [`Signal<T>`].
-    pub fn signal<T: 'static>(&mut self, initial: T) -> Result<Signal<T>, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn signal<T: 'static>(&mut self, initial: T, alloc: Alloc<'a>) -> Result<Signal<T>, EcsError>
+{
         let id = NodeId(usize_to_u32(self.nodes.len()).ok_or(EcsError::EntityCapacityExceeded)?);
         let boxed =
             OwnBox::try_new_in(TypedCell { val: initial }, alloc).map_err(|r| EcsError::Alloc(r.why))?;
@@ -293,8 +293,9 @@ impl<'a> ReactiveGraph<'a> {
         &mut self,
         sig: Signal<T>,
         value: T,
+        alloc: Alloc<'_>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'_> {
+{
         self.update(sig, |cur| {
             if *cur == value {
                 return false;
@@ -309,8 +310,9 @@ impl<'a> ReactiveGraph<'a> {
         &mut self,
         sig: Signal<T>,
         f: F,
+        alloc: Alloc<'_>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'_> {
+{
         let idx = u32_to_usize(sig.id.0);
         let changed = {
             let Some(node) = self.nodes.get_mut_at(idx) else {
@@ -341,8 +343,9 @@ impl<'a> ReactiveGraph<'a> {
     pub fn memo<T: PartialEq + 'static, F: FnMut(&mut ReadCx<'_, 'a>) -> T + 'a>(
         &mut self,
         compute: F,
+        alloc: Alloc<'a>,
     ) -> Result<Memo<T>, EcsError>
-    using alloc: Alloc<'a> {
+{
         let id = NodeId(usize_to_u32(self.nodes.len()).ok_or(EcsError::EntityCapacityExceeded)?);
         self.reserve_propagation()?;
         let boxed_cell = OwnBox::try_new_in(TypedCell { val: None::<T> }, alloc)
@@ -375,8 +378,8 @@ impl<'a> ReactiveGraph<'a> {
     }
 
     /// Ensure `memo` is up to date and borrow its value.
-    pub fn get_memo<T: 'static>(&mut self, memo: Memo<T>) -> Result<Option<&T>, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn get_memo<T: 'static>(&mut self, memo: Memo<T>, alloc: Alloc<'a>) -> Result<Option<&T>, EcsError>
+{
         self.ensure_fresh(memo.id)?;
         let Some(node) = self.nodes.get(u32_to_usize(memo.id.0)) else {
             return Ok(None);
@@ -395,8 +398,9 @@ impl<'a> ReactiveGraph<'a> {
     pub fn effect<F: FnMut(&mut ReadCx<'_, 'a>) + 'a>(
         &mut self,
         f: F,
+        alloc: Alloc<'a>,
     ) -> Result<EffectId, EcsError>
-    using alloc: Alloc<'a> {
+{
         let id = NodeId(usize_to_u32(self.nodes.len()).ok_or(EcsError::EntityCapacityExceeded)?);
         self.prepare_memos()?;
         self.reserve_propagation()?;
@@ -422,7 +426,7 @@ impl<'a> ReactiveGraph<'a> {
     }
 
     /// Flush all pending dirty effects in glitch-free order.
-    pub fn flush(&mut self) -> Result<usize, EcsError> using alloc: Alloc<'a> {
+    pub fn flush(&mut self, alloc: Alloc<'a>) -> Result<usize, EcsError> {
         if self.pending_effects.is_empty() {
             return Ok(0);
         }
@@ -446,7 +450,7 @@ impl<'a> ReactiveGraph<'a> {
     }
 
     /// Dispose an effect or memo, cleanly unlinking it from all upstream subscriber lists.
-    pub fn dispose(&mut self, id: NodeId) using alloc: Alloc<'_> {
+    pub fn dispose(&mut self, id: NodeId, alloc: Alloc<'_>) {
         self.mark_subscribers(id);
         let idx = u32_to_usize(id.0);
         let mut old_deps = guard(cap::Vec::<(NodeId, u64)>::new(), alloc);
@@ -469,7 +473,7 @@ impl<'a> ReactiveGraph<'a> {
     // One queue entry per node, even across multiple writes before a flush.
     // Reserve before publishing a new subscriber so invalidation cannot fail
     // halfway through a write or disposal.
-    fn reserve_propagation(&mut self) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn reserve_propagation(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
         let bound = self.nodes.len().checked_add(1).ok_or(EcsError::EntityCapacityExceeded)?;
         self.push_stack.try_reserve(bound)?;
         let memos = self.pending_memos.len();
@@ -479,7 +483,7 @@ impl<'a> ReactiveGraph<'a> {
         Ok(())
     }
 
-    fn mark_subscribers(&mut self, root: NodeId) using alloc: Alloc<'_> {
+    fn mark_subscribers(&mut self, root: NodeId, alloc: Alloc<'_>) {
         let mut current = Some(root);
         while let Some(id) = current {
             if let Some(node) = self.nodes.get(u32_to_usize(id.0)) {
@@ -509,7 +513,7 @@ impl<'a> ReactiveGraph<'a> {
 
     // An effect can branch to a previously unread memo. Refresh pending
     // values before invoking user code so side effects never need replay.
-    fn prepare_memos(&mut self) -> Result<(), EcsError> using alloc: Alloc<'a> {
+    fn prepare_memos(&mut self, alloc: Alloc<'a>) -> Result<(), EcsError> {
         while let Some(&id) = self.pending_memos.as_slice().last() {
             self.ensure_fresh(id)?;
             if let Some(node) = self.nodes.get(u32_to_usize(id.0)) {
@@ -520,7 +524,7 @@ impl<'a> ReactiveGraph<'a> {
         Ok(())
     }
 
-    fn ensure_fresh(&mut self, target: NodeId) -> Result<(), EcsError> using alloc: Alloc<'a> {
+    fn ensure_fresh(&mut self, target: NodeId, alloc: Alloc<'a>) -> Result<(), EcsError> {
         self.eval_stack.clear();
         self.eval_stack.try_push((target, 0)).map_err(|r| EcsError::Alloc(r.why))?;
 
@@ -627,7 +631,7 @@ impl<'a> ReactiveGraph<'a> {
         Ok(())
     }
 
-    fn run_effect_node(&mut self, eid: NodeId) -> Result<bool, EcsError> using alloc: Alloc<'a> {
+    fn run_effect_node(&mut self, eid: NodeId, alloc: Alloc<'a>) -> Result<bool, EcsError> {
         let idx = u32_to_usize(eid.0);
         let (kind, state) = match self.nodes.get(idx) {
             Some(n) => (n.kind, n.state.get()),
@@ -687,7 +691,7 @@ impl<'a> ReactiveGraph<'a> {
         false
     }
 
-    fn relink_deps(&mut self, nid: NodeId) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn relink_deps(&mut self, nid: NodeId, alloc: Alloc<'_>) -> Result<(), EcsError> {
         let idx = u32_to_usize(nid.0);
         self.deps_scratch.as_mut_slice().sort_unstable();
         self.deps_scratch.dedup();
@@ -730,7 +734,7 @@ impl<'a> ReactiveGraph<'a> {
     /// Free all reactive nodes and scratch buffers via `using alloc: Alloc<'a>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'a> {
+    pub fn free(self, alloc: Alloc<'a>) {
         self.drop_with(alloc);
     }
 }
@@ -762,8 +766,8 @@ pub struct IncrementalCount<K: Ord + Copy> {
 }
 
 impl<K: Ord + Copy> IncrementalCount<K> {
-    pub fn new<'a>(graph: &mut ReactiveGraph<'a>) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn new<'a>(graph: &mut ReactiveGraph<'a>, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let signal = graph.signal(0usize)?;
         Ok(Self { flags: BTreeMap::new(), count: 0, signal })
     }
@@ -788,8 +792,9 @@ impl<K: Ord + Copy> IncrementalCount<K> {
         graph: &mut ReactiveGraph<'a>,
         key: K,
         matches: bool,
+        alloc: Alloc<'_>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'_> {
+{
         if graph.get(self.signal).is_none() {
             return Ok(false);
         }
@@ -811,8 +816,9 @@ impl<K: Ord + Copy> IncrementalCount<K> {
         &mut self,
         graph: &mut ReactiveGraph<'a>,
         key: K,
+        alloc: Alloc<'_>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'_> {
+{
         if graph.get(self.signal).is_none() {
             return Ok(false);
         }
@@ -829,7 +835,7 @@ impl<K: Ord + Copy> IncrementalCount<K> {
     /// Free the backing buffers with the active allocator.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -852,8 +858,8 @@ pub struct IncrementalFilter<K: Ord + Copy> {
 }
 
 impl<K: Ord + Copy> IncrementalFilter<K> {
-    pub fn new<'a>(graph: &mut ReactiveGraph<'a>) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn new<'a>(graph: &mut ReactiveGraph<'a>, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let version = graph.signal(0u64)?;
         Ok(Self { pos_by_key: BTreeMap::new(), matched: cap::Vec::new(), version })
     }
@@ -883,8 +889,9 @@ impl<K: Ord + Copy> IncrementalFilter<K> {
         graph: &mut ReactiveGraph<'a>,
         key: K,
         matches: bool,
+        alloc: Alloc<'_>,
     ) -> Result<bool, EcsError>
-    using alloc: Alloc<'_> {
+{
         let Some(&version) = graph.get(self.version) else {
             return Ok(false);
         };
@@ -914,7 +921,7 @@ impl<K: Ord + Copy> IncrementalFilter<K> {
     /// Free the backing buffers with the active allocator.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }

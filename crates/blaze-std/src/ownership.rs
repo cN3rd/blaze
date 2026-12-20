@@ -91,33 +91,33 @@ impl<T> OwnedView for [T] {
 /// Opt-in materialization from a borrowed view into an owned value backed by `using alloc: Alloc<'_>`.
 pub trait MaterializeOwned<Owned> {
     /// Allocates an owned copy of `self` in the ambient `alloc` capability.
-    fn materialize_owned(&self) -> Result<Owned, AllocFailure> using alloc: Alloc<'_>;
+    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<Owned, AllocFailure>;
 }
 
 impl MaterializeOwned<CapString> for str {
     #[inline]
-    fn materialize_owned(&self) -> Result<CapString, AllocFailure> using alloc: Alloc<'_> {
+    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
         CapString::try_from_str(self)
     }
 }
 
 impl MaterializeOwned<CapString> for &str {
     #[inline]
-    fn materialize_owned(&self) -> Result<CapString, AllocFailure> using alloc: Alloc<'_> {
+    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
         CapString::try_from_str(self)
     }
 }
 
 impl<T: Copy> MaterializeOwned<CapVec<T>> for [T] {
     #[inline]
-    fn materialize_owned(&self) -> Result<CapVec<T>, AllocFailure> using alloc: Alloc<'_> {
+    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapVec<T>, AllocFailure> {
         CapVec::try_from_slice(self)
     }
 }
 
 impl<T: Copy> MaterializeOwned<CapVec<T>> for &[T] {
     #[inline]
-    fn materialize_owned(&self) -> Result<CapVec<T>, AllocFailure> using alloc: Alloc<'_> {
+    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapVec<T>, AllocFailure> {
         CapVec::try_from_slice(self)
     }
 }

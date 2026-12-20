@@ -3159,7 +3159,8 @@ mod par_tests {
         payloads: &[&[u8]],
         pads: &[u8],
         bytes: &mut CapVec<u8>,
-    ) using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) {
         bytes.extend_from_slice(&sealed.header);
         for (payload, &pad) in payloads.iter().zip(pads.iter()) {
             bytes.extend_from_slice(payload);

@@ -2300,7 +2300,8 @@ impl<A: Allocator + Clone> Layouts<A> {
     /// variants' fields one variant after another; nothing for a primitive.
     pub fn field_types(
         &mut self, ty: PTy, cx: &mut LayoutCx<'_, '_>, out: &mut CapVec<PTy>,
-    ) -> Result<(), LayoutError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LayoutError> {
         let from = out.len();
         self.parts(ty, cx, |p| with alloc = alloc { out.push(p) }).map_err(|why| LayoutError { ty, why })?;
         for &field in out.iter().skip(from) {
@@ -2320,7 +2321,8 @@ impl<A: Allocator + Clone> Layouts<A> {
         ty: PTy,
         cx: &mut LayoutCx<'_, '_>,
         columns_out: &mut CapVec<SoaColumn>,
-    ) -> Result<SoaPlan, LayoutError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SoaPlan, LayoutError> {
         let layout_id = self.of(ty, cx)?;
         if self.get(layout_id).tail != Tail::Sized {
             return Err(LayoutError {

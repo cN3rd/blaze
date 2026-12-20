@@ -345,8 +345,7 @@ pub fn build_crate_graph<'a>(
     }
 }
 
-fn build_graph<'a>(crates: &[CrateInput<'_>]) -> Result<RecordBytes<'a>, GraphError>
-    using alloc: Alloc<'a>
+fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<RecordBytes<'a>, GraphError>
 {
     let n = crates.len();
     if n > MAX_CRATES {

@@ -565,7 +565,8 @@ impl ChaCha20Poly1305 {
         nonce: [u8; NONCE_LEN],
         aad: &[u8],
         plaintext: &[u8],
-    ) -> Result<Vec<u8>, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<u8>, AllocFailure> {
         let total = plaintext.len().saturating_add(TAG_LEN);
         let mut out = LinearGuard::new(Vec::<u8>::try_with_capacity(total)?, move |v| v.drop_with(alloc));
         out.try_extend_from_slice(plaintext)?;
@@ -581,7 +582,8 @@ impl ChaCha20Poly1305 {
         nonce: [u8; NONCE_LEN],
         aad: &[u8],
         ciphertext_and_tag: &[u8],
-    ) -> Result<Vec<u8>, CryptoError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<u8>, CryptoError> {
         let Some(ct_len) = ciphertext_and_tag.len().checked_sub(TAG_LEN) else {
             return Err(CryptoError::CiphertextTooShort { len: ciphertext_and_tag.len() });
         };
@@ -732,7 +734,8 @@ impl XChaCha20Poly1305 {
         nonce: [u8; XNONCE_LEN],
         aad: &[u8],
         plaintext: &[u8],
-    ) -> Result<Vec<u8>, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<u8>, AllocFailure> {
         let (aead, subnonce) = self.derive(nonce);
         aead.encrypt_in(subnonce, aad, plaintext)
     }
@@ -743,7 +746,8 @@ impl XChaCha20Poly1305 {
         nonce: [u8; XNONCE_LEN],
         aad: &[u8],
         ciphertext_and_tag: &[u8],
-    ) -> Result<Vec<u8>, CryptoError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<u8>, CryptoError> {
         let (aead, subnonce) = self.derive(nonce);
         aead.decrypt_in(subnonce, aad, ciphertext_and_tag)
     }

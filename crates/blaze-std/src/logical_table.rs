@@ -418,33 +418,33 @@ impl<T> Table<T> {
 
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
-    pub fn try_with_capacity(capacity: usize) -> Result<Self, AllocFailure> using alloc: Alloc<'_> {
+    pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         Ok(Self { rows: CapVec::try_with_capacity(capacity)? })
     }
 
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
     #[must_use]
-    pub fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'_> {
+    pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
         Self { rows: CapVec::with_capacity(capacity) }
     }
 
     /// Ensures room for at least `additional` more rows, returning [`AllocFailure`] on OOM.
     #[inline]
-    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         self.rows.try_reserve(additional)
     }
 
     /// Ensures room for at least `additional` more rows.
     #[inline]
-    pub fn reserve(&mut self, additional: usize) using alloc: Alloc<'_> {
+    pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
         self.rows.reserve(additional);
     }
 
     /// Appends `row` and returns its branded [`RowId<T>`], returning ownership on failure.
     /// Valid row indices span `0..u32::MAX` so [`Table::ids`] covers every pushed row exactly.
     #[inline]
-    pub fn try_push(&mut self, row: T) -> Result<RowId<T>, TablePushError<T>> using alloc: Alloc<'_> {
+    pub fn try_push(&mut self, row: T, alloc: Alloc<'_>) -> Result<RowId<T>, TablePushError<T>> {
         let raw = match u32::try_from(self.rows.len()) {
             Ok(index) if index < u32::MAX => index,
             Ok(_) | Err(_) => return Err(TablePushError::IndexOverflow { value: row }),
@@ -457,7 +457,7 @@ impl<T> Table<T> {
 
     /// Appends `row` and returns its branded [`RowId<T>`].
     #[inline]
-    pub fn push(&mut self, row: T) -> RowId<T> using alloc: Alloc<'_> {
+    pub fn push(&mut self, row: T, alloc: Alloc<'_>) -> RowId<T> {
         let raw = u32::try_from(self.rows.len())
             .ok()
             .filter(|&r| r < u32::MAX)
@@ -624,7 +624,8 @@ impl<T> Table<T> {
     pub fn materialize_field<V: Copy>(
         &self,
         lens: FieldLens<T, V>,
-    ) -> Result<CapVec<V>, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CapVec<V>, AllocFailure> {
         let mut out = CapVec::try_with_capacity(self.rows.len())?;
         for row in self.rows.as_slice() {
             if let Err(refused) = out.try_push(*lens.get(row)) {
@@ -637,7 +638,7 @@ impl<T> Table<T> {
 
     /// Drops every row and deallocates the table's backing storage through `using alloc`.
     #[inline]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.rows.free();
     }
 }

@@ -151,7 +151,8 @@ pub(crate) mod session {
             view: &blaze_lir::View<'_>,
             bound: Option<BoundRef<'d>>,
             funcs: &mut CapVec<Callee<'_>>,
-        ) -> Result<Routines<'d>, CodeRecordError> using alloc: Alloc<'_> {
+            alloc: Alloc<'_>,
+        ) -> Result<Routines<'d>, CodeRecordError> {
             if func_needs_soft_float(view) {
                 if let Some(bound) = bound {
                     return bound.bind(funcs);
@@ -2212,7 +2213,7 @@ impl MakerCore {
     /// in that fn's check, front2/coroutines.rs `opaque_hidden`), an `async fn`'s future among
     /// them. A lazy front may acquire an opaque definer later, so only a complete
     /// walk without opaque nodes is stable across instances.
-    fn owners_named<P: FrontEnd>(&self, program: &P, key: ItemKey, i: usize, todo: &mut CapVec<ItemKey>) -> Result<bool, RunError> using alloc: Alloc<'_> {
+    fn owners_named<P: FrontEnd>(&self, program: &P, key: ItemKey, i: usize, todo: &mut CapVec<ItemKey>, alloc: Alloc<'_>) -> Result<bool, RunError> {
         let Some(Some(done)) = self.checked.as_slice().get(i) else { return Ok(false) };
         let exec = published_exec(program, i, done)?;
         let mut roots = guard(CapVec::new(), alloc);
@@ -6412,7 +6413,8 @@ fn collect_checked_ty_roots(
     exec: &CheckedExecBody<'_>,
     roots: &mut CapVec<PTy>,
     lists: &mut CapVec<List>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let done = exec.checked();
     roots.clear();
     lists.clear();
@@ -6540,8 +6542,8 @@ impl LangFacts {
         })
     }
 
-    fn collect_witness_adt(&self, node: PNode, keys: &mut CapVec<ItemKey>, seen: &mut CapSet<ItemKey>)
-    using alloc: Alloc<'_> {
+    fn collect_witness_adt(&self, node: PNode, keys: &mut CapVec<ItemKey>, seen: &mut CapSet<ItemKey>, alloc: Alloc<'_>)
+{
         if let PNode::Adt(key, args) = node {
             if args != List::EMPTY
                 && self.phantom_data != Some(key)
@@ -8336,7 +8338,8 @@ fn write_merged_read_trailer<'a>(
     canon_reads: impl ExactSizeIterator<Item = (&'a [u8], ContentId)>,
     extra_reads: &'a crate::code_records::reads::ReadList<'_>,
     out: &mut EntryBuffer<'_>,
-) -> Result<(), CodeRecordError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodeRecordError> {
     let canon_count = canon_reads.len();
     let mut canon = canon_reads.peekable();
     let mut extra = extra_reads.rows().peekable();
@@ -10056,7 +10059,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
 
     /// Binds compiler_builtins soft-float routines onto `funcs` (after all original + LTO-imported
     /// function references) so host-machine emission can legalize `f128` operations if needed.
-    pub fn bind_routines<'m>(&'m self, funcs: &mut CapVec<Callee<'_>>) -> Result<crate::front2::builtins_shim::Routines<'m>, CodeRecordError> using alloc: Alloc<'_> {
+    pub fn bind_routines<'m>(&'m self, funcs: &mut CapVec<Callee<'_>>, alloc: Alloc<'_>) -> Result<crate::front2::builtins_shim::Routines<'m>, CodeRecordError> {
         match self.prepare_routines()? {
             Some(bound) => bound.bind(funcs),
             None => Ok(crate::front2::builtins_shim::Routines::NONE),

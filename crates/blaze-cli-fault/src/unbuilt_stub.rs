@@ -55,7 +55,7 @@ pub const UNREADABLE: &str = "<unreadable unbuilt stub>";
 /// Builds the sealed `bzcode10` stub record (AArch64 or SysV AMD64) for an
 /// unbuilt function whose call prints `message` (kept whole up to [`MOST_MESSAGE`] bytes, see the
 /// module docs) and exits [`NOT_RUN`]. Transient record building uses `alloc`.
-pub fn record<'a>(arch: Arch, message: &str) -> Result<Sealed<'a>, StubError> using alloc: Alloc<'a> {
+pub fn record<'a>(arch: Arch, message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
     match arch {
         Arch::Arm64 => encode_arm64(message),
         Arch::X86_64 => encode_x86_64(message),
@@ -63,7 +63,7 @@ pub fn record<'a>(arch: Arch, message: &str) -> Result<Sealed<'a>, StubError> us
     }
 }
 
-fn encode_arm64<'a>(message: &str) -> Result<Sealed<'a>, StubError> using alloc: Alloc<'a> {
+fn encode_arm64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
     let mut rec = Emitted::new_in(alloc);
     push_message(&mut rec, message)?;
     let len = u16::try_from(rec.relro.len())
@@ -100,7 +100,7 @@ fn encode_arm64<'a>(message: &str) -> Result<Sealed<'a>, StubError> using alloc:
     seal(rec).map_err(StubError::Form)
 }
 
-fn encode_x86_64<'a>(message: &str) -> Result<Sealed<'a>, StubError> using alloc: Alloc<'a> {
+fn encode_x86_64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
     let mut e = Emitted::new_in(alloc);
     e.is_x86_64 = true;
     push_message(&mut e, message)?;
@@ -157,7 +157,7 @@ pub fn reason(bytes: &[u8]) -> &str {
 
 /// `message` (cut to [`MOST_MESSAGE`] at a char boundary, with a note saying so) and a closing
 /// newline, onto `relro`.
-fn push_message(record: &mut Emitted<'_>, message: &str) -> Result<(), StubError> using alloc: Alloc<'_> {
+fn push_message(record: &mut Emitted<'_>, message: &str, alloc: Alloc<'_>) -> Result<(), StubError> {
     let relro = &mut record.relro;
     let head = bstd::safety::truncate_utf8(message, MOST_MESSAGE);
     let kept = head.len();

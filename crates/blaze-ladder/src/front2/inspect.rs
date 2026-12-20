@@ -380,7 +380,8 @@ fn format_ty<'a, 'n, S, A, B>(
     root: PTy,
     cx: &TypeFmtCx<'a, 'n, S, A>,
     out: &mut OwnString<B>,
-) using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+)
 where
     S: NamesSource<'n>,
     A: Allocator,
@@ -654,7 +655,7 @@ where
     }
 }
 
-fn push_joined(stack: &mut Vec<FmtOp>, items: &[PTy], sep: &'static str) using alloc: Alloc<'_> {
+fn push_joined(stack: &mut Vec<FmtOp>, items: &[PTy], sep: &'static str, alloc: Alloc<'_>) {
     for idx in (0..items.len()).rev() {
         if idx + 1 < items.len() {
             stack.push(FmtOp::Static(sep));
@@ -1034,7 +1035,7 @@ fn ident_matches_tail(text: &str, ident: &str) -> bool {
 }
 
 /// Marks `root_pat` and all of its descendant pattern IDs in `marked` iteratively.
-fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool]) using alloc: Alloc<'_> {
+fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool], alloc: Alloc<'_>) {
     let mut stack = guard(Vec::with_capacity(16), alloc);
     let stack = &mut stack.0;
     stack.push(root_pat);
@@ -1444,7 +1445,7 @@ where
     hints
 }
 
-fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool]) using alloc: Alloc<'_> {
+fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool], alloc: Alloc<'_>) {
     let mut stack = guard(Vec::with_capacity(8), alloc);
     let stack = &mut stack.0;
     stack.push(root);

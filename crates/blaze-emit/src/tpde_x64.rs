@@ -74,7 +74,7 @@ fn signature(sig: Sig<'_>) -> Result<(X64Abi, bool), Bail> {
 
 // The ABI can leave high bits undefined. Every frame home, including a float
 // passed in a stack slot, holds a zero-extended bit pattern.
-fn receive(code: &mut cap::Vec<u8>, ty: Ty, reg: XReg, dst: i32) using alloc: Alloc<'_> {
+fn receive(code: &mut cap::Vec<u8>, ty: Ty, reg: XReg, dst: i32, alloc: Alloc<'_>) {
     if matches!(ty, Ty::F32 | Ty::F64) {
         x64::mov_xmm_to_gpr(code, ty == Ty::F64, R10, reg);
         x64::store_disp(&mut (&mut *code, alloc), 8, R10, RBP, dst);
@@ -84,7 +84,7 @@ fn receive(code: &mut cap::Vec<u8>, ty: Ty, reg: XReg, dst: i32) using alloc: Al
     }
 }
 
-fn send_gpr(code: &mut cap::Vec<u8>, p: &ParamRec, reg: XReg, src: i32) using alloc: Alloc<'_> {
+fn send_gpr(code: &mut cap::Vec<u8>, p: &ParamRec, reg: XReg, src: i32, alloc: Alloc<'_>) {
     x64::load_disp(&mut (&mut *code, alloc), 8, reg, RBP, src);
     if Ext::from_byte(p.ext) == Some(Ext::Sext) && Ty(p.ty).bits(64) < 64 {
         X64EmitCtx::extend_x64(code, reg, reg, Ty(p.ty).bits(64), true);
@@ -96,7 +96,8 @@ fn send_gpr(code: &mut cap::Vec<u8>, p: &ParamRec, reg: XReg, src: i32) using al
 /// are frame homes. R10 is outside both argument banks.
 fn arguments(
     code: &mut cap::Vec<u8>, view: &View<'_>, sig: Sig<'_>, abi: X64Abi, outgoing: Option<&[u32]>,
-) -> Result<u32, Bail> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, Bail> {
     let (mut gp, mut fp, mut stack) = (0, 0, 0);
     for (k, p) in sig.params.iter().enumerate() {
         let loc = next_x64_arg(view, abi, k, p, &mut gp, &mut fp, &mut stack);
@@ -165,7 +166,8 @@ fn arguments(
 
 fn results(
     code: &mut cap::Vec<u8>, view: &View<'_>, sig: Sig<'_>, carry: bool, homes: &[i32; 2], returning: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if carry {
         let &[first, second] = homes;
         let ok = if let [value, _] = sig.rets { Some(value) } else { None };
@@ -223,7 +225,8 @@ fn results(
 fn edge(
     code: &mut cap::Vec<u8>, view: View<'_>, at: usize, patches: &mut cap::Vec<(usize, u32)>,
     outgoing: &mut u32, next_block: Option<u32>,
-) -> Result<(), Bail> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Bail> {
     let target = *view.extra.get(at).ok_or(Bail::Abi)?;
     let n = *view.extra.get(at + 1).ok_or(Bail::Abi)?;
     if n > 64 {
@@ -304,7 +307,8 @@ pub(crate) fn emit<'a>(
 
 fn emit_body<'a>(
     view: View<'_>, names: &dyn Names, machine: Machine, call_mode: CallMode,
-) -> Result<Emitted<'a>, Bail> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Emitted<'a>, Bail> {
     let sig = view.sig(SigId(view.head.sig));
     let (abi, entry_carry) = signature(sig)?;
     let high_words = view.tys.iter().rposition(|&t| Ty(t) == Ty::I128).map_or(0, |i| i + 1);
@@ -509,7 +513,8 @@ fn emit_body<'a>(
 
 fn relocated_call<'a>(
     code: &mut cap::Vec<u8>, out: &mut Emitted<'a>, call_mode: CallMode, target: u32,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let (disp, kind) = match call_mode {
         CallMode::GotSlot => (x64::call_rip_got(&mut (&mut *code, alloc)), RelocKind::GotPc32),
         CallMode::DirectBl => (x64::call_rel32(&mut (&mut *code, alloc)), RelocKind::Pc32),
@@ -524,7 +529,8 @@ fn relocated_call<'a>(
 fn scalar<'a>(
     code: &mut cap::Vec<u8>, view: View<'_>, i: usize, features: u64, abi: X64Abi,
     call_mode: CallMode, out: &mut Emitted<'a>,
-) -> Result<(), Bail> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), Bail> {
     let op = view.op(i);
     let ty = Ty(*view.tys.get(i).ok_or(Bail::Abi)?);
     let bits = ty.bits(64);

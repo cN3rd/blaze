@@ -427,7 +427,7 @@ impl<'id> Slots<'id> {
         Ok(body)
     }
 
-    fn retire(&mut self, stamp: u64, body: Body) using alloc: Alloc<'_> {
+    fn retire(&mut self, stamp: u64, body: Body, alloc: Alloc<'_>) {
         // Reserve before taking ownership of the linear wait list.
         self.batches.reserve(1);
         // A clone preserves capacity. Avoid copying a past thread peak into every batch.

@@ -57,8 +57,8 @@ enum Subject {
 
 /// The trait bounds written on `subject` in `v`'s header, as the types that name them, in
 /// writing order; `?Trait` and `!Trait` declare nothing of the subject and are left out.
-fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::TypeId>) -> Result<(), Why>
-using alloc: Alloc<'_> {
+fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::TypeId>, alloc: Alloc<'_>) -> Result<(), Why>
+{
     let mut lists = guard(CapVec::new(), alloc);
     let lists = &mut lists.0;
     match subject {
@@ -101,7 +101,7 @@ using alloc: Alloc<'_> {
 impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     /// Whether `tr` or one of its supertraits (through theirs, a work list) declares an
     /// associated type `name`: by name only, from the heads; no argument is read.
-    fn declares(&self, tr: LibKey, name: Name, r: Range) -> Result<bool, Why> using alloc: Alloc<'_> {
+    fn declares(&self, tr: LibKey, name: Name, r: Range, alloc: Alloc<'_>) -> Result<bool, Why> {
         let mut todo = guard(CapVec::new(), alloc);
         let todo = &mut todo.0;
         todo.push(tr);

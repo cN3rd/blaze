@@ -43,7 +43,7 @@ pub(crate) struct Tables<'n, 'o> {
 /// it, at its place in the sequence), a mark row a `mod` child, and a cut row
 /// ([`textual_cut_key`]) for each child and each name defined both before and after the child's
 /// `mod` line: the last definition before it, which the child sees.
-fn textual_table<'n, 'o, N: crate::Name>(scope: &'n ScopeBuilder<'_, N>) -> Option<Guarded<'o, LinksBuilder<'n>>> using alloc: Alloc<'o> {
+fn textual_table<'n, 'o, N: crate::Name>(scope: &'n ScopeBuilder<'_, N>, alloc: Alloc<'o>) -> Option<Guarded<'o, LinksBuilder<'n>>> {
     if scope.textual.is_empty() {
         return None;
     }
@@ -206,7 +206,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         Ok(())
     }
 
-    fn module_tables<'s, 'o>(&'s self, m: ModId, anon: &[ItemId]) -> Result<Tables<'s, 'o>, BuildError> using alloc: Alloc<'o> {
+    fn module_tables<'s, 'o>(&'s self, m: ModId, anon: &[ItemId], alloc: Alloc<'o>) -> Result<Tables<'s, 'o>, BuildError> {
         let md = &self.modules[idx(m)];
         // Keep teardown bound even when a path fails to encode.
         let links = |table| guard(LinksBuilder::new(md.key, table), alloc);

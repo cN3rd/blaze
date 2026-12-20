@@ -405,7 +405,8 @@ impl<'a> Delta<'a> {
         ground: &mut PortableTys<'_>,
         refs: &[Instance],
         vtables: &[VtableRef],
-    ) -> Option<Self> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Option<Self> {
         let after = ground.view();
         let base_nodes = before.len();
         let base_lists = before.lists_len();

@@ -307,7 +307,8 @@ pub fn lower_signature_in_context_with_scratch<'a, 's, 't>(
 /// pass ([`parser::LexedStr::each_input_token`]).
 pub(super) fn input_columns<'a>(
     lexed: &parser::LexedStr<'_>, pe: parser::Edition,
-) -> (Guarded<'a, Vec<u32>>, Guarded<'a, Vec<Range>>) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> (Guarded<'a, Vec<u32>>, Guarded<'a, Vec<Range>>) {
     // Trivia has no input row. Grow beyond the initial reservation only for
     // tokens the lexer actually sends to the parser.
     let initial = lexed.len().min(1024);
@@ -429,7 +430,7 @@ impl SpelledWords<'_> {
 /// then the tokens are made words as an expansion's are (blaze-expand `parser_words`). A text
 /// blaze-expand's lexer refuses (an unterminated literal) is `None` too: the parser's lexer then
 /// reads it, and its error tokens are the parse's, exactly as for any text that does not lex.
-fn spelled_words<'a>(text: &str, edition: Edition) -> Option<SpelledWords<'a>> using alloc: Alloc<'a> {
+fn spelled_words<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Option<SpelledWords<'a>> {
     if !text.contains("$crate") {
         return None;
     }
@@ -1036,7 +1037,8 @@ mod tests {
         impl Expand for NoCalls {
             fn expand_body<'out>(
                 &mut self, _: BodyCall<'_>, _: &mut dyn Cfg, _: &mut BodyOut<'out>,
-            ) -> Expansion using alloc: Alloc<'out> {
+                alloc: Alloc<'out>,
+            ) -> Expansion {
                 panic!("unexpected macro call")
             }
         }

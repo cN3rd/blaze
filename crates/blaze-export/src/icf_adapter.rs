@@ -66,7 +66,8 @@ pub(crate) fn fold_records_fixed_point_par<R: ExportRunner>(
     is_x86_64: bool,
     runner: &R,
     plant: impl Planted<Plant>,
-) -> Result<IcfPlan, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<IcfPlan, ExportError> {
     let records = Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
     fold_records(&records, pinned_symbols, is_x86_64, &Jobs(runner),
         !plant.has(Plant::MergeNonIdenticalIcf), &mut RefinementWork::default())

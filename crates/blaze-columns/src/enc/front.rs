@@ -103,7 +103,7 @@ fn lcp(a: &[u8], b: &[u8]) -> usize {
 }
 
 /// `v` as minimal LEB128 (blaze-leb128, the one home).
-fn put_varint(out: &mut Vec<u8>, v: u32) -> Result<(), EncError> using alloc: Alloc<'_> {
+fn put_varint(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) -> Result<(), EncError> {
     let (bytes, n) = blaze_leb128::encode_u64(u64::from(v));
     let encoded = bytes.get(..n).ok_or(EncError::Corrupt { what: "invalid encoded length", at: out.len() })?;
     out.put(encoded)
@@ -140,7 +140,7 @@ fn varint_at(data: &[u8], at: &mut usize) -> Result<usize, EncError> {
 /// Appends `strs`, sorted by bytes and each once, as a front-coded column; refuses the first
 /// string out of order by its index. Two passes over `strs`, no scratch: the bucket starts are
 /// reserved and patched as the buckets are written. The column's bytes.
-pub fn encode_front(strs: &[&[u8]], out: &mut Vec<u8>) -> Result<usize, FrontError> using alloc: Alloc<'_> {
+pub fn encode_front(strs: &[&[u8]], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<usize, FrontError> {
     let n = strs.len();
     let count = len32(n, "a front-coded column")?;
     let mut longest = 0usize;

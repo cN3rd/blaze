@@ -314,7 +314,7 @@ pub fn tree_key(job: &TreeJob<'_, '_>, outputs: &OutputsRef<'_>, inputs: &TreeIn
 }
 
 /// `files` (sorted, checked) as a tree record into `out`.
-fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut blaze_own::cap::Vec<u8>) -> Result<(), core::num::TryFromIntError> using alloc: Alloc<'_> {
+fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), core::num::TryFromIntError> {
     out.clear();
     out.extend_from_slice(TREE_MAGIC);
     out.extend_from_slice(&left_out.to_le_bytes());
@@ -395,7 +395,7 @@ pub fn check_files<'f>(files: &'f mut [StoredFile<'_>]) -> Result<(), &'f str> {
 }
 
 /// The last `most` lines of `text`, each line as text (a line that is not UTF-8 named so).
-pub fn last_lines<'a>(text: &[u8], most: usize) -> GuardedString<'a> using alloc: Alloc<'a> {
+pub fn last_lines<'a>(text: &[u8], most: usize, alloc: Alloc<'a>) -> GuardedString<'a> {
     let text = text.strip_suffix(b"\n").unwrap_or(text);
     let lines = text.split(|b| *b == b'\n').count();
     let mut out = GuardedString::new();
@@ -407,7 +407,7 @@ pub fn last_lines<'a>(text: &[u8], most: usize) -> GuardedString<'a> using alloc
 }
 
 /// A step's text as a command line (its argv, `\0` a space): guest paths, as the script ran it.
-pub fn command<'a>(text: &str) -> GuardedString<'a> using alloc: Alloc<'a> {
+pub fn command<'a>(text: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
     let mut out = GuardedString::with_capacity(text.len());
     for (at, word) in text.split('\0').enumerate() {
         if at > 0 {

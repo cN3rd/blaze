@@ -102,14 +102,14 @@ impl core::fmt::Display for CommandPinsError<'_> {
     }
 }
 
-fn owned_userland<'a>(error: UserlandError<'_>) -> CommandPinsError<'a> using alloc: Alloc<'a> {
+fn owned_userland<'a>(error: UserlandError<'_>, alloc: Alloc<'a>) -> CommandPinsError<'a> {
     match error {
         UserlandError::NoKey { key } => CommandPinsError::NoUserlandKey { key },
         UserlandError::Malformed { what, text } => CommandPinsError::MalformedUserland { what, text: GuardedString::from_str(text) },
     }
 }
 
-fn owned_pin<'a>(error: FactPinsError<'_>) -> CommandPinsError<'a> using alloc: Alloc<'a> {
+fn owned_pin<'a>(error: FactPinsError<'_>, alloc: Alloc<'a>) -> CommandPinsError<'a> {
     match error {
         FactPinsError::Pin { field } => CommandPinsError::ClangPin { field },
         FactPinsError::VersionMismatch { pinned } => CommandPinsError::VersionMismatch { pinned: GuardedString::from_str(pinned) },
@@ -119,7 +119,7 @@ fn owned_pin<'a>(error: FactPinsError<'_>) -> CommandPinsError<'a> using alloc: 
 
 /// The kernel's release, as `uname -r` prints it.
 #[cfg(unix)]
-fn kernel_release<'a>() -> Result<Guarded<'a, CapString>, CommandPinsError<'a>> using alloc: Alloc<'a> {
+fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, CommandPinsError<'a>> {
     let name = blaze_sys::posix::thread::system_name()
         .map_err(|errno| CommandPinsError::KernelRelease { error: std::io::Error::from_raw_os_error(i32::from(errno.raw())) })?;
     let mut bytes = Scratch::with_capacity(name.release.len());
@@ -137,7 +137,7 @@ fn kernel_release<'a>() -> Result<Guarded<'a, CapString>, CommandPinsError<'a>> 
 
 /// The kernel's release: `uname` is Unix-only (used only for Apple userland pins).
 #[cfg(not(unix))]
-fn kernel_release<'a>() -> Result<Guarded<'a, CapString>, CommandPinsError<'a>> using alloc: Alloc<'a> {
+fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, CommandPinsError<'a>> {
     Err(CommandPinsError::KernelRelease {
         error: std::io::ErrorKind::Unsupported.into(),
     })
@@ -234,7 +234,7 @@ pub fn fact_now_with_probes<'a>(
     Ok(with alloc = alloc { fact_now_pinned(subject, pins) })
 }
 
-fn fact_now_pinned(subject: &str, pins: Option<&FactPins>) -> FactNow using alloc: Alloc<'_> {
+fn fact_now_pinned(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> FactNow {
     if let Some(now) = crate::spawn_route::absent_now(subject, alloc) {
         return FactNow::Answer(now);
     }

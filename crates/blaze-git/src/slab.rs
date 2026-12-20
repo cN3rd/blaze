@@ -140,7 +140,8 @@ fn encode_slab_record(
     body: &[u8],
     compression: SlabCompression,
     out: &mut cap::Vec<u8>,
-) -> Result<EncodedSlabRecord, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EncodedSlabRecord, GitError> {
     let mut hdr = [0u8; RECORD_HEADER_LEN];
     hdr.get_mut(..20).ok_or(GitError {
         file: GitFile::Slab, at: 0, kind: ErrorKind::Malformed,
@@ -174,7 +175,8 @@ pub(crate) fn write_record(
     compression: SlabCompression,
     file: GitFile,
     out: &mut cap::Vec<u8>,
-) -> Result<(u32, u32, u32), GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(u32, u32, u32), GitError> {
     let budget = GitError { file, at: crate::offset(out.len()), kind: ErrorKind::BudgetExceeded };
     if body.len() > MAX_OBJECT_BYTES {
         return Err(budget);
@@ -719,7 +721,8 @@ pub fn encode_slab_index(
 fn encode_slab_index_into(
     entries: &[SlabIndexEntry],
     out: &mut cap::Vec<u8>,
-) -> Result<u32, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, GitError> {
     out.clear();
     if entries.len() > MAX_ROWS {
         return Err(GitError { file: GitFile::SlabIndex, at: 8, kind: ErrorKind::BudgetExceeded });
@@ -916,7 +919,8 @@ fn encode_reftable_into(
     head: Option<&RefTarget<'_>>,
     refs: &[RefEntry<'_>],
     out: &mut cap::Vec<u8>,
-) -> Result<(), GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GitError> {
     out.clear();
     if refs.len() > MAX_ROWS {
         return Err(GitError { file: GitFile::RefTable, at: 8, kind: ErrorKind::BudgetExceeded });
@@ -1435,7 +1439,8 @@ fn encode_commit_graph_into<'a>(
     commit_count: usize,
     lookup: impl Fn(usize) -> Option<GraphCommit<'a>>,
     out: &mut cap::Vec<u8>,
-) -> Result<u32, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, GitError> {
     out.clear();
     if commit_count == 0 {
         return Ok(0);
@@ -1645,7 +1650,8 @@ pub fn build_commit_graph_from_store<'a, S: ObjectStore<'a> + ?Sized>(
 fn build_commit_graph_from_store_into<'a, S: ObjectStore<'a> + ?Sized>(
     store: &S,
     out: &mut cap::Vec<u8>,
-) -> Result<u32, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<u32, GitError> {
     let mut oids = Scratch::new();
     store.list_oids_into(&mut oids)?;
     let mut obj_buf = Scratch::new();

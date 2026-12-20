@@ -1437,7 +1437,8 @@ fn emit_looplet_iter<A: Allocator + Copy>(
     ctx: &LoopletLowerCtx<'_>,
     root: LoopletId,
     root_dst: Value,
-) -> Result<(), ComputeLirError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ComputeLirError> {
     enum EmitWork {
         Visit {
             id: LoopletId,

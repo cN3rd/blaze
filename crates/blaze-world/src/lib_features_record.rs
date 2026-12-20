@@ -291,7 +291,8 @@ pub fn features_key<'w>(world: &World<'w>, phases: &[Phase<'_>], triple: &str, t
 
 fn write_features_key<'w>(
     world: &World<'w>, phases: &[Phase<'_>], triple: &str, tool: ContentId, bytes: &mut Vec<u8>,
-) -> Result<ContentId, FeatureKeyError<'w>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ContentId, FeatureKeyError<'w>> {
     bytes.extend_from_slice(&tool.0);
     part(bytes, triple.as_bytes());
     // A presence byte per row and a zero terminator delimit each variable table.
@@ -347,7 +348,7 @@ fn write_features_key<'w>(
 }
 
 /// A length-prefixed part, so `("ab", "c")` and `("a", "bc")` are two keys.
-fn part(bytes: &mut Vec<u8>, part: &[u8]) using alloc: Alloc<'_> {
+fn part(bytes: &mut Vec<u8>, part: &[u8], alloc: Alloc<'_>) {
     bytes.extend_from_slice(&crate::len_bytes(part.len()));
     bytes.extend_from_slice(part);
 }
@@ -494,7 +495,7 @@ impl<'b> Cursor<'b> {
     }
 
     /// `count` names: refused before anything is held when the bytes left cannot hold them.
-    fn names<'a>(&mut self, count: u32) -> Result<GuardedVec<'a, &'b str>, FeatureRecordWhy> using alloc: Alloc<'a> {
+    fn names<'a>(&mut self, count: u32, alloc: Alloc<'a>) -> Result<GuardedVec<'a, &'b str>, FeatureRecordWhy> {
         let count = crate::index(count);
         let minimum = count.checked_mul(4).ok_or(FeatureRecordWhy::TooLarge)?;
         if minimum > self.bytes.len().saturating_sub(self.at) {
@@ -515,7 +516,7 @@ pub fn decode<'b, 'a>(key: ContentId, bytes: &'b [u8], alloc: Alloc<'a>) -> Resu
     (with alloc = alloc { decoded(key, bytes) }).map_err(|why| FeatureRecordError { key, why })
 }
 
-fn decoded<'b, 'a>(key: ContentId, bytes: &'b [u8]) -> Result<GuardedVec<'a, PhaseListing<'b, 'a>>, FeatureRecordWhy> using alloc: Alloc<'a> {
+fn decoded<'b, 'a>(key: ContentId, bytes: &'b [u8], alloc: Alloc<'a>) -> Result<GuardedVec<'a, PhaseListing<'b, 'a>>, FeatureRecordWhy> {
     let mut cursor = Cursor { bytes, at: 0 };
     if cursor.take(4)? != MAGIC {
         return Err(FeatureRecordWhy::Magic);

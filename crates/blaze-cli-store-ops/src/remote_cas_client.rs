@@ -308,7 +308,8 @@ pub trait RemoteCasTransport {
         auth_header: Option<&str>,
         max_bytes: u64,
         out_buf: &mut Vec<u8>,
-    ) -> Result<bool, RemoteCasClientError> using alloc: blaze_own::Alloc<'_>;
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<bool, RemoteCasClientError>;
 
     /// Performs a single-try HTTP `POST` of a `BLZBAT01` binary batch body, appending the
     /// `BLZBAT01` binary response into `out_buf`.
@@ -319,7 +320,8 @@ pub trait RemoteCasTransport {
         req_body: &[u8],
         max_resp_bytes: u64,
         out_buf: &mut Vec<u8>,
-    ) -> Result<(), RemoteCasClientError> using alloc: blaze_own::Alloc<'_>;
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<(), RemoteCasClientError>;
 
     fn post_pull_window<'id, A: Allocator>(
         &mut self,
@@ -429,7 +431,8 @@ impl RemoteCasTransport for HttpRemoteCasTransport {
         auth_header: Option<&str>,
         max_bytes: u64,
         out_buf: &mut Vec<u8>,
-    ) -> Result<bool, RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<bool, RemoteCasClientError> {
         #[cfg(feature = "fetch")]
         {
             use blaze_http::driver::Fetched;
@@ -495,7 +498,8 @@ impl RemoteCasTransport for HttpRemoteCasTransport {
         req_body: &[u8],
         max_resp_bytes: u64,
         out_buf: &mut Vec<u8>,
-    ) -> Result<(), RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<(), RemoteCasClientError> {
         #[cfg(feature = "fetch")]
         {
             let (tx, rx) = blaze_core::chan::unbounded();
@@ -624,7 +628,8 @@ pub trait LocalCasRecordSink {
         &self,
         key: &[u8; 32],
         out: &mut Vec<u8>,
-    ) -> Result<bool, RemoteCasClientError> using alloc: blaze_own::Alloc<'_>;
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<bool, RemoteCasClientError>;
 }
 
 #[derive(Default)]
@@ -782,7 +787,8 @@ impl<D: Driver> LocalCasRecordSink for LentCasRecordSink<'_, D> {
         &self,
         key: &[u8; 32],
         out: &mut Vec<u8>,
-    ) -> Result<bool, RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<bool, RemoteCasClientError> {
         let cas_key = CasKey(blaze_ids::ContentId(*key));
         let opt = match self.lent.get(&cas_key) {
             Ok(opt) => opt,
@@ -934,7 +940,8 @@ impl BootRibbonPrefetch {
     fn collect_into(
         &self,
         out_buf: &mut Vec<u8>,
-    ) -> Result<bool, RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<bool, RemoteCasClientError> {
         #[cfg(feature = "fetch")]
         {
             let Some(request) = self.request.as_ref() else {
@@ -2130,7 +2137,8 @@ impl LocalCasRecordSink for DynSinkAdapter<'_> {
         &self,
         _key: &[u8; 32],
         _out: &mut Vec<u8>,
-    ) -> Result<bool, RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<bool, RemoteCasClientError> {
         let _ = alloc;
         Ok(false)
     }
@@ -2453,7 +2461,8 @@ mod tests {
             &self,
             key: &[u8; 32],
             out: &mut Vec<u8>,
-        ) -> Result<bool, RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+            alloc: blaze_own::Alloc<'_>,
+        ) -> Result<bool, RemoteCasClientError> {
             for e in self.entries.as_slice() {
                 if &e.key == key {
                     out.try_extend_from_slice(e.as_slice())
@@ -2465,7 +2474,7 @@ mod tests {
         }
     }
 
-    fn encode_test_ribbon(keys: &[[u8; 32]]) -> Vec<u8> using alloc: blaze_own::Alloc<'_> {
+    fn encode_test_ribbon(keys: &[[u8; 32]], alloc: blaze_own::Alloc<'_>) -> Vec<u8> {
         let ribbon = guard(must_ok(RibbonFilter::from_keys(keys), "build Ribbon"), alloc);
         must_ok(ribbon.0.encode(), "encode Ribbon")
     }
@@ -2523,7 +2532,8 @@ mod tests {
             auth_header: Option<&str>,
             _max_bytes: u64,
             out_buf: &mut Vec<u8>,
-        ) -> Result<bool, RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+            alloc: blaze_own::Alloc<'_>,
+        ) -> Result<bool, RemoteCasClientError> {
             self.get_calls += 1;
             self.last_get_url.clear();
             let _ = self.last_get_url.try_push_str(url);
@@ -2574,7 +2584,8 @@ mod tests {
             req_body: &[u8],
             _max_resp_bytes: u64,
             out_buf: &mut Vec<u8>,
-        ) -> Result<(), RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+            alloc: blaze_own::Alloc<'_>,
+        ) -> Result<(), RemoteCasClientError> {
             if let Some(auth) = auth_header {
                 self.last_auth_seen.clear();
                 let _ = self.last_auth_seen.try_push_str(auth);

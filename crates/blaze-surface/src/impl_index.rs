@@ -644,7 +644,8 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
     reused: &[C],
     dirty_buckets: &[BucketHash],
     skip_dirty: bool,
-) -> Result<CrateImpls<'a>, ImplIndexError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<CrateImpls<'a>, ImplIndexError> {
     let mut dirty_sorted: ScratchVec<'a, BucketHash> = ScratchVec::with_capacity_in(dirty_buckets.len(), alloc);
     dirty_sorted.extend_from_iter(dirty_buckets.iter().copied());
     dirty_sorted.sort_unstable();
@@ -1554,7 +1555,7 @@ mod reuse_tests {
         }
     }
 
-    fn check_reuse(tape: &Tape, plant: DeltaPlant) -> Result<(), Broke> using alloc: Alloc<'_> {
+    fn check_reuse(tape: &Tape, plant: DeltaPlant, alloc: Alloc<'_>) -> Result<(), Broke> {
         let krate = CrateItemKey(ContentId([0x42; 32]));
         let n = 2 + tape.index(12, "rows");
         let mut before = ScratchVec::with_capacity_in(n, alloc);

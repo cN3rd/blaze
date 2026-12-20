@@ -651,7 +651,7 @@ impl<S: StateSchema, A: Allocator + Copy> StateRoot<S, A> {
 
     /// Execute a live [`StateQuery`] and render the result as compact LLM-friendly `blaze-tab`
     /// text (40-60% fewer tokens than JSON).
-    pub fn query_tab(&self, q: StateQuery<'_>) -> Result<cap::String, StateError> using alloc: Alloc<'_> {
+    pub fn query_tab(&self, q: StateQuery<'_>, alloc: Alloc<'_>) -> Result<cap::String, StateError> {
         let value = self.query(q)?;
         render_value_tab(&value, blaze_tab::WriteOptions::COMPACT)
     }
@@ -730,7 +730,8 @@ impl<S: StateSchema + fmt::Debug, A: Allocator + Copy> fmt::Debug for StateRoot<
 pub(crate) fn render_value_tab<A: Allocator>(
     value: &Value<A>,
     options: blaze_tab::WriteOptions,
-) -> Result<cap::String, StateError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::String, StateError> {
     let storage = alloc;
     let mut out = LinearGuard::new(cap::String::new(), move |s| s.drop_with(storage));
     blaze_tab::write_into(value, &mut out, options).map_err(|e| StateError::from_tab_write(&e))?;
@@ -825,7 +826,8 @@ fn diff_pointer<'a, A: Allocator + Copy>(
     parents: &[DiffFrame<'a, A>],
     current: Step<'a>,
     suffix: Step<'a>,
-) -> Result<cap::String, StateError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::String, StateError> {
     struct Sink<'s, 'cx> {
         path: &'s mut cap::String,
         storage: Alloc<'cx>,
@@ -875,7 +877,8 @@ pub fn diff_state_values<A: Allocator + Copy>(
     after: &Value<A>,
     max_entries: usize,
     data_alloc: A,
-) -> Result<cap::Vec<ValueDiffEntry<A>>, StateError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ValueDiffEntry<A>>, StateError> {
     let storage = alloc;
     let mut out = LinearGuard::new(cap::Vec::<ValueDiffEntry<A>>::new(), move |v| {
         v.drop_with_alloc_elems(storage)
@@ -980,7 +983,8 @@ pub fn diff_state_values<A: Allocator + Copy>(
 pub fn diff_state_values_tab<A: Allocator + Copy>(
     entries: &[ValueDiffEntry<A>],
     data_alloc: A,
-) -> Result<cap::String, StateError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::String, StateError> {
     let mut rows = OwnVec::try_with_capacity_in(entries.len().min(256), data_alloc)?;
     for entry in entries {
         let mut row = Map::new_in(data_alloc);

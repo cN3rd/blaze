@@ -425,7 +425,7 @@ impl UnitKey {
     /// `__blaze_c_<16 hex digits of the key>_<name>`. Equal for the rendering and the compile
     /// side, which both compute it from the key; `__` begins a name C reserves, so no header's
     /// own symbol is one.
-    pub fn symbol(&self, name: &str, out: &mut String) using alloc: Alloc<'_> {
+    pub fn symbol(&self, name: &str, out: &mut String, alloc: Alloc<'_>) {
         out.push_str("__blaze_c_");
         for &byte in self.0.0.iter().take(SYMBOL_KEY_BYTES) {
             let [hi, lo] = blaze_hex::byte(byte);
@@ -617,7 +617,7 @@ impl<'a> ReadList<'a> {
     }
 
     /// The list as a record (equal lists, equal bytes), read back by [`ReadsView::open`].
-    pub fn encode<'b>(&self) -> Result<crate::RecordBytes<'b>, ReadsError> using alloc: Alloc<'b> {
+    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<crate::RecordBytes<'b>, ReadsError> {
         // All three columns have byte alignment. Bound the relative offsets
         // and the complete allocation before materializing the wire rows.
         let bytes = self.entries.len().checked_mul(core::mem::size_of::<ReadRow>())

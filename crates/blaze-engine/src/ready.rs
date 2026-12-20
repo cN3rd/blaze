@@ -764,7 +764,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
 
     /// One event at `now`; the actions to perform are appended to `out` (R6: the driver is
     /// consumed, and given back unless it stopped or is quiet).
-    pub fn step(mut self, now: Time, event: Event<'a, '_>, out: &mut CapVec<Action>) -> Result<Stepped<'a, S, L, R, P>, Error<'a>> using alloc: Alloc<'_> {
+    pub fn step(mut self, now: Time, event: Event<'a, '_>, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<Stepped<'a, S, L, R, P>, Error<'a>> {
         self.now = now;
         if self.state == State::Start && matches!(event, Event::Start) {
             self.started = now;
@@ -799,7 +799,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     }
 
     /// Opens the next tick (R4: growth first), or ends quiet.
-    fn open(mut self, out: &mut CapVec<Action>) -> Result<Stepped<'a, S, L, R, P>, Error<'a>> using alloc: Alloc<'_> {
+    fn open(mut self, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<Stepped<'a, S, L, R, P>, Error<'a>> {
         if let Some(&by) = self.to_grow.first() {
             out.try_push(Action::Grow { by }).map_err(|refused| refused.why)?;
             self.state = State::Growing { by };
@@ -873,7 +873,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     }
 
     /// Gives the tick's next task to `worker`.
-    fn start(&mut self, worker: Worker, out: &mut CapVec<Action>) -> Result<(), Error<'a>> using alloc: Alloc<'_> {
+    fn start(&mut self, worker: Worker, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<(), Error<'a>> {
         let name = *self.tick.queue.get(self.next).ok_or(Error::Idle)?;
         self.next += 1;
         let entry = self.tasks.get_mut(&name).ok_or(Error::NotRunning { name, worker })?;
@@ -885,7 +885,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     }
 
     /// A run returned.
-    fn ran(mut self, left: usize, returned: Returned<'a>, out: &mut CapVec<Action>) -> Result<Stepped<'a, S, L, R, P>, Error<'a>> using alloc: Alloc<'_> {
+    fn ran(mut self, left: usize, returned: Returned<'a>, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<Stepped<'a, S, L, R, P>, Error<'a>> {
         let Returned { worker, name, ran, out: written, took, learned } = returned;
         let key = match self.tasks.get(&name) {
             Some(entry) if matches!(entry.state, TaskState::Running(running) if running == worker) => entry.task.key,

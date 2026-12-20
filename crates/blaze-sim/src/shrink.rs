@@ -213,7 +213,8 @@ fn rebuild<'a>(
     out: &'a mut Vec<u64>,
     left: &[u64],
     right: &[u64],
-) -> &'a mut [u64] using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> &'a mut [u64] {
     out.clear();
     out.extend_from_slice(left);
     out.extend_from_slice(right);

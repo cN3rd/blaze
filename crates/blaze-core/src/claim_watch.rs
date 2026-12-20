@@ -206,8 +206,8 @@ impl<A: Allocator> ClaimWatch<A> {
         now: Nanos,
         deadline_of: impl Fn(u16) -> Nanos,
         out: &mut cap::Vec<Hung>,
+        alloc: Alloc<'_>,
     ) -> Result<(), WatchError>
-    using alloc: Alloc<'_>
     {
         // A deadline function can consult mutable state. Stage each decision once so
         // the commit cannot exceed the reservation or lose a report on allocation failure.

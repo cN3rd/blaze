@@ -146,7 +146,7 @@ impl Drop for Encoded<'_> {
 }
 
 impl<'a> Encoded<'a> {
-    fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
+    fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         let (bytes, error) = match Vec::try_with_capacity(capacity) {
             Ok(bytes) => (bytes, None),
             Err(cause) => (Vec::new(), Some(EncodeError::Alloc(cause))),
@@ -255,7 +255,7 @@ pub fn write_plain_head<'a>(name: Name, source: ContentId, out: ContentId, reads
 
 /// The public result buffer is also the writer's destination. For a split record,
 /// `payload_len` describes the separately supplied bytes and `whole.payload` is empty.
-fn write_whole<'a>(whole: &Whole<'_>, payload_len: usize) -> Encoded<'a> using alloc: Alloc<'a> {
+fn write_whole<'a>(whole: &Whole<'_>, payload_len: usize, alloc: Alloc<'a>) -> Encoded<'a> {
     // Reject unrepresentable lists before reserving storage or walking their entries.
     let refused = |len| {
         let mut encoded = Encoded::with_capacity(0);
@@ -353,7 +353,7 @@ fn write_whole<'a>(whole: &Whole<'_>, payload_len: usize) -> Encoded<'a> using a
 pub const PAYLOAD_ALIGN: usize = 16;
 
 #[cfg(test)]
-fn write_shape<'a>(name: Name, reads: &[(Name, ContentId)], cells: &[CellRead]) -> Encoded<'a> using alloc: Alloc<'a> {
+fn write_shape<'a>(name: Name, reads: &[(Name, ContentId)], cells: &[CellRead], alloc: Alloc<'a>) -> Encoded<'a> {
     let cap = 46usize
         .saturating_add(reads.len().saturating_mul(NAME_BYTES))
         .saturating_add(cells.len().saturating_mul(SHAPE_CELL_BYTES));

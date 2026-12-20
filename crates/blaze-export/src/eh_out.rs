@@ -141,7 +141,7 @@ pub struct EhSections {
 impl EhSections {
     /// Releases the section buffers in the active allocator.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.eh_frame.free();
         self.except_tab.free();
         self.unwind_info.free();
@@ -204,7 +204,7 @@ impl Outside<'_, '_> {
         Ok(offset)
     }
 
-    fn append_rows(&self, native_at: usize, rows: &mut Vec<Row>) -> Result<(), ExportError> using alloc: Alloc<'_> {
+    fn append_rows(&self, native_at: usize, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Result<(), ExportError> {
         let moved = u64_of(native_at, "native FDE offset")?;
         let (base, bytes) = self.eh_frame()?;
         let shift = |at: u64| at.checked_add(self.shift)
@@ -377,7 +377,7 @@ fn u32_of(value: u64, what: &'static str) -> Result<u32, ExportError> {
 
 /// Ends the CIE or FDE that began at `start`: `DW_CFA_nop` to a multiple of 8 bytes, then its
 /// length, which counts what follows the length field (as blaze-code eh.rs `finish`).
-fn finish(f: &mut Vec<u8>, start: usize) -> Result<(), ExportError> using alloc: Alloc<'_> {
+fn finish(f: &mut Vec<u8>, start: usize, alloc: Alloc<'_>) -> Result<(), ExportError> {
     let invalid = ExportError::IncompleteWorker { what: "eh_frame entry header" };
     let body_start = start.checked_add(4).filter(|&end| end <= f.len()).ok_or(invalid)?;
     while (f.len() - start) % 8 != 0 {
@@ -392,7 +392,7 @@ fn finish(f: &mut Vec<u8>, start: usize) -> Result<(), ExportError> using alloc:
 /// target-specific code factor / return register / initial CFA rule (AArch64: code factor 4,
 /// return register `x30` (30), `CFA = sp + 0`; x86-64 System V AMD64: code factor 1, return
 /// register `rip` (16), `CFA = rsp + 8`, `rip = *(CFA - 8)`), data factor -8, and augmentation.
-fn cie(f: &mut Vec<u8>, platform: Platform, personality: Option<u64>, patches: &mut Vec<(usize, PatchTo)>) -> Result<(), ExportError> using alloc: Alloc<'_> {
+fn cie(f: &mut Vec<u8>, platform: Platform, personality: Option<u64>, patches: &mut Vec<(usize, PatchTo)>, alloc: Alloc<'_>) -> Result<(), ExportError> {
     let start = f.len();
     f.extend_from_slice(&[0; 8]);
     f.push(1);
@@ -450,7 +450,8 @@ fn measure_tables(
     at: u64,
     platform: Platform,
     outside: Option<&Outside<'_, '_>>,
-) -> Result<u64, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u64, ExportError> {
     #[cfg(not(feature = "native"))]
     let _ = outside;
     let mut scratch_lsda = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free());
@@ -797,7 +798,8 @@ fn tables_par<R: ExportRunner>(
     platform: Platform,
     outside: Option<&Outside<'_, '_>>,
     runner: &R,
-) -> Result<EhSections, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EhSections, ExportError> {
     let n = covered.len();
     u32_of(u64_of(n, "covered function count")?, "covered function count")?;
     for c in covered {
@@ -1096,7 +1098,7 @@ fn tables_par<R: ExportRunner>(
 }
 
 /// Reserve the measured index once and emit directly into the export buffer.
-fn append_unwind_info(rows: &[Row], out: &mut Vec<u8>) -> Result<(), ExportError> using alloc: Alloc<'_> {
+fn append_unwind_info(rows: &[Row], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ExportError> {
     native_unwind::unwind_info(rows, out, alloc).map_err(|error| match error {
         native_unwind::AppendError::Index(error) => unwind_index_error(error),
         native_unwind::AppendError::Allocation(cause) => ExportError::Allocation { what: "__unwind_info", cause },
@@ -1111,7 +1113,8 @@ fn write_unwind_info_par<R: ExportRunner>(
     native_at: usize,
     out: &mut Vec<u8>,
     runner: &R,
-) -> Result<(), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ExportError> {
     #[cfg(not(feature = "native"))]
     let _ = (outside, native_at);
     #[cfg(feature = "native")]
@@ -1169,7 +1172,8 @@ fn tables(
     at: u64,
     platform: Platform,
     outside: Option<&Outside<'_, '_>>,
-) -> Result<EhSections, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EhSections, ExportError> {
     // The LSDAs first: their bytes do not depend on where anything is.
     let mut except = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free());
     let mut given = LinearGuard::new(Vec::with_capacity(covered.len()), |v: Vec<Given>| v.free());
@@ -1329,7 +1333,8 @@ fn write_unwind_info(
     outside: Option<&Outside<'_, '_>>,
     native_at: usize,
     out: &mut Vec<u8>,
-) -> Result<(), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ExportError> {
     #[cfg(not(feature = "native"))]
     let _ = (outside, native_at);
     #[cfg(feature = "native")]
@@ -1411,7 +1416,8 @@ fn write_eh_frame_hdr(
     hdr_at: u64,
     functions: u32,
     out: &mut Vec<u8>,
-) -> Result<(), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ExportError> {
     #[cfg(not(feature = "native"))]
     let _ = (outside, native_at);
     let size = native_unwind::header_size(functions);
@@ -1458,7 +1464,7 @@ fn write_eh_frame_hdr(
 /// Flattens every member's `bzcode10` unwind rows into one contiguous slice plus per-member
 /// start offsets (`offsets.len() == members.len() + 1`), enabling lock-free parallel
 /// [`unwind::of_rows`] construction with zero per-worker allocation.
-fn collect_unwind_rows(members: &[Member<'_>]) -> Result<(Vec<UnwindRow>, Vec<usize>), ExportError> using alloc: Alloc<'_> {
+fn collect_unwind_rows(members: &[Member<'_>], alloc: Alloc<'_>) -> Result<(Vec<UnwindRow>, Vec<usize>), ExportError> {
     let mut total = 0usize;
     for m in members {
         total = total.checked_add(m.record.unwind_rows())
@@ -1526,7 +1532,7 @@ fn member_unwind<'r>(m: &Member<'_>, rows: &'r [UnwindRow], platform: Platform) 
 /// The bytes the tables of `functions` take at most, measured before layout: every function's
 /// tables written as if laid end to end, plus what alignment can add. `lay_out` keeps this many
 /// bytes after the code.
-pub fn eh_room(functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform) -> Result<u64, ExportError> using alloc: Alloc<'_> {
+pub fn eh_room(functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform, alloc: Alloc<'_>) -> Result<u64, ExportError> {
     eh_room_with(functions, personality, platform, None)
 }
 
@@ -1544,7 +1550,7 @@ struct RoomMemberMeta {
 /// [`eh_room`] with the program's native image (native_merge.rs): its eh_frame bytes and rows
 /// join the measure, the image at a stand-in place after the code (the size depends on the
 /// rows' count, not their addresses).
-pub fn eh_room_with(functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform, natives: Option<&Image<'_>>) -> Result<u64, ExportError> using alloc: Alloc<'_> {
+pub fn eh_room_with(functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform, natives: Option<&Image<'_>>, alloc: Alloc<'_>) -> Result<u64, ExportError> {
     eh_room_with_par(functions, personality, platform, natives, &SequentialExportRunner)
 }
 
@@ -1557,7 +1563,8 @@ pub fn eh_room_with_par<R: ExportRunner>(
     platform: Platform,
     natives: Option<&Image<'_>>,
     runner: &R,
-) -> Result<u64, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u64, ExportError> {
     if platform.is_windows() {
         // PE32+ places `.pdata` / `.xdata` unwind tables in dedicated sections after `.data`,
         // not trailing `.text`.
@@ -1795,7 +1802,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
 /// the room [`eh_room`] measured (`laid.tables_room`): the second pass's check, in every build,
 /// against the measure itself rather than the page `lay_out` rounded it up to (which would hide
 /// a measure that came out short by less than the rounding).
-fn within_room(laid: &Laid<'_, '_>, tables: EhSections) -> Result<EhSections, ExportError> using alloc: Alloc<'_> {
+fn within_room(laid: &Laid<'_, '_>, tables: EhSections, alloc: Alloc<'_>) -> Result<EhSections, ExportError> {
     let tables = LinearGuard::new(tables, |v| v.free());
     let need = tables.end() - laid.text_end();
     if need > laid.tables_room || tables.end() > laid.const_at {
@@ -1808,7 +1815,7 @@ fn within_room(laid: &Laid<'_, '_>, tables: EhSections) -> Result<EhSections, Ex
 /// folded function's code, and so its rows, are its representative's), placed after the code
 /// at the next 8-aligned offset, in the room [`eh_room`] measured. `functions` are the members
 /// `laid` was made of; `personality` is the program's `eh_personality` routine, one of them.
-pub fn eh_sections(laid: &Laid<'_, '_>, functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform) -> Result<EhSections, ExportError> using alloc: Alloc<'_> {
+pub fn eh_sections(laid: &Laid<'_, '_>, functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform, alloc: Alloc<'_>) -> Result<EhSections, ExportError> {
     eh_sections_with(laid, functions, personality, platform, None)
 }
 
@@ -1820,7 +1827,8 @@ pub fn eh_sections_with(
     personality: Option<Symbol>,
     platform: Platform,
     outside: Option<&Outside<'_, '_>>,
-) -> Result<EhSections, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EhSections, ExportError> {
     eh_sections_with_par(laid, functions, personality, platform, outside, &SequentialExportRunner)
 }
 
@@ -1834,7 +1842,8 @@ pub fn eh_sections_with_par<R: ExportRunner>(
     platform: Platform,
     outside: Option<&Outside<'_, '_>>,
     runner: &R,
-) -> Result<EhSections, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EhSections, ExportError> {
     let personality_at = match personality {
         None => None,
         Some(routine) => {

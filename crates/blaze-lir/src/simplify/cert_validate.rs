@@ -2694,7 +2694,8 @@ fn lower_canonical_preheader<'a>(
     shared_params: &[BvVal],
     bv: &mut BvBuilder<'a>,
     init_vals: &mut Vec<BvVal>,
-) -> Result<PreheaderLowered, CertLowerError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<PreheaderLowered, CertLowerError> {
     check_lower_scratch(view)?;
     let mut val_env = crate::guard_vec(Vec::with_capacity(view.len()), alloc);
     for _ in 0..view.len() {
@@ -2745,7 +2746,8 @@ fn lower_canonical_step<'a>(
     bv: &mut BvBuilder<'a>,
     init_vals: &mut Vec<BvVal>,
     next_vals: &mut Vec<BvVal>,
-) -> Result<LoopStepLowered, CertLowerError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<LoopStepLowered, CertLowerError> {
     check_lower_scratch(view)?;
     let mut val_env = crate::guard_vec(Vec::with_capacity(view.len()), alloc);
     for _ in 0..view.len() {
@@ -2858,7 +2860,8 @@ fn init_shared_entry_params<'a>(
     proofs: &[super::semproof::ParamProof],
     bv: &mut BvBuilder<'a>,
     shared_params: &mut Vec<BvVal>,
-) -> Result<(), Guarded<'a, String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), Guarded<'a, String>> {
     let before_params = before.params(Block(0));
     let after_params = after.params(Block(0));
     if before_params.len() != after_params.len() || before_params.len() > PARAM_NAMES.len() {

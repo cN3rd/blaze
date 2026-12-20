@@ -2558,7 +2558,8 @@ mod par_commit_and_open_dst_tests {
         sim_seed: u64,
         par: &P,
         root: &'a Frame,
-    ) -> (Driven<Sim, &'a Frame>, cap::Vec<u64>, std::vec::Vec<u8>) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> (Driven<Sim, &'a Frame>, cap::Vec<u64>, std::vec::Vec<u8>) {
         let mut store = must_ok(Driven::with_par(
             Sim::new(sim_seed, Faults::default()),
             Path::new("/sim"),

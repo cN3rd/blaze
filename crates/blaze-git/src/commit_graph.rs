@@ -249,7 +249,7 @@ impl<'b> CommitGraphLayer<'b> {
     // Strictly decreasing generations already prove acyclicity in the common case.
     // For unknown or saturated generations, peel tips until every local edge is gone.
     // Base layers cannot point back into this layer.
-    fn validate_ancestry(&self) -> Result<(), GitError> using alloc: Alloc<'_> {
+    fn validate_ancestry(&self, alloc: Alloc<'_>) -> Result<(), GitError> {
         if !self.layout.needs_cycle_walk {
             return Ok(());
         }
@@ -415,8 +415,8 @@ pub(crate) struct OwnedCommitGraph<'a> {
 }
 
 impl<'a> OwnedCommitGraph<'a> {
-    pub(crate) fn parse(raw: Scratch<'a, Scratch<'a, u8>>) -> Result<Self, GitError>
-    using alloc: Alloc<'a> {
+    pub(crate) fn parse(raw: Scratch<'a, Scratch<'a, u8>>, alloc: Alloc<'a>) -> Result<Self, GitError>
+{
         if raw.len() > MAX_LAYERS {
             return Err(err(7, ErrorKind::Malformed));
         }
@@ -534,8 +534,8 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
     }
 
     /// Append parent global graph positions for commit at `(layer_idx, commit)` into `out`.
-    pub fn parents_into(&self, layer_idx: usize, commit: &GraphCommit, out: &mut Vec<u32>)
-        -> Result<(), GitError> using alloc: Alloc<'_>
+    pub fn parents_into(&self, layer_idx: usize, commit: &GraphCommit, out: &mut Vec<u32>, alloc: Alloc<'_>)
+        -> Result<(), GitError>
     {
         let layer = self.layers.0.get(layer_idx).ok_or_else(|| err(layer_idx, ErrorKind::Malformed))?;
         let start = out.len();
@@ -554,8 +554,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
 }
 
 /// Parse `.git/objects/info/commit-graphs/commit-graph-chain` into ordered layer hashes.
-pub fn parse_graph_chain<'a>(bytes: &[u8]) -> Result<Guarded<'a, Vec<Oid>>, GitError>
-    using alloc: Alloc<'a>
+pub fn parse_graph_chain<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'a, Vec<Oid>>, GitError>
 {
     if bytes.is_empty() || bytes.len() > MAX_LAYERS * 42 {
         return Err(err(0, ErrorKind::Malformed));

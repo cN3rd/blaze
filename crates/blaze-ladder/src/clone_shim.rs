@@ -317,7 +317,8 @@ fn capture_keys(
     facts: &dyn LayoutFacts,
     ground: &mut PortableTys<'_>,
     key: &mut Vec<PTy>,
-) -> Result<Option<List>, BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<List>, BuildError> {
     let mut captures = None;
     let mut todo = guard(Vec::new(), alloc);
     let mut done = guard(Map::<PTy, bool>::new(), alloc);

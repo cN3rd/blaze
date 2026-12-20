@@ -504,7 +504,7 @@ pub fn cross_sysroot_pin<'t>(text: &'t str, target: &'t str) -> Result<CrossSysr
 
 /// Computes the canonical environment variable name `BLAZE_SYSROOT_<TRIPLE>` for `target`
 /// (ASCII upper-cased with `-` mapped to `_`). Sans-IO.
-pub fn pinned_sysroot_env_var<'a>(target: &str) -> GuardedString<'a> using alloc: Alloc<'a> {
+pub fn pinned_sysroot_env_var<'a>(target: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
     let mut out = GuardedString::with_capacity(
         PINNED_SYSROOT_ENV_PREFIX.len().saturating_add(target.len()),
     );
@@ -601,7 +601,7 @@ pub enum PinnedSysrootError<'a> {
 impl PinnedSysrootError<'_> {
     /// Formats an exact, actionable error message naming the missing/mismatched sysroot,
     /// `BLAZE_SYSROOT_<TRIPLE>`, and `~/.blaze/sysroots/<triple>` without `core::fmt` (Rule 3, Rule 19).
-    pub fn format_message<'a>(&self) -> GuardedString<'a> using alloc: Alloc<'a> {
+    pub fn format_message<'a>(&self, alloc: Alloc<'a>) -> GuardedString<'a> {
         let mut out = GuardedString::new();
         match *self {
             PinnedSysrootError::NoLocation { target } => {
@@ -743,7 +743,8 @@ fn pinned_cross_clang_cfg<'a>(
     verified: &VerifiedPinnedSysroot<'_>,
     shown: &[(&str, &str)],
     shelf: Shelf<'_>,
-) -> GuardedString<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> GuardedString<'a> {
     let mut cfg = GuardedString::new();
 
     push_cfg_quoted(&mut cfg, &["--target=", verified.target()]);
@@ -913,7 +914,8 @@ fn linux_clang_cfg<'a>(
     link: LinuxClangLink<'_>,
     shown: &[(&str, &str)],
     shelf: Shelf<'_>,
-) -> GuardedString<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> GuardedString<'a> {
     let mut cfg = GuardedString::new();
 
     cfg.push_str("-resource-dir\n");
@@ -1115,7 +1117,7 @@ pub fn c_env<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedSt
 }
 
 // Assemble strings directly in the representation the public toolchain APIs return.
-fn join_output<'a>(parts: &[&str]) -> GuardedString<'a> using alloc: Alloc<'a> {
+fn join_output<'a>(parts: &[&str], alloc: Alloc<'a>) -> GuardedString<'a> {
     let capacity = parts.iter().fold(0usize, |size, part| size.saturating_add(part.len()));
     let mut out = GuardedString::with_capacity(capacity);
     for part in parts {

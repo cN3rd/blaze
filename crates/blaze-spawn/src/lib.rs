@@ -329,7 +329,8 @@ impl<'b> Take<'b> {
         &mut self,
         items: &mut Vec<T>,
         mut item: impl FnMut(&mut Self) -> Result<T, Malformed>,
-    ) -> Result<(), Malformed> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Malformed> {
         for _ in 0..self.count()? {
             // Acquire a slot before the decoder hands us an owned linear value.
             // The callback cannot touch this vector, so push cannot grow it.

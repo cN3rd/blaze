@@ -186,7 +186,8 @@ pub fn build_bgit_image_from_store<'a, S: RepoStore<'a> + ?Sized>(
 fn build_bgit_image<'a, S: RepoStore<'a> + ?Sized>(
     store: &S,
     compression: SlabCompression,
-) -> Result<InfectedImage<'a>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<InfectedImage<'a>, GitError> {
     let mut oids = Scratch::new();
     store.list_oids_into(&mut oids)?;
     oids.sort_unstable();
@@ -263,7 +264,8 @@ pub fn disinfect_from_store<'a, S: RepoStore<'a> + ?Sized>(
 fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
     store: &S,
     pack_opts: PackWriteOpts,
-) -> Result<DisinfectedGit<'a>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<DisinfectedGit<'a>, GitError> {
     let mut oids = Scratch::new();
     store.list_oids_into(&mut oids)?;
     oids.sort_unstable();

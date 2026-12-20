@@ -122,7 +122,7 @@ impl<'k> Effects<'k> {
     /// nothing the walk does not read already, so it answers NONE there and `cut` is set: an
     /// answer that leaned on a cut holds for this walk only and is not kept, unless it is
     /// [`MacroEffect::ANY`], which nothing can raise.
-    fn step<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, mac: MacroSrc<'a>, open: &mut Vec<ItemKey>) -> (MacroEffect, bool) using alloc: Alloc<'_> {
+    fn step<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, mac: MacroSrc<'a>, open: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> (MacroEffect, bool) {
         let texts: [&'a str; 2] = match mac.body {
             MacroBody::Rules(rules) => [rules, ""],
             MacroBody::Macro2 { params, body } => [params.unwrap_or(""), body],
@@ -150,7 +150,7 @@ impl<'k> Effects<'k> {
 
     /// The walk of `def`'s texts, each `$crate` call resolved from `root`: `(effect, cut)` as
     /// [`Effects::step`] answers.
-    fn walk<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, texts: [&'a str; 2], open: &mut Vec<ItemKey>) -> (MacroEffect, bool) using alloc: Alloc<'_> {
+    fn walk<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, texts: [&'a str; 2], open: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> (MacroEffect, bool) {
         if open.len() >= MAX_EFFECT_DEPTH {
             return (MacroEffect::ANY, false);
         }
@@ -296,7 +296,8 @@ fn emit_effects<'a>(
     built: Option<&crate::resolve::Built<'_, 'a>>,
     keys: &mut [ItemKey],
     mut emit: impl FnMut((ItemKey, MacroEffect)),
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     keys.sort_unstable();
     if keys.is_empty() {
         return;

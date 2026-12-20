@@ -87,7 +87,7 @@ impl WavBuffer {
 
     /// Releases the byte buffer back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.bytes.free();
     }
 }
@@ -235,7 +235,8 @@ fn read_u32_le(bytes: &[u8], off: usize) -> Result<u32, TtsError> {
 pub fn encode_wav(
     samples: &[f32],
     opts: WavEncodeOpts,
-) -> Result<WavBuffer, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WavBuffer, TtsError> {
     let rate = opts.pcm.rate;
     let channels = opts.pcm.channels;
     let FrameLayout { block_align, byte_rate } = FrameLayout::try_new(opts.pcm, opts.format)

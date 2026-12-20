@@ -476,7 +476,8 @@ impl<P: Planted<StoragePlant>> RingWal<P> {
         &self,
         io: &mut B,
         slab: &mut AppendSlab<SP>,
-    ) -> Result<(Vec<CompactedEntry>, WalWatermark), BlockError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(Vec<CompactedEntry>, WalWatermark), BlockError> {
         let mut entries = LinearGuard::new(Vec::<CompactedEntry>::new(), move |v| v.drop_with(alloc));
         let mut scratch = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
         let mut page_cache = PageBuf::zeroed();

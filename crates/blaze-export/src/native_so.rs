@@ -159,7 +159,7 @@ struct Rela {
 }
 
 /// Appends `name` and its NUL to a string table; its offset there.
-fn intern<'a>(table: &mut Vec<u8>, name: &[u8]) -> Result<u32, SoError<'a>> using alloc: Alloc<'_> {
+fn intern<'a>(table: &mut Vec<u8>, name: &[u8], alloc: Alloc<'_>) -> Result<u32, SoError<'a>> {
     let at = usize_to_u64(table.len());
     if name.contains(&0) {
         return Err(shape("embedded NUL in an ELF string", at));
@@ -181,7 +181,7 @@ fn gnu_hash(name: &[u8]) -> u32 {
     h
 }
 
-fn dynamic(out: &mut Vec<u8>, tag: u64, value: u64) using alloc: Alloc<'_> {
+fn dynamic(out: &mut Vec<u8>, tag: u64, value: u64, alloc: Alloc<'_>) {
     bytes::u64(out, tag);
     bytes::u64(out, value);
 }
@@ -189,7 +189,7 @@ fn dynamic(out: &mut Vec<u8>, tag: u64, value: u64) using alloc: Alloc<'_> {
 /// Writes `image` as an ELF shared object for arm64 Linux whose `DT_SONAME` is `soname` (the
 /// record's hex id), into `out` (its contents replaced). The libraries are `image.libraries`,
 /// after `libc.so.6`.
-pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>) -> Result<(), SoError<'a>> using alloc: Alloc<'_> {
+pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), SoError<'a>> {
     if !image.platform.is_linux() {
         return Err(SoError::NotLinux);
     }

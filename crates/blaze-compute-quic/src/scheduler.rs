@@ -178,7 +178,8 @@ impl ClusterEvent {
         verifier: &V,
         plant: P,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         match self {
             ClusterEvent::Tick => cluster.handle_tick(now_ms, actions),
             ClusterEvent::PeerJoined(desc) => {
@@ -626,7 +627,8 @@ impl ComputeCluster {
         now_ms: u64,
         event: ClusterEvent,
         verifier: &V,
-    ) -> Result<Vec<ClusterAction>, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<ClusterAction>, AllocFailure> {
         self.step_planted(now_ms, event, verifier, NoPlant)
     }
 
@@ -637,7 +639,8 @@ impl ComputeCluster {
         event: ClusterEvent,
         verifier: &V,
         plant: P,
-    ) -> Result<Vec<ClusterAction>, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<ClusterAction>, AllocFailure> {
         if matches!(self.outcome, ClusterOutcome::Failed(_)) {
             event.drop_with(alloc);
             return Ok(Vec::<ClusterAction>::new());
@@ -707,7 +710,8 @@ impl ComputeCluster {
         verifier: &V,
         plant: P,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         // Submission order is monotone, so only the oldest unfinished task can
         // expire first. Check before every event, including a late valid response.
         while let Some(task) = self.tasks.get(self.first_unfinished) {
@@ -735,7 +739,8 @@ impl ComputeCluster {
         now_ms: u64,
         desc: PeerDescriptor,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         let effective_max = if desc.max_in_flight == 0 { 1 } else { desc.max_in_flight };
         let normalized_desc = PeerDescriptor { max_in_flight: effective_max, ..desc };
 
@@ -786,7 +791,8 @@ impl ComputeCluster {
         now_ms: u64,
         peer_id: PeerId,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         let Some(&peer_idx) = sorted_map_get(self.peer_index.as_slice(), &peer_id) else {
             return Ok(());
         };
@@ -814,7 +820,8 @@ impl ComputeCluster {
         now_ms: u64,
         mut submissions: Vec<TaskSubmission>,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         if submissions.is_empty() {
             submissions.drop_with_alloc_elems(alloc);
             return Ok(());
@@ -947,7 +954,8 @@ impl ComputeCluster {
         &mut self,
         now_ms: u64,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         if self.outcome != ClusterOutcome::Running {
             return Ok(());
         }
@@ -989,7 +997,7 @@ impl ComputeCluster {
 
     // Slice order is private. Fill the hole with the tail and update only that
     // entry, so retiring a wave never repeatedly shifts its surviving suffix.
-    fn retire_slice(&mut self, pos: usize) -> Option<ActiveSlice> using alloc: Alloc<'_> {
+    fn retire_slice(&mut self, pos: usize, alloc: Alloc<'_>) -> Option<ActiveSlice> {
         let slice_id = self.slices.get(pos)?.slice_id;
         let tail = self.slices.len().checked_sub(1)?;
         if pos != tail {
@@ -1022,7 +1030,8 @@ impl ComputeCluster {
         verifier: &V,
         plant: P,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         if self.outcome != ClusterOutcome::Running {
             frame.drop_with(alloc);
             return Ok(());
@@ -1064,7 +1073,8 @@ impl ComputeCluster {
         peer_id: PeerId,
         reply: WantBlobsReply,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         let mut reply_guard = LinearGuard::new(reply, |r| r.drop_with(alloc));
 
         let reply_slice_id = reply_guard.slice_id;
@@ -1186,7 +1196,8 @@ impl ComputeCluster {
         verifier: &V,
         plant: P,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         let slice_id = resp.slice_id;
         let Some(slice_pos) = self.slice_position(slice_id) else {
             resp.drop_with(alloc);
@@ -1375,7 +1386,8 @@ impl ComputeCluster {
         &mut self,
         slice_id: u64,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         let Some(pos) = self.slice_position(slice_id) else {
             return Ok(());
         };
@@ -1404,7 +1416,8 @@ impl ComputeCluster {
         peer_idx: usize,
         reason: QuarantineReason,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         let Some(peer) = self.peers.get_mut_at(peer_idx) else {
             return Ok(());
         };
@@ -1429,7 +1442,7 @@ impl ComputeCluster {
         Ok(())
     }
 
-    fn evict_peer_slices(&mut self, peer_id: PeerId) using alloc: Alloc<'_> {
+    fn evict_peer_slices(&mut self, peer_id: PeerId, alloc: Alloc<'_>) {
         // Walk backward so any tail moved into the hole was already examined.
         for pos in (0..self.slices.len()).rev() {
             if self.slices.get(pos).is_some_and(|slice| slice.peer_id == peer_id) {
@@ -1451,7 +1464,8 @@ impl ComputeCluster {
         &mut self,
         last_peer: Option<PeerId>,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<bool, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, AllocFailure> {
         let Some(task) = self.tasks.get(self.first_unfinished) else {
             return Ok(false);
         };
@@ -1483,7 +1497,8 @@ impl ComputeCluster {
         &mut self,
         err: ClusterError,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         actions.try_reserve(1)?;
         self.outcome = ClusterOutcome::Failed(err);
         actions.push(ClusterAction::ClusterFailed(err));
@@ -1494,7 +1509,8 @@ impl ComputeCluster {
         &mut self,
         now_ms: u64,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         if self.outcome != ClusterOutcome::Running {
             return Ok(());
         }
@@ -1583,7 +1599,8 @@ impl ComputeCluster {
         peer_idx: usize,
         is_hedge: bool,
         actions: &mut Vec<ClusterAction>,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         let Some(peer) = self.peers.get_mut_at(peer_idx) else {
             return Ok(());
         };

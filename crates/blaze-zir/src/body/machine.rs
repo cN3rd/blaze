@@ -1572,7 +1572,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         with alloc = self.scratch { self.settle_patterns_in() }
     }
 
-    fn settle_patterns_in(&mut self) using alloc: Alloc<'_> {
+    fn settle_patterns_in(&mut self, alloc: Alloc<'_>) {
         let Some(values) = self.values.as_deref_mut() else { return };
         // Each pattern's settling: (pattern, name, block, answer).
         let mut settled = crate::scratch::vector::<(u32, u32, u32, ValueName)>(alloc);
@@ -2633,7 +2633,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         with alloc = self.scratch { self.lower_in(f, r) }
     }
 
-    fn lower_in(&mut self, f: &Frame, r: Range) using alloc: Alloc<'_> {
+    fn lower_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) {
         if self.is_root_frame() {
             if let Some(item) = root_kind(f.kind) {
                 return match self.mode {
@@ -3657,7 +3657,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         }
     }
 
-    fn expression(&mut self, f: &Frame, r: Range, node: ExprNode) using alloc: Alloc<'_> {
+    fn expression(&mut self, f: &Frame, r: Range, node: ExprNode, alloc: Alloc<'_>) {
         let e = match node {
             ExprNode::PathExpr => {
                 let p = self.first(f, V::Path);
@@ -4818,7 +4818,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         with alloc = self.scratch { self.generic_args_in(f, r) }
     }
 
-    fn generic_args_in(&mut self, f: &Frame, r: Range) using alloc: Alloc<'_> {
+    fn generic_args_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) {
         let mut nodes = crate::scratch::vector::<(Node, Range)>(alloc);
         for i in u32_to_usize(f.base)..self.vals.0.len() {
             let Some(&v) = self.vals.0.get(i) else { break };
@@ -4929,7 +4929,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         with alloc = self.scratch { self.extract_view_in(f) }
     }
 
-    fn extract_view_in(&mut self, f: &Frame) -> Option<RowIdx> using alloc: Alloc<'_> {
+    fn extract_view_in(&mut self, f: &Frame, alloc: Alloc<'_>) -> Option<RowIdx> {
         let values = self.vals.0.get(u32_to_usize(f.base)..)?;
         let curly = values.iter().position(|v| v.v == V::Tok(L_CURLY))?;
         let brace = values.get(curly)?.range;
@@ -5451,7 +5451,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         with alloc = self.scratch { self.stmt_list_in(f, r) }
     }
 
-    fn stmt_list_in(&mut self, f: &Frame, r: Range) using alloc: Alloc<'_> {
+    fn stmt_list_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) {
         // The items declared in the block: rows of the scope, in order.
         let mut items = crate::scratch::vector::<(Node, Range)>(alloc);
         let scope = self.scope();
@@ -5902,7 +5902,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         with alloc = self.scratch { self.signature_root_in(f, item) }
     }
 
-    fn signature_root_in(&mut self, f: &Frame, item: ItemKind) using alloc: Alloc<'_> {
+    fn signature_root_in(&mut self, f: &Frame, item: ItemKind, alloc: Alloc<'_>) {
         let mut root = SignatureFacts::default();
         let attr_start = idx(self.out.buffers.0.rows.len());
         // Only attributes can be placed immediately. Machine states follow any
@@ -6155,7 +6155,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         with alloc = self.scratch { self.body_root_in(f, r, item) }
     }
 
-    fn body_root_in(&mut self, f: &Frame, r: Range, item: ItemKind) using alloc: Alloc<'_> {
+    fn body_root_in(&mut self, f: &Frame, r: Range, item: ItemKind, alloc: Alloc<'_>) {
         set_word(&mut self.out.head, head::SYNTAX, u32::from(u16::from(f.kind)));
         match item {
             ItemKind::Fn => {

@@ -107,7 +107,8 @@ fn trivial_fields(
     ty: PTy,
     no_drop: bool,
     mut adt_is_copy: Option<&mut dyn FnMut(PTy) -> bool>,
-) -> Result<bool, BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, BuildError> {
     let mut work = super::scratch(Vec::new(), alloc);
     let mut visited = PtyMap::new_in(alloc);
     let mut next = Some(ty);
@@ -247,7 +248,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
 
     fn contextual_field(
         &mut self, field: PTy, provider: Option<PTy>, products: &mut Products<'_, A>, depth: u32,
-    ) -> Result<bool, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<bool, BuildError> {
         use crate::body_layout::{ContextualDrop, contextual_drop};
 
         let action = contextual_drop(self.adts, field, provider, self.subst.ground, &mut self.allocator)?;
@@ -258,7 +260,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     // products that have a contextual descendant and no whole destructor.
     fn product_shape(
         &mut self, ty: PTy, provider: Option<PTy>, products: &mut Products<'_, A>, depth: u32,
-    ) -> Result<bool, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<bool, BuildError> {
         use blaze_typeck::{AdtKind, LangItem};
 
         if let Some(shape) = products.get(ty, provider) {
@@ -382,7 +385,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     fn project_drop_fields(
         &mut self, place: PlaceId, drop: DropAction, scope: Option<AllocScope>,
         products: &Products<'_, A>, depth: u32, remaining: &mut usize,
-    ) -> Result<DropAction, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<DropAction, BuildError> {
         let ty = self.place_row(place)?.ty;
         let provider = scope.map(|s| self.ground_row(self.place_row(s.place)?.ty)).transpose()?;
         if !matches!(drop, DropAction::None | DropAction::Ordinary) {
@@ -509,7 +513,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         }
     }
 
-    fn check_interior_mut(&self, ty: PTy) -> Result<bool, BuildError> using alloc: Alloc<'_> {
+    fn check_interior_mut(&self, ty: PTy, alloc: Alloc<'_>) -> Result<bool, BuildError> {
         let scratch = self.subst.scratch;
         // Keep field instantiation local to this query. The overlay preserves the ground ids.
         let mut types = PortableTys::over(self.subst.ground, scratch)

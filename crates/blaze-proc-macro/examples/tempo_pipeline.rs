@@ -451,7 +451,8 @@ struct Noted<'n, E> {
 impl<E: Expand> Expand for Noted<'_, E> {
     fn expand_body<'out>(
         &mut self, call: BodyCall<'_>, cfg: &mut dyn Cfg, out: &mut BodyOut<'out>,
-    ) -> Expansion using alloc: Alloc<'out> {
+        alloc: Alloc<'out>,
+    ) -> Expansion {
         let e = self.inner.expand_body(call, cfg, out);
         match e {
             Expansion::Expanded => self.expanded += 1,

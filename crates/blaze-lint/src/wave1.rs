@@ -443,7 +443,8 @@ impl<'o, 'a> Stream<'o, 'a> {
         in_use: bool,
         function_end: Option<usize>,
         parent: usize,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         let v = Tokens { text, toks, links };
         let t = toks[i];
         // The engine identifies the actual function body, including after generics,

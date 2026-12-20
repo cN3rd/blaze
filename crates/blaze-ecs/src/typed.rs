@@ -109,22 +109,22 @@ impl Relation for IsA {
 /// Tuple of components that can be inserted into an entity in one call.
 pub trait Bundle {
     /// Insert every component in `self` onto `entity`, lazily registering unknown types.
-    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a>;
+    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+;
 }
 
 /// Tuple of `Copy` components registered as copyable so prefab instantiation duplicates them
 /// automatically.
 pub trait CopyBundle {
     /// Insert every `Copy` component in `self` onto `entity` via [`World::set_copy`].
-    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a>;
+    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+;
 }
 
 impl Bundle for () {
     #[inline]
-    fn insert_into<'a>(self, _world: &mut World<'a>, _entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_into<'a>(self, _world: &mut World<'a>, _entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = alloc;
         Ok(())
     }
@@ -132,8 +132,8 @@ impl Bundle for () {
 
 impl CopyBundle for () {
     #[inline]
-    fn insert_copy_into<'a>(self, _world: &mut World<'a>, _entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_copy_into<'a>(self, _world: &mut World<'a>, _entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let _ = alloc;
         Ok(())
     }
@@ -141,24 +141,24 @@ impl CopyBundle for () {
 
 impl<T0: 'static> Bundle for (T0,) {
     #[inline]
-    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         world.set(entity, self.0)
     }
 }
 
 impl<T0: Copy + 'static> CopyBundle for (T0,) {
     #[inline]
-    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         world.set_copy(entity, self.0)
     }
 }
 
 impl<T0: 'static, T1: 'static> Bundle for (T0, T1) {
     #[inline]
-    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0,).insert_into(world, entity)?;
         world.set(entity, self.1)
     }
@@ -166,8 +166,8 @@ impl<T0: 'static, T1: 'static> Bundle for (T0, T1) {
 
 impl<T0: Copy + 'static, T1: Copy + 'static> CopyBundle for (T0, T1) {
     #[inline]
-    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0,).insert_copy_into(world, entity)?;
         world.set_copy(entity, self.1)
     }
@@ -175,8 +175,8 @@ impl<T0: Copy + 'static, T1: Copy + 'static> CopyBundle for (T0, T1) {
 
 impl<T0: 'static, T1: 'static, T2: 'static> Bundle for (T0, T1, T2) {
     #[inline]
-    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1).insert_into(world, entity)?;
         world.set(entity, self.2)
     }
@@ -184,8 +184,8 @@ impl<T0: 'static, T1: 'static, T2: 'static> Bundle for (T0, T1, T2) {
 
 impl<T0: Copy + 'static, T1: Copy + 'static, T2: Copy + 'static> CopyBundle for (T0, T1, T2) {
     #[inline]
-    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1).insert_copy_into(world, entity)?;
         world.set_copy(entity, self.2)
     }
@@ -193,8 +193,8 @@ impl<T0: Copy + 'static, T1: Copy + 'static, T2: Copy + 'static> CopyBundle for 
 
 impl<T0: 'static, T1: 'static, T2: 'static, T3: 'static> Bundle for (T0, T1, T2, T3) {
     #[inline]
-    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1, self.2).insert_into(world, entity)?;
         world.set(entity, self.3)
     }
@@ -207,8 +207,8 @@ impl<
     T3: Copy + 'static,
 > CopyBundle for (T0, T1, T2, T3) {
     #[inline]
-    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1, self.2).insert_copy_into(world, entity)?;
         world.set_copy(entity, self.3)
     }
@@ -222,8 +222,8 @@ impl<
     T4: 'static,
 > Bundle for (T0, T1, T2, T3, T4) {
     #[inline]
-    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1, self.2, self.3).insert_into(world, entity)?;
         world.set(entity, self.4)
     }
@@ -237,8 +237,8 @@ impl<
     T4: Copy + 'static,
 > CopyBundle for (T0, T1, T2, T3, T4) {
     #[inline]
-    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1, self.2, self.3).insert_copy_into(world, entity)?;
         world.set_copy(entity, self.4)
     }
@@ -253,8 +253,8 @@ impl<
     T5: 'static,
 > Bundle for (T0, T1, T2, T3, T4, T5) {
     #[inline]
-    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1, self.2, self.3, self.4).insert_into(world, entity)?;
         world.set(entity, self.5)
     }
@@ -269,8 +269,8 @@ impl<
     T5: Copy + 'static,
 > CopyBundle for (T0, T1, T2, T3, T4, T5) {
     #[inline]
-    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1, self.2, self.3, self.4).insert_copy_into(world, entity)?;
         world.set_copy(entity, self.5)
     }
@@ -286,8 +286,8 @@ impl<
     T6: 'static,
 > Bundle for (T0, T1, T2, T3, T4, T5, T6) {
     #[inline]
-    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1, self.2, self.3, self.4, self.5).insert_into(world, entity)?;
         world.set(entity, self.6)
     }
@@ -303,8 +303,8 @@ impl<
     T6: Copy + 'static,
 > CopyBundle for (T0, T1, T2, T3, T4, T5, T6) {
     #[inline]
-    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1, self.2, self.3, self.4, self.5).insert_copy_into(world, entity)?;
         world.set_copy(entity, self.6)
     }
@@ -321,8 +321,8 @@ impl<
     T7: 'static,
 > Bundle for (T0, T1, T2, T3, T4, T5, T6, T7) {
     #[inline]
-    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1, self.2, self.3, self.4, self.5, self.6).insert_into(world, entity)?;
         world.set(entity, self.7)
     }
@@ -339,8 +339,8 @@ impl<
     T7: Copy + 'static,
 > CopyBundle for (T0, T1, T2, T3, T4, T5, T6, T7) {
     #[inline]
-    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    fn insert_copy_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         (self.0, self.1, self.2, self.3, self.4, self.5, self.6).insert_copy_into(world, entity)?;
         world.set_copy(entity, self.7)
     }
@@ -445,7 +445,7 @@ impl<'w, 'a> EntityMut<'w, 'a> {
 
     /// Mark this entity with Flecs 4.2 `OrderedChildren`.
     #[inline]
-    pub fn ordered_children(self) -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn ordered_children(self, alloc: Alloc<'a>) -> Result<Self, EcsError> {
         let tag = self.world.ordered_children();
         self.world.add_tag(self.entity, tag)?;
         Ok(self)
@@ -463,52 +463,52 @@ impl<'w, 'a> EntityMut<'w, 'a> {
 
     /// Set component `T`.
     #[inline]
-    pub fn with<T: 'static>(self, value: T) -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn with<T: 'static>(self, value: T, alloc: Alloc<'a>) -> Result<Self, EcsError> {
         self.world.set(self.entity, value)?;
         Ok(self)
     }
 
     /// Set `Copy` component `T`, lazily registering `T` as copyable.
     #[inline]
-    pub fn with_copy<T: Copy + 'static>(self, value: T) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn with_copy<T: Copy + 'static>(self, value: T, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         self.world.set_copy(self.entity, value)?;
         Ok(self)
     }
 
     /// Insert every component in `bundle` onto this entity.
     #[inline]
-    pub fn with_bundle<B: Bundle>(self, bundle: B) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn with_bundle<B: Bundle>(self, bundle: B, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         bundle.insert_into(self.world, self.entity)?;
         Ok(self)
     }
 
     /// Insert every `Copy` component in `bundle` onto this entity via [`World::set_copy`].
     #[inline]
-    pub fn with_copy_bundle<B: CopyBundle>(self, bundle: B) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn with_copy_bundle<B: CopyBundle>(self, bundle: B, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         bundle.insert_copy_into(self.world, self.entity)?;
         Ok(self)
     }
 
     /// Attach typed marker tag `T`.
     #[inline]
-    pub fn tag<T: 'static>(self) -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn tag<T: 'static>(self, alloc: Alloc<'a>) -> Result<Self, EcsError> {
         self.world.add_tag_typed::<T>(self.entity)?;
         Ok(self)
     }
 
     /// Remove typed marker tag `T`.
     #[inline]
-    pub fn untag<T: 'static>(self) -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn untag<T: 'static>(self, alloc: Alloc<'a>) -> Result<Self, EcsError> {
         let _ = self.world.remove_tag_typed::<T>(self.entity)?;
         Ok(self)
     }
 
     /// Attach `(ChildOf, parent)` pair.
     #[inline]
-    pub fn child_of(self, parent: Entity) -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn child_of(self, parent: Entity, alloc: Alloc<'a>) -> Result<Self, EcsError> {
         let rel = self.world.child_of();
         self.world.add_pair(self.entity, rel, parent)?;
         Ok(self)
@@ -517,22 +517,22 @@ impl<'w, 'a> EntityMut<'w, 'a> {
     /// Attach Flecs 4.2 non-fragmenting `Parent(parent)` hierarchy component (zero table
     /// fragmentation!).
     #[inline]
-    pub fn parent(self, parent: Entity) -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn parent(self, parent: Entity, alloc: Alloc<'a>) -> Result<Self, EcsError> {
         self.world.set_parent(self.entity, parent)?;
         Ok(self)
     }
 
     /// Mark this prefab child as a named Flecs 4.2 slot of `owner_prefab` (`(SlotOf, owner_prefab)`).
     #[inline]
-    pub fn slot_of(self, owner_prefab: Entity, slot_name: &str) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn slot_of(self, owner_prefab: Entity, slot_name: &str, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         self.world.add_slot(self.entity, owner_prefab, slot_name)?;
         Ok(self)
     }
 
     /// Attach `(IsA, prefab)` inheritance link.
     #[inline]
-    pub fn is_a(self, prefab: Entity) -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn is_a(self, prefab: Entity, alloc: Alloc<'a>) -> Result<Self, EcsError> {
         let rel = self.world.is_a();
         self.world.add_pair(self.entity, rel, prefab)?;
         Ok(self)
@@ -540,53 +540,53 @@ impl<'w, 'a> EntityMut<'w, 'a> {
 
     /// Attach typed relation pair `(R, target)`.
     #[inline]
-    pub fn relate<R: Relation>(self, target: Entity) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn relate<R: Relation>(self, target: Entity, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         self.world.relate::<R>(self.entity, target)?;
         Ok(self)
     }
 
     /// Remove typed relation pair `(R, target)`.
     #[inline]
-    pub fn unrelate<R: Relation>(self, target: Entity) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn unrelate<R: Relation>(self, target: Entity, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let _ = self.world.unrelate::<R>(self.entity, target)?;
         Ok(self)
     }
 
     /// Attach a data-bearing pair `(T, target)` with value `value`.
     #[inline]
-    pub fn set_pair<T: 'static>(self, target: Entity, value: T) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn set_pair<T: 'static>(self, target: Entity, value: T, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         self.world.set_pair(self.entity, target, value)?;
         Ok(self)
     }
 
     /// Enable toggleable component `T` on this entity (zero archetype move).
     #[inline]
-    pub fn enable<T: 'static>(self) -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn enable<T: 'static>(self, alloc: Alloc<'a>) -> Result<Self, EcsError> {
         self.world.enable::<T>(self.entity)?;
         Ok(self)
     }
 
     /// Disable toggleable component `T` on this entity (zero archetype move).
     #[inline]
-    pub fn disable<T: 'static>(self) -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn disable<T: 'static>(self, alloc: Alloc<'a>) -> Result<Self, EcsError> {
         self.world.disable::<T>(self.entity)?;
         Ok(self)
     }
 
     /// Configure `OnInstantiate` policy for component `T`.
     #[inline]
-    pub fn on_instantiate<T: 'static>(self, policy: OnInstantiate) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn on_instantiate<T: 'static>(self, policy: OnInstantiate, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         self.world.set_on_instantiate::<T>(policy)?;
         Ok(self)
     }
 
     /// Assign or replace the unique name of this entity.
     #[inline]
-    pub fn named(self, name: &str) -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn named(self, name: &str, alloc: Alloc<'a>) -> Result<Self, EcsError> {
         self.world.set_name(self.entity, name)?;
         Ok(self)
     }
@@ -646,14 +646,13 @@ impl<'w, 'a> SceneBuilder<'w, 'a> {
 
     /// Set a world singleton component `T`.
     #[inline]
-    pub fn singleton<T: 'static>(&mut self, value: T) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn singleton<T: 'static>(&mut self, value: T, alloc: Alloc<'a>) -> Result<Entity, EcsError>
+{
         self.world.set_singleton(value)
     }
 
     /// Spawn a named prefab entity and configure it inside `f`.
-    pub fn prefab<F>(&mut self, name: &str, f: F) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a>
+    pub fn prefab<F>(&mut self, name: &str, f: F, alloc: Alloc<'a>) -> Result<Entity, EcsError>
     where
         F: FnOnce(&mut SceneBuilder<'_, 'a>, Entity) -> Result<(), EcsError>,
     {
@@ -663,8 +662,7 @@ impl<'w, 'a> SceneBuilder<'w, 'a> {
     }
 
     /// Spawn a named entity (optionally attached under the current scene parent) and configure it.
-    pub fn entity<F>(&mut self, name: &str, f: F) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a>
+    pub fn entity<F>(&mut self, name: &str, f: F, alloc: Alloc<'a>) -> Result<Entity, EcsError>
     where
         F: FnOnce(&mut SceneBuilder<'_, 'a>, Entity) -> Result<(), EcsError>,
     {
@@ -674,8 +672,7 @@ impl<'w, 'a> SceneBuilder<'w, 'a> {
     }
 
     /// Instantiate `prefab`, assign `name`, attach to the current parent, and configure overrides.
-    pub fn instantiate<F>(&mut self, prefab: Entity, name: &str, f: F) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a>
+    pub fn instantiate<F>(&mut self, prefab: Entity, name: &str, f: F, alloc: Alloc<'a>) -> Result<Entity, EcsError>
     where
         F: FnOnce(&mut SceneBuilder<'_, 'a>, Entity) -> Result<(), EcsError>,
     {
@@ -686,8 +683,7 @@ impl<'w, 'a> SceneBuilder<'w, 'a> {
     }
 
     /// Spawn a prefab child slot under the current parent and mark it `(SlotOf, owner)`.
-    pub fn slot<F>(&mut self, owner: Entity, slot_name: &str, f: F) -> Result<Entity, EcsError>
-    using alloc: Alloc<'a>
+    pub fn slot<F>(&mut self, owner: Entity, slot_name: &str, f: F, alloc: Alloc<'a>) -> Result<Entity, EcsError>
     where
         F: FnOnce(&mut SceneBuilder<'_, 'a>, Entity) -> Result<(), EcsError>,
     {
@@ -714,7 +710,7 @@ impl<'w, 'a> SceneBuilder<'w, 'a> {
         Ok(entity)
     }
 
-    fn attach_parent(&mut self, child: Entity) -> Result<(), EcsError> using alloc: Alloc<'a> {
+    fn attach_parent(&mut self, child: Entity, alloc: Alloc<'a>) -> Result<(), EcsError> {
         let Some(parent) = self.parent else {
             return Ok(());
         };

@@ -597,7 +597,7 @@ impl<N: AsRef<str>> DeclsBuilder<'_, N> {
 }
 
 impl<'a> WrittenVis<PathView<'a>> {
-    fn into_owned_path<'alloc>(self) -> WrittenVis<Path<'alloc, &'a str>> using alloc: Alloc<'alloc> {
+    fn into_owned_path<'alloc>(self, alloc: Alloc<'alloc>) -> WrittenVis<Path<'alloc, &'a str>> {
         match self {
             WrittenVis::Private => WrittenVis::Private,
             WrittenVis::Pub => WrittenVis::Pub,
@@ -613,7 +613,7 @@ impl<'a> WrittenVis<PathView<'a>> {
 impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
     /// The working form of a [`ModuleDecls`] record, its names borrowed from the record, in
     /// `alloc`: equal to the builder that wrote it.
-    pub fn from(view: &ModuleDeclsView<'a>) -> Self using alloc: Alloc<'alloc> {
+    pub fn from(view: &ModuleDeclsView<'a>, alloc: Alloc<'alloc>) -> Self {
         let mut out = LinearGuard::new(DeclsBuilder::new(), |builder| builder.drop_with(alloc));
         let items = view.items();
         out.items.reserve(items.len());

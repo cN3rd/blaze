@@ -42,7 +42,7 @@ const fn argument_new_name(t: FmtTrait) -> &'static str {
 /// Appends literal `text` to template `out` in the pinned encoding (module doc), split into
 /// pieces of at most `u16::MAX` bytes at char boundaries. An empty text adds nothing (a zero
 /// length byte would end the template).
-fn encode_text(text: &str, out: &mut CapVec<u8>) -> Result<(), BuildError> using alloc: Alloc<'_> {
+fn encode_text(text: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), BuildError> {
     let mut rest = text;
     while !rest.is_empty() {
         let mut cut = rest.len().min(PIECE_MAX);
@@ -223,8 +223,8 @@ fn count(s: &str, too_big: SpecError) -> Result<(Option<Count>, &str), SpecError
 /// argument writes the index of that argument's `rt::Argument` in the `args` array, the next
 /// of `next_count` (one per count, in template order), with its "indirect" bit (4 for the
 /// width, 5 for the precision).
-fn encode_placeholder(o: Options, next_count: &mut u16, out: &mut CapVec<u8>) -> Result<(), BuildError>
-using alloc: Alloc<'_> {
+fn encode_placeholder(o: Options, next_count: &mut u16, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), BuildError>
+{
     let has_flags = o.flags != DEFAULT_FLAGS;
     let indirect = |c: Option<Count>| u8::from(c == Some(Count::Arg));
     let head = PLAIN_PLACEHOLDER
@@ -283,7 +283,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         dest: PlaceId,
         args: List,
         uses: List,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let uses = self.body.fmt_uses.get(list_range(uses)?).ok_or(malformed("format argument uses"))?;
         let args = self.body.expr_lists.get(list_range(args)?).ok_or(malformed("format arguments"))?;
         let symbolic = self.adts.symbolic_air();
@@ -356,8 +357,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         self.assign(dest, Value::Aggregate { kind: AggregateKind::Adt(0), ty, operands }, self.span(expr))
     }
 
-    fn encode_format_template(&mut self, expr: ExprId, uses: &[FmtUse]) -> Result<Range, BuildError>
-    using alloc: Alloc<'a> {
+    fn encode_format_template(&mut self, expr: ExprId, uses: &[FmtUse], alloc: Alloc<'a>) -> Result<Range, BuildError>
+{
         let adts = self.adts;
         let pieces = adts.format_template(self.body.owner, self.body.source_expr(expr))
             .ok_or(self.unsupported(expr, "a `format_args!` without a template from its world"))?;
@@ -402,7 +403,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         &mut self,
         refs: &mut [ArgumentRef<'_>],
         use_: FmtUse,
-    ) -> Result<(Operand, PTy), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(Operand, PTy), BuildError> {
         let arg = refs.get_mut(idx(use_.arg)).ok_or(malformed("a format use past its arguments"))?;
         let value = if use_.trait_ == FmtTrait::Count {
             match arg.count {
@@ -428,7 +430,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         uses: &[FmtUse],
         refs: &mut [ArgumentRef<'_>],
         args_field: PointerField,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let adt = self.adts.fmt_argument_adt()
             .ok_or(BuildError::NoLangFn { expr: Some(expr), name: "format_argument" })?;
         let argument_ty = self.air_type(args_field.pointee)?;
@@ -503,8 +506,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         }
     }
 
-    fn format_pointer_field(&mut self, owner: AirTy, field: u32) -> Result<PointerField, BuildError>
-    using alloc: Alloc<'a> {
+    fn format_pointer_field(&mut self, owner: AirTy, field: u32, alloc: Alloc<'a>) -> Result<PointerField, BuildError>
+{
         let ty = self.field_type(owner, 0, field)?;
         let pointer = if let PNode::Adt(item, _) = self.node(ty)? {
             // The pinned library wraps each pointer in `NonNull`.
@@ -532,7 +535,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         expr: ExprId,
         field: PointerField,
         pointer: Operand,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         if field.ty == field.pointer {
             return Ok(pointer);
         }

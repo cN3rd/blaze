@@ -208,7 +208,7 @@ pub struct Merged<'i> {
 impl Merged<'_> {
     /// Releases the merge tables and every library name in the active allocator.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.fixups.free();
         self.direct.free();
         self.imports.free();
@@ -320,7 +320,7 @@ pub struct MergedElf<'i> {
 impl MergedElf<'_> {
     /// Releases the merge tables and every library name in the active allocator.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.direct.free();
         self.imports.free();
         self.relative.free();
@@ -361,7 +361,7 @@ fn usize_of_u32(n: u32, what: &'static str) -> Result<usize, MergeError> {
 /// order, with the platform's base libraries (`libSystem.B.dylib` on macOS; `libc.so.6`,
 /// `libm.so.6`, and `libgcc_s.so.1` on Linux, always first) left out. Computed once, before layout,
 /// since header / dynamic room depends on them.
-pub fn libraries(image: &Image<'_>) -> Result<Vec<String>, MergeError> using alloc: Alloc<'_> {
+pub fn libraries(image: &Image<'_>, alloc: Alloc<'_>) -> Result<Vec<String>, MergeError> {
     let bases: &[&str] = match image.platform {
         NativePlatform::MacosArm64 => &[macho::LIB_SYSTEM],
         NativePlatform::LinuxArm64 | NativePlatform::LinuxX86_64 => &[elf::LIBC, elf::LIBM, elf::LIBGCC_S],
@@ -517,7 +517,8 @@ fn resolve_words(
     image: &Image<'_>,
     exports: &[CExport<'_>],
     strip_underscore: bool,
-) -> Result<Vec<u64>, MergeError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u64>, MergeError> {
     let mut word_at = LinearGuard::new(Vec::try_with_capacity(image.words.len()).map_err(MergeError::Alloc)?, |v| v.free());
     // Placement order is unrelated to export order. Index only exported symbols and
     // keep their first placement, as in the single-word lookup.
@@ -559,7 +560,8 @@ fn resolve_direct(
     image: &Image<'_>,
     shift: u64,
     add_underscore: bool,
-) -> Result<Vec<(u32, u64)>, MergeError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<(u32, u64)>, MergeError> {
     let mut direct = LinearGuard::new(Vec::new(), |v| v.free());
     for (k, import) in laid.imports.iter().enumerate() {
         let raw = import.name.as_bytes();
@@ -593,7 +595,8 @@ pub fn merge<'i>(
     image: &'i Image<'_>,
     exports: &[CExport<'_>],
     libraries: Vec<String>,
-) -> Result<Merged<'i>, MergeError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Merged<'i>, MergeError> {
     let libraries = LinearGuard::new(libraries, |v| v.drop_with_alloc_elems(alloc));
     if image.platform != NativePlatform::MacosArm64 {
         return Err(MergeError::Platform);
@@ -728,7 +731,8 @@ pub fn merge_elf<'i>(
     image: &'i Image<'_>,
     exports: &[CExport<'_>],
     libraries: Vec<String>,
-) -> Result<MergedElf<'i>, MergeError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<MergedElf<'i>, MergeError> {
     let libraries = LinearGuard::new(libraries, |v| v.drop_with_alloc_elems(alloc));
     if !image.platform.is_linux() {
         return Err(MergeError::Platform);
@@ -978,7 +982,7 @@ mod tests {
     /// 0x4008 (in the eh_frame's bytes, only an address here), `_c_callback` DWARF mode at
     /// FDE offset 8; one word `_rust_six` (and with `word_pointer` a C pointer cell to it at
     /// 0xC020), one init at 0xC038, imports `_puts` and `_weak_hook` (+8).
-    fn image(word_pointer: bool) -> Image<'static> using alloc: Alloc<'static> {
+    fn image(word_pointer: bool, alloc: Alloc<'static>) -> Image<'static> {
         // These buffers move directly into blaze_native::image::Image.
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x4000, 8, 2),
@@ -1045,7 +1049,7 @@ mod tests {
 
     /// A program of one placed function per `placed` (symbol, offset), ending at
     /// [`PROGRAM_END`], with one C import of its own (`_exit`).
-    fn laid(placed: &[(Symbol, u64)]) -> Laid<'static, 'static> using alloc: Alloc<'_> {
+    fn laid(placed: &[(Symbol, u64)], alloc: Alloc<'_>) -> Laid<'static, 'static> {
         let mut homes = Vec::with_capacity(placed.len());
         for &(symbol, at) in placed {
             homes.push(Home { symbol, at, len: 4, tier: None, folded: false });

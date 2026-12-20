@@ -307,7 +307,8 @@ impl Tape {
         &self,
         sizes: RangeInclusive<usize>,
         label: &'static str,
-    ) -> cap::String using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> cap::String {
         let mut out = LinearGuard::new(cap::String::new(), |v| v.drop_with(alloc));
         #[cfg(feature = "edge-first")]
         {

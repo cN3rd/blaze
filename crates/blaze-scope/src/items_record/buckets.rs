@@ -556,7 +556,7 @@ pub(super) fn encoded_len_bound(filed: usize, unfiled: usize) -> usize {
 
 /// Appends the two tables for `filings` (impl row `i`'s filing at index `i`, the impl table's
 /// order) to `out`, a record whose header is written, and sets their counts and offsets.
-pub(super) fn append(out: &mut RecordBytes<'_>, filings: &[Filing]) -> Result<(), ItemsRecordError> using alloc: Alloc<'_> {
+pub(super) fn append(out: &mut RecordBytes<'_>, filings: &[Filing], alloc: Alloc<'_>) -> Result<(), ItemsRecordError> {
     let filed_count = filings.iter().filter(|f| matches!(f, Filing::At(_))).count();
     let unfiled_count = filings.len().saturating_sub(filed_count);
     let mut filed = guard(Vec::with_capacity(filed_count), alloc);

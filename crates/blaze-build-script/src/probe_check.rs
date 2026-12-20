@@ -393,7 +393,7 @@ fn stem(path: &str) -> &str {
 /// The names the snippet holds in quotes (`"NAME"`, an identifier between two quotes), sorted,
 /// each once: a superset of the literal names `env!` and `option_env!` read. Returns `None` when
 /// the snippet holds more than [`MOST_NAMES`] quoted names.
-pub fn needed_env_names<'a, 's>(source: &'s [u8]) -> Option<GuardedVec<'a, &'s str>> using alloc: Alloc<'a> {
+pub fn needed_env_names<'a, 's>(source: &'s [u8], alloc: Alloc<'a>) -> Option<GuardedVec<'a, &'s str>> {
     let mut names = GuardedVec::new();
     for (at, _) in source.iter().enumerate().filter(|(_, b)| **b == b'"') {
         let start = at + 1;
@@ -651,7 +651,7 @@ pub fn encode<'a>(stored: &Stored<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
     with alloc = alloc { encode_record(stored) }
 }
 
-fn encode_record<'a>(stored: &Stored<'_>) -> GuardedVec<'a, u8> using alloc: Alloc<'a> {
+fn encode_record<'a>(stored: &Stored<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
     let (kind, text) = match stored {
         Stored::Accepted => (0u8, None),
         Stored::Rejected { first } => (1, Some(*first)),
@@ -693,7 +693,7 @@ pub struct Exit<'a> {
     pub stderr: GuardedVec<'a, u8>,
 }
 
-fn exit<'a>(code: i32, stdout: &[u8], stderr: &[u8]) -> Exit<'a> using alloc: Alloc<'a> {
+fn exit<'a>(code: i32, stdout: &[u8], stderr: &[u8], alloc: Alloc<'a>) -> Exit<'a> {
     let newline = !stderr.is_empty() && !stderr.ends_with(b"\n");
     let mut error = GuardedVec::with_capacity(stderr.len().saturating_add(usize::from(newline)));
     error.extend_from_slice(stderr);

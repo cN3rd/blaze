@@ -25,7 +25,7 @@ pub(crate) fn scratch<'a, T>(
     LinearGuard::new(value, move |v| v.drop_with(alloc))
 }
 
-pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>) using alloc: Alloc<'_> {
+pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>) {
     struct Writer<'s, 'a>(&'s mut String, Alloc<'a>);
 
     impl fmt::Write for Writer<'_, '_> {

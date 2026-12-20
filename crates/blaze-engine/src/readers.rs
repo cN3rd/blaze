@@ -140,7 +140,8 @@ pub(crate) fn canonicalize<T: Ord, K: blaze_sort::RadixKey>(
 pub(crate) fn merge_readers(
     base: &mut CapVec<Name>,
     edits: impl Iterator<Item = (Name, bool)> + Clone,
-) -> Result<(), blaze_own::AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), blaze_own::AllocFailure> {
     let mut edits = edits.peekable();
     let Some(&(first, _)) = edits.peek() else { return Ok(()) };
     let extra = edits.clone().filter(|&(_, add)| add).count();
@@ -1103,7 +1104,7 @@ pub trait ReaderIndex<'a> {
     /// This request's writes of `id`'s readers into `out` (cleared first): each reader once,
     /// with its newest write, ascending by name. May sort what was written since the last
     /// question (`&mut`): the one sort a phase's writes get.
-    fn edits_of(&mut self, id: CellId, out: &mut CapVec<(Name, bool)>) -> Result<(), ReaderIndexOverflow> using alloc: Alloc<'_>;
+    fn edits_of(&mut self, id: CellId, out: &mut CapVec<(Name, bool)>, alloc: Alloc<'_>) -> Result<(), ReaderIndexOverflow>;
 
     /// Every write of the request, newest per pair, sorted by cell then reader.
     /// A reader's rank can grow when names are sorted, even if every write fit.
@@ -1551,7 +1552,7 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
         Ok(())
     }
 
-    fn edits_of(&mut self, id: CellId, out: &mut CapVec<(Name, bool)>) -> Result<(), ReaderIndexOverflow> using alloc: Alloc<'_> {
+    fn edits_of(&mut self, id: CellId, out: &mut CapVec<(Name, bool)>, alloc: Alloc<'_>) -> Result<(), ReaderIndexOverflow> {
         out.clear();
         let Some(cell_id) = self.lookup_cell(id) else {
             return Ok(());
@@ -1664,7 +1665,7 @@ impl<'a> ReaderIndex<'a> for Mapped<'a> {
         Ok(())
     }
 
-    fn edits_of(&mut self, id: CellId, out: &mut CapVec<(Name, bool)>) -> Result<(), ReaderIndexOverflow> using alloc: Alloc<'_> {
+    fn edits_of(&mut self, id: CellId, out: &mut CapVec<(Name, bool)>, alloc: Alloc<'_>) -> Result<(), ReaderIndexOverflow> {
         out.clear();
         if let Some(delta) = self.readers.get(&id) {
             for (reader, reads) in delta.iter() {

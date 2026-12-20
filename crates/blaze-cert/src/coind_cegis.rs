@@ -114,7 +114,8 @@ fn append_named_vars(
     prefix: &str,
     widths: &[(&str, u8)],
     out: &mut Vec<BvId>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut full = guard(String::new(), alloc);
     for &(field, width) in widths {
         let name = if prefix.is_empty() {
@@ -1503,7 +1504,8 @@ fn remap_children(
     remap: &mut [u32],
     out: &mut Vec<SynthExpr>,
     depth: u8,
-) -> Option<SynthExpr> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<SynthExpr> {
     Some(match expr {
         SynthExpr::Var(i) => SynthExpr::Var(i),
         SynthExpr::Const(v) => SynthExpr::Const(v),
@@ -1532,7 +1534,8 @@ fn copy_reachable_node(
     remap: &mut [u32],
     out: &mut Vec<SynthExpr>,
     depth: u8,
-) -> Option<u32> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<u32> {
     let pos = idx(node_id);
     let saved = *remap.get(pos)?;
     if saved != u32::MAX {
@@ -1549,7 +1552,8 @@ fn extract_minimal_program<'a>(
     pool: &[SynthExpr],
     candidate: SynthExpr,
     width: u8,
-) -> Option<SynthProgram<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<SynthProgram<'a>> {
     let mut remap = guard(Vec::from_elem(u32::MAX, pool.len()), alloc);
     let mut nodes = guard(Vec::new(), alloc);
     // Enumeration builds at most two edges from the candidate to a leaf.
@@ -1657,7 +1661,8 @@ fn eval_expr_across_corpus(
     corpus_len: usize,
     pool: &ObsEquivPool<'_>,
     scratch_outs: &mut Vec<u64>,
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     scratch_outs.clear();
     let mask = width_mask(width);
     match expr {
@@ -2286,7 +2291,7 @@ impl SynthSpec for XorSwapCancelU16Spec {
 /// Run Blaze's built-in proof-carrying CEGIS synthesis demos (`max_u8`, `double_u16`, and
 /// `branchless_xor_swap_cancel_u16`), returning each synthesized implementation together with
 /// its independently verified LRAT certificate and Rule-74 [`VerifiedArtifact`].
-pub fn run_builtin_cegis_demos<'a>() -> Guarded<'a, Vec<SynthVerdict<'a>>> using alloc: Alloc<'a> {
+pub fn run_builtin_cegis_demos<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<SynthVerdict<'a>>> {
     let opts = CegisOpts::default_fast();
     let mut out = guard(Vec::with_capacity(3), alloc);
     out.get_mut().push(synthesize_verified_impl(&MaxU8Spec, opts, alloc));
@@ -2666,8 +2671,7 @@ impl<'f, 's, 'a> DynamicBvSpec<'f, 's, 'a> {
     /// Verifies that the return type and all parameters are fixed-width integers (`1..=64` bits),
     /// that at least one `ensures` clause exists, and that every `requires` and `ensures`
     /// predicate lowers cleanly into [`BvBuilder`].
-    pub fn try_from_cic(spec_fn: &'f CicFn<'s>) -> Result<Self, Guarded<'a, String>>
-    using alloc: Alloc<'a>
+    pub fn try_from_cic(spec_fn: &'f CicFn<'s>, alloc: Alloc<'a>) -> Result<Self, Guarded<'a, String>>
     {
         let Some(out_width) = spec_fn.ret_ty.bit_width() else {
             return Err(format_scratch(alloc, format_args!(

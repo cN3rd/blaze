@@ -129,7 +129,8 @@ impl ResourceSolver {
         disjoint_group: DisjointClass,
         byte_lo: i128,
         byte_hi: i128,
-    ) -> Result<(), ResourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ResourceError> {
         if byte_lo > byte_hi {
             return Err(ResourceError::InvalidRange { lo: byte_lo, hi: byte_hi });
         }
@@ -179,7 +180,8 @@ impl ResourceSolver {
         src: ResourceId,
         loan: LoanId,
         scope: ScopeId,
-    ) -> Result<(), ResourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ResourceError> {
         if self.closed_scopes.as_slice().contains(&scope) {
             return Err(ResourceError::ScopeAlreadyClosed(scope));
         }
@@ -218,7 +220,8 @@ impl ResourceSolver {
         src: ResourceId,
         loan: LoanId,
         scope: ScopeId,
-    ) -> Result<(), ResourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ResourceError> {
         if self.closed_scopes.as_slice().contains(&scope) {
             return Err(ResourceError::ScopeAlreadyClosed(scope));
         }
@@ -256,7 +259,8 @@ impl ResourceSolver {
     pub fn release_loan(
         &mut self,
         loan: LoanId,
-    ) -> Result<(), ResourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ResourceError> {
         let l_idx = self.find_active_loan(loan).ok_or(ResourceError::UnknownLoan(loan))?;
         let entry = self.loans.as_mut_slice().get_mut(l_idx).ok_or(ResourceError::UnknownLoan(loan))?;
         let slot = self.resources.as_mut_slice().get_mut(entry.src_idx)
@@ -289,7 +293,8 @@ impl ResourceSolver {
         left_group: DisjointClass,
         right_group: DisjointClass,
         split_at: i128,
-    ) -> Result<(), ResourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ResourceError> {
         if left == right || left_group == right_group {
             return Err(ResourceError::InvalidFrameSplit { whole, split_at });
         }
@@ -363,7 +368,8 @@ impl ResourceSolver {
         right: ResourceId,
         whole: ResourceId,
         whole_group: DisjointClass,
-    ) -> Result<(), ResourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ResourceError> {
         if left == right {
             return Err(ResourceError::InvalidFrameJoin { left, right });
         }
@@ -428,7 +434,7 @@ impl ResourceSolver {
     }
 
     /// Linearly consumes `res` once (refuses double-consume or consume-while-borrowed).
-    pub fn consume(&mut self, res: ResourceId) -> Result<(), ResourceError> using alloc: Alloc<'_> {
+    pub fn consume(&mut self, res: ResourceId, alloc: Alloc<'_>) -> Result<(), ResourceError> {
         let idx = self.find_live_res(res).ok_or(ResourceError::UnknownResource(res))?;
         let r = self.resources.as_mut_slice().get_mut(idx).ok_or(ResourceError::UnknownResource(res))?;
         if r.consumed {
@@ -449,7 +455,8 @@ impl ResourceSolver {
     pub fn end_scope(
         &mut self,
         scope: ScopeId,
-    ) -> Result<(), ResourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ResourceError> {
         for loan in self.loans.as_slice() {
             if loan.active {
                 let src = self.resources.as_slice().get(loan.src_idx)
@@ -510,7 +517,8 @@ impl ResourceSolver {
     pub fn emit_proof(
         &self,
         boundary: &BoundaryContract,
-    ) -> Result<ResourceProof, ResourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResourceProof, ResourceError> {
         for loan in self.loans.as_slice() {
             if loan.active {
                 return Err(ResourceError::UnclosedLoan(loan.loan));
@@ -553,7 +561,7 @@ impl ResourceSolver {
 
     /// Frees the trace buffer back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.trace.free();
     }
 }
@@ -573,7 +581,8 @@ impl ProofProducer for ResourceSolver {
     fn produce(
         &mut self,
         query: &Self::Query,
-    ) -> Result<KernelProof, Self::Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<KernelProof, Self::Error> {
         let proof = self.emit_proof(&query.boundary)?;
         Ok(KernelProof::Resource(proof))
     }

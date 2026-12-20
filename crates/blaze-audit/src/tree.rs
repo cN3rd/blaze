@@ -130,7 +130,7 @@ fn bad_target(target: &str) -> bool {
 
 /// Expand a link before consuming the suffix that follows it, especially a subsequent
 /// `..`. The listing guarantees no link can occur in the original link's parent path.
-fn resolves_outside(path: &str, target: &str, links: &[(&str, &str)]) -> bool using alloc: Alloc<'_> {
+fn resolves_outside(path: &str, target: &str, links: &[(&str, &str)], alloc: Alloc<'_>) -> bool {
     if path.is_empty() || path.len() > MOST_PATH_BYTES || path.starts_with('/')
         || path.contains('\\') || path.contains('\0') || bad_target(target)
     {

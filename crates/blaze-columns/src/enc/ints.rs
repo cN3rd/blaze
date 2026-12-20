@@ -105,8 +105,9 @@ fn write_blocks(
     values: &[u64],
     policy: IntPolicy,
     #[blaze::consumes] out: &mut Vec<u8>,
+    alloc: Alloc<'_>,
 ) -> Result<[usize; 5], EncError>
-using alloc: Alloc<'_> {
+{
     let len = len32(values.len(), "an integer column")?;
     let blocks = super::groups(values.len(), BLOCK);
     out.put(&[KIND_BLOCKS])?;
@@ -135,10 +136,10 @@ using alloc: Alloc<'_> {
 
 /// The dictionary of `values`: its distinct values in first-use order, and each row's code
 /// widened to the `u64` a column holds.
-fn dictionary<'a>(values: &[u64]) -> Result<(
+fn dictionary<'a>(values: &[u64], alloc: Alloc<'a>) -> Result<(
     LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>,
     LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>,
-), EncError> using alloc: Alloc<'a> {
+), EncError> {
     let mut dict = Dict::<u32, u64, Alloc<'a>>::new_in(alloc);
     for &v in values {
         let _ = dict.try_push(v).map_err(|refused| EncError::Alloc(refused.why))?;
@@ -159,8 +160,9 @@ pub fn encode_ints(
     values: &[u64],
     policy: IntPolicy,
     #[blaze::consumes] out: &mut Vec<u8>,
+    alloc: Alloc<'_>,
 ) -> Result<IntChoice, EncError>
-using alloc: Alloc<'_> {
+{
     let len = len32(values.len(), "an integer column")?;
     let start = out.len();
     let dict = match policy.dict {

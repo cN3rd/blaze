@@ -470,7 +470,7 @@ impl RootFiles for SimFiles<'_, '_, '_> {
         })
     }
 
-    fn read_output(&self, path: RelPath<'_>, most: u32, into: &mut Vec<u8>) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn read_output(&self, path: RelPath<'_>, most: u32, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), Fault> {
         let (root, mount) = self.output(FilesOp::ReadOutput)?;
         let scratch = self.alloc;
         let mut full = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(scratch));

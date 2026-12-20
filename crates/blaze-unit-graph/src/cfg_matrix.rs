@@ -147,8 +147,7 @@ pub struct OwnedCfgAtom {
 }
 
 impl OwnedCfgAtom {
-    fn try_from_spec(spec: CfgAtomSpec<'_>) -> Result<Self, CfgMatrixError>
-    using alloc: Alloc<'_>
+    fn try_from_spec(spec: CfgAtomSpec<'_>, alloc: Alloc<'_>) -> Result<Self, CfgMatrixError>
     {
         let name = CapString::try_from_str(spec.name)?;
         let mut atom = Scoped::new(Self { name, value: None }, alloc);
@@ -338,8 +337,7 @@ pub struct CfgMatrixPlan {
 
 impl CfgMatrixPlan {
     /// Releases all allocations owned by this plan using the ambient `alloc` capability.
-    pub fn free(self)
-    using alloc: Alloc<'_>
+    pub fn free(self, alloc: Alloc<'_>)
     {
         self.drop_with(alloc);
     }
@@ -516,8 +514,7 @@ struct Cnf {
 }
 
 impl Cnf {
-    fn try_new(num_vars: u32) -> Result<Self, CfgMatrixError>
-    using alloc: Alloc<'_>
+    fn try_new(num_vars: u32, alloc: Alloc<'_>) -> Result<Self, CfgMatrixError>
     {
         let offs = CapVec::try_from_slice(&[0u32])?;
         Ok(Self { num_vars, lits: CapVec::new(), offs, trivially_unsat: false })
@@ -532,8 +529,7 @@ impl Cnf {
         Ok(next)
     }
 
-    fn add_clause(&mut self, raw: &[Lit]) -> Result<(), CfgMatrixError>
-    using alloc: Alloc<'_>
+    fn add_clause(&mut self, raw: &[Lit], alloc: Alloc<'_>) -> Result<(), CfgMatrixError>
     {
         if self.trivially_unsat {
             return Ok(());
@@ -547,8 +543,7 @@ impl Cnf {
         self.add_owned_clause(tmp.values_mut())
     }
 
-    fn add_owned_clause(&mut self, tmp: &mut CapVec<Lit>) -> Result<(), CfgMatrixError>
-    using alloc: Alloc<'_>
+    fn add_owned_clause(&mut self, tmp: &mut CapVec<Lit>, alloc: Alloc<'_>) -> Result<(), CfgMatrixError>
     {
         tmp.as_mut_slice().sort_unstable();
         tmp.dedup();
@@ -567,8 +562,7 @@ impl Cnf {
     }
 
     /// Adds pairwise (for `<= 8`) or Sinz sequential-counter (for `> 8`) at-most-one constraints.
-    fn add_at_most_one(&mut self, vars: &[u32]) -> Result<(), CfgMatrixError>
-    using alloc: Alloc<'_>
+    fn add_at_most_one(&mut self, vars: &[u32], alloc: Alloc<'_>) -> Result<(), CfgMatrixError>
     {
         let n = vars.len();
         if n <= 1 {
@@ -599,8 +593,7 @@ impl Cnf {
         Ok(())
     }
 
-    fn add_exactly_one(&mut self, vars: &[u32]) -> Result<(), CfgMatrixError>
-    using alloc: Alloc<'_>
+    fn add_exactly_one(&mut self, vars: &[u32], alloc: Alloc<'_>) -> Result<(), CfgMatrixError>
     {
         if vars.is_empty() {
             self.trivially_unsat = true;
@@ -639,8 +632,8 @@ fn solve_cnf<'a>(
     cnf: &Cnf,
     assumptions: &[Lit],
     fuel: &mut u64,
+    alloc: Alloc<'a>,
 ) -> Result<SatOutcome<'a>, CfgMatrixError>
-using alloc: Alloc<'a>
 {
     if cnf.trivially_unsat {
         return Ok(SatOutcome::Unsat);
@@ -691,8 +684,8 @@ fn solve_with_scratch<'a>(
     assumptions: &[Lit],
     fuel: &mut u64,
     scratch: &mut SolverScratch,
+    alloc: Alloc<'a>,
 ) -> Result<SatOutcome<'a>, CfgMatrixError>
-using alloc: Alloc<'a>
 {
     let SolverScratch { lits, offs, vals, levels, reasons, seen, trail, trail_lim, learnt } = scratch;
     let nvars = usize::try_from(cnf.num_vars)?;
@@ -947,8 +940,8 @@ impl<'a, T: DropWith<Alloc<'a>>> Drop for Elements<'a, T> {
 fn push_owned<'a, T: DropWith<Alloc<'a>>>(
     out: &mut CapVec<T>,
     #[blaze::consumes] value: T,
+    alloc: Alloc<'a>,
 ) -> Result<(), CfgMatrixError>
-using alloc: Alloc<'a>
 {
     let value = Scoped::new(value, alloc);
     out.try_reserve(1)?;
@@ -957,8 +950,7 @@ using alloc: Alloc<'a>
 }
 
 // Decoded text can borrow the current branch's scratch arena, so own it before reuse.
-fn push_atom(raw: &mut CapVec<Option<OwnedCfgAtom>>, spec: CfgAtomSpec<'_>) -> Result<(), CfgMatrixError>
-using alloc: Alloc<'_>
+fn push_atom(raw: &mut CapVec<Option<OwnedCfgAtom>>, spec: CfgAtomSpec<'_>, alloc: Alloc<'_>) -> Result<(), CfgMatrixError>
 {
     push_owned(raw, Some(OwnedCfgAtom::try_from_spec(spec)?))
 }
@@ -973,8 +965,8 @@ fn collect_group_vars(
     universe: &[OwnedCfgAtom],
     group: &[CfgAtomSpec<'_>],
     vars: &mut CapVec<u32>,
+    alloc: Alloc<'_>,
 ) -> Result<(), CfgMatrixError>
-using alloc: Alloc<'_>
 {
     vars.clear();
     for &spec in group {
@@ -990,8 +982,8 @@ fn encode_cfg_expr(
     ops: &[Op<'_>],
     universe: &[OwnedCfgAtom],
     cnf: &mut Cnf,
+    alloc: Alloc<'_>,
 ) -> Result<TseitinVal, CfgMatrixError>
-using alloc: Alloc<'_>
 {
     let mut stack = scratch(alloc);
     let mut operand_lits = scratch(alloc);
@@ -1006,8 +998,8 @@ fn encode_ops(
     stack: &mut CapVec<TseitinVal>,
     operand_lits: &mut CapVec<Lit>,
     clause_buf: &mut CapVec<Lit>,
+    alloc: Alloc<'_>,
 ) -> Result<TseitinVal, CfgMatrixError>
-using alloc: Alloc<'_>
 {
     for &op in ops {
         match op {
@@ -1135,8 +1127,8 @@ fn is_unix_target_os(os: &str) -> bool {
 fn add_standard_platform_axioms(
     universe: &[OwnedCfgAtom],
     cnf: &mut Cnf,
+    alloc: Alloc<'_>,
 ) -> Result<(), CfgMatrixError>
-using alloc: Alloc<'_>
 {
     let mut os_vars = scratch(alloc);
     let mut group = scratch(alloc);
@@ -1148,8 +1140,8 @@ fn constrain_platform(
     cnf: &mut Cnf,
     os_vars: &mut CapVec<u32>,
     group: &mut CapVec<u32>,
+    alloc: Alloc<'_>,
 ) -> Result<(), CfgMatrixError>
-using alloc: Alloc<'_>
 {
     let mut property = None;
     let mut unix_family = None;
@@ -1236,8 +1228,8 @@ pub fn plan_cfg_matrix(
     atoms: &[CfgAtomSpec<'_>],
     constraints: &CfgConstraints<'_>,
     fuel: u64,
+    alloc: Alloc<'_>,
 ) -> Result<CfgMatrixPlan, CfgMatrixError>
-using alloc: Alloc<'_>
 {
     // 1. Collect canonical sorted deduplicated atom universe from all inputs and branches.
     let plan = {
@@ -1258,8 +1250,8 @@ fn collect_universe(
     universe: &mut CapVec<OwnedCfgAtom>,
     raw: &mut CapVec<Option<OwnedCfgAtom>>,
     order: &mut CapVec<usize>,
+    alloc: Alloc<'_>,
 ) -> Result<(), CfgMatrixError>
-using alloc: Alloc<'_>
 {
     {
         for &a in atoms {
@@ -1341,8 +1333,8 @@ fn plan_universe<'a>(
     constraints: &CfgConstraints<'_>,
     fuel: u64,
     universe: &CapVec<OwnedCfgAtom>,
+    alloc: Alloc<'a>,
 ) -> Result<Scoped<'a, CfgMatrixPlan>, CfgMatrixError>
-using alloc: Alloc<'a>
 {
     let mut scratch = Scoped::new(MatrixScratch {
         cnf: Cnf::try_new(u32::try_from(universe.len())?)?,
@@ -1371,8 +1363,8 @@ fn fill_plan(
     universe: &CapVec<OwnedCfgAtom>,
     scratch: &mut MatrixScratch,
     plan: &mut CfgMatrixPlan,
+    alloc: Alloc<'_>,
 ) -> Result<(), CfgMatrixError>
-using alloc: Alloc<'_>
 {
     let MatrixScratch { cnf, group_vars, branch_vals, obligations, covered, raw_models, cube, keep, slices } = scratch;
     let base_var_count = universe.len();

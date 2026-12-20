@@ -44,7 +44,7 @@ impl RootFiles for NoPackages {
     fn seen(&self, _: RootId, _: RelPath<'_>) -> Result<Seen, Fault> {
         Ok(Seen::Absent)
     }
-    fn read_output(&self, _: RelPath<'_>, _: u32, _: &mut Vec<u8>) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn read_output(&self, _: RelPath<'_>, _: u32, _: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), Fault> {
         Ok(())
     }
     fn list_output(&self, _: &mut dyn FnMut(RelPath<'_>, Digest, u64) -> Result<(), Fault>) -> Result<(), Fault> {

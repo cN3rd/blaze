@@ -1625,7 +1625,7 @@ impl ItemWork<'_> {
     }
 }
 
-fn sorted_keys<'b>(keys: impl ExactSizeIterator<Item = ItemKey>) -> Guarded<'b, Vec<ItemKey>> using alloc: Alloc<'b> {
+fn sorted_keys<'b>(keys: impl ExactSizeIterator<Item = ItemKey>, alloc: Alloc<'b>) -> Guarded<'b, Vec<ItemKey>> {
     let mut sorted = guard(Vec::with_capacity(keys.len()), alloc);
     sorted.0.extend_from_iter(keys);
     sorted.0.sort_unstable();
@@ -1638,7 +1638,8 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     include_grain: bool,
     effects: Option<&[(ItemKey, blaze_zir::nested::MacroEffect)]>,
     par: &impl ItemsPar,
-) -> Result<RecordBytes<'b>, ItemsRecordError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<RecordBytes<'b>, ItemsRecordError> {
     let tables = &names.tables;
     let put_key_tail = |out: &mut RecordBytes<'_>, key: ItemKey| -> Result<(), ItemsRecordError> {
         if key.crate_prefix() != names.key.prefix() {
@@ -2760,7 +2761,7 @@ impl FileItemsId {
 
     /// The digests of `texts`, in order, by blake3's many-message path: one batch for a crate's
     /// files where the loop hashed them one by one. Equal to [`FileItemsId::of`] of each.
-    fn of_each<'b>(texts: &[&[u8]]) -> impl ExactSizeIterator<Item = Result<FileItemsId, ItemsRecordError>> + 'b using alloc: Alloc<'b> {
+    fn of_each<'b>(texts: &[&[u8]], alloc: Alloc<'b>) -> impl ExactSizeIterator<Item = Result<FileItemsId, ItemsRecordError>> + 'b {
         let mut ids = GuardedVec::with_capacity_in(texts.len(), alloc);
         ids.resize(texts.len(), ContentId([0; 32]));
         let batch = ContentId::of_each(FILE_ITEMS_DOMAIN, texts, ids.as_mut_slice());

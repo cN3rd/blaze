@@ -253,7 +253,7 @@ impl SourceFile {
 
     /// Releases all buffers owned by this source file back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.path.free();
         self.spliced.free();
         self.splices.free();
@@ -309,7 +309,8 @@ impl SourceMap {
         root: Root,
         path: RelPath<'_>,
         raw: &[u8],
-    ) -> Result<HeaderId, SourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<HeaderId, SourceError> {
         self.add_internal(root, path.as_str(), raw, false)
     }
 
@@ -318,7 +319,8 @@ impl SourceMap {
         &mut self,
         label: &str,
         raw: &[u8],
-    ) -> Result<HeaderId, SourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<HeaderId, SourceError> {
         self.add_internal(Root::Shelf, label, raw, true)
     }
 
@@ -328,7 +330,8 @@ impl SourceMap {
         path_str: &str,
         raw: &[u8],
         synthetic: bool,
-    ) -> Result<HeaderId, SourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<HeaderId, SourceError> {
         let raw_len = u32::try_from(raw.len())
             .ok()
             .filter(|&n| n <= MAX_SOURCE_BYTES)
@@ -384,7 +387,7 @@ impl SourceMap {
 
     /// Frees every [`SourceFile`] and the backing vector back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.files.drop_with_alloc_elems(alloc);
     }
 }
@@ -411,7 +414,8 @@ fn splice_phase_1_2(
     spliced: &mut CompactVec<u8>,
     splices: &mut CompactVec<SpliceEntry>,
     raw_line_starts: &mut CompactVec<u32>,
-) -> Result<(), SourceError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SourceError> {
     spliced.try_reserve_exact(raw.len())?;
     raw_line_starts.try_reserve_exact(16)?;
     raw_line_starts.try_push(0)?;
@@ -430,7 +434,8 @@ fn splice_phase_1_2(
         logical_pos: u32,
         delta: u32,
         removed: &mut u32,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         if delta == 0 {
             return Ok(());
         }

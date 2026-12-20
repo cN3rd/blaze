@@ -17,7 +17,7 @@ struct Parser<'a, 'm> {
     checks: usize,
 }
 
-pub(super) fn parse<'m>(tokens: &[&str]) -> Parsed<Program<'m>> using alloc: Alloc<'m> {
+pub(super) fn parse<'m>(tokens: &[&str], alloc: Alloc<'m>) -> Parsed<Program<'m>> {
     let mut p = Parser {
         rest: tokens, functions: GuardedVec::new(), constants: GuardedVec::new(),
         imports: GuardedVec::new(), depth: 0, links: 0, checks: 0,
@@ -229,7 +229,7 @@ impl<'a, 'm> Parser<'a, 'm> {
         }
     }
 
-    fn constant(&mut self) -> Parsed<(String, Expr<'m>)> using alloc: Alloc<'m> {
+    fn constant(&mut self, alloc: Alloc<'m>) -> Parsed<(String, Expr<'m>)> {
         let name = self.ident()?;
         self.require_token(":")?;
         self.ty(0)?;
@@ -269,7 +269,7 @@ impl<'a, 'm> Parser<'a, 'm> {
         Ok(Pattern::Bind(name))
     }
 
-    fn block(&mut self) -> Parsed<Expr<'m>> using alloc: Alloc<'m> {
+    fn block(&mut self, alloc: Alloc<'m>) -> Parsed<Expr<'m>> {
         self.require_token("{")?;
         let scope = self.imports.len();
         let mut body = GuardedVec::new();
@@ -324,7 +324,7 @@ impl<'a, 'm> Parser<'a, 'm> {
         if self.links > 96 { Err(Limit) } else { Ok(()) }
     }
 
-    fn expr(&mut self, min: u8) -> Parsed<Expr<'m>> using alloc: Alloc<'m> {
+    fn expr(&mut self, min: u8, alloc: Alloc<'m>) -> Parsed<Expr<'m>> {
         self.depth += 1;
         if self.depth > 40 {
             return Err(Limit);
@@ -366,7 +366,7 @@ impl<'a, 'm> Parser<'a, 'm> {
         Ok(left)
     }
 
-    fn args(&mut self, end: &str) -> Parsed<GuardedVec<'m, Expr<'m>>> using alloc: Alloc<'m> {
+    fn args(&mut self, end: &str, alloc: Alloc<'m>) -> Parsed<GuardedVec<'m, Expr<'m>>> {
         let mut args = GuardedVec::new();
         while !self.eat(end) {
             args.push(self.expr(0)?);
@@ -386,7 +386,7 @@ impl<'a, 'm> Parser<'a, 'm> {
         Expr::Checked(index, Box::new(expr))
     }
 
-    fn command(&mut self, mut receiver: Expr<'m>) -> Parsed<Expr<'m>> using alloc: Alloc<'m> {
+    fn command(&mut self, mut receiver: Expr<'m>, alloc: Alloc<'m>) -> Parsed<Expr<'m>> {
         loop {
             self.link()?;
             self.require_token(".")?;
@@ -403,7 +403,7 @@ impl<'a, 'm> Parser<'a, 'm> {
         }
     }
 
-    fn primary(&mut self) -> Parsed<Expr<'m>> using alloc: Alloc<'m> {
+    fn primary(&mut self, alloc: Alloc<'m>) -> Parsed<Expr<'m>> {
         let token = self.peek()?;
         if literal(token) {
             self.require_token(token)?;

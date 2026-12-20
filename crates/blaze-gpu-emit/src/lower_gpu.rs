@@ -352,7 +352,8 @@ pub fn emit_msl41_coop_chain(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     opts: GpuEmitOpts<'_>,
-) -> Result<String, LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String, LowerGpuError> {
     if !verified.matches_module(module) {
         return Err(LowerGpuError::ProofMismatch);
     }
@@ -538,7 +539,8 @@ pub fn emit_msl(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     opts: GpuEmitOpts<'_>,
-) -> Result<String, LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String, LowerGpuError> {
     if opts.msl_version == MslTargetVersion::V4_1
         && detect_coop_matmul_chain(module, func_idx).is_some()
     {
@@ -553,7 +555,8 @@ pub fn emit_wgsl(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     opts: GpuEmitOpts<'_>,
-) -> Result<String, LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String, LowerGpuError> {
     emit_gpu(module, verified, func_idx, opts, GpuLang::Wgsl)
 }
 
@@ -613,7 +616,8 @@ fn emit_gpu(
     func_idx: usize,
     opts: GpuEmitOpts<'_>,
     lang: GpuLang,
-) -> Result<String, LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String, LowerGpuError> {
     if !verified.matches_module(module) {
         return Err(LowerGpuError::ProofMismatch);
     }
@@ -1630,7 +1634,8 @@ fn emit_tensor_type(
     out: &mut String,
     ty: AirGpuTy,
     lang: GpuLang,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let storage = tensor_storage(ty)?;
     out.push_str("array<");
     out.push_str(lang_scalar(lang, storage.elem)?);
@@ -1649,7 +1654,8 @@ enum TensorCoord<'a> {
 fn emit_tensor_coord(
     out: &mut String,
     coord: TensorCoord<'_>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     match coord {
         TensorCoord::Name(name) => out.push_str(name),
         TensorCoord::Flat { idx, cols, row } => {
@@ -1667,7 +1673,8 @@ fn emit_matrix_offset(
     storage: TensorStorage,
     row: TensorCoord<'_>,
     col: TensorCoord<'_>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let (rs, cs) = storage.tile.map_or((storage.cols, 1), |t| {
         let [rs, cs, _, _] = t.layout.stride;
         (rs, cs)
@@ -1693,7 +1700,8 @@ fn emit_matrix_access(
     storage: TensorStorage,
     row: TensorCoord<'_>,
     col: TensorCoord<'_>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     push_val(out, val);
     out.push_str("[");
     emit_matrix_offset(out, storage, row, col);
@@ -1717,7 +1725,8 @@ fn emit_tensor_output(
     val: ValId,
     lang: GpuLang,
     indent: u32,
-) -> Result<TensorStorage, LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TensorStorage, LowerGpuError> {
     let Some(ty @ AirGpuTy::Tensor { shape, .. }) = module.val_ty(val) else {
         return Err(LowerGpuError::UnsupportedOperation {
             what: "AIR->GPU: tensor operations require a tensor output value",
@@ -1766,7 +1775,8 @@ fn emit_named_var(
     name: &str,
     ty: &str,
     init: &str,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     push_indent(out, indent);
     match lang {
         GpuLang::Msl => {
@@ -1792,7 +1802,8 @@ fn emit_tensor_loop(
     indent: u32,
     name: &str,
     bound: u32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     push_indent(out, indent);
     out.push_str(if lang == GpuLang::Msl { "for (uint " } else { "for (var " });
     out.push_str(name);
@@ -1810,7 +1821,8 @@ fn emit_tensor_loop(
 fn close_tensor_block(
     out: &mut String,
     indent: u32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     push_indent(out, indent);
     out.push_str("}\n");
 }
@@ -1840,7 +1852,8 @@ fn emit_dot_update(
     out: &mut String,
     indent: u32,
     policy: NumericPolicy,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     push_indent(out, indent);
     out.push_str(
         if policy.contract_fma {
@@ -1864,7 +1877,8 @@ fn emit_matmul_tile(
     transpose_rhs: bool,
     indent: u32,
     lang: GpuLang,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     if m == 0 || n == 0 || k == 0 {
         return Err(LowerGpuError::UnsupportedOperation {
             what: "AIR->GPU: matmul dimensions must be nonzero",
@@ -1930,7 +1944,8 @@ fn emit_causal_skip(
     out: &mut String,
     indent: u32,
     causal: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if causal {
         push_indent(out, indent);
         out.push_str("if (_bz_j > _bz_r) { continue; }\n");
@@ -1951,7 +1966,8 @@ fn emit_attention_tile(
     scale_bits: u32,
     indent: u32,
     lang: GpuLang,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     if seq_len == 0 || head_dim == 0 || !f32::from_bits(scale_bits).is_finite() {
         return Err(LowerGpuError::UnsupportedOperation {
             what: "AIR->GPU: attention requires nonzero dimensions and a finite scale",
@@ -2078,7 +2094,8 @@ fn emit_fused_pipeline(
     indent: u32,
     lang: GpuLang,
     fuel: bool,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let acc_val = required_output(outs)?;
     let acc_scalar = module.val_ty(acc_val).and_then(AirGpuTy::scalar)
         .ok_or(LowerGpuError::ProofMismatch)?;
@@ -2301,7 +2318,8 @@ fn emit_fused_input(
     current: Option<ValId>,
     indent: u32,
     lang: GpuLang,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let ty = module.val_ty(param).ok_or(LowerGpuError::UnsupportedOperation {
         what: "AIR->GPU: missing fused stage param type",
     })?;
@@ -2316,7 +2334,8 @@ fn push_fused_value(
     out: &mut String,
     nid: NodeId,
     current: Option<ValId>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if let Some(value) = current {
         push_val(out, value);
     } else {
@@ -2333,7 +2352,8 @@ fn emit_monoid_expr(
     current: Option<ValId>,
     scalar: ScalarTy,
     lang: GpuLang,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     match op {
         MonoidOp::Add => {
             push_val(out, acc);
@@ -2387,7 +2407,8 @@ fn emit_pure_region_stmts(
     region: RegionId,
     indent: u32,
     lang: GpuLang,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     for &nid in module.region_nodes(region) {
         let kind = module.node_kind(nid).ok_or(LowerGpuError::ProofMismatch)?;
         let outs = module.node_outputs(nid);
@@ -2403,7 +2424,8 @@ fn emit_simple_stmt(
     outs: &[ValId],
     indent: u32,
     lang: GpuLang,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     match kind {
         NodeKind::ConstI32(v) => {
             let ov = required_output(outs)?;
@@ -3039,7 +3061,8 @@ fn emit_atomic_rmw(
     indent: u32,
     lang: GpuLang,
     spec: AtomicRmwSpec,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     match lang {
         GpuLang::Wgsl => {
             if spec.is_u64 {
@@ -3078,7 +3101,8 @@ fn emit_output_decls(
     outs: &[ValId],
     indent: u32,
     lang: GpuLang,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     for &ov in outs {
         if matches!(
             module.val_ty(ov),
@@ -3118,7 +3142,8 @@ fn emit_region_param_bindings(
     inputs: RangeU32,
     indent: u32,
     lang: GpuLang,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let params = module.region_params(region);
     let in_vals = module.val_slice(inputs);
     for (&p, &iv) in params.iter().zip(in_vals.iter()) {
@@ -3143,7 +3168,8 @@ fn emit_assign_results(
     outs: &[ValId],
     results: &[ValId],
     indent: u32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     for (&ov, &rv) in outs.iter().zip(results.iter()) {
         if module.val_ty(ov).and_then(register_ty).is_some() {
             push_indent(out, indent);
@@ -3162,7 +3188,8 @@ fn emit_var_init(
     ty: AirGpuTy,
     dst: ValId,
     src: ValId,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let ty_s = lang_value_ty(lang, ty)?;
     push_indent(out, indent);
     emit_decl_prefix(out, lang, ty_s, dst, false);
@@ -3178,7 +3205,8 @@ fn emit_const_alias(
     ty: AirGpuTy,
     dst: ValId,
     src: ValId,
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let ty_s = lang_value_ty(lang, ty)?;
     push_indent(out, indent);
     emit_decl_prefix(out, lang, ty_s, dst, true);
@@ -3193,7 +3221,8 @@ fn emit_decl_prefix(
     ty_s: &str,
     dst: ValId,
     immutable: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     match lang {
         GpuLang::Msl => {
             if immutable {
@@ -3219,7 +3248,8 @@ fn push_signed_literal(
     lang: GpuLang,
     ty: ScalarTy,
     value: i64,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // A literal suffix applies before unary minus, so spell minima using in-range operands.
     if value == i64::MIN {
         out.push_str("(-9223372036854775807l - 1l)");
@@ -3240,7 +3270,8 @@ fn emit_case_open(
     lang: GpuLang,
     selector: ScalarTy,
     bits: u64,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Verified integer selectors use the low bits of each AIR case at the selector width.
     let shift = 64 - selector.bit_width();
     out.push_str("case ");
@@ -3395,7 +3426,8 @@ fn lang_value_ty(lang: GpuLang, ty: AirGpuTy) -> Result<&'static str, LowerGpuEr
 fn push_indent(
     out: &mut String,
     depth: u32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     for _ in 0..depth {
         out.push_str("    ");
     }
@@ -3405,7 +3437,8 @@ fn push_indent(
 fn push_val(
     out: &mut String,
     v: ValId,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.push('v');
     push_u32(out, v.0);
 }
@@ -3413,7 +3446,8 @@ fn push_val(
 fn push_u64(
     out: &mut String,
     mut v: u64,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if v == 0 {
         out.push('0');
         return;
@@ -3439,14 +3473,16 @@ fn push_u64(
 fn push_u32(
     out: &mut String,
     v: u32,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     push_u64(out, u64::from(v));
 }
 
 fn push_i64(
     out: &mut String,
     v: i64,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if v < 0 {
         out.push('-');
     }
@@ -3465,7 +3501,8 @@ struct UsedBuiltins {
 fn scan_used_gpu_builtins(
     module: &AirGpuModule,
     root: RegionId,
-) -> Result<UsedBuiltins, LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<UsedBuiltins, LowerGpuError> {
     let mut used = UsedBuiltins::default();
     let mut stack =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<RegionId>| v.drop_with(alloc));
@@ -3555,7 +3592,8 @@ fn emit_fuel_check(
     out: &mut String,
     indent: u32,
     lang: GpuLang,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     push_indent(out, indent);
     match lang {
         GpuLang::Msl => {
@@ -3712,7 +3750,8 @@ fn push_f32_lit(
     out: &mut String,
     v: f32,
     lang: GpuLang,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // The shortest decimal for f32::MAX exceeds the WGSL abstract-float
     // conversion range, even though it rounds back to that finite value.
     if !v.is_finite() || (lang == GpuLang::Wgsl && v.abs() == f32::MAX) {
@@ -3990,7 +4029,8 @@ mod tests {
 
     fn build_chained_tile_matmul(
         use_softmax_bridge: bool,
-    ) -> AirGpuModule using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> AirGpuModule {
         let mut m = AirGpuModule::new();
         let root = m.create_region(
             RegionKind::FuncRoot,

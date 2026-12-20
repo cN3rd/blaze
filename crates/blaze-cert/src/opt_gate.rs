@@ -154,7 +154,7 @@ impl<'a> RuleArena<'a> {
         Self { exprs: guard(Vec::new(), alloc) }
     }
 
-    fn clone_into<'b>(&self) -> RuleArena<'b> using alloc: Alloc<'b> {
+    fn clone_into<'b>(&self, alloc: Alloc<'b>) -> RuleArena<'b> {
         let exprs = guard(Vec::from_slice(self.exprs.as_slice()), alloc);
         RuleArena { exprs }
     }
@@ -269,7 +269,7 @@ impl<'a> RuleArena<'a> {
     }
 
     /// Formats `id` into deterministic canonical prefix/infix S-expression text.
-    pub fn format_expr<'b>(&self, id: RuleExprId) -> Guarded<'b, String> using alloc: Alloc<'b> {
+    pub fn format_expr<'b>(&self, id: RuleExprId, alloc: Alloc<'b>) -> Guarded<'b, String> {
         let mut out = guard(String::new(), alloc);
         self.fmt_into(id, 0, out.get_mut());
         out
@@ -279,7 +279,8 @@ impl<'a> RuleArena<'a> {
         &self,
         rule: &RewriteRule<'_>,
         last: Option<RuleExprId>,
-    ) -> Guarded<'b, String> using alloc: Alloc<'b> {
+        alloc: Alloc<'b>,
+    ) -> Guarded<'b, String> {
         // Every operator weighs at least one. Large witnesses use scratch IDs instead
         // of printing exponentially many paths through the same shared subgraph.
         let mut out = guard(String::new(), alloc);
@@ -296,7 +297,7 @@ impl<'a> RuleArena<'a> {
         out
     }
 
-    fn fmt_into(&self, id: RuleExprId, depth: u32, out: &mut String) using alloc: Alloc<'_> {
+    fn fmt_into(&self, id: RuleExprId, depth: u32, out: &mut String, alloc: Alloc<'_>) {
         if depth >= MAX_EXPR_DEPTH {
             out.push_str("<depth>");
             return;
@@ -348,7 +349,8 @@ impl<'a> RuleArena<'a> {
         b: RuleExprId,
         depth: u32,
         out: &mut String,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         out.push('(');
         self.fmt_into(a, depth + 1, out);
         out.push(' ');
@@ -442,7 +444,8 @@ struct RuleDag<'a> {
 fn validate_expr_dag<'a>(
     arena: &RuleArena<'_>,
     roots: &[RuleExprId],
-) -> Result<RuleDag<'a>, Guarded<'a, String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<RuleDag<'a>, Guarded<'a, String>> {
     let mut visits = guard(Vec::from_elem(Visit::Unseen, arena.exprs.len()), alloc);
     let mut dag = RuleDag { order: guard(Vec::new(), alloc), var_slots: 0 };
     for &id in roots {
@@ -457,7 +460,8 @@ fn visit_expr<'a>(
     depth: u32,
     visits: &mut [Visit],
     dag: &mut RuleDag<'a>,
-) -> Result<u32, Guarded<'a, String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<u32, Guarded<'a, String>> {
     if depth >= MAX_EXPR_DEPTH {
         return Err(format_scratch(alloc, format_args!("rule expression exceeded max depth {MAX_EXPR_DEPTH}")));
     }
@@ -497,7 +501,8 @@ fn visit_expr<'a>(
 fn validate_rule_dag<'a>(
     arena: &RuleArena<'_>,
     rule: &RewriteRule<'_>,
-) -> Result<RuleDag<'a>, OptGateReject<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<RuleDag<'a>, OptGateReject<'a>> {
     let dag = validate_expr_dag(arena, &[rule.lhs, rule.rhs])
         .map_err(|reason| OptGateReject::InvalidRule { reason })?;
     let mut weights = guard(Vec::from_elem(0u64, arena.exprs.len()), alloc);
@@ -521,7 +526,8 @@ fn collect_vars<'a>(
     dag: &RuleDag<'_>,
     lhs: RuleExprId,
     out: &mut Vec<u16>,
-) -> Result<(), OptGateReject<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), OptGateReject<'a>> {
     let mut seen = guard(Vec::from_elem(false, dag.var_slots), alloc);
     // The first root's postorder is a prefix. Any new variable after it is unbound.
     let mut in_rhs = false;
@@ -675,7 +681,8 @@ fn run_gate1_fuzz<'a>(
     rule: &RewriteRule<'_>,
     dag: &RuleDag<'_>,
     vars: &[u16],
-) -> Result<u32, OptGateReject<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<u32, OptGateReject<'a>> {
     let mask = bv_mask(rule.width);
     let edges = edge_case_corpus(rule.width);
     let mut env = guard(Vec::with_capacity(vars.len()), alloc);
@@ -807,7 +814,8 @@ fn match_pattern(
     target: RuleExprId,
     subst: &mut Vec<(u16, RuleExprId)>,
     depth: u32,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     if depth >= MAX_EXPR_DEPTH {
         return false;
     }
@@ -875,7 +883,8 @@ fn collect_one_step_rewrites<'a>(
     rule_rhs: RuleExprId,
     out: &mut Vec<RuleExprId>,
     depth: u32,
-) -> Result<(), OptGateReject<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), OptGateReject<'a>> {
     let invalid = || OptGateReject::InvalidRule {
         reason: format_scratch(alloc, format_args!("invalid or oversized rewrite at expression {}", term.0)),
     };
@@ -911,7 +920,8 @@ fn expr_contains_subterm<'a>(
     arena: &RuleArena<'_>,
     haystack: RuleExprId,
     needle: RuleExprId,
-) -> Result<bool, OptGateReject<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<bool, OptGateReject<'a>> {
     let dag = validate_expr_dag(arena, &[haystack])
         .map_err(|reason| OptGateReject::InvalidRule { reason })?;
     Ok(dag.order.as_slice().iter().rev().any(|&id| expr_structurally_eq(arena, id, needle)))
@@ -923,7 +933,8 @@ fn check_subsumption<'a>(
     arena: &RuleArena<'_>,
     candidate: &RewriteRule<'_>,
     existing_rules: &[RewriteRule<'a>],
-) -> Result<(), OptGateReject<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), OptGateReject<'a>> {
     let mut scratch = arena.clone_into();
     let mut rewrites = guard(Vec::new(), alloc);
 
@@ -1067,8 +1078,8 @@ fn run_gate2_formal<'a>(
     dag: &RuleDag<'_>,
     vars: &[u16],
     bv_opts: BvOpts,
+    alloc: Alloc<'a>,
 ) -> Result<(LratTrimStats, PccEnvelope<'a>, VerifiedArtifact<'a>), OptGateReject<'a>>
-using alloc: Alloc<'a>
 {
     let mut builder = BvBuilder::new_in(alloc);
     let invalid = || OptGateReject::InvalidRule {
@@ -1240,7 +1251,8 @@ fn count_var_occurrences(
     dag: &RuleDag<'_>,
     root: RuleExprId,
     counts: &mut [u64],
-) -> Option<u64> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<u64> {
     let mut paths = guard(Vec::from_elem(0u64, arena.exprs.len()), alloc);
     *paths.get_mut().as_mut_slice().get_mut(idx(root.0))? = 1;
     let mut total = 0u64;
@@ -1266,7 +1278,8 @@ pub fn kbo_strictly_greater(
     arena: &RuleArena<'_>,
     lhs: RuleExprId,
     rhs: RuleExprId,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let dag = match validate_expr_dag(arena, &[lhs, rhs]) {
         Ok(dag) => dag,
         Err(_) => return false,
@@ -1285,7 +1298,8 @@ fn kbo_gt_inner(
     lhs: RuleExprId,
     rhs: RuleExprId,
     depth: u32,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     if depth >= MAX_EXPR_DEPTH || lhs == rhs {
         return false;
     }
@@ -1353,7 +1367,8 @@ fn run_gate3_termination<'a>(
     arena: &RuleArena<'_>,
     candidate: &RewriteRule<'_>,
     existing_rules: &[RewriteRule<'_>],
-) -> Result<(u32, u32), OptGateReject<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(u32, u32), OptGateReject<'a>> {
     let lhs_w = kbo_weight(arena, candidate.lhs);
     let rhs_w = kbo_weight(arena, candidate.rhs);
 
@@ -1506,7 +1521,8 @@ pub fn verify_rewrite_rule_pr<'r, 'a>(
     cost_after: RuleCost,
     is_loop: bool,
     bv_opts: BvOpts,
-) -> Result<OptGateCert<'a>, OptGateReject<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<OptGateCert<'a>, OptGateReject<'a>> {
     // Structural pre-validation.
     if candidate.width == 0 || candidate.width > 64 {
         return Err(OptGateReject::InvalidRule {

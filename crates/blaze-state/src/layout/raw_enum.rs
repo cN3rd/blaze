@@ -60,7 +60,8 @@ impl RawEnumLayout {
         discriminant_offset: usize,
         discriminant_size: usize,
         specs: &[RawVariantSpec<'_>],
-    ) -> Result<Self, HotReloadRefused> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, HotReloadRefused> {
         if !align.is_power_of_two() {
             return Err(HotReloadRefused::AlignmentUnsupported {
                 type_name: TextHead::of(name),
@@ -206,7 +207,8 @@ impl RawEnumLayout {
         variants: &mut CapVec<RawVariantLayout>,
         variant_names: &mut CapString,
         variant_fields: &mut CapVec<ReflectedFieldInfo>,
-    ) -> Result<(), HotReloadRefused> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), HotReloadRefused> {
         own_name.try_push_str(name)?;
         variants.try_reserve(specs.len())?;
         for v in specs {
@@ -260,7 +262,7 @@ impl RawEnumLayout {
     /// Free all backing buffers via the active `using alloc: Alloc<'_>` capability.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
         name.free();
         variants.free();

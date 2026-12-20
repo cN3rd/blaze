@@ -1010,7 +1010,7 @@ fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[Gr
 
 /// The strongly connected components of `edges` (node `i` reads each of `edges[i]`), each
 /// sorted, by an iterative Tarjan walk from each node in order: a function of the graph alone.
-fn strong_components<'a>(edges: &[GuardedVec<'a, u32>]) -> Result<GuardedVec<'a, GuardedVec<'a, u32>>, GroupsError> using alloc: Alloc<'a> {
+fn strong_components<'a>(edges: &[GuardedVec<'a, u32>], alloc: Alloc<'a>) -> Result<GuardedVec<'a, GuardedVec<'a, u32>>, GroupsError> {
     const UNSEEN: u32 = u32::MAX;
     let n = edges.len();
     let mut index = guard(Vec::<u32>::new(), alloc);

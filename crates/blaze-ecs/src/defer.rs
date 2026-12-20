@@ -15,8 +15,8 @@ use super::world::World;
 
 /// Type-erased deferred component write (`set<T>` / `set_copy<T>`) applied on `defer_end`.
 pub(crate) trait AnyDeferredSet<'a> {
-    fn apply(&mut self, world: &mut World<'a>, entity: Entity) -> Result<(), EcsError>
-    using alloc: Alloc<'a>;
+    fn apply(&mut self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
+;
 }
 
 /// Type-erased deferred data-bearing pair write (`set_pair<T>`).
@@ -26,8 +26,9 @@ pub(crate) trait AnyDeferredPairSet<'a> {
         world: &mut World<'a>,
         entity: Entity,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a>;
+;
 }
 
 // The erased payload's vtable chooses the setter. A copy write can only be
@@ -39,8 +40,9 @@ impl<'a, T: 'static> AnyDeferredSet<'a> for DeferredWrite<T, false> {
         &mut self,
         world: &mut World<'a>,
         entity: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let Some(value) = self.0.take() else {
             return Ok(());
         };
@@ -50,8 +52,9 @@ impl<'a, T: 'static> AnyDeferredSet<'a> for DeferredWrite<T, false> {
 
 pub(crate) fn box_deferred_set<'a, T: 'static>(
     value: T,
+    alloc: Alloc<'a>,
 ) -> Result<OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>>, EcsError>
-using alloc: Alloc<'a> {
+{
     let boxed: OwnBox<DeferredWrite<T, false>, Alloc<'a>> =
         OwnBox::try_new_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
     let erased: OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>> = boxed;
@@ -63,8 +66,9 @@ impl<'a, T: Copy + 'static> AnyDeferredSet<'a> for DeferredWrite<T, true> {
         &mut self,
         world: &mut World<'a>,
         entity: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let Some(value) = self.0.take() else {
             return Ok(());
         };
@@ -74,8 +78,9 @@ impl<'a, T: Copy + 'static> AnyDeferredSet<'a> for DeferredWrite<T, true> {
 
 pub(crate) fn box_deferred_set_copy<'a, T: Copy + 'static>(
     value: T,
+    alloc: Alloc<'a>,
 ) -> Result<OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>>, EcsError>
-using alloc: Alloc<'a> {
+{
     let boxed: OwnBox<DeferredWrite<T, true>, Alloc<'a>> =
         OwnBox::try_new_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
     let erased: OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>> = boxed;
@@ -88,8 +93,9 @@ impl<'a, T: 'static> AnyDeferredPairSet<'a> for DeferredWrite<T, false> {
         world: &mut World<'a>,
         entity: Entity,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+{
         let Some(value) = self.0.take() else {
             return Ok(());
         };
@@ -99,8 +105,9 @@ impl<'a, T: 'static> AnyDeferredPairSet<'a> for DeferredWrite<T, false> {
 
 pub(crate) fn box_deferred_pair_set<'a, T: 'static>(
     value: T,
+    alloc: Alloc<'a>,
 ) -> Result<OwnBox<dyn AnyDeferredPairSet<'a> + 'a, Alloc<'a>>, EcsError>
-using alloc: Alloc<'a> {
+{
     let boxed: OwnBox<DeferredWrite<T, false>, Alloc<'a>> =
         OwnBox::try_new_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
     let erased: OwnBox<dyn AnyDeferredPairSet<'a> + 'a, Alloc<'a>> = boxed;
@@ -141,8 +148,8 @@ impl<'a> DeferQueue<'a> {
     }
 
     #[inline]
-    pub(crate) fn push(&mut self, op: DeferredOp<'a>) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+    pub(crate) fn push(&mut self, op: DeferredOp<'a>, alloc: Alloc<'_>) -> Result<(), EcsError>
+{
         self.ops.try_push(op).map_err(|r| EcsError::Alloc(r.why))
     }
 }
@@ -173,7 +180,7 @@ impl DeferGuard {
     /// Close the deferred scope and flush queued operations when defer depth reaches `0`.
     #[inline]
     #[blaze::consumes]
-    pub fn end<'a>(self, world: &mut World<'a>) -> Result<(), EcsError> using alloc: Alloc<'a> {
+    pub fn end<'a>(self, world: &mut World<'a>, alloc: Alloc<'a>) -> Result<(), EcsError> {
         let Self { _private: () } = self;
         world.defer_end()
     }

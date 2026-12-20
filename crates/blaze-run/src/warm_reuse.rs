@@ -490,7 +490,8 @@ fn sort_slots<T: Copy>(
     scratch: &mut CapVec<T>,
     slots: &[T],
     symbol: impl Fn(&T) -> [u8; 32],
-) -> Result<(), WarmReuseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WarmReuseError> {
     scratch.try_extend_from_slice(slots).map_err(|_| WarmReuseError::AllocFailure)?;
     scratch.sort_unstable_by_key(symbol);
     Ok(())

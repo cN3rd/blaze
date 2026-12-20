@@ -53,7 +53,7 @@ pub struct RingStats {
 /// is a mapped `.telem` file, the simulation's a queue).
 pub trait Ring {
     /// Pops up to `most` events, each appended to `into` as its [`EVENT_BYTES`]; how many.
-    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>) -> usize using alloc: Alloc<'_>;
+    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>, alloc: Alloc<'_>) -> usize;
     /// Its counters now.
     fn stats(&self) -> RingStats;
 }
@@ -716,7 +716,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 }
 
 /// `[B, 1, id length (u16, little-endian), id, zeros to a multiple of 8]`, then the events.
-fn batch_header(frame: &mut Vec<u8>, id: &str) using alloc: Alloc<'_> {
+fn batch_header(frame: &mut Vec<u8>, id: &str, alloc: Alloc<'_>) {
     let id = id.as_bytes();
     let id = id.get(..usize::from(u16::MAX)).unwrap_or(id);
     let len = u16::try_from(id.len()).unwrap_or(u16::MAX);
@@ -729,7 +729,7 @@ fn batch_header(frame: &mut Vec<u8>, id: &str) using alloc: Alloc<'_> {
 }
 
 /// One run as `/api/runs` lists it.
-fn write_run<R: Ring>(out: &mut String, run: &Run<'_, R>) using alloc: Alloc<'_> {
+fn write_run<R: Ring>(out: &mut String, run: &Run<'_, R>, alloc: Alloc<'_>) {
     let stats = run.ring.stats();
     out.push_str(r#"{"id":""#);
     push_json_text(out, run.id.get().0.as_str());

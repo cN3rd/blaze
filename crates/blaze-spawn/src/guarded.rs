@@ -72,7 +72,7 @@ pub enum InsertError {
 pub struct GuardedVec<'a, T>(Guard<'a, Vec<T>>);
 
 impl<'a, T> GuardedVec<'a, T> {
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
@@ -81,7 +81,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     /// Reserve at most 1 MiB up front. Grow beyond that only as elements arrive.
-    pub fn with_capacity(capacity: usize) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
+    pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         let limit = (1usize << 20) / core::mem::size_of::<T>().max(1);
         Ok(Self(guard(Vec::try_with_capacity(capacity.min(limit))?, alloc)))
     }
@@ -189,11 +189,11 @@ impl<'a, T> GuardedVec<'a, T> {
 }
 
 impl<'a, T: Clone> GuardedVec<'a, T> {
-    pub fn try_from_slice(values: &[T]) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
+    pub fn try_from_slice(values: &[T], alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         Ok(Self(guard(Vec::try_from_slice(values)?, alloc)))
     }
 
-    pub(crate) fn from_slice(values: &[T]) -> Self using alloc: Alloc<'a> {
+    pub(crate) fn from_slice(values: &[T], alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::from_slice(values), alloc))
     }
 
@@ -201,7 +201,7 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
         with alloc = alloc { Self::from_slice(values) }
     }
 
-    pub fn from_elem(value: T, len: usize) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
+    pub fn from_elem(value: T, len: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         Ok(Self(guard(Vec::try_from_elem(value, len)?, alloc)))
     }
 
@@ -277,7 +277,7 @@ impl<T: Eq> Eq for GuardedVec<'_, T> {}
 pub struct GuardedString<'a>(Guard<'a, String>);
 
 impl<'a> GuardedString<'a> {
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(String::new(), alloc))
     }
 
@@ -285,11 +285,11 @@ impl<'a> GuardedString<'a> {
         with alloc = alloc { Self::new() }
     }
 
-    pub fn try_from_str(text: &str) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
+    pub fn try_from_str(text: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         Ok(Self(guard(String::try_from_str(text)?, alloc)))
     }
 
-    pub(crate) fn from_str(text: &str) -> Self using alloc: Alloc<'a> {
+    pub(crate) fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
         Self(guard(String::from_str(text), alloc))
     }
 

@@ -1125,7 +1125,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     }
 
     /// The cells `name`'s row defines, by cell; none for no row.
-    pub fn defines(&self, name: Name) -> Result<CapVec<Cell>, EngineError> using alloc: Alloc<'_> {
+    pub fn defines(&self, name: Name, alloc: Alloc<'_>) -> Result<CapVec<Cell>, EngineError> {
         let mut out = guard_column(CapVec::new(), alloc);
         if let Some(slot) = self.work.rows.get(&name) {
             if let Some(row) = slot {
@@ -1145,7 +1145,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
 
     /// The rows `name`'s row read a cell of, each once, sorted by name, into `out` (cleared
     /// first); none for no row. The ready driver's same-stage finality walks these (ready.rs R1).
-    pub fn producers_into(&self, name: Name, out: &mut CapVec<Name>) -> Result<(), EngineError> using alloc: Alloc<'_> {
+    pub fn producers_into(&self, name: Name, out: &mut CapVec<Name>, alloc: Alloc<'_>) -> Result<(), EngineError> {
         out.clear();
         if let Some(slot) = self.work.rows.get(&name) {
             if let Some(row) = slot {
@@ -1680,7 +1680,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     /// The last answer's readers of `id`, pushed on `out` in the last answer's order: the first
     /// half of shadowing rule 3, which the engine completes with this request's writes
     /// (engine.rs `Engine::readers_into`).
-    pub fn last_readers_into(&self, id: CellId, out: &mut CapVec<Name>) -> Result<(), EngineError> using alloc: Alloc<'_> {
+    pub fn last_readers_into(&self, id: CellId, out: &mut CapVec<Name>, alloc: Alloc<'_>) -> Result<(), EngineError> {
         if let Some(cell) = self.last.cell(&id) {
             let readers = guard_column(self.last.readers(cell)?, alloc);
             out.try_reserve(readers.len())?;
@@ -1718,7 +1718,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     /// Filters a slice of candidate readers of `delta.id` using `ModBloom`, pushing every reader
     /// for which `delta.mask.is_none() || (reader_bloom & mask) != 0` (or which has no Bloom
     /// filter attached) onto `out`.
-    pub fn wake_with_mask_from_readers(&self, delta: CellDelta, candidates: &[Name], out: &mut CapVec<Name>) -> Result<(), EngineError> using alloc: Alloc<'_> {
+    pub fn wake_with_mask_from_readers(&self, delta: CellDelta, candidates: &[Name], out: &mut CapVec<Name>, alloc: Alloc<'_>) -> Result<(), EngineError> {
         let effective = delta.with_plant(self.plant);
         if effective.mask.is_none() {
             out.try_extend_from_slice(candidates)?;
@@ -1777,7 +1777,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     /// any finalized `work.readers` delta under shadowing rule 3): appends to `out` every live
     /// reader for which `delta.mask.is_none() || (reader_bloom & mask) != 0` (0% false negatives,
     /// ~96.5% filtering on unrelated module binding changes).
-    pub fn wake_with_mask(&self, delta: CellDelta, out: &mut CapVec<Name>) -> Result<(), EngineError> using alloc: Alloc<'_> {
+    pub fn wake_with_mask(&self, delta: CellDelta, out: &mut CapVec<Name>, alloc: Alloc<'_>) -> Result<(), EngineError> {
         let effective = delta.with_plant(self.plant);
         let mut readers = guard_column(CapVec::new(), alloc);
         self.last_readers_into(effective.id, &mut readers)?;
@@ -1903,7 +1903,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     }
 
     /// Takes `file`'s planned tasks out, sorted by name: this request's, or the last answer's.
-    pub fn take_file(&mut self, file: Name) -> Result<CapVec<Name>, EngineError> using alloc: Alloc<'_> {
+    pub fn take_file(&mut self, file: Name, alloc: Alloc<'_>) -> Result<CapVec<Name>, EngineError> {
         if let Some(slot) = self.work.by_file.get_mut(&file) {
             let Some(names) = slot.as_ref() else { return Ok(CapVec::new()) };
             let out = CapVec::try_from_slice(names)?;
@@ -1976,12 +1976,12 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     }
 
     /// Every owed task, by name.
-    pub fn owed_tasks(&self) -> Result<CapVec<Planned>, EngineError> using alloc: Alloc<'_> {
+    pub fn owed_tasks(&self, alloc: Alloc<'_>) -> Result<CapVec<Planned>, EngineError> {
         Ok(collect_column(self.work.owed_tasks.values().copied())?)
     }
 
     /// Every owed cell, by id.
-    pub fn owed_cells(&self) -> Result<CapVec<CellId>, EngineError> using alloc: Alloc<'_> {
+    pub fn owed_cells(&self, alloc: Alloc<'_>) -> Result<CapVec<CellId>, EngineError> {
         Ok(collect_column(self.work.owed_cells.keys().copied())?)
     }
 

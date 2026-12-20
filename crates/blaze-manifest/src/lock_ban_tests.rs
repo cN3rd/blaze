@@ -26,7 +26,7 @@ fn banned() -> String {
 
 const EXEMPT: [&str; 2] = ["lock_ban_tests.rs", "module_lock_tests.rs"];
 
-fn uses(file: &str, text: &str, banned: &str, out: &mut Vec<(String, usize)>) using alloc: Alloc<'_> {
+fn uses(file: &str, text: &str, banned: &str, out: &mut Vec<(String, usize)>, alloc: Alloc<'_>) {
     for (n, line) in text.lines().enumerate() {
         if line.contains(banned) {
             out.push((file.to_string(), n + 1));
@@ -35,8 +35,8 @@ fn uses(file: &str, text: &str, banned: &str, out: &mut Vec<(String, usize)>) us
 }
 
 /// Read one file at a time and retain only matches.
-fn sources(crates: &std::path::Path, banned: &str, out: &mut Vec<(String, usize)>) -> std::io::Result<(usize, bool)>
-using alloc: Alloc<'_> {
+fn sources(crates: &std::path::Path, banned: &str, out: &mut Vec<(String, usize)>, alloc: Alloc<'_>) -> std::io::Result<(usize, bool)>
+{
     let mut work = LinearGuard::new(Vec::new(), |paths: Vec<std::path::PathBuf>| paths.drop_with(alloc));
     let mut files = 0;
     let mut saw_reader = false;

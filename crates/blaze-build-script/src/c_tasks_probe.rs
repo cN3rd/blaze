@@ -603,7 +603,7 @@ impl fmt::Display for ProbeDecodeError {
 }
 
 /// Encodes a canonical [`ProbeAnswer`] into binary `bzcp` v1 format for CAS storage.
-pub fn encode_answer(ans: &ProbeAnswer<'_>, out: &mut blaze_own::cap::Vec<u8>) using alloc: Alloc<'_> {
+pub fn encode_answer(ans: &ProbeAnswer<'_>, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) {
     out.extend_from_slice(&ANSWER_MAGIC);
     out.extend_from_slice(&ANSWER_VERSION.to_le_bytes());
     out.extend_from_slice(&ans.code.to_le_bytes());
@@ -912,7 +912,7 @@ fn contains_ident(text: &str, ident: &str) -> bool {
 }
 
 /// Reports clock macros and disallowed operators after masking characters inside quoted literals.
-fn macro_tokens(text: &str) -> (bool, bool) using alloc: Alloc<'_> {
+fn macro_tokens(text: &str, alloc: Alloc<'_>) -> (bool, bool) {
     let mut out = Scratch::with_capacity(text.len());
     let src = text.as_bytes();
     let mut j = 0usize;
@@ -958,7 +958,7 @@ fn macro_tokens(text: &str) -> (bool, bool) using alloc: Alloc<'_> {
 /// and phase 3 comment stripping) for unkeyed file/header inclusions (`#include`, `#include_next`,
 /// `#import`, `__has_include`, `__has_include_next`, `__has_embed`) or host-timestamp macros
 /// (`__TIMESTAMP__`), returning the refusal reason if disallowed.
-fn disallowed_probe_source(bytes: &[u8]) -> Option<ProbeWhy> using alloc: Alloc<'_> {
+fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
     let Ok(raw_text) = core::str::from_utf8(bytes) else {
         return Some(ProbeWhy::PackageInput);
     };
@@ -1580,8 +1580,8 @@ impl<'b> Asked<'b, '_> {
     }
 }
 
-fn spellings<'a, 'p>(paths: &'p [(GuardedString<'_>, &'p str)], spawn: &Spawn<'p>) -> Scratch<'a, (&'p str, &'p str)>
-using alloc: Alloc<'a> {
+fn spellings<'a, 'p>(paths: &'p [(GuardedString<'_>, &'p str)], spawn: &Spawn<'p>, alloc: Alloc<'a>) -> Scratch<'a, (&'p str, &'p str)>
+{
     let mut pairs = Scratch::with_capacity(paths.len().saturating_add(3));
     for (spelled, actual) in paths {
         pairs.push((spelled.as_str(), *actual));
@@ -1597,7 +1597,7 @@ using alloc: Alloc<'a> {
     pairs
 }
 
-fn asked<'b, 's>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> Option<[u8; 32]>) -> Asked<'b, 's> using alloc: Alloc<'b> {
+fn asked<'b, 's>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> Option<[u8; 32]>, alloc: Alloc<'b>) -> Asked<'b, 's> {
     let own = |text: &str| GuardedString::from_str_in(text, alloc);
     let mut roots = [(spawn.out_dir, OUT_DIR), (spawn.sdk, SDKROOT), (spawn.mount, MOUNT)];
     roots.sort_unstable_by(|a, b| b.0.len().cmp(&a.0.len()));
@@ -1727,7 +1727,7 @@ fn is_root_end_boundary(next: Option<u8>, allow_eq: bool) -> bool {
 }
 
 /// `text` split structurally into literal spans and real guest-folder placeholders.
-fn spelled_segments<'b>(text: &str, roots: &[(&str, &str)]) -> GuardedVec<'b, Segment<'b>> using alloc: Alloc<'b> {
+fn spelled_segments<'b>(text: &str, roots: &[(&str, &str)], alloc: Alloc<'b>) -> GuardedVec<'b, Segment<'b>> {
     let allow_eq = is_prefix_map_flag(text);
     let mut out = GuardedVec::new();
     let mut lit = GuardedString::new();
@@ -1774,7 +1774,7 @@ fn spelled_segments<'b>(text: &str, roots: &[(&str, &str)]) -> GuardedVec<'b, Se
 }
 
 /// `text` with each root (a guest folder) spelled as its placeholder where it stands whole.
-fn spelled_roots<'b>(text: &str, roots: &[(&str, &str)]) -> GuardedString<'b> using alloc: Alloc<'b> {
+fn spelled_roots<'b>(text: &str, roots: &[(&str, &str)], alloc: Alloc<'b>) -> GuardedString<'b> {
     let allow_eq = is_prefix_map_flag(text);
     let mut out = GuardedString::new();
     let bytes = text.as_bytes();
@@ -1802,7 +1802,7 @@ fn spelled_roots<'b>(text: &str, roots: &[(&str, &str)]) -> GuardedString<'b> us
 
 /// `text` with every `from` of `pairs` put as its `to`, the first pair that matches at a place
 /// winning.
-fn replaced<'b>(text: &str, pairs: &[(&str, &str)]) -> GuardedString<'b> using alloc: Alloc<'b> {
+fn replaced<'b>(text: &str, pairs: &[(&str, &str)], alloc: Alloc<'b>) -> GuardedString<'b> {
     let mut out = GuardedString::new();
     let mut rest = text;
     'scan: loop {
@@ -1845,7 +1845,7 @@ fn push_json(out: &mut GuardedString<'_>, text: &str) {
 }
 
 /// The row as one line of the table's JSON, its answer PENDING.
-fn row_json<'b>(row: &Row<'_>) -> GuardedString<'b> using alloc: Alloc<'b> {
+fn row_json<'b>(row: &Row<'_>, alloc: Alloc<'b>) -> GuardedString<'b> {
     let mut out = GuardedString::new();
     out.push_str("{\"clang\": ");
     push_json(&mut out, row.clang.as_str());
@@ -1917,20 +1917,20 @@ impl<'t, 'a> Parse<'t, 'a> {
         key.as_plain().map(Some).ok_or_else(|| self.shape("a key without escapes"))
     }
 
-    fn own(&self, text: Str<'t>) -> GuardedString<'a> using alloc: Alloc<'a> {
+    fn own(&self, text: Str<'t>, alloc: Alloc<'a>) -> GuardedString<'a> {
         if let Some(plain) = text.as_plain() {
             return GuardedString::from_str(plain);
         }
         GuardedString::from_str(text.to_string_in(alloc).as_str())
     }
 
-    fn text(&mut self) -> Result<GuardedString<'a>, TableError> using alloc: Alloc<'a> {
+    fn text(&mut self, alloc: Alloc<'a>) -> Result<GuardedString<'a>, TableError> {
         let Event::Text(text) = self.next()? else { return Err(self.shape("a string")) };
         Ok(self.own(text))
     }
 
     /// An object of strings to strings, its keys once each.
-    fn pairs(&mut self) -> Result<GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>, TableError> using alloc: Alloc<'a> {
+    fn pairs(&mut self, alloc: Alloc<'a>) -> Result<GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>, TableError> {
         self.want_map()?;
         let mut pairs: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> = GuardedVec::new();
         loop {
@@ -1950,7 +1950,7 @@ impl<'t, 'a> Parse<'t, 'a> {
     }
 
     /// The next row of the open list, or `None` at its end.
-    fn row(&mut self) -> Result<Option<Row<'a>>, TableError> using alloc: Alloc<'a> {
+    fn row(&mut self, alloc: Alloc<'a>) -> Result<Option<Row<'a>>, TableError> {
         let event = self.next()?;
         if event == Event::EndList {
             return Ok(None);
@@ -1993,7 +1993,7 @@ impl<'t, 'a> Parse<'t, 'a> {
     }
 
     /// `"PENDING"` or `{code, stdout, stderr}`.
-    fn answer(&mut self) -> Result<Answer<'a>, TableError> using alloc: Alloc<'a> {
+    fn answer(&mut self, alloc: Alloc<'a>) -> Result<Answer<'a>, TableError> {
         let event = self.next()?;
         if matches!(event, Event::Text(text) if text.as_plain() == Some("PENDING")) {
             return Ok(Answer::Pending);

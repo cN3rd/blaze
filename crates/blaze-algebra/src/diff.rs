@@ -338,7 +338,8 @@ fn forward<A: Allocator + Copy>(
     root: ExprId,
     plant: AlgebraPlant,
     seed: impl Fn(&mut ExprGraph<A>, VarId) -> ExprId,
-) -> Result<ExprId, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ExprId, AlgebraError> {
     let n = g.root_len(root)?;
     let mut cache = filled_table::<Option<ExprId>>(n, None)?;
     let zero = g.lit(0.0);
@@ -565,7 +566,8 @@ pub fn grad<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
     vars: &[VarId],
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
     g.node(root)?;
     let limit = crate::table_limit::<ExprId>(vars.len())?;
     let mut out = cap::Vec::try_with_capacity(vars.len().min(crate::INITIAL_CAPACITY))
@@ -583,7 +585,8 @@ pub fn grad_reverse<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
     vars: &[VarId],
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
     grad_reverse_with_plant(g, root, vars, AlgebraPlant::None)
 }
 
@@ -593,7 +596,8 @@ pub fn grad_reverse_with_plant<A: Allocator + Copy>(
     root: ExprId,
     vars: &[VarId],
     plant: AlgebraPlant,
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
     let mut out = cap::Vec::new();
     reverse_into(g, root, vars, plant, &mut out)?;
     Ok(out)
@@ -605,7 +609,8 @@ fn reverse_into<A: Allocator + Copy>(
     vars: &[VarId],
     plant: AlgebraPlant,
     out: &mut cap::Vec<ExprId>,
-) -> Result<(), AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AlgebraError> {
     let n = g.root_len(root)?;
     // 1. Collect reachable nodes in post-order (children always precede parents).
     let mut visited = filled_table(n, false)?;
@@ -780,7 +785,8 @@ pub(super) fn collect_reachable_postorder<A: Allocator + Copy>(
     root: ExprId,
     visited: &mut [bool],
     order: &mut cap::Vec<ExprId>,
-) -> Result<(), AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AlgebraError> {
     let mut stack = cap::Vec::<(ExprId, bool)>::new();
     stack.push((root, false));
     while let Some((id, expanded)) = stack.pop() {
@@ -831,7 +837,8 @@ pub fn jacobian<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     outputs: &[ExprId],
     vars: &[VarId],
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
     // Validate against the original DAG before earlier rows can create new IDs.
     for &f in outputs {
         g.node(f)?;
@@ -856,7 +863,8 @@ pub fn hessian<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
     vars: &[VarId],
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
     let first = grad_reverse(g, root, vars)?;
     jacobian(g, &first, vars)
 }
@@ -894,7 +902,8 @@ pub fn hvp<A: Allocator + Copy>(
     root: ExprId,
     vars: &[VarId],
     dir: &[ExprId],
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
     let directional = jvp(g, root, vars, dir)?;
     grad_reverse(g, directional, vars)
 }
@@ -905,7 +914,8 @@ pub fn active_vars<A: Allocator + Copy>(
     g: &ExprGraph<A>,
     root: ExprId,
     nvars: usize,
-) -> Result<cap::Vec<bool>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<bool>, AlgebraError> {
     let n = g.root_len(root)?;
     crate::table_limit::<bool>(nvars)?;
     let mut visited = filled_table(n, false)?;

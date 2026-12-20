@@ -148,7 +148,7 @@ fn drawn(tape: &Tape) -> Drawn {
     }
 }
 
-fn draw_file(tape: &Tape) -> Drawn using alloc: Alloc<'static> {
+fn draw_file(tape: &Tape, alloc: Alloc<'static>) -> Drawn {
     let mut text = scratch_string(alloc);
     let mut items: ScratchVec<'static, Item> = ScratchVec::new_in(alloc);
     let mut attrs = ScratchVec::new_in(alloc);

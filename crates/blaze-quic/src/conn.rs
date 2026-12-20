@@ -187,7 +187,8 @@ fn queue_retransmit_range<T>(
     queue: &mut VecDeque<(T, T)>,
     requested: (T, T),
     retained: (T, T),
-) -> Result<(), TransportFailure> using alloc: blaze_own::Alloc<'_> {
+    alloc: blaze_own::Alloc<'_>,
+) -> Result<(), TransportFailure> {
     if queue.len() < MAX_RETRANSMIT_RANGES {
         match queue.try_push_back(requested) {
             Ok(()) => return Ok(()),
@@ -2825,7 +2826,8 @@ impl<'a> Connection<'a> {
         space_idx: usize,
         now: Duration,
         ack: &AckFrame<'_>,
-    ) -> Result<(), TransportFailure> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<(), TransportFailure> {
         // RFC 9000 §13.1: ACK for a packet number never sent is a PROTOCOL_VIOLATION.
         let space = self.spaces.get_mut(space_idx).ok_or(TransportErrorCode::INTERNAL_ERROR)?;
         if ack.largest >= space.next_pn {
@@ -2952,7 +2954,7 @@ impl<'a> Connection<'a> {
         Ok(())
     }
 
-    fn detect_losses(&mut self, space_idx: usize, now: Duration) using alloc: blaze_own::Alloc<'_> {
+    fn detect_losses(&mut self, space_idx: usize, now: Duration, alloc: blaze_own::Alloc<'_>) {
         let Some(space) = self.spaces.get_mut(space_idx) else {
             self.close_transport(now, TransportErrorCode::INTERNAL_ERROR, b"invalid loss space");
             return;

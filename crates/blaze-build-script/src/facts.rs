@@ -295,7 +295,7 @@ enum ModuleParse {
 /// `>`, `>=`, `!=`), comma- or space-separated, in single-arg (`"glib-2.0 >= 2.56"`) or
 /// split-arg (`"glib-2.0"`, `">="`, `"2.56"`) form. Newlines and malformed constraints are
 /// refused by name.
-fn pkg_config<'a>(args: &[&str]) -> Result<FactAnswer<'a>, FactRefused<'a>> using alloc: Alloc<'a> {
+fn pkg_config<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<FactAnswer<'a>, FactRefused<'a>> {
     let (mut version, mut exists, mut output, mut print_errors) = (false, false, false, false);
     let mut modules = Scratch::new();
     let mut state = ModuleParse::Ready;
@@ -403,7 +403,7 @@ fn pkg_config<'a>(args: &[&str]) -> Result<FactAnswer<'a>, FactRefused<'a>> usin
     Ok(FactAnswer { code: 1, stdout: GuardedString::new(), stderr })
 }
 
-fn joined<'a>(args: &[&str], by: char) -> GuardedString<'a> using alloc: Alloc<'a> {
+fn joined<'a>(args: &[&str], by: char, alloc: Alloc<'a>) -> GuardedString<'a> {
     let mut out = GuardedString::new();
     for (at, arg) in args.iter().enumerate() {
         if at > 0 {
@@ -506,7 +506,8 @@ pub fn cc_probe_subject<'a>(
     clang: &[u8; 32],
     sdk: &[u8; 32],
     key: &crate::c_tasks_probe::ProbeKey,
-) -> GuardedString<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> GuardedString<'a> {
     let mut out = GuardedString::with_capacity(CC_PROBE_HEAD.len() + 4 * 65);
     out.push_str(CC_PROBE_HEAD);
     let mut hex = [0u8; 64];
@@ -538,7 +539,7 @@ pub fn parse_cc_probe_subject(subject: &str) -> Option<CcProbeSubject> {
 
 /// The fact's record subject for the script's read list (as D54's `git:` subjects): the whole
 /// question, one field per line. `pkgconf` is recorded as `pkg-config`: both are answered alike.
-pub fn subject<'a>(fact: &Fact<'_>) -> GuardedString<'a> using alloc: Alloc<'a> {
+pub fn subject<'a>(fact: &Fact<'_>, alloc: Alloc<'a>) -> GuardedString<'a> {
     let mut out = GuardedString::new();
     match *fact {
         Fact::PkgConfig { args } => {

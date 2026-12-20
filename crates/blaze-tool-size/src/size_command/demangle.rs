@@ -16,7 +16,7 @@ pub(super) fn demangle<'a>(name: &str, alloc: Alloc<'a>) -> Guarded<'a, String> 
     }
 }
 
-fn decode(name: &str, out: &mut String) using alloc: Alloc<'_> {
+fn decode(name: &str, out: &mut String, alloc: Alloc<'_>) {
     if name.len() <= MAX_MANGLED_BYTES {
         let spelling = if name.starts_with("__ZN") || name.starts_with("__R") {
             name.strip_prefix('_').unwrap_or(name)
@@ -61,7 +61,7 @@ fn take<'s>(input: &mut &'s str, bytes: usize) -> Option<&'s str> {
     Some(left)
 }
 
-fn legacy(mut input: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
+fn legacy(mut input: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
     let mut rust = false;
     while !input.is_empty() {
         let len = decimal(&mut input)?;
@@ -85,7 +85,7 @@ fn legacy(mut input: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_
     (rust && !out.is_empty()).then_some(())
 }
 
-fn legacy_part(part: &str, out: &mut String) -> Option<bool> using alloc: Alloc<'_> {
+fn legacy_part(part: &str, out: &mut String, alloc: Alloc<'_>) -> Option<bool> {
     let mut rest = part.strip_prefix('_').filter(|rest| rest.starts_with('$')).unwrap_or(part);
     let mut escaped = false;
     while let Some(first) = rest.chars().next() {
@@ -131,7 +131,7 @@ fn legacy_part(part: &str, out: &mut String) -> Option<bool> using alloc: Alloc<
     Some(escaped)
 }
 
-fn v0(full: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
+fn v0(full: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
     let mut input = full;
     v0_path(full, &mut input, out, MAX_PATH_DEPTH)?;
     if !input.is_empty() {
@@ -144,7 +144,7 @@ fn v0(full: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
     input.is_empty().then_some(())
 }
 
-fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize) -> Option<()> using alloc: Alloc<'_> {
+fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize, alloc: Alloc<'_>) -> Option<()> {
     if depth == 0 {
         return None;
     }
@@ -235,7 +235,7 @@ fn identifier<'s>(input: &mut &'s str) -> Option<(&'s str, bool)> {
     name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_').then_some((name, unicode))
 }
 
-fn push_identifier(out: &mut String, name: &str, unicode: bool) -> Option<()> using alloc: Alloc<'_> {
+fn push_identifier(out: &mut String, name: &str, unicode: bool, alloc: Alloc<'_>) -> Option<()> {
     if unicode {
         punycode(name, out)?;
     } else {
@@ -246,7 +246,7 @@ fn push_identifier(out: &mut String, name: &str, unicode: bool) -> Option<()> us
 
 /// RFC 3492 Bootstring with Rust v0's underscore delimiter. The fixed buffer
 /// bounds both the width of the scratch space and the insertion work.
-fn punycode(name: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
+fn punycode(name: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
     let (basic, extended) = name.rsplit_once('_').unwrap_or(("", name));
     if extended.is_empty() {
         return None;

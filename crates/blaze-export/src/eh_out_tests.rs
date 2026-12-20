@@ -69,7 +69,7 @@ fn sym(name: &str) -> Symbol {
 
 /// A sealed, encoded `bzcode10` record of `code` with GOT call/load sites `(at, target)`, calls
 /// of C names, and (when `frame` is given) its unwind rows.
-fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> Result<RecordBytes<'a>, FormError> using alloc: Alloc<'a> {
+fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row], alloc: Alloc<'a>) -> Result<RecordBytes<'a>, FormError> {
     let mut r = Emitted::new_in(alloc);
     for &inst in code {
         r.code.extend_from_slice(&inst.to_le_bytes());
@@ -94,7 +94,7 @@ fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame
 
 /// `main` (plain frame, one cleanup row), `thrower` (plain frame, no rows: raises a zeroed
 /// exception through `_Unwind_RaiseException`), `personality` (no frame description).
-fn records<'a>() -> Result<[RecordBytes<'a>; 3], FormError> using alloc: Alloc<'a> {
+fn records<'a>(alloc: Alloc<'a>) -> Result<[RecordBytes<'a>; 3], FormError> {
     let main = rec(
         &[STP, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, MOV_W0_1, B_PLUS_8, MOV_W0_42, ADRP_X16, LDR_X16, BLR_X16],
         &[(8, Target { space: Space::Func, symbol: sym("thrower") })],
@@ -196,7 +196,7 @@ struct FdeRead {
 }
 
 /// Every FDE of an `eh_frame` at image offset `section_at`, up to its zero terminator.
-fn read_eh_frame(b: &[u8], section_at: u64) -> crate::TestResult<Vec<FdeRead>> using alloc: Alloc<'_> {
+fn read_eh_frame(b: &[u8], section_at: u64, alloc: Alloc<'_>) -> crate::TestResult<Vec<FdeRead>> {
     let mut fdes = LinearGuard::new(Vec::new(), |v: Vec<FdeRead>| v.free());
     let mut at = 0usize;
     loop {
@@ -229,7 +229,7 @@ fn read_eh_frame(b: &[u8], section_at: u64) -> crate::TestResult<Vec<FdeRead>> u
 }
 
 /// The call-site rows of the LSDA at `at` in `except_tab`: `(start, len, lpad, action entry)`.
-fn read_lsda(b: &[u8], at: usize) -> crate::TestResult<Vec<(u32, u32, u32, u64)>> using alloc: Alloc<'_> {
+fn read_lsda(b: &[u8], at: usize, alloc: Alloc<'_>) -> crate::TestResult<Vec<(u32, u32, u32, u64)>> {
     let mut p = at;
     assert_eq!(b[p], 0xff, "landings are relative to the function's start (DW_EH_PE_omit)");
     p += 1;
@@ -259,7 +259,7 @@ fn home(laid: &Laid<'_, '_>, name: &str) -> crate::TestResult<(u64, u64)> {
 }
 
 /// The checks shared by both platforms; returns the FDEs read back.
-fn read_back(laid: &Laid<'_, '_>, eh: &EhSections) -> crate::TestResult<Vec<FdeRead>> using alloc: Alloc<'_> {
+fn read_back(laid: &Laid<'_, '_>, eh: &EhSections, alloc: Alloc<'_>) -> crate::TestResult<Vec<FdeRead>> {
     assert!(eh.eh_frame_at >= laid.text_end() && eh.end() <= laid.const_at, "the tables sit between the code and the const region");
     let fdes = LinearGuard::new(read_eh_frame(&eh.eh_frame, eh.eh_frame_at)?, |v| v.free());
     let (main_at, main_len) = home(laid, "main")?;

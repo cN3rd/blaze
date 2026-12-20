@@ -320,7 +320,8 @@ impl ProofProducer for ArithOracle {
     fn produce(
         &mut self,
         query: &Self::Query,
-    ) -> Result<KernelProof, Self::Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<KernelProof, Self::Error> {
         let proof = match *query {
             ArithQuery::InBounds { idx_var, len_var } => self.prove_in_bounds(idx_var, len_var)?,
             ArithQuery::DisjointSlices { a_base_var, a_len_var, b_base_var, b_len_var } => {

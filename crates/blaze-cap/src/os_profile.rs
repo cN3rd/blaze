@@ -364,7 +364,8 @@ pub fn synthesize_linux_landlock<'id, A: Allocator>(
 fn collect_landlock_rules(
     policy: &CapabilityPolicy<'_>,
     plan: &mut LandlockPlan<'_>,
-) -> Result<(), CapError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CapError> {
     if !policy.allow_all {
         let paths = policy.fs_allow.as_slice().iter().map(|rule| {
             let access_rights = match rule.access {
@@ -427,7 +428,8 @@ fn collect_landlock_rules(
 fn collect_rules<T: Copy + Ord>(
     out: &mut CompactVec<T>,
     rules: impl Iterator<Item = Result<T, CapError>>,
-) -> Result<(), CapError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CapError> {
     let mut seen = crate::Scoped::new(BTreeSet::new(), alloc);
     for rule in rules {
         let rule = rule?;

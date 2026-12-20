@@ -547,8 +547,8 @@ pub fn written_from(
     file: &FileName,
     at: u64,
     cache: Cache,
+    alloc: Alloc<'_>,
 ) -> Result<cap::Vec<u8>, IoError>
-using alloc: Alloc<'_>
 {
     let resolved = resolve(span, file, at, cache, "writing")?;
     // alloc: a model's driver keeps the bytes as its file's change; never a build's path.

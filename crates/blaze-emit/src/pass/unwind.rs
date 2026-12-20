@@ -87,7 +87,7 @@ impl<A: Allocator> Rows<A> {
 }
 
 /// Writes the frame word and the rows into `record` (emit_record's one hook).
-pub(crate) fn into_record<A: Allocator>(rows: &Rows<A>, record: &mut Emitted<'_>) -> Result<(), EmitError> using alloc: blaze_own::Alloc<'_> {
+pub(crate) fn into_record<A: Allocator>(rows: &Rows<A>, record: &mut Emitted<'_>, alloc: blaze_own::Alloc<'_>) -> Result<(), EmitError> {
     let Ok(word) = Frame::PLAIN.word() else {
         return Err(EmitError::Record { why: "the plain frame sets unused register-pair bits in its unwind word" });
     };

@@ -192,7 +192,7 @@ fn every_summary_is_as_derived_by_hand() {
     });
 }
 
-fn check_summaries() using alloc: Alloc<'_> {
+fn check_summaries(alloc: Alloc<'_>) {
     let mut names = guard(CapVec::<&'static str>::new(), alloc);
     let mut defs = guard(CapVec::<MacroDefinition<'_>>::new(), alloc);
     for row in ROWS {

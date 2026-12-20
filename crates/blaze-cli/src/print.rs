@@ -975,7 +975,7 @@ fn count(shown: &mut Shown<'_>, severity: Severity, root: bool, fixable: bool) {
 }
 
 /// One plain finding into `line` in `view`.
-fn written(line: &mut String, plain: &Plain<'_>, view: View) -> Result<(), CliError> using alloc: Alloc<'_> {
+fn written(line: &mut String, plain: &Plain<'_>, view: View, alloc: Alloc<'_>) -> Result<(), CliError> {
     let done = match view {
         View::Json => plain::json(line, plain),
         View::Agent | View::Person => plain::agent(line, plain),
@@ -1003,7 +1003,8 @@ fn drawing<'a>(
     secondary: Option<(u32, u32)>,
     fix: Option<(Edit<'_>, Change<'_>)>,
     id: &str,
-) -> Result<Guarded<'a, String>, CliError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, String>, CliError> {
     let mut args: [&str; 8] = [""; 8];
     let mut count = 0;
     for piece in message.split('\x1f') {

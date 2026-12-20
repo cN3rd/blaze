@@ -114,8 +114,8 @@ pub struct CallContextKey {
     pub type_arg_shape_digest: ContentId,
 }
 
-pub(crate) fn append_witness_context(name: &mut CapVec<u8>, context: CallContextKey, specialized: bool)
-using alloc: Alloc<'_> {
+pub(crate) fn append_witness_context(name: &mut CapVec<u8>, context: CallContextKey, specialized: bool, alloc: Alloc<'_>)
+{
     name.extend_from_slice(if specialized { WITNESS_SPECIALIZATION_TAG } else { WITNESS_OBSERVATION_TAG });
     name.extend_from_slice(&context.caller_body_digest.0);
     name.extend_from_slice(&context.callee_body_digest.0);
@@ -210,8 +210,8 @@ pub fn item_identity(item: ItemKey) -> ContentId {
 }
 
 /// Appends the instance name of `item` at `args` (a list of `ground`) to `out`.
-pub fn encode_instance_into(item: ItemKey, args: List, ground: PTys<'_>, out: &mut CapVec<u8>) -> Result<(), SymbolError>
-using alloc: Alloc<'_> {
+pub fn encode_instance_into(item: ItemKey, args: List, ground: PTys<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError>
+{
     out.extend_from_slice(&item.0.to_le_bytes());
     let top = ground.list(args).map_err(|_| SymbolError::NotGround { what: "an argument list past the ground table" })?;
     encode_forest(top, ground, out)
@@ -220,8 +220,8 @@ using alloc: Alloc<'_> {
 /// Appends the forest of `top` (the module doc's form): its count, and when it is not empty,
 /// the count of distinct nodes, the nodes, and a reference per type of `top`. Linear in the
 /// distinct nodes `top` reaches; at most [`NAME_MOST_NODES`] of them and [`NAME_MOST_BYTES`].
-fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>) -> Result<(), SymbolError>
-using alloc: Alloc<'_> {
+fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError>
+{
     // Nonempty forests have two count words and one reference per root,
     // including repeated roots which cost no additional node bytes.
     let overhead = top.len().saturating_mul(REF).saturating_add(8);
@@ -313,8 +313,8 @@ fn probe(slots: &[u32], hash: u64, mut is: impl FnMut(usize) -> bool) -> Result<
 
 /// `slots` made long enough (16 at first, doubled) for `rows + 1` rows at most half full, every
 /// row filed again by `hash_of` when it grows.
-fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<u64>) -> Result<(), SymbolError>
-using alloc: Alloc<'_> {
+fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<u64>, alloc: Alloc<'_>) -> Result<(), SymbolError>
+{
     let needed = rows.checked_add(1).and_then(|n| n.checked_mul(2)).ok_or(SymbolError::TableFull)?;
     if needed <= slots.len() {
         return Ok(());
@@ -363,7 +363,7 @@ impl<'s> Forest<'s> {
         Some(memo.get(row)?.1)
     }
 
-    fn memo_put(&mut self, t: PTy, node: u32) -> Result<(), SymbolError> using alloc: Alloc<'_> {
+    fn memo_put(&mut self, t: PTy, node: u32, alloc: Alloc<'_>) -> Result<(), SymbolError> {
         let Forest { memo, by_ty, .. } = self;
         let rows = memo.as_slice();
         room(by_ty, rows.len(), |row| Some(ty_hash(rows.get(row)?.0)))?;
@@ -378,8 +378,8 @@ impl<'s> Forest<'s> {
     /// The node of `t`: written once, after its children (post-order, children in order), or
     /// the node already written for it or for a type equal to it in content. By a stack of
     /// open nodes, never by recursion.
-    fn node_of(&mut self, t: PTy, ground: PTys<'_>, out: &mut CapVec<u8>, base: usize) -> Result<u32, SymbolError>
-    using alloc: Alloc<'_> {
+    fn node_of(&mut self, t: PTy, ground: PTys<'_>, out: &mut CapVec<u8>, base: usize, alloc: Alloc<'_>) -> Result<u32, SymbolError>
+{
         if let Some(node) = self.memo_get(t) {
             return Ok(node);
         }
@@ -417,7 +417,7 @@ impl<'s> Forest<'s> {
     }
 
     /// `t` opened: its node read and checked to have a ground form, its children stacked.
-    fn open(&mut self, t: PTy, ground: PTys<'_>) -> Result<(), SymbolError> using alloc: Alloc<'_> {
+    fn open(&mut self, t: PTy, ground: PTys<'_>, alloc: Alloc<'_>) -> Result<(), SymbolError> {
         let node = ground.node(t).map_err(|_| SymbolError::NotGround { what: "a type past the ground table" })?;
         // Refused here, before any child is walked, when it has no ground form.
         self.node.clear();
@@ -435,7 +435,7 @@ impl<'s> Forest<'s> {
 
     /// The node whose bytes are `self.node`: the one already written with these bytes, or a
     /// new one appended to `out` (its nodes start at `base`), within the caps.
-    fn write(&mut self, out: &mut CapVec<u8>, base: usize) -> Result<u32, SymbolError> using alloc: Alloc<'_> {
+    fn write(&mut self, out: &mut CapVec<u8>, base: usize, alloc: Alloc<'_>) -> Result<u32, SymbolError> {
         let Forest { spans, by_bytes, node, .. } = self;
         let found = {
             let written = out.as_slice().get(base..).ok_or(SymbolError::Truncated { at: base })?;
@@ -471,7 +471,7 @@ impl<'s> Forest<'s> {
 
 /// Appends `node`'s tag and payload (the module doc's table), or refuses a type with no ground
 /// form by name.
-fn head(node: PNode, out: &mut CapVec<u8>) -> Result<(), SymbolError> using alloc: Alloc<'_> {
+fn head(node: PNode, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError> {
     match node {
         PNode::Bool => out.push(0),
         PNode::Char => out.push(1),
@@ -619,8 +619,8 @@ pub fn decode_instance(name: &[u8], ground: &mut PortableTys<'_>, scratch: Alloc
 
 /// One forest (the module doc's form) read at `r` and interned in `ground`: the list of its
 /// arguments.
-fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>) -> Result<List, SymbolError>
-using alloc: Alloc<'_> {
+fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>, alloc: Alloc<'_>) -> Result<List, SymbolError>
+{
     let bytes = r.left();
     let top = blaze_own::blaze_int::idx(r.count(REF)?);
     if top == 0 {
@@ -784,8 +784,8 @@ pub fn vtable_symbol(table: VtableRef, ground: PTys<'_>, scratch: Alloc<'_>) -> 
 /// The forests a vtable's symbol and its declared row hold after the principal: its concrete
 /// type's, then the trait's arguments' after `Self`, appended to `out` (the module doc's form,
 /// each forest on its own; nobody decodes them: they are hashed and stored).
-pub fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>) -> Result<(), SymbolError>
-using alloc: Alloc<'_> {
+pub fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError>
+{
     encode_forest(&[table.concrete], ground, out)?;
     let args = ground.list(table.args).map_err(|_| SymbolError::NotGround { what: "a vtable's argument list past the ground table" })?;
     encode_forest(args, ground, out)?;

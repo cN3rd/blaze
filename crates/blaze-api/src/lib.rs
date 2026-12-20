@@ -1421,7 +1421,7 @@ pub fn decode_compile_mode_json<A: Allocator + Clone>(
 }
 
 /// Encode `mode` as deterministic compact JSON (sorted keys) in `alloc`.
-pub fn encode_compile_mode_json<'a>(mode: CompileMode) -> JsonEncoding<'a> using alloc: Alloc<'a> {
+pub fn encode_compile_mode_json<'a>(mode: CompileMode, alloc: Alloc<'a>) -> JsonEncoding<'a> {
     encode_json(&mode)
 }
 
@@ -1486,27 +1486,28 @@ pub type TabEncoding<'a> = Result<cap::String, ApiEncodeError<blaze_tab::WriteEr
 // Both codecs own their allocator-bound scratch text. Copy only the finished output.
 fn finish_encoding<E>(
     encoded: Result<String<Alloc<'_>>, E>,
-) -> Result<cap::String, ApiEncodeError<E>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::String, ApiEncodeError<E>> {
     let text = encoded.map_err(ApiEncodeError::Write)?;
     cap::String::try_from_str(text.as_str()).map_err(ApiEncodeError::Alloc)
 }
 
-fn encode_json<'a, T: ToValue<Alloc<'a>>>(value: &T) -> JsonEncoding<'a> using alloc: Alloc<'a> {
+fn encode_json<'a, T: ToValue<Alloc<'a>>>(value: &T, alloc: Alloc<'a>) -> JsonEncoding<'a> {
     finish_encoding(to_string_of_in(value, JsonWriteOptions::COMPACT, alloc))
 }
 
-fn encode_tab<'a, T: ToValue<Alloc<'a>>>(value: &T) -> TabEncoding<'a> using alloc: Alloc<'a> {
+fn encode_tab<'a, T: ToValue<Alloc<'a>>>(value: &T, alloc: Alloc<'a>) -> TabEncoding<'a> {
     finish_encoding(write_typed(value, alloc))
 }
 
 /// Encode `request` as deterministic LLM-first `blaze-tab` text in `alloc`.
-pub fn encode_request_tab<'a, A: Allocator>(request: &Request<A>) -> TabEncoding<'a> using alloc: Alloc<'a> {
+pub fn encode_request_tab<'a, A: Allocator>(request: &Request<A>, alloc: Alloc<'a>) -> TabEncoding<'a> {
     encode_tab(request)
 }
 
 /// Encode `response` as deterministic LLM-first `blaze-tab` text in `alloc` (automatically
 /// compressing `diagnostics` into a sparse union-schema table).
-pub fn encode_response_tab<'a, A: Allocator>(response: &Response<A>) -> TabEncoding<'a> using alloc: Alloc<'a> {
+pub fn encode_response_tab<'a, A: Allocator>(response: &Response<A>, alloc: Alloc<'a>) -> TabEncoding<'a> {
     encode_tab(response)
 }
 

@@ -1024,7 +1024,7 @@ fn exhaustive_oom_zero_leaks_and_no_panics() {
 // 8. Crafted-Wire Inner Validation (Valid Outer Checksum, Malicious Body)
 // ---------------------------------------------------------------------------
 
-fn append_context(body: &mut CompactVec<u8>) using alloc: Alloc<'_> {
+fn append_context(body: &mut CompactVec<u8>, alloc: Alloc<'_>) {
     ok(body.try_extend_from_slice(&CONTEXT.abi_version.to_le_bytes()), "ABI");
     ok(body.try_extend_from_slice(&CONTEXT.cpu_features), "CPU");
     ok(body.try_extend_from_slice(&CONTEXT.layout_digest), "layout");
@@ -1032,7 +1032,7 @@ fn append_context(body: &mut CompactVec<u8>) using alloc: Alloc<'_> {
     ok(body.try_extend_from_slice(&CONTEXT.opt_assumptions), "assumptions");
 }
 
-fn wrap_wire_body(body: &[u8], payload: Option<&[u8]>) -> CompactVec<u8> using alloc: Alloc<'_> {
+fn wrap_wire_body(body: &[u8], payload: Option<&[u8]>, alloc: Alloc<'_>) -> CompactVec<u8> {
     let entry = payload.map(|bytes| ExtentEntry {
         extent: ExtentRef::new(ExtentKind::Executable, STORE_EXTENT_ALIGNMENT, bytes),
         startup: true,

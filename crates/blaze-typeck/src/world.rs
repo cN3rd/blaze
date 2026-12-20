@@ -1884,7 +1884,8 @@ impl Holed for FnFacts<'_> {
 /// A ZIR signature stores parameter rows, while the body stores just their pattern IDs.
 pub fn extract_param_names_from_zir(
     view: &blaze_zir::ZirBodyView<'_>,
-) -> Result<blaze_own::cap::Vec<Option<Name>>, crate::zir::Refused> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<blaze_own::cap::Vec<Option<Name>>, crate::zir::Refused> {
     use blaze_zir::body::form::Pat;
     param_column(view, |using_name, pat| {
         if let Some(index) = using_name {
@@ -1902,7 +1903,8 @@ pub fn extract_param_names_from_zir(
 /// Wildcards and underscore-prefixed bindings explicitly permit positional arguments.
 pub fn extract_param_positional_opt_out_from_zir(
     view: &blaze_zir::ZirBodyView<'_>,
-) -> Result<blaze_own::cap::Vec<bool>, crate::zir::Refused> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<blaze_own::cap::Vec<bool>, crate::zir::Refused> {
     use blaze_zir::body::form::Pat;
     param_column(view, |_, pat| {
         let Some(id) = pat else { return Ok(false) };
@@ -1919,7 +1921,8 @@ pub fn extract_param_positional_opt_out_from_zir(
 fn param_column<T: Copy>(
     view: &blaze_zir::ZirBodyView<'_>,
     project: impl Fn(Option<blaze_zir::body::NameIdx>, Option<crate::PatId>) -> Result<T, crate::zir::Refused>,
-) -> Result<blaze_own::cap::Vec<T>, crate::zir::Refused> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<blaze_own::cap::Vec<T>, crate::zir::Refused> {
     use blaze_zir::body::form::{NONE, Param, PatId};
     use blaze_zir::body::view::head;
 
@@ -2985,7 +2988,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
         with alloc = alloc { self.prefetch_paths(body) }
     }
 
-    fn prefetch_paths(&mut self, body: &BodyView<'_>) using alloc: Alloc<'_> {
+    fn prefetch_paths(&mut self, body: &BodyView<'_>, alloc: Alloc<'_>) {
         let mut questions = crate::scratch_vec::<Question>(alloc);
         let mut names = crate::scratch_vec::<Name>(alloc);
         // Only paths representable by PathIdx can be requested by the checker.

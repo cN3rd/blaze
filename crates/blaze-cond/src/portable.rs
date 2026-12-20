@@ -38,7 +38,8 @@ pub fn export<'a>(
     space: &Space<'_>,
     cond: Cond,
     out: &mut CompactVec<u8>,
-) -> Result<(), CondError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CondError> {
     out.clear();
     bdd.post_order(arena, cond)?;
     let rows = bdd.order.len();

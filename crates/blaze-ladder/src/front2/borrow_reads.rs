@@ -492,7 +492,8 @@ fn hash_clause_ty(
     h: &mut StableHasher,
     stack: &mut Vec<tc::PTy>,
     seen: &mut Map<u32, u32>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     stack.clear();
     seen.clear();
     let mut next_ord = 0u32;

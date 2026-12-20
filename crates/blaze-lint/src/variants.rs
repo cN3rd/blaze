@@ -254,7 +254,7 @@ impl<'a> Variants<'a> {
         }
     }
 
-    fn gather_in(text: &str) -> Result<Self, LintError> using alloc: Alloc<'a> {
+    fn gather_in(text: &str, alloc: Alloc<'a>) -> Result<Self, LintError> {
         if u32::try_from(text.len()).is_err() {
             return Err(LintError::TooLong { len: text.len() });
         }
@@ -654,7 +654,7 @@ impl<'a> VariantsView<'a> {
 }
 
 /// The significant tokens of `text`: no whitespace, no comment.
-fn lex(text: &str, toks: &mut Vec<T>) -> Result<(), LintError> using alloc: Alloc<'_> {
+fn lex(text: &str, toks: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), LintError> {
     toks.try_reserve((text.len() / 5 + 8).min(64 * 1024))?;
     let mut pos = 0u32;
     for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {

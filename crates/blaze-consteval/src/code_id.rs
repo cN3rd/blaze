@@ -728,7 +728,8 @@ pub fn closure(
 fn write_rows(
     hash: &mut Hasher,
     rows: &mut [(ContentId, ContentId)],
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     if rows.len() > 1 {
         let mut scratch = LinearGuard::new(Vec::try_from_slice(rows).ok()?, move |v| v.drop_with(alloc));
         // ContentId has 32 bytes, each selecting one of 256 buckets.

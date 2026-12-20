@@ -115,8 +115,8 @@ fn with_shop_schema<R>(f: impl FnOnce(&Schema<'_>) -> R) -> R {
     f(&schema)
 }
 
-fn boxed_sim<const BLOCKS: usize, const UNSYNCED: usize>()
-    -> cap::Box<SimBlockVol<BLOCKS, UNSYNCED>> using alloc: Alloc<'_> {
+fn boxed_sim<const BLOCKS: usize, const UNSYNCED: usize>(alloc: Alloc<'_>)
+    -> cap::Box<SimBlockVol<BLOCKS, UNSYNCED>> {
     cap::Box::new(SimBlockVol::<BLOCKS, UNSYNCED>::new())
 }
 
@@ -925,7 +925,7 @@ impl RefUsers {
         Self { rows: cap::Vec::new() }
     }
 
-    fn insert(&mut self, row: RefUser) -> bool using alloc: Alloc<'_> {
+    fn insert(&mut self, row: RefUser, alloc: Alloc<'_>) -> bool {
         if self.rows.iter().any(|r| r.id == row.id) {
             return false;
         }
@@ -954,7 +954,8 @@ impl RefUsers {
         &self,
         lo: i64,
         hi: i64,
-    ) -> cap::Vec<(i64, &'static str, Option<&'static str>, i64)> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> cap::Vec<(i64, &'static str, Option<&'static str>, i64)> {
         let mut out = cap::Vec::new();
         for r in self.rows.as_slice() {
             if r.score >= lo && r.score <= hi {
@@ -1207,7 +1208,8 @@ plants! {
 fn read_all_scores<D: BlockDriver>(
     db: &mut Database<D, TestHeap>,
     schema: &Schema<'_>,
-) -> Result<cap::Vec<(i64, i64)>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<(i64, i64)>, DbError> {
     let res = db.query_sql(schema, "select id, score from users order by id asc", &[])?;
     let mut out = cap::Vec::new();
     out.try_reserve_exact(res.rows().len())?;

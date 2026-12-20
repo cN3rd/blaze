@@ -168,7 +168,7 @@ impl Transport for Pipe {
         Ok(())
     }
 
-    fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> using alloc: Alloc<'_> {
+    fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
         into.clear();
         let deadline = mono().map_err(io)?.saturating_add(ANSWER_WITHIN_NS);
         loop {

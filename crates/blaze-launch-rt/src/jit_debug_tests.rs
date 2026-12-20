@@ -83,7 +83,7 @@ fn section<'o>(obj: &'o [u8], name: &[u8]) -> (&'o [u8], u64, u32) {
 type Read<'o> = (u64, &'o [u8], i64, u64);
 
 /// Runs the line program of the unit at `unit`, appending its rows; gives the next unit's offset.
-fn run_unit<'o>(line: &'o [u8], unit: usize, out: &mut cap::Vec<Read<'o>>) -> usize using alloc: Alloc<'_> {
+fn run_unit<'o>(line: &'o [u8], unit: usize, out: &mut cap::Vec<Read<'o>>, alloc: Alloc<'_>) -> usize {
     let end = unit + 4 + blaze_own::blaze_int::idx(u32_at(line, unit));
     assert_eq!(u16_at(line, unit + 4), 4, "DWARF 4");
     let program = unit + 10 + blaze_own::blaze_int::idx(u32_at(line, unit + 6));

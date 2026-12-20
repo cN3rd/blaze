@@ -170,7 +170,7 @@ fn strip_checkout_tree(path: &str) -> Option<&str> {
 }
 
 /// Normalizes a relative path, preserving any leading `..` count that climbs above its root.
-fn segments_with_up<'p, 'b>(path: &'p str) -> (usize, Guarded<'b, Vec<&'p str>>) using alloc: Alloc<'b> {
+fn segments_with_up<'p, 'b>(path: &'p str, alloc: Alloc<'b>) -> (usize, Guarded<'b, Vec<&'p str>>) {
     let mut up = 0usize;
     let mut out = guard(Vec::new(), alloc);
     for segment in path.split('/') {

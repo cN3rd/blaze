@@ -120,8 +120,9 @@ fn compact<'a>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     original: Option<&TypeckBody>,
+    alloc: Alloc<'a>,
 ) -> Result<Option<Compact<'a>>, CheckError>
-using alloc: Alloc<'a> {
+{
     if body.fn_mode != FnMode::Exec {
         return Ok(None);
     }
@@ -140,7 +141,8 @@ using alloc: Alloc<'a> {
 pub fn project_exec<'a>(
     body: &BodyView<'a>,
     checked: &'a Checked<'a>,
-) -> Result<Option<CheckedExecBody<'a>>, CheckError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<CheckedExecBody<'a>>, CheckError> {
     if body.fn_mode != FnMode::Exec {
         return Ok(None);
     }

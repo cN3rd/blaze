@@ -257,7 +257,7 @@ impl LoopDomain {
     }
 
     /// Decides whether the domain contains an integer point within the given solver budget.
-    pub fn feasibility(&self, budget: SolverBudget) -> Feasibility using alloc: Alloc<'_> {
+    pub fn feasibility(&self, budget: SolverBudget, alloc: Alloc<'_>) -> Feasibility {
         let mut rows = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
         let mut solver = Solver::new(budget, SolverPolicy::SOUND);
         if append_domain(&mut rows, self, 0, usize::from(self.depth), &mut solver).is_none() {
@@ -510,7 +510,8 @@ fn append_domain(
     offset: usize,
     params: usize,
     solver: &mut Solver,
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     for constraint in domain.constraints() {
         solver.push_row(rows, &Row::expression(&constraint.expr, domain, offset, params)?)?;
     }
@@ -554,7 +555,7 @@ impl Solver {
         self.allocation.map_or(Feasibility::Unknown, Feasibility::Allocation)
     }
 
-    fn push_row(&mut self, rows: &mut Vec<Row>, row: &Row) -> Option<()> using alloc: Alloc<'_> {
+    fn push_row(&mut self, rows: &mut Vec<Row>, row: &Row, alloc: Alloc<'_>) -> Option<()> {
         if rows.len() >= self.budget.max_constraints {
             return None;
         }
@@ -567,11 +568,11 @@ impl Solver {
         }
     }
 
-    fn run(&mut self, rows: &mut Vec<Row>) -> Feasibility using alloc: Alloc<'_> {
+    fn run(&mut self, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Feasibility {
         self.solve(rows, 0).unwrap_or_else(|| self.failure())
     }
 
-    fn solve(&mut self, rows: &mut Vec<Row>, depth: usize) -> Option<Feasibility> using alloc: Alloc<'_> {
+    fn solve(&mut self, rows: &mut Vec<Row>, depth: usize, alloc: Alloc<'_>) -> Option<Feasibility> {
         // A projection removes one column. A gray branch adds an equality before
         // eliminating a column. Bound stack use even when the equality budget runs out.
         if depth > 2 * MAX_VARS {
@@ -727,7 +728,7 @@ impl Solver {
         Some(())
     }
 
-    fn split_equalities(&mut self, rows: &mut Vec<Row>) -> Option<bool> using alloc: Alloc<'_> {
+    fn split_equalities(&mut self, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Option<bool> {
         let mut changed = false;
         for index in 0..rows.len() {
             let row = rows.as_mut_slice().get_mut(index)?;
@@ -818,7 +819,8 @@ impl Solver {
         column: usize,
         dark: bool,
         depth: usize,
-    ) -> Option<Feasibility> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<Feasibility> {
         let mut shadow = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
         for row in rows {
             if *row.coeffs.get(column)? == 0 {
@@ -849,7 +851,7 @@ impl Solver {
         self.solve(&mut shadow, depth)
     }
 
-    fn solve_gray(&mut self, rows: &[Row], column: usize, depth: usize) -> Option<Feasibility> using alloc: Alloc<'_> {
+    fn solve_gray(&mut self, rows: &[Row], column: usize, depth: usize, alloc: Alloc<'_>) -> Option<Feasibility> {
         let mut splinter = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
         for (lower, upper) in opposite_sign_pairs(rows, column) {
             let a = lower.coeffs.get(column)?.checked_neg()?;
@@ -1015,7 +1017,8 @@ const fn all_levels(depth: u8) -> u8 {
 pub fn prove_loop_independence(
     domain: &LoopDomain,
     accesses: &[AffineAccess],
-) -> Result<AffineIndependenceProof, PolyhedralError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AffineIndependenceProof, PolyhedralError> {
     prove_level_independence(domain, accesses, all_levels(domain.depth))
 }
 
@@ -1025,7 +1028,8 @@ pub fn prove_level_independence(
     domain: &LoopDomain,
     accesses: &[AffineAccess],
     level_mask: u8,
-) -> Result<AffineIndependenceProof, PolyhedralError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AffineIndependenceProof, PolyhedralError> {
     prove_levels(domain, accesses, level_mask, SolverPolicy::SOUND)
 }
 
@@ -1034,7 +1038,8 @@ fn prove_levels(
     accesses: &[AffineAccess],
     level_mask: u8,
     policy: SolverPolicy,
-) -> Result<AffineIndependenceProof, PolyhedralError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AffineIndependenceProof, PolyhedralError> {
     if level_mask & !all_levels(domain.depth) != 0 {
         return Err(PolyhedralError::DimensionMismatch);
     }
@@ -1057,7 +1062,8 @@ pub fn prove_permutable_band(
     accesses: &[AffineAccess],
     outer: u8,
     inner: u8,
-) -> Result<PermutableBandProof, PolyhedralError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PermutableBandProof, PolyhedralError> {
     prove_band(domain, accesses, outer, inner, SolverPolicy::SOUND)
 }
 
@@ -1067,7 +1073,8 @@ fn prove_band(
     outer: u8,
     inner: u8,
     policy: SolverPolicy,
-) -> Result<PermutableBandProof, PolyhedralError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PermutableBandProof, PolyhedralError> {
     if outer >= inner || inner >= domain.depth {
         return Err(PolyhedralError::DimensionMismatch);
     }
@@ -1113,7 +1120,8 @@ fn dependence(
     accesses: &[AffineAccess],
     direction: Direction,
     policy: SolverPolicy,
-) -> Result<Feasibility, PolyhedralError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Feasibility, PolyhedralError> {
     let mut rows = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
     for (index, a) in accesses.iter().enumerate() {
         for (offset, b) in accesses.iter().skip(index).enumerate() {
@@ -1145,7 +1153,8 @@ fn ordered_pair(
     right: &AffineAccess,
     direction: Direction,
     policy: SolverPolicy,
-) -> Feasibility using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Feasibility {
     rows.clear();
     let mut solver = Solver::new(SolverBudget::DEFAULT, policy);
     if build_pair(rows, domain, left, right, direction, &mut solver).is_none() {
@@ -1161,7 +1170,8 @@ fn build_pair(
     right: &AffineAccess,
     direction: Direction,
     solver: &mut Solver,
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     let depth = usize::from(domain.depth);
     let params = 2 * depth;
     append_domain(rows, domain, 0, params, solver)?;
@@ -1217,7 +1227,8 @@ pub(crate) fn fusion_independent(
     first: ByteAccess,
     second: ByteAccess,
     last: i64,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     if last < 0 || first.width <= 0 || second.width <= 0 {
         return false;
     }
@@ -1268,7 +1279,8 @@ pub fn prove_bounds_in_range(
     domain: &LoopDomain,
     idx: &AffineExpr,
     len: &AffineExpr,
-) -> Result<AffineBoundsProof, PolyhedralError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AffineBoundsProof, PolyhedralError> {
     prove_bounds(domain, idx, len, SolverPolicy::SOUND)
 }
 
@@ -1277,7 +1289,8 @@ fn prove_bounds(
     idx: &AffineExpr,
     len: &AffineExpr,
     policy: SolverPolicy,
-) -> Result<AffineBoundsProof, PolyhedralError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AffineBoundsProof, PolyhedralError> {
     if !domain.fits(idx) || !domain.fits(len) {
         return Err(PolyhedralError::DimensionMismatch);
     }
@@ -1306,7 +1319,8 @@ fn bounds_violation(
     domain: &LoopDomain,
     violation: &Row,
     policy: SolverPolicy,
-) -> Feasibility using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Feasibility {
     rows.clear();
     let mut solver = Solver::new(SolverBudget::DEFAULT, policy);
     if append_domain(rows, domain, 0, usize::from(domain.depth), &mut solver).is_none()
@@ -1541,7 +1555,8 @@ mod tests {
         input: &[Row],
         budget: SolverBudget,
         policy: SolverPolicy,
-    ) -> Feasibility using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Feasibility {
         let mut rows = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
         let mut solver = Solver::new(budget, policy);
         for row in input {
@@ -1748,7 +1763,8 @@ mod tests {
         idx: AffineExpr,
         len: AffineExpr,
         policy: SolverPolicy,
-    ) -> Result<(), Broken<OracleFailure>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Broken<OracleFailure>> {
         let facts = lattice_facts(domain, extents, accesses, idx, len);
         for outer in 0..domain.depth() {
             let mask = 1 << outer;
@@ -1780,7 +1796,8 @@ mod tests {
     fn random_lattice_case(
         tape: &Tape,
         policy: SolverPolicy,
-    ) -> Result<(), Broken<OracleFailure>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Broken<OracleFailure>> {
         let depth = tape.int_in(1_u8..=3, "depth");
         let mut extents = [1; 3];
         for extent in &mut extents[..usize::from(depth)] {
@@ -1825,7 +1842,8 @@ mod tests {
     fn check_controls(
         tape: &Tape,
         plant: PolyhedralPlant,
-    ) -> Result<(), Broken<OracleFailure>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Broken<OracleFailure>> {
         let policy = SolverPolicy {
             enable_gcd: plant != PolyhedralPlant::SkipGcd,
             enable_direction_sign: plant != PolyhedralPlant::FlipDirectionSign,

@@ -182,7 +182,8 @@ pub fn resolve_path<'a>(
     checkout_root: &str,
     temp_dir: &str,
     out: &'a mut String,
-) -> Where<'a> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Where<'a> {
     out.clear();
     if raw.is_empty() {
         return Where::Outside("");

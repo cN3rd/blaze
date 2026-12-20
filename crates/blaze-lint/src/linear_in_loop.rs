@@ -161,7 +161,7 @@ impl<'u> LinearMethods<'u> {
         Self { functions: Vec::new(), evidence: BTreeMap::new() }
     }
 
-    pub(crate) fn finish(self) using alloc: Alloc<'_> {
+    pub(crate) fn finish(self, alloc: Alloc<'_>) {
         self.functions.free();
         self.evidence.free();
     }
@@ -220,8 +220,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     ///
     /// Uses lex-time `TF_IN_LOOP` / `TF_AFTER_DOT` / `TF_IN_ATTR` flags + O(1) `match_pos` +
     /// shared `is_locally_allowed` so non-method / non-loop tokens take a single bit test.
-    pub(crate) fn linear_method_event(&mut self, i: usize, tok: Tok, state: &mut LinearMethods<'u>)
-    -> Result<(), LintError> using alloc: Alloc<'_> {
+    pub(crate) fn linear_method_event(&mut self, i: usize, tok: Tok, state: &mut LinearMethods<'u>, alloc: Alloc<'_>)
+    -> Result<(), LintError> {
         match tok.k {
             K::Ident if tok.word() == W_FN && !tok.after_dot() && !tok.in_attr() => {
                 let view = View {
@@ -271,8 +271,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     /// Checks a method call token `tok` (`w`, preceded by a single `.`) inside a loop.
-    fn check_linear_method(&mut self, i: usize, tok: Tok, w: &str, state: &LinearMethods<'u>)
-    -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn check_linear_method(&mut self, i: usize, tok: Tok, w: &str, state: &LinearMethods<'u>, alloc: Alloc<'_>)
+    -> Result<(), LintError> {
         let Some(dot_idx) = i.checked_sub(1) else { return Ok(()) };
         let dot = self.toks[dot_idx];
         let next_open = self.toks.get(i + 1).is_some_and(|n| is_punct(*n, b'('));

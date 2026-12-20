@@ -32,16 +32,16 @@ const N_WEAK_REF: u16 = 0x0040;
 const N_WEAK_DEF: u16 = 0x0080;
 const RET: u32 = 0xd65f_03c0;
 
-fn u16le(out: &mut Vec<u8>, v: u16) using alloc: Alloc<'_> {
+fn u16le(out: &mut Vec<u8>, v: u16, alloc: Alloc<'_>) {
     out.extend_from_slice(&v.to_le_bytes());
 }
-fn u32le(out: &mut Vec<u8>, v: u32) using alloc: Alloc<'_> {
+fn u32le(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) {
     out.extend_from_slice(&v.to_le_bytes());
 }
-fn u64le(out: &mut Vec<u8>, v: u64) using alloc: Alloc<'_> {
+fn u64le(out: &mut Vec<u8>, v: u64, alloc: Alloc<'_>) {
     out.extend_from_slice(&v.to_le_bytes());
 }
-fn name16(out: &mut Vec<u8>, name: &str) using alloc: Alloc<'_> {
+fn name16(out: &mut Vec<u8>, name: &str, alloc: Alloc<'_>) {
     let mut field = [0u8; 16];
     field[..name.len()].copy_from_slice(name.as_bytes());
     out.extend_from_slice(&field);
@@ -70,7 +70,7 @@ pub fn macho(symbols: &[Sym<'_>]) -> Bytes {
     out
 }
 
-fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>]) using alloc: Alloc<'_> {
+fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
     let defs = symbols.iter().filter(|s| matches!(s, Sym::Def(_) | Sym::WeakDef(_))).count() as u32;
     let text_size = 4 * defs.max(1);
     let text_off = 32 + 152 + 24;
@@ -168,7 +168,7 @@ pub fn archive(members: &[(&str, &[u8])]) -> Bytes {
     out
 }
 
-fn write_archive(out: &mut Vec<u8>, members: &[(&str, &[u8])]) using alloc: Alloc<'_> {
+fn write_archive(out: &mut Vec<u8>, members: &[(&str, &[u8])], alloc: Alloc<'_>) {
     out.extend_from_slice(b"!<arch>\n");
     for &(name, bytes) in members {
         let mut header = [b' '; 60];

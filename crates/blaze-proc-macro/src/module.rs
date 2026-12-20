@@ -375,7 +375,8 @@ fn io_err(path: &Path, error: IoError) -> ModuleError {
 /// encoded OS filename bytes, never lossy UTF-8) so ordering is unique and filesystem-independent.
 fn walk_package_entries<'a>(
     dir: &Path,
-) -> Result<Scratch<'a, (Scratch<'a, u8>, PathBuf)>, ModuleError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, (Scratch<'a, u8>, PathBuf)>, ModuleError> {
     let mut files = Scratch::new();
     let mut folders = Scratch::new();
     folders.push((Scratch::new(), PathBuf::from(dir)));
@@ -482,7 +483,7 @@ pub fn package_files_digest_in<A: core::alloc::Allocator>(dir: &Path, alloc: A) 
 /// to it (`/`-separated): each entry `served::in_package` takes. Fails cleanly on non-UTF-8
 /// filenames instead of corrupting them lossily; callers computing a package's digest should use
 /// [`package_files_digest_in`] directly.
-pub fn package_files<'a>(dir: &Path) -> Result<GuardedVec<'a, (String, GuardedVec<'a, u8>)>, ModuleError> using alloc: Alloc<'a> {
+pub fn package_files<'a>(dir: &Path, alloc: Alloc<'a>) -> Result<GuardedVec<'a, (String, GuardedVec<'a, u8>)>, ModuleError> {
     let files = walk_package_entries(dir)?;
     let mut out = GuardedVec::with_capacity(files.len());
     let mut chunk = [0u8; 64 * 1024];
@@ -539,7 +540,8 @@ pub enum FeatureMatch {
 pub(crate) fn classify_unit_features(
     unit: &blaze_unit_graph::Unit<'_>,
     want_sorted_dedup: &[&str],
-) -> FeatureMatch using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> FeatureMatch {
     if unit.features.len() < want_sorted_dedup.len() {
         return FeatureMatch::Missing;
     }
@@ -571,7 +573,8 @@ pub(crate) fn classify_unit_features(
 #[cfg(feature = "runtime")]
 pub(crate) fn sorted_unit_features<'u, 'a>(
     unit: &'u blaze_unit_graph::Unit<'_>,
-) -> Scratch<'a, &'u str> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Scratch<'a, &'u str> {
     let mut features = Scratch::with_capacity(unit.features.len());
     features.extend_from_iter(unit.features.iter().map(|feature| feature.as_str()));
     features.sort_unstable();

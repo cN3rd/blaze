@@ -298,7 +298,7 @@ pub struct UniformLayoutSpec<'a> {
 impl UniformLayoutSpec<'_> {
     // Field types are opaque hashes. The producer supplies target-specific alignments
     // and strides. Check the resulting byte ranges independently of declaration order.
-    fn validate(&self, expected: UniformSchemaHash) -> Result<(), EmitError> using alloc: Alloc<'_> {
+    fn validate(&self, expected: UniformSchemaHash, alloc: Alloc<'_>) -> Result<(), EmitError> {
         if self.schema_hash == UniformSchemaHash::NONE || self.schema_hash != expected {
             return Err(EmitError::InvalidUniformLayout { what: "uniform binding schema mismatch" });
         }
@@ -390,8 +390,8 @@ pub struct UniformLayoutSnapshot {
 
 impl UniformLayoutSnapshot {
     /// Clones a borrowed [`UniformLayoutSpec`] into owned storage.
-    pub fn from_spec(spec: &UniformLayoutSpec<'_>) -> Result<Self, AllocFailure>
-    using alloc: Alloc<'_> {
+    pub fn from_spec(spec: &UniformLayoutSpec<'_>, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
+{
         let mut fields = LinearGuard::new(
             Vec::try_with_capacity(spec.fields.len())?,
             move |v: Vec<UniformFieldOwned>| v.drop_with_alloc_elems(alloc),
@@ -528,7 +528,8 @@ pub fn compile_shader_blob(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     opts: ShaderBlobOpts<'_>,
-) -> Result<CompiledShaderBlob, EmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompiledShaderBlob, EmitError> {
     if let Some(layout) = opts.uniform_layout {
         layout.validate(opts.uniform_schema_hash)?;
     }
@@ -634,7 +635,8 @@ impl ComptimeConstBlob {
         canonical_path: &str,
         schema_hash: u128,
         raw_bytes: &[u8],
-    ) -> Result<Self, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, AllocFailure> {
         let mut id_h = Hasher::new_derive_key(COMPTIME_CONST_DOMAIN);
         hash_part(&mut id_h, b"const_id");
         hash_part(&mut id_h, canonical_path.as_bytes());
@@ -826,7 +828,8 @@ fn pair_snapshots<'a, T, K: Copy + Ord>(
     old: &'a [T],
     new: &'a [T],
     key: impl Fn(&'a T) -> K,
-) -> Result<Vec<SnapshotPair<(usize, &'a T)>>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<SnapshotPair<(usize, &'a T)>>, AllocFailure> {
     let mut keys = LinearGuard::new(
         Vec::try_with_capacity(old.len().saturating_add(new.len()))?,
         move |v: Vec<(K, bool, (usize, &'a T))>| v.drop_with(alloc),
@@ -863,7 +866,8 @@ fn diff_uniform_snapshots(
     new_hash: UniformSchemaHash,
     old_layout: Option<&UniformLayoutSnapshot>,
     new_layout: Option<&UniformLayoutSnapshot>,
-) -> Result<UniformLayoutChange, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<UniformLayoutChange, AllocFailure> {
     let mut field_diffs = LinearGuard::new(
         Vec::new(),
         move |v: Vec<UniformFieldDiff>| v.drop_with_alloc_elems(alloc),
@@ -921,7 +925,8 @@ fn diff_uniform_snapshots(
 pub fn diff_shader_blobs(
     old: &[CompiledShaderBlob],
     new: &[CompiledShaderBlob],
-) -> Result<ShaderDelta, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ShaderDelta, AllocFailure> {
     diff_shader_and_const_blobs(old, new, &[], &[])
 }
 
@@ -932,7 +937,8 @@ pub fn diff_shader_and_const_blobs(
     new_shaders: &[CompiledShaderBlob],
     old_consts: &[ComptimeConstBlob],
     new_consts: &[ComptimeConstBlob],
-) -> Result<ShaderDelta, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ShaderDelta, AllocFailure> {
     let plan = LinearGuard::new(
         pair_snapshots(old_shaders, new_shaders, |s| s.shader_id)?,
         move |v: Vec<SnapshotPair<(usize, &CompiledShaderBlob)>>| v.drop_with(alloc),
@@ -1118,7 +1124,7 @@ mod tests {
         Ok(())
     }
 
-    fn make_compute_shader(add_const: i32) -> AirGpuModule using alloc: Alloc<'_> {
+    fn make_compute_shader(add_const: i32, alloc: Alloc<'_>) -> AirGpuModule {
         let mut m = AirGpuModule::new();
         let root = m.create_region(
             RegionKind::FuncRoot,

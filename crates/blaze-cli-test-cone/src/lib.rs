@@ -199,7 +199,7 @@ impl<'a> TestReachabilityMap<'a> {
     }
 
     /// Encodes this map into canonical deterministic `BZAC` v1 bytes.
-    pub fn encode<'b>(&self) -> Scratch<'b, u8> using alloc: Alloc<'b> {
+    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Scratch<'b, u8> {
         let node_count = u32::try_from(self.node_items.len()).unwrap_or(u32::MAX);
         let edge_count = u32::try_from(self.reverse_csr.callers.len()).unwrap_or(u32::MAX);
         let test_count = u32::try_from(self.tests.len()).unwrap_or(u32::MAX);
@@ -250,7 +250,7 @@ impl<'a> TestReachabilityMap<'a> {
     }
 
     /// Decodes canonical `BZAC` v1 bytes with strict bounds, monotonicity, and invariant checks.
-    pub fn decode(bytes: &[u8]) -> Result<Self, ConeCodecError> using alloc: Alloc<'a> {
+    pub fn decode(bytes: &[u8], alloc: Alloc<'a>) -> Result<Self, ConeCodecError> {
         let mut cursor = ByteCursor::new(bytes);
         let magic = cursor.take_array::<4>()?;
         if magic != CONE_MAGIC {
@@ -661,7 +661,7 @@ struct ForwardCone<'a> {
 }
 
 impl<'a> ForwardCone<'a> {
-    fn new(map: &TestReachabilityMap<'_>) -> Option<Self> using alloc: Alloc<'a> {
+    fn new(map: &TestReachabilityMap<'_>, alloc: Alloc<'a>) -> Option<Self> {
         let count = map.node_items.len();
         let reverse = &map.reverse_csr;
         if reverse.offsets.len() != count.checked_add(1)? || reverse.offsets.first() != Some(&0) {
@@ -705,7 +705,8 @@ impl<'a> ForwardCone<'a> {
         map: &TestReachabilityMap<'_>,
         root: usize,
         generation: usize,
-    ) -> Option<PassDigest> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Option<PassDigest> {
         self.queue.clear();
         self.items.clear();
         self.queue.push(root);

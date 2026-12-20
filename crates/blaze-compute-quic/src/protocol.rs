@@ -450,7 +450,8 @@ impl KeyedBlake3Verifier {
         &mut self,
         worker_key_id: WorkerKeyId,
         key: Digest,
-    ) -> Result<Option<Digest>, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<Digest>, AllocFailure> {
         sorted_map_try_insert(&mut self.keys, worker_key_id, key)
             .map_err(|refused| refused.why)
     }
@@ -540,7 +541,8 @@ impl<'a> DropWith<Alloc<'a>> for VerifiedSliceResponse {
 pub fn verify_slice_response<V: ResponseVerifier>(
     response: SignedSliceResponse,
     verifier: &V,
-) -> Result<VerifiedSliceResponse, VerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedSliceResponse, VerifyError> {
     verify_slice_response_planted(response, verifier, NoPlant)
 }
 
@@ -553,7 +555,8 @@ pub(crate) fn verify_slice_response_planted<
     response: SignedSliceResponse,
     verifier: &V,
     plant: P,
-) -> Result<VerifiedSliceResponse, VerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedSliceResponse, VerifyError> {
     let response = LinearGuard::new(response, |r| r.drop_with(alloc));
     let signing_digest = response.signing_digest().map_err(VerifyError::MalformedResponse)?;
 
@@ -585,7 +588,8 @@ pub(crate) fn verify_slice_response_planted<
 fn distinct_count<T>(
     entries: &[T],
     id: impl Fn(&T) -> Digest,
-) -> Result<usize, ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, ProtocolError> {
     if entries.len() < 2 {
         return Ok(entries.len());
     }
@@ -603,7 +607,8 @@ fn validate_task_ids<T>(
     entries: &[T],
     id: impl Fn(&T) -> Digest,
     minimum: usize,
-) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ProtocolError> {
     let count = entries.len();
     if count == 0 {
         return Err(ProtocolError::Truncated { needed: minimum, remaining: 0 });
@@ -642,18 +647,18 @@ impl<'a> DropWith<Alloc<'a>> for WireFrame {
 
 /// Encodes `frame` into a freshly allocated canonical [`Vec`] byte buffer in `alloc`.
 #[inline]
-pub fn encode_frame(frame: &WireFrame) -> Result<Vec<u8>, ProtocolError> using alloc: Alloc<'_> {
+pub fn encode_frame(frame: &WireFrame, alloc: Alloc<'_>) -> Result<Vec<u8>, ProtocolError> {
     frame.encode()
 }
 
 /// Decodes a canonical [`WireFrame`] from `bytes` into `alloc`.
 #[inline]
-pub fn decode_frame(bytes: &[u8]) -> Result<WireFrame, ProtocolError> using alloc: Alloc<'_> {
+pub fn decode_frame(bytes: &[u8], alloc: Alloc<'_>) -> Result<WireFrame, ProtocolError> {
     WireFrame::decode(bytes)
 }
 
 impl WireFrame {
-    fn validate_lists(&self) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
+    fn validate_lists(&self, alloc: Alloc<'_>) -> Result<(), ProtocolError> {
         match self {
             WireFrame::HaveBlobsOffer(HaveBlobsOffer { digests, .. })
             | WireFrame::WantBlobsReply(WantBlobsReply { missing_digests: digests, .. }) => {
@@ -674,7 +679,7 @@ impl WireFrame {
     }
 
     /// Encodes this frame into a newly allocated canonical byte vector in `alloc`.
-    pub fn encode(&self) -> Result<Vec<u8>, ProtocolError> using alloc: Alloc<'_> {
+    pub fn encode(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, ProtocolError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
         self.encode_into(&mut out)?;
         Ok(LinearGuard::dismiss(out))
@@ -685,7 +690,8 @@ impl WireFrame {
     pub fn encode_into(
         &self,
         out: &mut Vec<u8>,
-    ) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ProtocolError> {
         let payload_len = self.encoded_payload_len()?;
         let total_len = FRAME_HEADER_LEN
             .checked_add(payload_len)
@@ -712,7 +718,7 @@ impl WireFrame {
     /// Enforces all protocol bounds before allocation, rejects any truncation, trailing byte,
     /// invalid magic, or unknown tag, and verifies `blaze_blake3::hash(bytes) == digest` for
     /// [`WireFrame::BlobChunk`].
-    pub fn decode(bytes: &[u8]) -> Result<WireFrame, ProtocolError> using alloc: Alloc<'_> {
+    pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<WireFrame, ProtocolError> {
         if bytes.len() > MAX_FRAME_BYTES {
             return Err(ProtocolError::FrameTooLarge { len: bytes.len(), limit: MAX_FRAME_BYTES });
         }
@@ -877,7 +883,8 @@ impl WireFrame {
         &self,
         out: &mut Vec<u8>,
         payload_len_u32: u32,
-    ) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ProtocolError> {
         push_bytes(out, &WIRE_MAGIC)?;
         push_bytes(out, &[self.frame_tag()])?;
         push_bytes(out, &payload_len_u32.to_le_bytes())?;
@@ -940,7 +947,8 @@ fn read_task_spec(reader: &mut ByteReader<'_>) -> Result<TaskSpec, ProtocolError
 
 fn read_result_record(
     reader: &mut ByteReader<'_>,
-) -> Result<TaskResultRecord, ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TaskResultRecord, ProtocolError> {
     let task_id = reader.read_array::<DIGEST_LEN>()?;
     let output_digest = reader.read_array::<DIGEST_LEN>()?;
     let out_len_u32 = reader.read_u32_le()?;
@@ -972,7 +980,8 @@ fn write_digest_list(
     out: &mut Vec<u8>,
     slice_id: u64,
     digests: &[Digest],
-) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ProtocolError> {
     let count_u32 = u32::try_from(digests.len())?;
     push_bytes(out, &slice_id.to_le_bytes())?;
     push_bytes(out, &count_u32.to_le_bytes())?;
@@ -984,7 +993,8 @@ fn write_digest_list(
 
 fn read_digest_list(
     reader: &mut ByteReader<'_>,
-) -> Result<(u64, Vec<Digest>), ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(u64, Vec<Digest>), ProtocolError> {
     let slice_id = reader.read_u64_le()?;
     let count_u32 = reader.read_u32_le()?;
     let count = usize::try_from(count_u32)?;
@@ -1008,7 +1018,8 @@ fn read_digest_list(
 fn push_bytes(
     out: &mut Vec<u8>,
     bytes: &[u8],
-) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ProtocolError> {
     out.try_extend_from_slice(bytes)
         .map_err(ProtocolError::AllocFailed)
 }

@@ -27,7 +27,8 @@ pub(crate) fn emit_dts<'src>(
     cst: &Cst<'src>,
     module: &ModuleInfo<'src>,
     limits: JsCompileLimits,
-) -> Result<String, JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String, JsEmitError> {
     // Emit body declarations first into a temporary string so we know whether Option/Result
     // helper aliases are actually referenced (zero-bloat!).
     let mut body = scoped(String::new());

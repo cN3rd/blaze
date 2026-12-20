@@ -263,7 +263,7 @@ impl BootstrapDeclares<'_, '_> {
 
     /// Finish the escape scan before interning even the first body. A later
     /// function, a promoted constant or a vtable can expose an earlier address.
-    fn plan_shapes(&mut self, target: TargetSpec) -> Option<()> using alloc: Alloc<'_> {
+    fn plan_shapes(&mut self, target: TargetSpec, alloc: Alloc<'_>) -> Option<()> {
         let abi = match target {
             TargetSpec::MacosArm64 => TargetAbi::AppleArm64,
             TargetSpec::LinuxArm64 => TargetAbi::Aapcs64,
@@ -2168,7 +2168,8 @@ fn elf_section(
     names_at: usize,
     name: &[u8],
     kind: u32,
-) -> Result<u16, &'static str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u16, &'static str> {
     let at = headers.len();
     if image.len() < names_at || name.len() >= MAX_IMAGE_LEN - image.len() {
         return Err("invalid ELF section name range");
@@ -2188,7 +2189,8 @@ fn elf_data_symbols(
     image: &mut cap::Vec<u8>,
     rows: &[DataSymbol<'_>],
     identity: &[u8; 16],
-) -> Result<(), &'static str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), &'static str> {
     if image.len() < 64 {
         return Err("truncated ELF header");
     }
@@ -2311,7 +2313,8 @@ fn macho_data_symbols(
     rows: &[DataSymbol<'_>],
     identity: &[u8; 16],
     identifier: &str,
-) -> Result<u64, &'static str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u64, &'static str> {
     use blaze_export::{macho, sign};
 
     let mut symtab = None;

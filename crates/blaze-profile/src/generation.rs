@@ -417,7 +417,7 @@ pub struct ResolvedCommand {
 ///
 /// Note: directory pins are deterministic lexical keys (no ambient filesystem `realpath` or
 /// case-folding syscalls in this `#![blaze::sans_io]` core).
-pub fn canonicalize_dir_path(raw: &str) -> Result<String, ProfileError> using alloc: Alloc<'_> {
+pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, ProfileError> {
     if raw.is_empty() || raw.len() > MAX_PATH_LEN {
         return Err(ProfileError::InvalidPath);
     }
@@ -779,7 +779,8 @@ impl<'id> GenerationLog<'id> {
         pinned: bool,
         updates: impl Iterator<Item = (&'a str, Option<AppHash>)>,
         expected: Option<GenerationHash>,
-    ) -> Result<(), ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ProfileError> {
         self.generations.try_reserve(1)?;
         self.gen_index.try_reserve(brand, 1)?;
         let start = self.nodes.len();
@@ -821,7 +822,8 @@ impl<'id> GenerationLog<'id> {
         &mut self,
         nodes: usize,
         leaves: usize,
-    ) -> Result<(), ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ProfileError> {
         self.nodes.truncate(nodes);
         while self.leaves.len() > leaves {
             self.leaves.pop().ok_or(ProfileError::WireUnsortedBindings)?.drop_with(alloc);
@@ -833,7 +835,8 @@ impl<'id> GenerationLog<'id> {
         &mut self,
         reuse: Option<usize>,
         node: Node,
-    ) -> Result<usize, ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<usize, ProfileError> {
         if let Some(i) = reuse {
             *self.nodes.as_mut_slice().get_mut(i).ok_or(ProfileError::WireUnsortedBindings)? = node;
             Ok(i)
@@ -848,7 +851,8 @@ impl<'id> GenerationLog<'id> {
         &mut self,
         reuse: Option<usize>,
         branch: Branch,
-    ) -> Result<usize, ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<usize, ProfileError> {
         let [left, right] = branch.children;
         let nodes = self.nodes.as_slice();
         let left = *nodes.get(left).ok_or(ProfileError::WireUnsortedBindings)?;
@@ -874,7 +878,8 @@ impl<'id> GenerationLog<'id> {
         root: Option<usize>,
         name: &str,
         value: Option<AppHash>,
-    ) -> Result<(Option<usize>, bool), ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(Option<usize>, bool), ProfileError> {
         let candidate = self.bindings(root).candidate(name);
         let existing = candidate.filter(|b| b.command_name() == name);
         if existing.map(|b| b.app_hash) == value {
@@ -1183,7 +1188,8 @@ impl<'id> GenerationLog<'id> {
         &mut self,
         brand: &BrandedAlloc<'id, A>,
         dead_generations: &[GenerationId],
-    ) -> Result<u64, ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u64, ProfileError> {
         if dead_generations.is_empty() {
             return Ok(0);
         }
@@ -1326,7 +1332,8 @@ impl<'id> GenerationLog<'id> {
         pinned: bool,
         expected_root_hash: GenerationHash,
         updates: &[(&str, Option<AppHash>)],
-    ) -> Result<(), ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ProfileError> {
         if let Some(pid) = parent {
             if pid >= id {
                 return Err(ProfileError::WireInvalidParent { id, parent: pid });
@@ -1357,7 +1364,8 @@ impl<'id> GenerationLog<'id> {
         dir: &str,
         command_name: &str,
         app_hash: AppHash,
-    ) -> Result<(), ProfileError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ProfileError> {
         validate_identifier(command_name)?;
         let canonical = LinearGuard::new(canonicalize_dir_path(dir)?, |s| s.drop_with(alloc));
         if canonical.as_str() != dir {

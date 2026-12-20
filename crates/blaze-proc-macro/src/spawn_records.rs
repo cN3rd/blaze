@@ -51,7 +51,7 @@ impl<E: Executor> Executor for Recorded<'_, E> {
         self.inner.name()
     }
 
-    fn answer(&self, request: &SpawnRequest, files: &dyn Files) -> Result<SpawnAnswer, SpawnRefused> using alloc: Alloc<'_> {
+    fn answer(&self, request: &SpawnRequest, files: &dyn Files, alloc: Alloc<'_>) -> Result<SpawnAnswer, SpawnRefused> {
         let key = request.key(alloc);
         let program = request.program.name.as_str();
         let refused = |what: String| with alloc = alloc {

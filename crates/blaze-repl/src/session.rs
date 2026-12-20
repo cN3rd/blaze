@@ -30,7 +30,7 @@ use crate::syntax::{
 };
 use crate::{ReplEdition, ReplError};
 
-pub(super) fn push_u64(out: &mut CompactString, mut n: u64) using alloc: Alloc<'_> {
+pub(super) fn push_u64(out: &mut CompactString, mut n: u64, alloc: Alloc<'_>) {
     let mut buf = [0u8; 20];
     let mut digits = 0;
     for byte in buf.iter_mut().rev() {
@@ -48,7 +48,7 @@ pub(super) fn push_u64(out: &mut CompactString, mut n: u64) using alloc: Alloc<'
     }
 }
 
-fn push_hex_byte(out: &mut CompactString, byte: u8) using alloc: Alloc<'_> {
+fn push_hex_byte(out: &mut CompactString, byte: u8, alloc: Alloc<'_>) {
     let buf = blaze_hex::encode_array::<1, 2>(&[byte]);
     if let Ok(s) = core::str::from_utf8(&buf) {
         out.push_str("0x");
@@ -67,7 +67,7 @@ pub struct ItemEntry {
 }
 
 impl ItemEntry {
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
             key: self.key.clone_in(),
             src: CompactString::from_str(self.src.as_str()),
@@ -77,7 +77,7 @@ impl ItemEntry {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.key.free();
         self.src.free();
     }
@@ -126,7 +126,7 @@ pub struct CellVarUse {
 
 impl CellVarUse {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.name.free();
         self.ty_text.free();
     }
@@ -179,7 +179,7 @@ pub struct RenderedCell {
 
 impl RenderedCell {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.cargo_toml.free();
         self.defs_rs.free();
         self.state_rt_rs.free();
@@ -220,7 +220,7 @@ pub struct StagedBinding {
 
 impl StagedBinding {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.name.free();
         self.ty_text.free();
     }
@@ -256,7 +256,7 @@ pub struct StagedCell {
 
 impl StagedCell {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.snippet.free();
         self.var_uses.drop_with_alloc_elems(alloc);
         self.stale_var_names.drop_with_alloc_elems(alloc);
@@ -310,7 +310,7 @@ pub struct CommitOutcome {
 
 impl CommitOutcome {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.evicted_slots.drop_with_alloc_elems(alloc);
         self.bound_var.drop_with(alloc);
         self.moved_vars.drop_with_alloc_elems(alloc);
@@ -395,7 +395,8 @@ impl ReplSession {
     pub fn compute_layout_hash(
         &self,
         ty_text: &str,
-    ) -> [u8; 32] using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> [u8; 32] {
         compute_type_layout_hash(ty_text, self.items.as_slice())
     }
 
@@ -406,7 +407,8 @@ impl ReplSession {
         &self,
         raw_snippet: &str,
         opts: RenderOpts<'_>,
-    ) -> Result<StagedCell, ReplError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<StagedCell, ReplError> {
         const MAX_SNIPPET_BYTES: usize = 64 * 1024;
         const MAX_TURNS: u64 = 4096;
         if raw_snippet.len() > MAX_SNIPPET_BYTES {
@@ -613,7 +615,7 @@ impl ReplSession {
         }
     }
 
-    fn cell_var_uses(&self, src: &str) -> CompactVec<CellVarUse> using alloc: Alloc<'_> {
+    fn cell_var_uses(&self, src: &str, alloc: Alloc<'_>) -> CompactVec<CellVarUse> {
         let uses_idx = infer_var_accesses(src, self.vars.as_slice());
         let mut var_uses = CompactVec::with_capacity(uses_idx.len().min(crate::MAX_PREALLOC));
         // Inference enumerates this same immutable slice.
@@ -637,7 +639,8 @@ impl ReplSession {
         src: &str,
         is_expr: bool,
         opts: RenderOpts<'_>,
-    ) -> (CompactVec<CellVarUse>, RenderedCell) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> (CompactVec<CellVarUse>, RenderedCell) {
         let var_uses = self.cell_var_uses(src);
         let dummy_src = CompactString::from_str(src);
         let temp_snippet = if is_expr {
@@ -662,7 +665,8 @@ impl ReplSession {
     pub fn commit(
         &mut self,
         staged: StagedCell,
-    ) -> CommitOutcome using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CommitOutcome {
         self.commit_with_slot(staged, SlotAddr::NONE, DropFnAddr::NONE, None)
     }
 
@@ -674,7 +678,8 @@ impl ReplSession {
         ptr: SlotAddr,
         drop_fn: DropFnAddr,
         resolved_ty: Option<&str>,
-    ) -> CommitOutcome using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CommitOutcome {
         let StagedCell { next_turn, snippet, var_uses, stale_var_names, new_binding, rendered } =
             staged;
         stale_var_names.drop_with_alloc_elems(alloc);
@@ -814,7 +819,8 @@ impl ReplSession {
         var_uses: &[CellVarUse],
         moved_vars: &mut CompactVec<CompactString>,
         evicted_slots: &mut CompactVec<EvictedSlot>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         if !var_uses.iter().any(|u| u.access == VarAccess::Move) {
             return;
         }
@@ -834,7 +840,7 @@ impl ReplSession {
 
     /// Bindings and slots share definition order, including after rebinding. Match the
     /// ordered evictions in one pass, then free the removed bindings in the tail.
-    fn remove_evicted_vars(&mut self, evicted: &[EvictedSlot]) using alloc: Alloc<'_> {
+    fn remove_evicted_vars(&mut self, evicted: &[EvictedSlot], alloc: Alloc<'_>) {
         if evicted.is_empty() {
             return;
         }
@@ -857,13 +863,13 @@ impl ReplSession {
 
     /// Explicitly roll back and free a staged cell (e.g., on compile error or `catch_unwind`
     /// panic), leaving `turn`, `items`, `vars`, and `state_table` 100% untouched.
-    pub fn rollback(&self, staged: StagedCell) using alloc: Alloc<'_> {
+    pub fn rollback(&self, staged: StagedCell, alloc: Alloc<'_>) {
         staged.free();
     }
 
     /// Reset the entire session, clearing items, variables, and turn count, and returning all
     /// previously live slots in LIFO drop order for cleanup by the host runtime.
-    pub fn reset(&mut self) -> CompactVec<EvictedSlot> using alloc: Alloc<'_> {
+    pub fn reset(&mut self, alloc: Alloc<'_>) -> CompactVec<EvictedSlot> {
         while let Some(it) = self.items.pop() {
             it.free();
         }
@@ -876,7 +882,7 @@ impl ReplSession {
 
     /// Deep-clone this session (items, vars, state table, edition, turn) into `alloc` for
     /// transactional multi-unit staging and rollback.
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         let mut items = CompactVec::with_capacity(self.items.len().min(crate::MAX_PREALLOC));
         for it in self.items.iter() {
             items.push(it.clone_in());
@@ -896,7 +902,7 @@ impl ReplSession {
 
     /// Consume and free all session items, variables, and state slots in `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.items.drop_with_alloc_elems(alloc);
         self.vars.drop_with_alloc_elems(alloc);
         self.state_table.free();
@@ -923,7 +929,7 @@ const _: () = {
 // Deterministic transitive BLAKE3 layout hashing
 // ---------------------------------------------------------------------------
 
-fn hash_item_tokens(src: &str) -> [u8; 32] using alloc: Alloc<'_> {
+fn hash_item_tokens(src: &str, alloc: Alloc<'_>) -> [u8; 32] {
     let canonical = canonical_token_text(src);
     let digest = blaze_blake3::hash(canonical.as_str().as_bytes());
     canonical.free();
@@ -936,7 +942,8 @@ fn hash_item_tokens(src: &str) -> [u8; 32] using alloc: Alloc<'_> {
 pub fn compute_type_layout_hash(
     ty_text: &str,
     items: &[ItemEntry],
-) -> [u8; 32] using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> [u8; 32] {
     let definitions = type_definitions(items);
     let digest = indexed_layout_hash(ty_text, &definitions);
     definitions.free();
@@ -967,7 +974,7 @@ fn defines_type(kind: ItemKind, src: &str) -> bool {
 
 // Share one name index across an entire stale-slot scan. Reverse insertion
 // preserves the first definition when two kinds have the same name.
-fn type_definitions(items: &[ItemEntry]) -> BTreeMap<&str, &ItemEntry> using alloc: Alloc<'_> {
+fn type_definitions(items: &[ItemEntry], alloc: Alloc<'_>) -> BTreeMap<&str, &ItemEntry> {
     let mut definitions = BTreeMap::new();
     for item in items.iter().rev() {
         if defines_type(item.key.kind, item.src.as_str()) {
@@ -980,7 +987,8 @@ fn type_definitions(items: &[ItemEntry]) -> BTreeMap<&str, &ItemEntry> using all
 fn indexed_layout_hash(
     ty_text: &str,
     definitions: &BTreeMap<&str, &ItemEntry>,
-) -> [u8; 32] using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> [u8; 32] {
     let mut material = CompactString::from_str("ty:");
     let canon_ty = canonical_token_text(ty_text);
     material.push_str(canon_ty.as_str());
@@ -1039,7 +1047,8 @@ pub fn render_cell(
     var_uses: &[CellVarUse],
     new_binding: Option<&StagedBinding>,
     opts: RenderOpts<'_>,
-) -> RenderedCell using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> RenderedCell {
     let cargo_toml = render_cargo_toml(edition, opts);
     let defs_rs = render_defs_rs(items);
     let state_rt_rs = render_state_rt_rs();
@@ -1052,7 +1061,8 @@ pub fn render_cell(
 fn render_cargo_toml(
     edition: ReplEdition,
     opts: RenderOpts<'_>,
-) -> CompactString using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CompactString {
     let mut out = CompactString::new();
     out.push_str("[package]\n");
     out.push_str("name = \"blaze_repl_session\"\n");
@@ -1076,7 +1086,7 @@ fn render_cargo_toml(
     out
 }
 
-fn render_defs_rs(items: &[ItemEntry]) -> CompactString using alloc: Alloc<'_> {
+fn render_defs_rs(items: &[ItemEntry], alloc: Alloc<'_>) -> CompactString {
     let mut out = CompactString::new();
     out.push_str("// Generated by blaze-repl: persistent top-level definitions.\n");
     for item in items {
@@ -1087,7 +1097,7 @@ fn render_defs_rs(items: &[ItemEntry]) -> CompactString using alloc: Alloc<'_> {
     out
 }
 
-fn render_state_rt_rs() -> CompactString using alloc: Alloc<'_> {
+fn render_state_rt_rs(alloc: Alloc<'_>) -> CompactString {
     CompactString::from_str(
         "// Generated by blaze-repl: persistent cross-turn type-erased slot runtime ABI.\n\
          pub struct Slot {\n\
@@ -1179,7 +1189,8 @@ fn render_state_rt_rs() -> CompactString using alloc: Alloc<'_> {
 fn format_hash_literal(
     out: &mut CompactString,
     hash: &[u8; 32],
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.push_str("[");
     for (i, byte) in hash.iter().enumerate() {
         if i > 0 {
@@ -1195,7 +1206,8 @@ fn render_cell_rs(
     snippet: &Snippet,
     var_uses: &[CellVarUse],
     new_binding: Option<&StagedBinding>,
-) -> CompactString using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CompactString {
     let mut out = CompactString::new();
     out.push_str("// Generated by blaze-repl: turn ");
     push_u64(&mut out, turn);
@@ -1372,7 +1384,7 @@ const CELL_MODULES_END: &str = r#"        impl crate::Runner {
 "#;
 const RUN_END: &str = "    ::core::result::Result::Ok(())\n            }\n        }\n    };\n}\n";
 
-fn render_main_rs(turn: u64) -> CompactString using alloc: Alloc<'_> {
+fn render_main_rs(turn: u64, alloc: Alloc<'_>) -> CompactString {
     let mut out = CompactString::new();
     out.push_str("// Generated by blaze-repl: turn ");
     push_u64(&mut out, turn);
@@ -1398,7 +1410,8 @@ pub fn render_session_main_rs(
     active_turns: &[u64],
     turn_marker: &str,
     value_marker: &str,
-) -> CompactString using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CompactString {
     let mut out = CompactString::new();
     out.push_str("// Generated by blaze-repl: incremental multi-turn session entry.\n");
     out.push_str(CELL_MODULES_START);

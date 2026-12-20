@@ -176,7 +176,8 @@ pub struct ScopedUnsafeOutcome {
 /// The passing fast path allocates nothing. The outer error indicates incomplete collection.
 pub fn check_scoped_unsafe_block<'a>(
     block: &ScopedUnsafeBlock<'_>,
-) -> Result<Result<ScopedUnsafeOutcome, Vec<UnsafeContractError>>, crate::AllocationCause> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<ScopedUnsafeOutcome, Vec<UnsafeContractError>>, crate::AllocationCause> {
     let mut errors = crate::scratch_vec::<UnsafeContractError>(alloc);
     let mut used = UnsafeCapSet::NONE;
     let mut zero_unsafe_elided: u32 = 0;
@@ -502,7 +503,8 @@ pub fn discharge_safety_contract<'a, A: Allocator>(
     granted: UnsafeCapSet,
     proofs: &ContractProofEnv<'_>,
     profile: BuildProfile,
-) -> Result<ContractDischargeReport, UnsafeContractError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ContractDischargeReport, UnsafeContractError> {
     let obligations = contract.obligations();
     let mut discharges = crate::scratch_vec::<ObligationDischarge>(alloc);
     discharges.try_reserve(obligations.len().min(64))

@@ -154,7 +154,7 @@ pub(super) fn admits(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<
     }
 }
 
-fn admits_in(tys: &PortableTys<'_>, t: PTy) -> Result<(), NotConstParamTy> using alloc: Alloc<'_> {
+fn admits_in(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<(), NotConstParamTy> {
     let view = tys.view();
     // Each entry: a type, and whether it stands right behind a `&` (where `str` and `[T]`
     // are admitted).

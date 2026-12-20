@@ -1556,7 +1556,7 @@ impl DirGit<'_> {
 
 // The caller owns these buffers. Their concrete types come from blaze_build_script::git.
 impl GitFiles for DirGit<'_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Some((path, meta)) = self.meta(rel) else { return false };
         if meta.dir {
             return false;
@@ -1575,7 +1575,7 @@ impl GitFiles for DirGit<'_> {
         }
     }
 
-    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Ok(count) = usize::try_from(len) else { return false };
         let Some((path, meta)) = self.meta(rel) else { return false };
         if meta.dir || at.checked_add(len).map_or(true, |end| end > meta.len) {
@@ -1610,7 +1610,7 @@ impl GitFiles for DirGit<'_> {
         Some(git::FileStat { kind, size: meta.len, mtime: (0, 0), ctime: (0, 0), ino: 0, uid: 0, gid: 0, executable: false })
     }
 
-    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>) using alloc: Alloc<'a> {
+    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
         let Some(path) = Self::plain(rel) else { return };
         match self.root.entries(self.cx, &path) {
             // Sorted by name (bstd), as `GitView` sorts its names by bytes.

@@ -49,7 +49,8 @@ impl fmt::Write for Sink<'_, '_> {
 fn build_structured_compute_kernel(
     bias_f32: f32,
     static_iters: u32,
-) -> AirGpuModule using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> AirGpuModule {
     let mut m = AirGpuModule::new();
     let root = m.create_region(
         RegionKind::FuncRoot,
@@ -627,7 +628,8 @@ fn welder_fuses_air_map_reduce_into_one_emitted_pipeline() -> Result<(), EmitErr
         kind: NodeKind,
         effects: EffectMask,
         outputs: &[AirGpuTy],
-    ) -> NodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> NodeId {
         let mut ports = [(AirGpuTy::State, Uniformity::Uniform, effects); 2];
         for (port, &ty) in ports.iter_mut().zip(outputs) {
             *port =

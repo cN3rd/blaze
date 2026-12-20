@@ -287,14 +287,16 @@ impl<'a> PTys<'a> {
 
     pub(crate) fn collect_children(
         &self, node: PNode, out: &mut blaze_own::cap::Vec<PTy>,
-    ) -> Result<(), CheckError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), CheckError> {
         self.collect_bounded(node, out, usize::MAX, crate::error::Limit::Steps)
     }
 
     /// Stop before allocating space for a child beyond the caller's budget.
     pub(crate) fn collect_bounded(
         &self, node: PNode, out: &mut CapVec<PTy>, mut remaining: usize, limit: crate::error::Limit,
-    ) -> Result<(), CheckError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), CheckError> {
         let mut sink = ChildSink {
             push: |p| {
                 remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(limit))?;
@@ -745,7 +747,8 @@ fn hash_list(l: List, h: &mut StableHasher) {
 /// (world.rs `Hashes`).
 pub(crate) fn node_children(
     t: PTys<'_>, n: PNode, out: &mut blaze_own::cap::Vec<u32>,
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     if matches!(n, PNode::Future(..)) {
         return Ok(());
     }
@@ -1859,7 +1862,8 @@ fn schedule_children(
     remaining: &mut usize,
     at: PTy,
     children: &[PTy],
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     *remaining = remaining.checked_sub(children.len())
         .ok_or(CheckError::Limit(crate::error::Limit::Steps))?;
     stack.try_push((at, true)).map_err(|r| table_alloc(r.why))?;
@@ -3334,7 +3338,8 @@ impl<'b> PTysView<'b> {
 
     pub(crate) fn collect_children(
         &self, node: PNode, out: &mut blaze_own::cap::Vec<PTy>,
-    ) -> Result<(), CheckError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), CheckError> {
         let mut sink = ChildSink {
             push: |p| with alloc = alloc { out.try_push(p) }.map_err(|r| table_alloc(r.why)),
             result: Ok(()),

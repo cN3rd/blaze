@@ -33,7 +33,7 @@ const BESIDE: core::ops::Range<u32> = 1..17;
 const DEAD: core::ops::Range<u32> = 20_000..20_064;
 
 /// What the history showed: each claim broken. `beside` false is the control.
-fn history(beside: bool, root: &Frame) -> Result<cap::Vec<String>, String> using alloc: Alloc<'_> {
+fn history(beside: bool, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<String>, String> {
     let mut w = World { sim: Sim::new(53, Faults::default()), next: 0, plant: Plant::None, root };
     let mut problems = cap::Vec::new();
     let mut puts = cap::Vec::new();

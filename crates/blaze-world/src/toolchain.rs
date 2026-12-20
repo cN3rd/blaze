@@ -282,7 +282,8 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
 
     fn open_inner<S: Shelf<Bytes = B>>(
         shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, load_packs: bool, std_backtrace: bool, bump: Bump<'w>,
-    ) -> Result<Toolchain<'w, B>, WorldError<'w>> using alloc: Alloc<'w> {
+        alloc: Alloc<'w>,
+    ) -> Result<Toolchain<'w, B>, WorldError<'w>> {
         let manifest = blaze_toolchain::shelf::open_manifest(shelf, id).map_err(WorldError::Toolchain)?;
         let location = shelf.at();
         let too_large = || crate::manifest_error(id, location, RecordRefused::TooLarge);

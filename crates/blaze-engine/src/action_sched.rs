@@ -279,8 +279,8 @@ pub struct ChaseLevDeque {
 
 impl ChaseLevDeque {
     /// Allocates a fixed power-of-two ring of at least `min_capacity` slots (`>= 2`).
-    pub fn try_with_capacity(min_capacity: usize) -> Result<Self, SchedError>
-    using alloc: Alloc<'_> {
+    pub fn try_with_capacity(min_capacity: usize, alloc: Alloc<'_>) -> Result<Self, SchedError>
+{
         // A graph cannot contain more distinct actions than its u32 identifiers.
         if u32::try_from(min_capacity).is_err() {
             return Err(SchedError::InvalidDequeCapacity { requested: min_capacity });
@@ -474,8 +474,8 @@ struct GlobalInjector {
 }
 
 impl GlobalInjector {
-    fn try_with_capacity(min_capacity: usize) -> Result<Self, SchedError>
-    using alloc: Alloc<'_> {
+    fn try_with_capacity(min_capacity: usize, alloc: Alloc<'_>) -> Result<Self, SchedError>
+{
         let Some(cap) = min_capacity.max(4).checked_next_power_of_two() else {
             return Err(SchedError::TooManyNodes);
         };
@@ -610,8 +610,9 @@ impl ActionGraphBuilder {
         kind: ActionKind,
         weight_bytes: u32,
         payload_tag: u64,
+        alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
-    using alloc: Alloc<'_> {
+{
         let Ok(raw_id) = u32::try_from(self.nodes.len()) else {
             return Err(SchedError::TooManyNodes);
         };
@@ -626,8 +627,8 @@ impl ActionGraphBuilder {
 
     /// Adds a directed dependency edge `producer -> consumer` (`consumer` wakes once every
     /// producer completes). Rejects self-loops immediately by construction.
-    pub fn add_dep(&mut self, producer: ActionId, consumer: ActionId) -> Result<(), SchedError>
-    using alloc: Alloc<'_> {
+    pub fn add_dep(&mut self, producer: ActionId, consumer: ActionId, alloc: Alloc<'_>) -> Result<(), SchedError>
+{
         if producer == consumer {
             return Err(SchedError::SelfLoop { action: producer });
         }
@@ -639,8 +640,8 @@ impl ActionGraphBuilder {
     /// Validates endpoints, deduplicates edges, builds the flat CSR adjacency list (each
     /// producer's outgoing edges ordered ascending by consumer `weight_bytes` so local LIFO pushes
     /// surface the heaviest dependent first), and verifies acyclicity via Kahn's algorithm.
-    pub fn build(self) -> Result<ActionGraph, SchedError>
-    using alloc: Alloc<'_> {
+    pub fn build(self, alloc: Alloc<'_>) -> Result<ActionGraph, SchedError>
+{
         let Self { nodes, mut raw_edges } = self;
         let node_count = nodes.len();
         let Ok(node_count_u32) = u32::try_from(node_count) else {
@@ -761,8 +762,9 @@ fn verify_acyclic(
     offsets: &[u32],
     edges: &[ActionId],
     initial_in_degree: &[u32],
+    alloc: Alloc<'_>,
 ) -> Result<(), SchedError>
-using alloc: Alloc<'_> {
+{
     let deg = Vec::try_from_slice(initial_in_degree).map_err(SchedError::AllocFailed)?;
     let mut deg = crate::last::guard_column(deg, alloc);
     let mut queue = crate::last::try_guarded_column(node_count, alloc).map_err(SchedError::AllocFailed)?;
@@ -875,8 +877,8 @@ impl WorkerDeltaSlab {
 
     /// Creates a slab for `worker_id` with pre-sized `entries` capacity to avoid repeated
     /// geometric growth during execution.
-    fn try_with_entries_capacity(worker_id: u32, entries_cap: usize) -> Result<Self, SchedError>
-    using alloc: Alloc<'_> {
+    fn try_with_entries_capacity(worker_id: u32, entries_cap: usize, alloc: Alloc<'_>) -> Result<Self, SchedError>
+{
         let entries = Vec::try_with_capacity(entries_cap).map_err(SchedError::AllocFailed)?;
         Ok(Self { worker_id, entries, payload_bytes: Vec::new() })
     }
@@ -910,8 +912,8 @@ pub struct FinalizedDeltas {
 impl FinalizedDeltas {
     /// Concatenates `slabs` in **O(p)** by computing only prefix-sum offsets (zero entry copying).
     #[blaze::max_complexity(O(N))]
-    pub fn finalize(slabs: Vec<WorkerDeltaSlab>) -> Result<Self, SchedError>
-    using alloc: Alloc<'_> {
+    pub fn finalize(slabs: Vec<WorkerDeltaSlab>, alloc: Alloc<'_>) -> Result<Self, SchedError>
+{
         let p = slabs.len();
         let Some(capacity) = p.checked_add(1) else {
             slabs.drop_with_alloc_elems(alloc);
@@ -1005,8 +1007,8 @@ impl FinalizedDeltas {
 
     /// Builds a deterministic dense `ActionId`-ordered lookup table (`index[action.0]`) in one
     /// O(N) pass without sorting.
-    pub fn build_action_index(&self, action_count: usize) -> Result<Vec<Option<DeltaRef>>, SchedError>
-    using alloc: Alloc<'_> {
+    pub fn build_action_index(&self, action_count: usize, alloc: Alloc<'_>) -> Result<Vec<Option<DeltaRef>>, SchedError>
+{
         sched_count(action_count, "actions")?;
         let mut index = Vec::try_with_capacity(action_count).map_err(SchedError::AllocFailed)?;
         for _ in 0..action_count {
@@ -1165,8 +1167,9 @@ impl BridgePlan {
         &mut self,
         chunk_tag: u64,
         chunk_bytes: u32,
+        alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
-    using alloc: Alloc<'_> {
+{
         self.builder
             .add_action(ActionKind::OutlineChunk, chunk_bytes, chunk_tag)
     }
@@ -1178,8 +1181,9 @@ impl BridgePlan {
         item_tag: u64,
         producer: ActionId,
         weight_bytes: u32,
+        alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
-    using alloc: Alloc<'_> {
+{
         let before = self.builder.len();
         let id = self.builder.add_action(kind, weight_bytes, item_tag)?;
         if let Err(error) = self.builder.add_dep(producer, id) {
@@ -1195,8 +1199,9 @@ impl BridgePlan {
         item_tag: u64,
         outline_dep: ActionId,
         weight_bytes: u32,
+        alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
-    using alloc: Alloc<'_> {
+{
         self.add_dependent(ActionKind::ResolveItem, item_tag, outline_dep, weight_bytes)
     }
 
@@ -1206,8 +1211,9 @@ impl BridgePlan {
         item_tag: u64,
         resolve_dep: ActionId,
         weight_bytes: u32,
+        alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
-    using alloc: Alloc<'_> {
+{
         self.add_dependent(ActionKind::CheckHead, item_tag, resolve_dep, weight_bytes)
     }
 
@@ -1217,8 +1223,9 @@ impl BridgePlan {
         item_tag: u64,
         head_dep: ActionId,
         weight_bytes: u32,
+        alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
-    using alloc: Alloc<'_> {
+{
         self.add_dependent(ActionKind::CheckBody, item_tag, head_dep, weight_bytes)
     }
 
@@ -1228,8 +1235,9 @@ impl BridgePlan {
         item_tag: u64,
         body_dep: ActionId,
         weight_bytes: u32,
+        alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
-    using alloc: Alloc<'_> {
+{
         self.add_dependent(ActionKind::LowerAir, item_tag, body_dep, weight_bytes)
     }
 
@@ -1239,20 +1247,21 @@ impl BridgePlan {
         item_tag: u64,
         lower_dep: ActionId,
         weight_bytes: u32,
+        alloc: Alloc<'_>,
     ) -> Result<ActionId, SchedError>
-    using alloc: Alloc<'_> {
+{
         self.add_dependent(ActionKind::EmitCode, item_tag, lower_dep, weight_bytes)
     }
 
     /// Adds any additional cross-item dependency edge (`producer -> consumer`).
-    pub fn add_edge(&mut self, producer: ActionId, consumer: ActionId) -> Result<(), SchedError>
-    using alloc: Alloc<'_> {
+    pub fn add_edge(&mut self, producer: ActionId, consumer: ActionId, alloc: Alloc<'_>) -> Result<(), SchedError>
+{
         self.builder.add_dep(producer, consumer)
     }
 
     /// Consumes the bridge plan and validates/builds the immutable CSR [`ActionGraph`].
-    pub fn into_graph(self) -> Result<ActionGraph, SchedError>
-    using alloc: Alloc<'_> {
+    pub fn into_graph(self, alloc: Alloc<'_>) -> Result<ActionGraph, SchedError>
+{
         self.builder.build()
     }
 }
@@ -1658,8 +1667,8 @@ impl ActionScheduler {
     }
 }
 
-fn init_rngs(p: usize, seed: u64) -> Result<Vec<u64>, SchedError>
-using alloc: Alloc<'_> {
+fn init_rngs(p: usize, seed: u64, alloc: Alloc<'_>) -> Result<Vec<u64>, SchedError>
+{
     let mut v = Vec::try_with_capacity(p).map_err(SchedError::AllocFailed)?;
     for w in (0u64..).take(p) {
         let s = splitmix64(
@@ -1675,8 +1684,8 @@ using alloc: Alloc<'_> {
     Ok(v)
 }
 
-fn empty_run_output(workers: usize, wall_ns: u64) -> Result<RunOutput, SchedError>
-using alloc: Alloc<'_> {
+fn empty_run_output(workers: usize, wall_ns: u64, alloc: Alloc<'_>) -> Result<RunOutput, SchedError>
+{
     // Empty graphs bypass init_run_state. Reject unrepresentable worker counts
     // before reserving or touching a slab for each worker.
     if sched_count(workers, "workers")? == u32::MAX {
@@ -1713,8 +1722,9 @@ using alloc: Alloc<'_> {
 fn init_run_state(
     graph: &ActionGraph,
     cfg: SchedConfig,
+    alloc: Alloc<'_>,
 ) -> Result<(SharedState, Vec<WorkerSlot>), SchedError>
-using alloc: Alloc<'_> {
+{
     let p = cfg.workers;
     if sched_count(p, "workers")? == u32::MAX {
         return Err(SchedError::TooManyNodes);
@@ -2164,8 +2174,9 @@ fn finish_run(
     mut slots: Vec<WorkerSlot>,
     wall_ns: u64,
     workers: usize,
+    alloc: Alloc<'_>,
 ) -> Result<RunOutput, SchedError>
-using alloc: Alloc<'_> {
+{
     let mut first_error: Option<SchedError> = None;
     let mut actions_executed: u64 = 0;
     let mut local_lifo_hits: u64 = 0;

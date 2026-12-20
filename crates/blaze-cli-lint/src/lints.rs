@@ -836,7 +836,8 @@ fn segment_may_have_variant_count_site(
     seg_end: usize,
     file_len: usize,
     toks: &mut blaze_own::cap::Vec<SiteTok>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     if !seg.as_bytes().iter().any(u8::is_ascii_digit) {
         return false;
     }
@@ -1006,7 +1007,8 @@ fn may_have_variant_count_site(
     plan: UnitPlan,
     holes: &[Span],
     toks: &mut blaze_own::cap::Vec<SiteTok>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let Ok(base) = usize::try_from(plan.base) else { return true };
     let Ok(end) = usize::try_from(plan.end) else { return true };
     let Some(whole) = text.get(base..end) else { return true };
@@ -1073,7 +1075,8 @@ fn prepare_units<'a>(
     rules: &RuleSet,
     marks: RootMarks,
     counts: &mut LintCounts,
-) -> Result<PreparedUnits<'a>, SparseLintError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<PreparedUnits<'a>, SparseLintError> {
     let text_len = u32::try_from(text.len()).map_err(|_| SparseLintError::Unplanned)?;
     let mut jobs = Scratch::with_capacity(asked.len());
     for (task, (name, place)) in asked.iter().enumerate() {
@@ -2103,7 +2106,8 @@ mod tests {
             file: ContentId,
             marks: RootMarks,
             rules: &RuleSet,
-        ) -> Scratch<'a, Part> using alloc: Alloc<'a> {
+            alloc: Alloc<'a>,
+        ) -> Scratch<'a, Part> {
             let units = Units::plan(outline.items(), text.len(), alloc).unwrap_or_else(|error| panic!("plan: {error:?}"));
             let marked = effective_rules(marks, *rules, path);
             let digest = marked.runs(Rule::UnusedImport).then(|| ContentId::of(blaze_zir::FILE_ITEMS_DOMAIN, text.as_bytes()));

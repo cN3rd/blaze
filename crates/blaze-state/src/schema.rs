@@ -229,8 +229,8 @@ impl<A: Allocator + Clone> TypeDesc<A> {
         SchemaDesc { name: LinearGuard::dismiss(name), version: s.version, fields, hash: s.hash, alloc }
     }
 
-    fn clone_level<'s, 'd>(&'s self, dst: &'d mut Self, slots: &mut CloneSlots<'s, 'd, A>)
-    using alloc: Alloc<'_> {
+    fn clone_level<'s, 'd>(&'s self, dst: &'d mut Self, slots: &mut CloneSlots<'s, 'd, A>, alloc: Alloc<'_>)
+{
         let slot = |b: &NestedType<A>| {
             let owner = b.alloc.clone();
             let erased = Erased::new(&owner);
@@ -321,7 +321,8 @@ fn queue_fields<'s, 'd, A: Allocator>(
     source: &'s [FieldDesc<A>],
     target: &'d mut [FieldDesc<A>],
     slots: &mut CloneSlots<'s, 'd, A>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     for (a, b) in source.iter().zip(target) {
         slots.push((&a.ty, &mut b.ty));
     }
@@ -354,7 +355,8 @@ fn compare_fields<'a, A: Allocator>(
     b: &'a [FieldDesc<A>],
     depth: usize,
     pairs: &mut TypePairs<'a, A>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -376,7 +378,8 @@ fn compare_schema<'a, A: Allocator>(
     b: &'a SchemaDesc<A>,
     depth: usize,
     pairs: &mut TypePairs<'a, A>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     a.name.as_str() == b.name.as_str() && a.version == b.version && a.hash == b.hash
         && compare_fields(a.fields.as_slice(), b.fields.as_slice(), depth, pairs)
 }

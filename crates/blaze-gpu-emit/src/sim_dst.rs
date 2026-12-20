@@ -27,7 +27,7 @@ use crate::{
 
 use Uniformity::{Divergent, Uniform};
 
-fn oracle_error(error: impl core::fmt::Debug) -> Broke using alloc: Alloc<'_> {
+fn oracle_error(error: impl core::fmt::Debug, alloc: Alloc<'_>) -> Broke {
     let mut message = String::new();
     let failure = match write!(Sink(&mut message, alloc), "{error:?}") {
         Ok(()) => Broke::oracle(message.as_str()),
@@ -55,7 +55,8 @@ fn scalar(
     kind: NodeKind,
     ty: AirGpuTy,
     uniformity: Uniformity,
-) -> (NodeId, ValId) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (NodeId, ValId) {
     let node = module.push_node(
         kind,
         PURE,
@@ -74,7 +75,8 @@ fn add_kernel(
     gpu: bool,
     divergent_barrier: bool,
     cute_extra_shared_bytes: Option<u32>,
-) -> usize using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> usize {
     let buffer = AirGpuTy::Ptr { elem: ScalarTy::F32, space: AddrSpace::Global };
     let state_port = (AirGpuTy::State, Uniform, PURE);
     let gpu_ports = [(buffer, Uniform, PURE), (buffer, Uniform, PURE), state_port];
@@ -411,7 +413,7 @@ fn draw_shape(tape: &Tape) -> [u32; 3] {
     [m, k, n]
 }
 
-fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32) -> Result<(), AneEmitError> using alloc: Alloc<'_> {
+fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc: Alloc<'_>) -> Result<(), AneEmitError> {
     let proof = check_npu_eligible(graph, u64::MAX).map_err(AneEmitError::Ineligible)?;
     assert!(proof.graph_id() == graph.content_id());
     let required = proof.required_sram_bytes();

@@ -304,7 +304,8 @@ pub fn interpolate_and_validate_ident(
     field_name: &str,
     field_index: usize,
     out_bytes: &mut CapVec<u8>,
-) -> Result<TextSpan, ImplForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TextSpan, ImplForError> {
     let start = out_bytes.len();
     let result = append_ident(segments, field_name, field_index, out_bytes);
     if result.is_err() {
@@ -318,7 +319,8 @@ fn append_ident(
     field_name: &str,
     field_index: usize,
     out_bytes: &mut CapVec<u8>,
-) -> Result<TextSpan, ImplForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TextSpan, ImplForError> {
     if segments.len() > MAX_TEMPLATE_SEGMENTS {
         return Err(ImplForError::TooManyTemplateSegments { max: MAX_TEMPLATE_SEGMENTS });
     }
@@ -505,7 +507,8 @@ pub fn expand_impl_for(
     loop_var: &str,
     templates: &[AssocItemTemplate<'_>],
     existing_items: &[ExistingAssocItem<'_>],
-) -> Result<ExpandedAssocList, ImplForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ExpandedAssocList, ImplForError> {
     let mut out = LinearGuard::new(
         ExpandedAssocList::new(),
         move |list: ExpandedAssocList| list.drop_with(alloc),
@@ -524,7 +527,8 @@ pub fn expand_impl_for_into(
     templates: &[AssocItemTemplate<'_>],
     existing_items: &[ExistingAssocItem<'_>],
     out: &mut ExpandedAssocList,
-) -> Result<(), ImplForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ImplForError> {
     let start = out.len();
     let text_start = out.text.len();
     if let Err(err) = append_block(arena, target, loop_var, templates, existing_items, out) {
@@ -550,7 +554,8 @@ fn append_block(
     templates: &[AssocItemTemplate<'_>],
     existing_items: &[ExistingAssocItem<'_>],
     out: &mut ExpandedAssocList,
-) -> Result<(), ImplForError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ImplForError> {
     let Some(fields) = arena.fields_of(target) else {
         return Err(ImplForError::TargetNotAStruct { ty: target });
     };
@@ -684,8 +689,7 @@ pub fn recompute_expansion_digest(out: &mut ExpandedAssocList) {
     out.extend_digest(0);
 }
 
-fn push_ascii_lower(s: &str, out: &mut CapVec<u8>) -> Result<(), AllocFailure>
-using alloc: Alloc<'_>
+fn push_ascii_lower(s: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     for &b in s.as_bytes() {
         let lower = if b.is_ascii_uppercase() { b + 32 } else { b };
@@ -699,7 +703,8 @@ fn push_separated_case(
     sep: u8,
     upper: bool,
     out: &mut CapVec<u8>,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     let bytes = s.as_bytes();
     for (i, &b) in bytes.iter().enumerate() {
         if b.is_ascii_uppercase() {

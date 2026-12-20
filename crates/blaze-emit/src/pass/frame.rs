@@ -201,8 +201,9 @@ pub(crate) fn float_compound_member(view: View<'_>, ty: Ty, k: u32) -> Option<(u
 /// (or `NONE`), and `comp_ranges[cid]` is `(first_inst, last_inst)` inclusive.
 fn back_edge_components<'a>(
     view: View<'_>,
+    alloc: Alloc<'a>,
 ) -> Result<(ScratchVecGuard<'a, u32>, ScratchVecGuard<'a, (u32, u32)>), EmitError>
-using alloc: Alloc<'a> {
+{
     let blocks = view.blocks();
     let mut max_back_from = filled(blocks, NONE);
 
@@ -273,7 +274,7 @@ struct ActiveCell {
 const _: () = assert!(core::mem::size_of::<ActiveCell>() == 8);
 
 #[inline]
-fn heap_push(heap: &mut cap::Vec<ActiveCell>, item: ActiveCell) using alloc: Alloc<'_> {
+fn heap_push(heap: &mut cap::Vec<ActiveCell>, item: ActiveCell, alloc: Alloc<'_>) {
     heap.push(item);
     let mut i = heap.len().saturating_sub(1);
     while i > 0 {
@@ -290,7 +291,7 @@ fn heap_push(heap: &mut cap::Vec<ActiveCell>, item: ActiveCell) using alloc: All
 }
 
 #[inline]
-fn heap_pop(heap: &mut cap::Vec<ActiveCell>) -> Option<ActiveCell> using alloc: Alloc<'_> {
+fn heap_pop(heap: &mut cap::Vec<ActiveCell>, alloc: Alloc<'_>) -> Option<ActiveCell> {
     if heap.is_empty() {
         return None;
     }
@@ -626,8 +627,8 @@ pub(crate) fn layout_cells<'a>(
 }
 
 /// Computes reverse postorder of reachable blocks (followed by any unreachable blocks).
-fn block_rpo<'a>(view: View<'_>) -> ScratchVecGuard<'a, u32>
-using alloc: Alloc<'a> {
+fn block_rpo<'a>(view: View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, u32>
+{
     let blocks = view.blocks();
     let cfg = CfgAnalysis::build(&view, alloc);
     let mut rpo = super::scratch_vec(cap::Vec::with_capacity(blocks));

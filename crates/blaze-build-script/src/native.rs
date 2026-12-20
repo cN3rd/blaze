@@ -65,7 +65,7 @@ pub fn closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Closu
     }
 }
 
-fn classify_closure(graph: &UnitGraph<'_>, script: UnitId) -> Closure using alloc: Alloc<'_> {
+fn classify_closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Closure {
     let Some(root) = graph.units.get(script.index()) else {
         return Closure { runner: Runner::Native { because: script }, no_wasm: None };
     };
@@ -117,7 +117,7 @@ pub fn closure_has_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &st
     }
 }
 
-fn contains_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str) -> bool using alloc: Alloc<'_> {
+fn contains_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str, alloc: Alloc<'_>) -> bool {
     let Some(root) = graph.units.get(script.index()) else {
         return false;
     };

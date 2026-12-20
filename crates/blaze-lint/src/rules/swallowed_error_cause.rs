@@ -29,7 +29,8 @@ pub(crate) const RULE: Module = Module {
 
 pub(crate) fn err_arm<'u>(
     v: &View<'u, '_>, i: usize, brace: Option<usize>, bindings: &mut Bindings<'u>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if !v.punct(i + 1, b'(') {
         return;
     }

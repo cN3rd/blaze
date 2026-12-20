@@ -510,7 +510,8 @@ impl<A: Allocator> Regex<A> {
         &self,
         text: &str,
         max_steps: usize,
-    ) -> Result<cap::Vec<Match>, RegexError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<cap::Vec<Match>, RegexError> {
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), 2, alloc)?;
         let mut out = LinearGuard::new(cap::Vec::<Match>::new(), move |v| v.drop_with(alloc));
@@ -578,7 +579,8 @@ impl<A: Allocator> Regex<A> {
         text: &str,
         replacement: &str,
         max_steps: usize,
-    ) -> Result<cap::String, RegexError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<cap::String, RegexError> {
         let uses_captures = replacement.as_bytes().contains(&b'$');
         let slots = if uses_captures { self.nfa.num_slots() } else { 2 };
         let max_steps = self.scan_limit(text, max_steps);
@@ -633,7 +635,8 @@ impl<A: Allocator> Regex<A> {
         &self,
         text: &'t str,
         max_steps: usize,
-    ) -> Result<cap::Vec<&'t str>, RegexError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<cap::Vec<&'t str>, RegexError> {
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), 2, alloc)?;
         let mut out = LinearGuard::new(cap::Vec::<&'t str>::new(), move |v| v.drop_with(alloc));
@@ -680,7 +683,8 @@ fn expand_replacement(
     slots: &[Option<usize>],
     num_groups: usize,
     out: &mut cap::String,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
     let bytes = replacement.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
@@ -768,7 +772,8 @@ fn push_group_span(
     num_groups: usize,
     group: usize,
     out: &mut cap::String,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
     if group >= num_groups {
         return Ok(());
     }

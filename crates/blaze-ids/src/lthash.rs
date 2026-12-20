@@ -122,7 +122,7 @@ impl LtHashSet {
         LtHash16::of_item("blaze v2 lthash16 member 1", &id.0)
     }
 
-    pub fn insert(&mut self, id: ContentId) -> bool using alloc: Alloc<'_> {
+    pub fn insert(&mut self, id: ContentId, alloc: Alloc<'_>) -> bool {
         if !self.members.insert(id) {
             return false;
         }
@@ -184,7 +184,7 @@ impl LtHashMap {
     }
 
     /// Returns whether the binding changed. Both IDs belong to the same framed item.
-    pub fn insert(&mut self, key: ContentId, value: ContentId) -> bool using alloc: Alloc<'_> {
+    pub fn insert(&mut self, key: ContentId, value: ContentId, alloc: Alloc<'_>) -> bool {
         let item = || LtHash16::of_parts("blaze v2 lthash16 binding 1", &[&key.0, &value.0]);
         match self.entries.entry(key) {
             Entry::Occupied(entry) => {

@@ -146,7 +146,7 @@ pub(super) fn force_exact(program: &mut Program<'_>) {
     }
 }
 
-fn nest_in(program: &mut Program<'_>) -> Option<()> using alloc: Alloc<'_> {
+fn nest_in(program: &mut Program<'_>, alloc: Alloc<'_>) -> Option<()> {
     const UNSEEN: u32 = NONE - 1;
     if program.error.is_some() {
         return Some(());
@@ -272,7 +272,7 @@ pub(crate) struct FlatNode {
 }
 
 impl<'p> Flat<'p> {
-    fn begin(&mut self, arm: &Arm, nest: ArmNest) -> Result<(), Refused> using alloc: Alloc<'_> {
+    fn begin(&mut self, arm: &Arm, nest: ArmNest, alloc: Alloc<'_>) -> Result<(), Refused> {
         (self.names, self.binders, self.rep_lo) = (arm.names, arm.binders, nest.rep_lo);
         let (binders, reps) = (wide(arm.binders), wide(nest.reps));
         let full = Refused::Stream(StreamError::TooLarge { table: Table::Tokens });
@@ -298,7 +298,7 @@ impl<'p> Flat<'p> {
     }
 
     #[inline]
-    fn apply(&mut self, event: Event) -> Result<(), Refused> using alloc: Alloc<'_> {
+    fn apply(&mut self, event: Event, alloc: Alloc<'_>) -> Result<(), Refused> {
         match event {
             Event::Bind(binder, fragment) => push_match(
                 &mut self.vals.get_mut(wide(binder)).ok_or(Refused::Invalid)?.fragments, fragment)?,
@@ -393,7 +393,8 @@ pub(crate) fn same<A: Values>(
 
 fn same_in<A: Values>(
     a: &A, b: &Flat<'_>, binders: u32, view: &View<'_, '_>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let mut storage = guard(CapVec::<(A::Node, FlatNode)>::new(), alloc);
     let work = &mut storage.0;
     for binder in 0..binders {
@@ -621,7 +622,7 @@ impl<'p> Linear<'p> {
 
     /// Writes the events ending at `pend`, oldest first: the position that made them is the
     /// only one left, so every other event is of a position that ended.
-    fn flush(&mut self, mut pend: u32) -> Result<(), Refused> using alloc: Alloc<'_> {
+    fn flush(&mut self, mut pend: u32, alloc: Alloc<'_>) -> Result<(), Refused> {
         while pend != NONE {
             push_match(&mut self.order, pend)?;
             pend = self.events.get(wide(pend)).ok_or(Refused::Invalid)?.1;
@@ -635,7 +636,7 @@ impl<'p> Linear<'p> {
 
     /// An event of `thread`: written now when it is `alone`, else kept with the position.
     #[inline]
-    fn emit(&mut self, thread: &mut Thread, event: Event, alone: bool) -> Result<(), Refused> using alloc: Alloc<'_> {
+    fn emit(&mut self, thread: &mut Thread, event: Event, alone: bool, alloc: Alloc<'_>) -> Result<(), Refused> {
         match alone {
             true => self.flat.apply(event)?,
             false => {
@@ -664,7 +665,8 @@ fn match_in<'f>(
     arm_idx: usize,
     view: &mut View<'_, 'f>,
     m: &mut Linear<'_>,
-) -> Result<Outcome, Refused> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Outcome, Refused> {
     let program = engine.program;
     let def = engine.def;
     let arm = *program.arms.get(arm_idx).ok_or(Refused::Invalid)?;

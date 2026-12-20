@@ -27,7 +27,8 @@ impl OpaqueEvent {
     /// Keep a count for those runs and the exact parser event for all other cases.
     pub(crate) fn push(
         events: &mut Vec<u32>, step: &Step<'_>, raw: Option<u32>,
-    ) -> Result<(), blaze_own::AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), blaze_own::AllocFailure> {
         if matches!(*step, Step::Token { kind, n_input_tokens: 1 }
             if raw.is_some_and(|word| crate::body::valid_word(word) && parser::word_kind(word) == kind)) {
             if let Some(last) = events.last_mut().filter(|word| {

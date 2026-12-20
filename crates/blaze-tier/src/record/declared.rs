@@ -193,7 +193,7 @@ pub fn declare(e: &mut Emitted<'_>, by: &dyn Declares) -> Result<(), FormError> 
 /// The seal's part: the rows sorted by symbol, equal rows merged, two different rows of one
 /// symbol refused; each name copied from `old` (the text before the seal rebuilt it) to the end
 /// of `e.text` (which holds the C names already), in row order. Compact the rows in place.
-pub(super) fn seal_rows(e: &mut Emitted<'_>, old: &[u8]) -> Result<(), FormError> using alloc: Alloc<'_> {
+pub(super) fn seal_rows(e: &mut Emitted<'_>, old: &[u8], alloc: Alloc<'_>) -> Result<(), FormError> {
     let rows = &mut e.declared;
     // Only the symbol orders the output. Compare variable-length names once per duplicate.
     rows.sort_unstable_by_key(|r| r.symbol);

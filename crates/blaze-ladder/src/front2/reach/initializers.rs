@@ -73,7 +73,7 @@ impl Initializers {
 
     /// Notes each static and constant `c` names that is not noted yet, with the body that
     /// named it (`from`).
-    fn note(&mut self, from: ItemKey, c: &Checked<'_>, todo: &mut CapVec<(ItemKey, ItemKey)>) using alloc: Alloc<'_> {
+    fn note(&mut self, from: ItemKey, c: &Checked<'_>, todo: &mut CapVec<(ItemKey, ItemKey)>, alloc: Alloc<'_>) {
         for d in c.expr_defs.column::<1>().iter() {
             let k = match *d {
                 tc::Def::Static(k, _) | tc::Def::Const(k) => k,

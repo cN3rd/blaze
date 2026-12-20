@@ -169,7 +169,8 @@ pub fn lower_air_to_msl41_coop_chain(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     entry_name: Option<&str>,
-) -> Result<blaze_own::cap::String, MslCoopError> using alloc: blaze_own::Alloc<'_> {
+    alloc: blaze_own::Alloc<'_>,
+) -> Result<blaze_own::cap::String, MslCoopError> {
     if !verified.matches_module(module) {
         return Err(MslCoopError::InvalidSpec {
             what: "GPU AIR proof does not match module contents",

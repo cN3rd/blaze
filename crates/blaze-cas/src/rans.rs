@@ -57,7 +57,7 @@ fn starts(frequencies: &[u32; 256]) -> [u32; 256] {
 /// Empty input has no bytes. A constant stream stores just a count and symbol.
 /// Other streams store the ascending (symbol, frequency) entries, four initial
 /// decoder states, then the interleaved 16-bit renormalization words.
-pub fn encode(input: &[u8]) -> Result<Vec<u8>, Error> using alloc: Alloc<'_> {
+pub fn encode(input: &[u8], alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
     if input.is_empty() {
         return Ok(Vec::new());
     }

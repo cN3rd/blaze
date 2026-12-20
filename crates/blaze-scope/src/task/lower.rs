@@ -1839,7 +1839,7 @@ impl<'t> Iterator for PLex<'t> {
     }
 }
 
-fn path_tokens<'t, 'a>(text: &'t str) -> Option<Guarded<'a, Vec<PTok<'t>>>> using alloc: Alloc<'a> {
+fn path_tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<Guarded<'a, Vec<PTok<'t>>>> {
     let mut out = guard(Vec::new(), alloc);
     for tok in (PLex { text }) {
         out.0.push(tok.ok()?);

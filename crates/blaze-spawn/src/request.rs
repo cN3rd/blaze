@@ -218,7 +218,7 @@ impl DropWith<Alloc<'_>> for RequestError {
 }
 
 /// Sorts by key and copies only the key needed for a duplicate diagnostic.
-fn sort_once<T>(items: &mut [T], key: fn(&T) -> &str) -> Option<String> using alloc: Alloc<'_> {
+fn sort_once<T>(items: &mut [T], key: fn(&T) -> &str, alloc: Alloc<'_>) -> Option<String> {
     items.sort_unstable_by(|a, b| key(a).cmp(key(b)));
     let (_, duplicate) = items.iter().zip(items.iter().skip(1)).find(|&(a, b)| key(a) == key(b))?;
     Some(String::from_str(key(duplicate)))
@@ -247,7 +247,8 @@ impl SpawnRequest {
         #[blaze::consumes] reads: Vec<Input>,
         #[blaze::consumes] writes: Vec<String>,
         #[blaze::consumes] present: Vec<(String, ContentId)>,
-    ) -> Result<SpawnRequest, RequestError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SpawnRequest, RequestError> {
         let mut request = LinearGuard::new(
             Self { step, personality, machine, userland, program, tools, args, env, cwd, stdin, reads, writes, present },
             |request| request.drop_with(alloc),
@@ -395,7 +396,7 @@ impl SpawnRequest {
 
     /// The request in `bytes`, refused unless canonical: every set strictly sorted, the fixed
     /// environment present with its values, every guest path well formed, nothing after the end.
-    pub fn decode(bytes: &[u8]) -> Result<SpawnRequest, Malformed> using alloc: Alloc<'_> {
+    pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<SpawnRequest, Malformed> {
         let mut take = Take::new(bytes);
         let layout = take.u64()?;
         if layout != LAYOUT {
@@ -492,7 +493,7 @@ fn put_tool(put: &mut Put<'_, impl RecordBytes>, tool: &Tool) {
     put.str(&tool.guest_path, "tool guest path");
 }
 
-fn decode_pair(first: &str, second: &str) -> Result<(String, String), Malformed> using alloc: Alloc<'_> {
+fn decode_pair(first: &str, second: &str, alloc: Alloc<'_>) -> Result<(String, String), Malformed> {
     let first = LinearGuard::new(
         String::try_from_str(first).map_err(Malformed::Allocation)?,
         |text| text.drop_with(alloc),
@@ -501,7 +502,7 @@ fn decode_pair(first: &str, second: &str) -> Result<(String, String), Malformed>
     Ok((LinearGuard::dismiss(first), second))
 }
 
-fn take_tool(take: &mut Take<'_>, field: &'static str) -> Result<Tool, Malformed> using alloc: Alloc<'_> {
+fn take_tool(take: &mut Take<'_>, field: &'static str, alloc: Alloc<'_>) -> Result<Tool, Malformed> {
     let name = take.str(field)?;
     if !valid_tool_name(name) {
         return Err(Malformed::NotCanonical { field });

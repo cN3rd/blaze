@@ -298,7 +298,8 @@ pub fn encode_frame_into(
     payload: &[u8],
     mask: Option<[u8; 4]>,
     out: &mut cap::Vec<u8>,
-) -> Result<(), WsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WsError> {
     if opcode.is_control() {
         if !fin {
             return Err(WsError::FragmentedControlFrame { opcode });
@@ -377,7 +378,8 @@ pub fn encode_close_frame_into(
     reason: &str,
     mask: Option<[u8; 4]>,
     out: &mut cap::Vec<u8>,
-) -> Result<(), WsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WsError> {
     let mut buf = [0u8; 125];
     let payload_len = match code {
         None => {

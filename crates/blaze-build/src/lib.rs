@@ -2235,7 +2235,8 @@ pub fn object_reads(
     checked: &Checked<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-) -> Result<blaze_own::cap::Vec<vtable::ObjectRead>, BuildError> using alloc: blaze_own::Alloc<'_> {
+    alloc: blaze_own::Alloc<'_>,
+) -> Result<blaze_own::cap::Vec<vtable::ObjectRead>, BuildError> {
     let exec = crate::exec_body(body, checked, subst.scratch)?;
     object_reads::read(&exec.body(), exec.checked(), subst, adts)
 }

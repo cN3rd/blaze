@@ -41,7 +41,7 @@ pub trait Transport {
     /// The next frame's BODY (the length prefix read and checked by `split_frame`), into
     /// `into`, cleared first. Preserve its allocation region: use the supplied
     /// grant for every growth and never swap in storage from another allocator.
-    fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> using alloc: Alloc<'_>;
+    fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError>;
     /// The launcher's clock, for the machines' `now` (never answered to the code).
     fn now(&mut self) -> Nanos;
     /// The run is over: `exit`, `abort`, a macro's `Return`. The launcher ends the process
@@ -488,7 +488,7 @@ unsafe fn bytes<'p>(p: *const c_char) -> &'p [u8] {
 }
 
 
-fn build_argv(layer: &mut Layer) -> Result<(), ChildFault> using alloc: Alloc<'_> {
+fn build_argv(layer: &mut Layer, alloc: Alloc<'_>) -> Result<(), ChildFault> {
     layer.buffers.0.argv.clear();
     // `Args` was answered (the caller drove it to `Ok`): no words is a bug, not an empty argv.
     // C main may modify the argument strings. Preserve write permission even
@@ -1679,7 +1679,7 @@ unsafe fn write_dirent(os: Os, to: *mut u8, name_bytes: usize, entry: DirEnt<'_>
     Ok(())
 }
 
-fn entry_buffer(dirents: &mut Vec<Vec<u64>>, fd: usize) -> *mut u8 using alloc: Alloc<'_> {
+fn entry_buffer(dirents: &mut Vec<Vec<u64>>, fd: usize, alloc: Alloc<'_>) -> *mut u8 {
     while dirents.len() <= fd {
         dirents.push(Vec::new());
     }
@@ -2687,7 +2687,7 @@ unsafe extern "C" fn fa_destroy(actions: *mut u64) -> c_int {
 /// A non-null list is an aligned, readable, null-terminated array in one
 /// allocation. It and its NUL-terminated strings must remain readable and
 /// immutable through the copy, disjoint from the destination storage.
-unsafe fn join(list: *const *const c_char, skip: usize, into: &mut Vec<u8>) using alloc: Alloc<'_> {
+unsafe fn join(list: *const *const c_char, skip: usize, into: &mut Vec<u8>, alloc: Alloc<'_>) {
     into.clear();
     if list.is_null() {
         return;

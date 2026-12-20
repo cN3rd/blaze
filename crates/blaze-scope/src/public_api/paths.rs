@@ -29,7 +29,8 @@ pub(super) fn heads<'a>(
     source: &ImplSrc<'a>,
     header: &blaze_zir::ImplHeader<'a, '_>,
     reachable: &impl Fn(ItemKey) -> bool,
-) -> Result<Option<Heads>, BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<Heads>, BuildError> {
     let text = source.header;
     let places = input_places(text, InputShape::Whole, names.edition, alloc)
         .map_err(|error| match error {

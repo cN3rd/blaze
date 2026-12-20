@@ -94,8 +94,8 @@ fn offset_count(rows: usize) -> Result<usize, EncError> {
 }
 
 /// Each string's end, from a 0 before the first, and the total bytes for sizing.
-fn ends<'a>(strs: &[&[u8]]) -> Result<(LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>, usize), EncError>
-using alloc: Alloc<'a> {
+fn ends<'a>(strs: &[&[u8]], alloc: Alloc<'a>) -> Result<(LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>, usize), EncError>
+{
     let mut ends = super::scratch(offset_count(strs.len())?)?;
     let mut at = 0u64;
     ends.push(0);
@@ -110,13 +110,13 @@ using alloc: Alloc<'a> {
 }
 
 /// Bytes the plain column of `strs` takes.
-fn plain_size(strs: &[&[u8]]) -> Result<usize, EncError> using alloc: Alloc<'_> {
+fn plain_size(strs: &[&[u8]], alloc: Alloc<'_>) -> Result<usize, EncError> {
     let (ends, total) = ends(strs)?;
     Ok(total.saturating_add(9).saturating_add(ints_size(&ends, IntPolicy::CONSTANT, alloc)?))
 }
 
 /// FSST's table for `strs` from its sample, and the bytes its column is estimated to take.
-fn fsst_estimate(strs: &[&[u8]]) -> Result<(Table, usize), EncError> using alloc: Alloc<'_> {
+fn fsst_estimate(strs: &[&[u8]], alloc: Alloc<'_>) -> Result<(Table, usize), EncError> {
     let (ends, total) = ends(strs)?;
     let stride = (total / fsst::SAMPLE).max(1);
     let mut sample = super::scratch::<&[u8]>(0)?;
@@ -157,7 +157,8 @@ fn fsst_estimate(strs: &[&[u8]]) -> Result<(Table, usize), EncError> using alloc
 fn write_plain(
     strs: &[&[u8]],
     #[blaze::consumes] out: &mut Vec<u8>,
-) -> Result<(), EncError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), EncError> {
     let (ends, _) = ends(strs)?;
     out.put(&[KIND_PLAIN])?;
     out.put(&len32(strs.len(), "a string column")?.to_le_bytes())?;
@@ -175,7 +176,8 @@ fn write_fsst(
     strs: &[&[u8]],
     table: &Table,
     #[blaze::consumes] out: &mut Vec<u8>,
-) -> Result<(), EncError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), EncError> {
     let mut ends = super::scratch(offset_count(strs.len())?)?;
     let mut codes = super::scratch(0)?;
     ends.push(0u64);
@@ -200,8 +202,9 @@ pub fn encode_strs(
     strs: &[&[u8]],
     policy: StrPolicy,
     #[blaze::consumes] out: &mut Vec<u8>,
+    alloc: Alloc<'_>,
 ) -> Result<StrChoice, EncError>
-using alloc: Alloc<'_> {
+{
     let count = len32(strs.len(), "a string column")?;
     let start = out.len();
     let codes_policy = IntPolicy { max_get: policy.max_get, dict: DictUse::Never, only: None };

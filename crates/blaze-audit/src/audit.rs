@@ -29,7 +29,7 @@ pub const CRATES_IO: [&str; 2] = ["registry+https://github.com/rust-lang/crates.
 /// The index files blaze has.
 pub trait Index {
     /// Write the index file into the cleared buffer. Return false when it is absent.
-    fn file(&mut self, registry: &str, package: &str, into: &mut CapVec<u8>) -> bool using alloc: Alloc<'_>;
+    fn file(&mut self, registry: &str, package: &str, into: &mut CapVec<u8>, alloc: Alloc<'_>) -> bool;
 }
 
 /// The advisory database, as the driver found it.
@@ -99,7 +99,8 @@ fn parents<'a>(
     packages: &[(usize, &Package<'a>)],
     members: &[String],
     not_checked: &mut CapVec<String>,
-) -> CapVec<Option<usize>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<Option<usize>> {
     let mut parent = crate::scratch(alloc);
     parent.resize(lock.packages.len(), None);
     let mut seen = crate::scratch(alloc);
@@ -137,7 +138,7 @@ fn parents<'a>(
     LinearGuard::dismiss(parent)
 }
 
-fn chain(lock: &Lock<'_>, parent: &[Option<usize>], at: usize, out: &mut CapVec<String>) using alloc: Alloc<'_> {
+fn chain(lock: &Lock<'_>, parent: &[Option<usize>], at: usize, out: &mut CapVec<String>, alloc: Alloc<'_>) {
     let mut here = Some(at);
     // Bounded: a parent is set once, from a package already seen, so the chain has no cycle
     // and at most one step a package.
@@ -153,7 +154,7 @@ fn chain(lock: &Lock<'_>, parent: &[Option<usize>], at: usize, out: &mut CapVec<
 }
 
 /// The audit.
-pub fn audit(input: Input<'_>) -> Report using alloc: Alloc<'_> {
+pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
     let Input { lock, members, outside, pins, settings, database, trees, index, today } = input;
     let mut findings = LinearGuard::new(CapVec::new(), |v: CapVec<Finding>| v.drop_with_alloc_elems(alloc));
     let mut not_checked = crate::scratch(alloc);

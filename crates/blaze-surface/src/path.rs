@@ -216,7 +216,7 @@ pub struct Path<'alloc, N> {
 }
 
 impl<'alloc, N> Path<'alloc, N> {
-    pub fn from_segments(kind: PathKind, segments: impl IntoIterator<Item = N>) -> Self using alloc: Alloc<'alloc> {
+    pub fn from_segments(kind: PathKind, segments: impl IntoIterator<Item = N>, alloc: Alloc<'alloc>) -> Self {
         Path { kind, segments: NameList::from_iter_in(segments, alloc) }
     }
 }
@@ -673,7 +673,7 @@ impl<'a> PathView<'a> {
     }
 
     /// The path as a working form, its segments borrowed from the record, in `alloc`.
-    pub fn to_path<'alloc>(&self) -> Path<'alloc, &'a str> using alloc: Alloc<'alloc> {
+    pub fn to_path<'alloc>(&self, alloc: Alloc<'alloc>) -> Path<'alloc, &'a str> {
         Path::from_segments(self.kind, self.segments())
     }
 }

@@ -29,7 +29,7 @@ pub fn apply(text: &str, edits: &[(Span, &str)], alloc: Alloc<'_>) -> Result<Str
     }
 }
 
-fn apply_edits(text: &str, edits: &[(Span, &str)]) -> Result<String, FixError> using alloc: Alloc<'_> {
+fn apply_edits(text: &str, edits: &[(Span, &str)], alloc: Alloc<'_>) -> Result<String, FixError> {
     for (range, _) in edits {
         if range.start > range.end || crate::index(range.end) > text.len() {
             return Err(FixError::OutOfRange { range: *range });

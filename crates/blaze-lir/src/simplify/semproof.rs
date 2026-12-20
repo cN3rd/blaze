@@ -207,7 +207,8 @@ fn seal_and_mint_bv_proof<'a>(
     proof: ParamProof,
     builder: &BvBuilder<'a>,
     opts: BvOpts,
-) -> Result<(CertifiedParamProof<'a>, VerifiedArtifact<'a>), Guarded<'a, String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(CertifiedParamProof<'a>, VerifiedArtifact<'a>), Guarded<'a, String>> {
     match prove_bv(builder, opts, alloc) {
         BvVerdict::Proved(lrat) => {
             let effects = EffectManifest::pure_total();
@@ -322,7 +323,8 @@ impl<'a> CertifiedParamProof<'a> {
         param_bv: BvId,
         builder: &mut BvBuilder<'a>,
         opts: BvOpts,
-    ) -> Result<(Self, VerifiedArtifact<'a>), Guarded<'a, String>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(Self, VerifiedArtifact<'a>), Guarded<'a, String>> {
         let Ok(param_idx_usize) = usize::try_from(param_idx) else {
             return Err(cert_text(alloc, format_args!(
                 "param_idx {param_idx} overflows usize for `{item_name}`"
@@ -374,7 +376,8 @@ impl<'a> CertifiedParamProof<'a> {
         signed: bool,
         builder: &mut BvBuilder<'a>,
         opts: BvOpts,
-    ) -> Result<(Self, VerifiedArtifact<'a>), Guarded<'a, String>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(Self, VerifiedArtifact<'a>), Guarded<'a, String>> {
         let Ok(param_idx_usize) = usize::try_from(param_idx) else {
             return Err(cert_text(alloc, format_args!(
                 "param_idx {param_idx} overflows usize for `{item_name}`"

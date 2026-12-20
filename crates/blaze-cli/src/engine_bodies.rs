@@ -243,7 +243,8 @@ fn list_owed_files<'n, 'a>(
     records: &'n blaze_ladder::front2::source::Records<'n>,
     items: &ItemsRecord<'_>,
     owed_files: &[u32],
-) -> Covariant<'a, CapVec<blaze_ladder::front2::project_records::Listed<'n>>> using alloc: blaze_own::Alloc<'a> {
+    alloc: blaze_own::Alloc<'a>,
+) -> Covariant<'a, CapVec<blaze_ladder::front2::project_records::Listed<'n>>> {
     use blaze_ladder::front2::keys::MemberKind;
     use blaze_ladder::front2::project::{BodyAt, BodyRef};
     use blaze_ladder::front2::project_records::Listed;
@@ -614,7 +615,7 @@ struct Took<'f> {
 /// key the program calls it by (run_ids.rs `RunIds::runnable`): before, the covers were every
 /// key's first 16 bytes, so no method of the workspace was ever found (`<impl S>::name`: "the
 /// body ids hold nothing for" it, base row and view row alike).
-fn asked_keys<'n>(records: &'n blaze_ladder::front2::source::Records<'n>, keys: &[ItemKey], into: &mut CapVec<blaze_typeck::ItemKey>) using alloc: blaze_own::Alloc<'_> {
+fn asked_keys<'n>(records: &'n blaze_ladder::front2::source::Records<'n>, keys: &[ItemKey], into: &mut CapVec<blaze_typeck::ItemKey>, alloc: blaze_own::Alloc<'_>) {
     into.extend_from_iter(keys.iter().map(|key| blaze_ladder::front2::keys::asked_key(records, *key)));
 }
 
@@ -2027,7 +2028,8 @@ impl SyncOwedReach {
         cut: crate::engine_plan_cfg::Cut,
         rank: u32,
         views: &mut CapVec<ViewKey>,
-    ) -> Option<blaze_drive::view::UnitView> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Option<blaze_drive::view::UnitView> {
         let from = self.file_ranks.partition_point(|&(f, _)| f < file);
         let rest = self.file_ranks.get(from..).unwrap_or(&[]);
         let ranks = &rest[..rest.partition_point(|&(f, _)| f == file)];

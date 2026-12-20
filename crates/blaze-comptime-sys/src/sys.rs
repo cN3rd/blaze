@@ -337,12 +337,12 @@ impl Files {
         self.buckets[self.bucket(path)].iter().copied().find(|&i| &self.slots[i].path[..] == path)
     }
 
-    fn index(&mut self, i: usize) using alloc: Alloc<'_> {
+    fn index(&mut self, i: usize, alloc: Alloc<'_>) {
         let bucket = self.bucket(&self.slots[i].path);
         self.buckets[bucket].push(i);
     }
 
-    fn rebuild(&mut self) using alloc: Alloc<'_> {
+    fn rebuild(&mut self, alloc: Alloc<'_>) {
         for bucket in self.buckets.iter_mut() {
             bucket.clear();
         }
@@ -356,7 +356,7 @@ impl Files {
         }
     }
 
-    fn detach(&mut self, i: usize) using alloc: Alloc<'_> {
+    fn detach(&mut self, i: usize, alloc: Alloc<'_>) {
         if !self.slots[i].path.is_empty() {
             let bucket = self.bucket(&self.slots[i].path);
             let entries = &mut self.buckets[bucket];
@@ -367,7 +367,7 @@ impl Files {
         }
     }
 
-    fn release(&mut self, i: usize) -> u64 using alloc: Alloc<'_> {
+    fn release(&mut self, i: usize, alloc: Alloc<'_>) -> u64 {
         self.slots[i].refs -= 1;
         if self.slots[i].refs != 0 {
             return 0;
@@ -383,7 +383,7 @@ impl Files {
 
 /// Update a live path only after the host commits a move or removal.
 /// An empty path marks an unlinked object, never a new spelling of root.
-fn relocate(path: &mut Vec<u8>, from: &[u8], to: Option<&[u8]>) using alloc: Alloc<'_> {
+fn relocate(path: &mut Vec<u8>, from: &[u8], to: Option<&[u8]>, alloc: Alloc<'_>) {
     if to == Some(&path[..]) {
         path.clear();
         return;
@@ -418,7 +418,7 @@ struct Var {
 }
 
 impl Var {
-    fn assign(&mut self, name: &[u8], value: &[u8], set: bool) using alloc: Alloc<'_> {
+    fn assign(&mut self, name: &[u8], value: &[u8], set: bool, alloc: Alloc<'_>) {
         self.text.clear();
         self.text.extend_from_slice(name);
         self.text.push(b'=');
@@ -582,7 +582,7 @@ struct Buffers {
 
 impl Buffers {
     // Stable indices back Ret::Env. A digest selects the chain, full bytes decide equality.
-    fn insert_var(&mut self, #[blaze::consumes] mut var: Var) using alloc: Alloc<'_> {
+    fn insert_var(&mut self, #[blaze::consumes] mut var: Var, alloc: Alloc<'_>) {
         var.previous = self.var_heads.insert(ino_of(&var.text[..var.name_len]), self.vars.len());
         self.vars.push(var);
     }
@@ -829,7 +829,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     /// The path `raw` (from `at`: a directory descriptor or `AT_FDCWD`) as it crosses:
     /// absolute, resolved, in `self.buffers.0.path`.
-    fn resolve_into_path(&mut self, at: i32, raw: &[u8]) -> Result<(), Errno> using alloc: Alloc<'_> {
+    fn resolve_into_path(&mut self, at: i32, raw: &[u8], alloc: Alloc<'_>) -> Result<(), Errno> {
         if raw.is_empty() {
             return Err(Errno::NoEnt);
         }
@@ -884,7 +884,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     }
 
     /// The answer, owned: bytes moved into `self.buffers.0.scratch` (one copy, from the guest's frame).
-    fn take(&mut self) -> Result<Got, Fault> using alloc: Alloc<'_> {
+    fn take(&mut self, alloc: Alloc<'_>) -> Result<Got, Fault> {
         let answer = self.guest.answer()?;
         let buffers = &mut self.buffers.0;
         let scratch = &mut buffers.scratch;
@@ -937,7 +937,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     }
 
     /// The host has confirmed the open. Only now publish truncation to every alias.
-    fn open_file(&mut self, flags: i32) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn open_file(&mut self, flags: i32, alloc: Alloc<'_>) -> Result<(), Fault> {
         let c = consts(self.os);
         let buffers = &mut self.buffers.0;
         let files = &mut buffers.files;
@@ -989,7 +989,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     }
 
     /// One step of the chain in flight, with the host's answer.
-    fn advance(&mut self, got: Got) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn advance(&mut self, got: Got, alloc: Alloc<'_>) -> Result<(), Fault> {
         let errno = |error: SysError| Errno::of(error);
         match (self.pending, got) {
             (Pending::Hello, Got::Hello(protocol)) if protocol == blaze_comptime::PROTOCOL => {
@@ -2029,7 +2029,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         }
     }
 
-    fn remember(&mut self, value: &[u8], set: bool) -> Result<u32, Fault> using alloc: Alloc<'_> {
+    fn remember(&mut self, value: &[u8], set: bool, alloc: Alloc<'_>) -> Result<u32, Fault> {
         if let Some(at) = self.find_var(&self.buffers.0.path2) {
             let buffers = &mut self.buffers.0;
             buffers.vars[at].assign(&buffers.path2, value, set);
@@ -2380,7 +2380,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     }
 
     /// Replay dup2 in order. A later action can name an earlier destination.
-    fn spawn_sinks(&self, act: Option<&Actions>) -> Result<[Sink; 2], Errno> using alloc: Alloc<'_> {
+    fn spawn_sinks(&self, act: Option<&Actions>, alloc: Alloc<'_>) -> Result<[Sink; 2], Errno> {
         let mut fds = LinearGuard::new(Vec::from_slice(&self.buffers.0.fds), |fds| fds.drop_with(alloc));
         if let Some(act) = act {
             for &(from, to) in act.dup2.iter() {
@@ -2413,7 +2413,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         Ok(sinks)
     }
 
-    fn spawned_answer(&mut self, sinks: [Sink; 2], status: i32) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn spawned_answer(&mut self, sinks: [Sink; 2], status: i32, alloc: Alloc<'_>) -> Result<(), Fault> {
         let split = self.spawned_split;
         let len = self.buffers.0.spawned.len();
         let sizes = [split, len - split];
@@ -2456,7 +2456,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     /// Publish bytes only once every inherited write succeeded. While asking, readers
     /// may consume old bytes but the descriptor bindings and writer caps cannot change.
-    fn deliver_pipes(&mut self, sinks: [Sink; 2]) using alloc: Alloc<'_> {
+    fn deliver_pipes(&mut self, sinks: [Sink; 2], alloc: Alloc<'_>) {
         let split = self.spawned_split;
         let len = self.buffers.0.spawned.len();
         for (sink, range) in [(sinks[0], 0..split), (sinks[1], split..len)] {

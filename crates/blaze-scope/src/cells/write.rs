@@ -62,7 +62,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
 
     /// Write directly into a fresh surface builder. Return the module and count of unknown named
     /// imports and globs, or `None` for a missing, foreign or unread module.
-    pub(super) fn written(&self, out: &mut ScopeBuilder<'_, N>) -> Option<(ModId, u32)> using alloc: Alloc<'_> {
+    pub(super) fn written(&self, out: &mut ScopeBuilder<'_, N>, alloc: Alloc<'_>) -> Option<(ModId, u32)> {
         let &m = self.by_key.get(&out.module)?;
         let md = &self.modules[idx(m)];
         if md.foreign || md.unread || md.text == FragId::MAX {
@@ -220,7 +220,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// The whole scope of `module` as the record holds it, and how many of its imports and
     /// calls the core left outside what it follows or undecided (with one, the scope is not
     /// the answer); `None` for a key that is no module of this crate.
-    pub(crate) fn scope<'o>(&self, ix: &WriteIndex<'_, N>, module: ItemKey) -> Option<(Guarded<'o, ScopeBuilder<'o, N>>, u32)> using alloc: Alloc<'o> {
+    pub(crate) fn scope<'o>(&self, ix: &WriteIndex<'_, N>, module: ItemKey, alloc: Alloc<'o>) -> Option<(Guarded<'o, ScopeBuilder<'o, N>>, u32)> {
         let mut storage = guard(ScopeBuilder::<N>::new(module), alloc);
         let out = &mut storage.0;
         let (m, mut unknown) = self.written(out)?;

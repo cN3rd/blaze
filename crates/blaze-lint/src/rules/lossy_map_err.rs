@@ -130,7 +130,7 @@ impl<'u> Bindings<'u> {
 
     // An evaluated block can introduce a matcher or import before the first
     // handler and keep it across several handlers.
-    pub(crate) fn observe_macro_scope(&mut self, v: &View<'u, '_>, i: usize, scope_end: usize) using alloc: Alloc<'_> {
+    pub(crate) fn observe_macro_scope(&mut self, v: &View<'u, '_>, i: usize, scope_end: usize, alloc: Alloc<'_>) {
         if self.refused.is_some() {
             return;
         }
@@ -154,7 +154,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    fn shadow_macro(&mut self, name: &'u str, scope_end: usize) using alloc: Alloc<'_> {
+    fn shadow_macro(&mut self, name: &'u str, scope_end: usize, alloc: Alloc<'_>) {
         if self.refused.is_some()
             || (MacroSet::Tokens.bit(Some(name)) == 0 && MacroSet::Formatting.bit(Some(name)) == 0)
         {
@@ -173,7 +173,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    pub(crate) fn end_macro_scope(&mut self, i: usize) using alloc: Alloc<'_> {
+    pub(crate) fn end_macro_scope(&mut self, i: usize, alloc: Alloc<'_>) {
         if self.refused.is_some() {
             return;
         }
@@ -190,7 +190,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    pub(crate) fn check(&mut self, v: &View<'u, '_>, i: usize, rules: &RuleSet, test: TestBits) using alloc: Alloc<'_> {
+    pub(crate) fn check(&mut self, v: &View<'u, '_>, i: usize, rules: &RuleSet, test: TestBits, alloc: Alloc<'_>) {
         if self.refused.is_some() {
             return;
         }
@@ -236,7 +236,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    fn handler(&mut self, v: &View<'u, '_>, mut start: usize, close: usize, template: Template) using alloc: Alloc<'_> {
+    fn handler(&mut self, v: &View<'u, '_>, mut start: usize, close: usize, template: Template, alloc: Alloc<'_>) {
         let mut end = close - usize::from(v.punct(close - 1, b','));
         // Parentheses around the entire closure preserve its parameter.
         while start < end && v.punct(start, b'(') && v.closing(start) == Some(end - 1) {
@@ -288,7 +288,8 @@ impl<'u> Bindings<'u> {
     pub(super) fn track(
         &mut self, v: &View<'u, '_>, pattern: core::ops::Range<usize>, span: Span,
         template: Template, kind: u8, body: usize, close: usize,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         if self.refused.is_some() {
             return;
         }
@@ -305,7 +306,7 @@ impl<'u> Bindings<'u> {
         });
     }
 
-    fn bind(&mut self, name: &'u str, body: usize, end: End, check: Option<usize>) using alloc: Alloc<'_> {
+    fn bind(&mut self, name: &'u str, body: usize, end: End, check: Option<usize>, alloc: Alloc<'_>) {
         if self.refused.is_some() {
             return;
         }
@@ -353,7 +354,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    fn assign(&mut self, name: &str, i: usize) using alloc: Alloc<'_> {
+    fn assign(&mut self, name: &str, i: usize, alloc: Alloc<'_>) {
         // A guard may already have overwritten this binding locally. A second
         // write in the body still counts toward the exhaustive match.
         let Some(index) = self.binding_index(name, i) else { return };
@@ -383,7 +384,7 @@ impl<'u> Bindings<'u> {
         record_growth(&mut self.refused, self.locals.try_push((self.depth, Statement::Assign { index, until })));
     }
 
-    pub(crate) fn observe(&mut self, v: &View<'u, '_>, i: usize, tok: Tok) using alloc: Alloc<'_> {
+    pub(crate) fn observe(&mut self, v: &View<'u, '_>, i: usize, tok: Tok, alloc: Alloc<'_>) {
         let closing = matches!(tok.k, K::P(b')' | b']' | b'}'));
         // Each entry is popped once. A local shadows only after its initializer.
         while self.stack.last().is_some_and(|binding| match binding.end {
@@ -667,7 +668,7 @@ impl<'u> Bindings<'u> {
 
     /// Queue bare places at the assignment depth so the RHS still sees the
     /// original binding. The normal walk reads projections and dereferences.
-    fn destructure(&mut self, v: &View<'u, '_>, open: usize, close: usize) using alloc: Alloc<'_> {
+    fn destructure(&mut self, v: &View<'u, '_>, open: usize, close: usize, alloc: Alloc<'_>) {
         let mut groups = Vec::new();
         record_growth(&mut self.refused, groups.try_push((open, close)));
         while let Some((start, end)) = groups.pop() {
@@ -700,7 +701,8 @@ impl<'u> Bindings<'u> {
 
     fn parameters(
         &mut self, v: &View<'u, '_>, open: usize, close: usize, body: usize, end: usize,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         self.header_end = body;
         each_part(v, open + 1, close, |from, to| {
             with alloc = alloc {
@@ -709,7 +711,7 @@ impl<'u> Bindings<'u> {
         });
     }
 
-    fn shadow(&mut self, v: &View<'u, '_>, from: usize, to: usize, start: usize, end: usize) using alloc: Alloc<'_> {
+    fn shadow(&mut self, v: &View<'u, '_>, from: usize, to: usize, start: usize, end: usize, alloc: Alloc<'_>) {
         each_pattern_name(v, from, to, |at| {
             if let Some(name) = v.path_ident(at).filter(|name| self.names.get(*name).is_some()) {
                 with alloc = alloc { self.bind(name, start, End::Token(end), None); }
@@ -717,7 +719,7 @@ impl<'u> Bindings<'u> {
         });
     }
 
-    fn diverges(&mut self, v: &View<'u, '_>, mut at: usize, mut end: usize) -> bool using alloc: Alloc<'_> {
+    fn diverges(&mut self, v: &View<'u, '_>, mut at: usize, mut end: usize, alloc: Alloc<'_>) -> bool {
         // Peel only groups enclosing the entire result.
         while at < end && (v.punct(at, b'{') || v.punct(at, b'(')) && v.closing(at) == Some(end - 1) {
             at += 1;
@@ -728,7 +730,7 @@ impl<'u> Bindings<'u> {
             && self.known_macro(v, at + 1, MacroSet::Formatting)
     }
 
-    fn known_macro(&mut self, v: &View<'u, '_>, bang: usize, set: MacroSet) -> bool using alloc: Alloc<'_> {
+    fn known_macro(&mut self, v: &View<'u, '_>, bang: usize, set: MacroSet, alloc: Alloc<'_>) -> bool {
         let leaf = v.path_ident(bang - 1);
         if !v.has_path_prefix(bang - 1) && leaf.is_some_and(|name| self.macro_shadows.contains_key(name)) {
             return false;
@@ -746,7 +748,7 @@ impl<'u> Bindings<'u> {
         masks.as_ref().is_some_and(|local| super::known_macro(v, bang, local))
     }
 
-    fn macro_args(&mut self, v: &View<'u, '_>, bang: usize) using alloc: Alloc<'_> {
+    fn macro_args(&mut self, v: &View<'u, '_>, bang: usize, alloc: Alloc<'_>) {
         let Some(close) = v.closing(bang + 1) else { return };
         let leaf = v.path_ident(bang - 1);
         if MacroSet::Tokens.bit(leaf) != 0 {
@@ -819,7 +821,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    fn literal_captures(&mut self, literal: &str, i: usize) using alloc: Alloc<'_> {
+    fn literal_captures(&mut self, literal: &str, i: usize, alloc: Alloc<'_>) {
         if self.refused.is_some() {
             return;
         }
@@ -853,7 +855,8 @@ impl<'u> Bindings<'u> {
     // before a newline cannot start a continuation.
     fn fold_continuations<'a>(
         mut rest: &'a str, joined: &'a mut blaze_own::cap::String,
-    ) -> Result<&'a str, blaze_own::AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<&'a str, blaze_own::AllocFailure> {
         if !rest.contains("\\\n") && !rest.contains("\\\r\n") {
             return Ok(rest);
         }
@@ -913,7 +916,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    pub(crate) fn finish(self, cands: &mut Vec<Cand>) -> Result<(), LintError> using alloc: Alloc<'_> {
+    pub(crate) fn finish(self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
         let mut refused = None;
         if self.refused.is_none() {
             for check in self.checks.iter() {
@@ -992,7 +995,8 @@ fn index_shadows(shadows: &mut [AllocFailureShadow<'_>]) {
 // tracked cause, so collect their visibility ranges once alongside the items.
 fn shadows_alloc_failure<'u>(
     v: &View<'u, '_>, refused: &mut Option<LintError>,
-) -> Vec<AllocFailureShadow<'u>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<AllocFailureShadow<'u>> {
     let mut shadows = Vec::new();
     let mut owners: Vec<OwnerAlias<'u>> = Vec::new();
     let mut modules: Vec<(usize, usize)> = Vec::new();

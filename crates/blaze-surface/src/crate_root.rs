@@ -419,7 +419,7 @@ impl<N: AsRef<str>> CrateRootBuilder<'_, N> {
 impl<'alloc, 'a> CrateRootBuilder<'alloc, &'a str> {
     /// The working form of a [`CrateRoot`] record, its names borrowed from the record, in
     /// `alloc`.
-    pub fn from(view: &CrateRootView<'a>) -> Self using alloc: Alloc<'alloc> {
+    pub fn from(view: &CrateRootView<'a>, alloc: Alloc<'alloc>) -> Self {
         let mut out = LinearGuard::new(CrateRootBuilder::new(view.head(), alloc), |builder| builder.drop_with(alloc));
         out.extern_prelude.extend_from_iter(view.externs());
         out.deps.extend_from_iter(view.deps());

@@ -271,7 +271,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
         }
     }
 
-    fn build(crates: GuardedVec<'a, GraphCrate<'a, N>>, sysroot: Sysroot) -> Result<Self, GraphError<'a, N>> using alloc: Alloc<'a> {
+    fn build(crates: GuardedVec<'a, GraphCrate<'a, N>>, sysroot: Sysroot, alloc: Alloc<'a>) -> Result<Self, GraphError<'a, N>> {
         let n = crates.len();
         if n > MAX_GRAPH_CRATES {
             return Err(GraphError::TooMany { crates: n });
@@ -527,7 +527,7 @@ impl<'n> NameOf for &'n str {
 /// Start in the earliest unfinished sysroot group. An implicit edge always waits on
 /// an earlier group, and an explicit dependency belongs to this group or an earlier
 /// one. Thus every unfinished node we visit has an unfinished explicit dependency.
-fn cycle_of<'a, N: Name>(crates: &[GraphCrate<'a, N>], left: &[usize], built_from: &[u8]) -> GuardedVec<'a, N> using alloc: Alloc<'a> {
+fn cycle_of<'a, N: Name>(crates: &[GraphCrate<'a, N>], left: &[usize], built_from: &[u8], alloc: Alloc<'a>) -> GuardedVec<'a, N> {
     let mut path = guard(Vec::new(), alloc);
     let mut visited = guard(Vec::from_elem(usize::MAX, crates.len()), alloc);
     let mut out: GuardedVec<'a, N> = GuardedVec::new_in(alloc);

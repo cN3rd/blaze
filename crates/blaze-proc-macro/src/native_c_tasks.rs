@@ -567,7 +567,8 @@ fn lay_state<'a>(
     outputs: &OutputsRef<'_>,
     state: u32,
     folder: &str,
-) -> Result<(), Guarded<'a, CapString>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), Guarded<'a, CapString>> {
     let entries = c_tasks::laid_state(outputs, state, alloc)
         .map_err(|why| crate::guarded::format_scratch(alloc, format_args!("{why}")))?;
     match std::fs::remove_dir_all(folder) {
@@ -604,7 +605,7 @@ enum Answer<'a> {
     Refused { words: &'a str },
 }
 
-fn encode_made<'r>(object: FileRef, reads: impl Iterator<Item = &'r str>, out: &mut CapVec<u8>) using alloc: Alloc<'_> {
+fn encode_made<'r>(object: FileRef, reads: impl Iterator<Item = &'r str>, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
     out.push(MADE);
     out.extend_from_slice(&object.sha256);
     out.extend_from_slice(&object.len.to_le_bytes());
@@ -614,7 +615,7 @@ fn encode_made<'r>(object: FileRef, reads: impl Iterator<Item = &'r str>, out: &
     }
 }
 
-fn encode_text(tag: u8, status: i32, text: &str, out: &mut CapVec<u8>) using alloc: Alloc<'_> {
+fn encode_text(tag: u8, status: i32, text: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
     out.push(tag);
     out.extend_from_slice(&status.to_le_bytes());
     out.extend_from_slice(text.as_bytes());
@@ -903,7 +904,7 @@ fn names_on(byte: u8) -> bool {
 /// `text` with each guest folder of `pairs` (guest, host; longest guest first) made its host
 /// folder where a word begins with it, or a flag's letters do (`-I/out/x`, `--prefix=/out`).
 /// A guest spelling inside a word (`a/out`) or followed by a name's byte is left as it is.
-fn to_host<'a>(text: &str, pairs: &[(&str, &str)]) -> Guarded<'a, CapString> using alloc: Alloc<'a> {
+fn to_host<'a>(text: &str, pairs: &[(&str, &str)], alloc: Alloc<'a>) -> Guarded<'a, CapString> {
     let mut out = guard(CapString::with_capacity(text.len()), alloc);
     let mut rest = text;
     let mut at_start = true;
@@ -946,7 +947,7 @@ fn to_host<'a>(text: &str, pairs: &[(&str, &str)]) -> Guarded<'a, CapString> usi
 
 /// `text` with each host folder of `pairs` (guest, host) shown as its guest spelling, the
 /// longest host first: what an error shows (rule 19) and a file is checked against.
-fn to_guest<'a>(text: &str, pairs: &[(&str, &str)]) -> Guarded<'a, CapString> using alloc: Alloc<'a> {
+fn to_guest<'a>(text: &str, pairs: &[(&str, &str)], alloc: Alloc<'a>) -> Guarded<'a, CapString> {
     let mut by_host = guard(CapVec::from_slice(pairs), alloc);
     by_host.0.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
     let mut shown = scratch_text(text);
@@ -969,7 +970,7 @@ fn shelf_program(word: &str) -> Option<&'static str> {
     }
 }
 
-fn scratch_text<'a>(text: &str) -> Guarded<'a, CapString> using alloc: Alloc<'a> {
+fn scratch_text<'a>(text: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
     guard(CapString::from_str(text), alloc)
 }
 
@@ -990,7 +991,8 @@ fn write_tree_file<E>(path: &str, bytes: &[u8], on_err: impl FnOnce(&dyn fmt::Di
 fn lay_tree<'a>(
     entries: &[(&str, Option<&[u8]>)],
     folder: &str,
-) -> Result<(), Guarded<'a, CapString>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), Guarded<'a, CapString>> {
     let laid_at = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(LAID_MTIME);
     for (name, bytes) in entries {
         if name.contains('\\') || name.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
@@ -1035,7 +1037,7 @@ impl ShelfTree<'_> {
     /// The folders/files a step reads, each a tree root by what names it: the laid roots, the SDK,
     /// the shelf, each granted tool's runtime folders (by the tool's digest). Every host spelling
     /// is deduplicated before returning so `blaze_roots::Mounts::new` never sees a duplicate mount.
-    fn read_roots<'a>(&self) -> Scratch<'a, (Guarded<'a, CapString>, [u8; 32])> using alloc: Alloc<'a> {
+    fn read_roots<'a>(&self, alloc: Alloc<'a>) -> Scratch<'a, (Guarded<'a, CapString>, [u8; 32])> {
         let mut out = Scratch::new();
         for laid in self.sources.iter().filter(|laid| laid.guest != self.roots.out) {
             push_unique(&mut out, laid.host, laid.digest, alloc);
@@ -1107,7 +1109,8 @@ fn build_tree_mounts<'a, 'b>(
     external_cfg_dir: Option<&'b str>,
     output_folder: &'b str,
     key: ContentId,
-) -> Result<(Scratch<'a, Root<'static>>, Scratch<'a, Mount<'b>>, RootId), Refused<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Scratch<'a, Root<'static>>, Scratch<'a, Mount<'b>>, RootId), Refused<'a>> {
     let fail = |parts: &[&str]| refused(alloc, parts);
     let count = read_roots.len() + usize::from(external_cfg_dir.is_some()) + 1;
     if count > blaze_roots::MOST_ROOTS {
@@ -1567,7 +1570,8 @@ const PREFIX_MAP_FLAG_VARS: [&str; 4] = ["CFLAGS", "CXXFLAGS", "CPPFLAGS", "ASFL
 fn inject_prefix_map_flags<'a>(
     vars: &mut StepVars<'a>,
     shown: &[(&str, &str)],
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let mut maps = guard(CapString::new(), alloc);
     for (guest, host) in shown.iter() {
         maps.0.push_str(" -ffile-prefix-map=");
@@ -1597,7 +1601,8 @@ fn inject_prefix_map_flags<'a>(
 fn inject_linux_clang_override<'a>(
     vars: &mut StepVars<'a>,
     cfg_path: &str,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let options = linux_clang_override_options(cfg_path, alloc);
     let mut override_val = scratch_text(options.as_str());
     match vars.iter().rposition(|(name, _)| name.0.as_str() == "CCC_OVERRIDE_OPTIONS") {

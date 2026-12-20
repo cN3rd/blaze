@@ -167,7 +167,8 @@ impl<'a> SwitchPlan<'a> {
 // copy in that case, preserving the caller's order for emitted actions.
 fn sorted_rows<'a, T: Copy + Ord>(
     rows: &[T],
-) -> Result<ArenaGuard<'a, T>, EnvError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ArenaGuard<'a, T>, EnvError> {
     let mut sorted = ArenaGuard::try_from_slice(rows)?;
     sorted.as_mut_slice().sort_unstable();
     Ok(sorted)
@@ -177,7 +178,8 @@ fn diff_dotfiles<'a>(
     prev: &[DotfileSpec<'a>],
     next: &[DotfileSpec<'a>],
     out: &mut ArenaGuard<'a, DotfileChange<'a>>,
-) -> Result<(), EnvError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), EnvError> {
     let before = sorted_rows(prev)?;
     let after = sorted_rows(next)?;
     for &dot in next {
@@ -203,7 +205,8 @@ fn diff_services<'a>(
     prev: &[ServiceSpec<'a>],
     next: &[ServiceSpec<'a>],
     out: &mut ArenaGuard<'a, ServiceChange<'a>>,
-) -> Result<(), EnvError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), EnvError> {
     let before = sorted_rows(prev)?;
     let after = sorted_rows(next)?;
     for &svc in next.iter().filter(|svc| svc.auto_start) {
@@ -236,7 +239,8 @@ fn diff_services<'a>(
 // Each layer must request at most one row per lock key, even before composition.
 fn layer_packages<'a>(
     rows: &[PkgSpec<'a>],
-) -> Result<ArenaGuard<'a, PkgSpec<'a>>, EnvError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ArenaGuard<'a, PkgSpec<'a>>, EnvError> {
     let mut packages = ArenaGuard::try_from_slice(rows)?;
     packages.as_mut_slice().sort_unstable_by_key(|pkg| (pkg.name, pkg.target));
     if packages.as_slice().windows(2).any(|pair| {

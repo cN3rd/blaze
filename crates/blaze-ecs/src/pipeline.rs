@@ -74,8 +74,8 @@ impl SystemDesc {
     }
 
     /// Declare that this system reads `id`.
-    pub fn read(#[blaze::consumes] mut self, id: Id) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn read(#[blaze::consumes] mut self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
         if let Err(r) = self.reads.try_push(id) {
             self.free();
             return Err(EcsError::Alloc(r.why));
@@ -84,8 +84,8 @@ impl SystemDesc {
     }
 
     /// Declare that this system writes `id`.
-    pub fn write(#[blaze::consumes] mut self, id: Id) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn write(#[blaze::consumes] mut self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
         if let Err(r) = self.writes.try_push(id) {
             self.free();
             return Err(EcsError::Alloc(r.why));
@@ -119,7 +119,7 @@ impl SystemDesc {
     /// Free all backing buffers via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -196,7 +196,7 @@ impl Batches {
     /// Free all backing buffers via the active `using alloc: Alloc<'_>` capability.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
@@ -255,8 +255,8 @@ impl Pipeline {
     }
 
     /// Validate and register a system in the pipeline, returning its index.
-    pub fn add_system(&mut self, #[blaze::consumes] desc: SystemDesc) -> Result<usize, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn add_system(&mut self, #[blaze::consumes] desc: SystemDesc, alloc: Alloc<'_>) -> Result<usize, EcsError>
+{
         let desc = guard(desc, alloc);
         desc.0.validate()?;
         let idx = self.systems.len();
@@ -272,8 +272,9 @@ impl Pipeline {
         phase: Phase,
         name: &'static str,
         step: SystemFn,
+        alloc: Alloc<'a>,
     ) -> Result<usize, EcsError>
-    using alloc: Alloc<'a> {
+{
         let mut desc = guard(SystemDesc::new(name, phase, step), alloc);
         {
             let d = &mut desc.0;
@@ -284,7 +285,7 @@ impl Pipeline {
 
     /// Partition every [`Phase`] into deterministic, order-preserving, pairwise conflict-free
     /// parallel batches via `using alloc: Alloc<'_>`.
-    pub fn batches(&self) -> Result<Batches, EcsError> using alloc: Alloc<'_> {
+    pub fn batches(&self, alloc: Alloc<'_>) -> Result<Batches, EcsError> {
         let mut phases = guard(cap::Vec::<PhaseSchedule>::new(), alloc);
         let mut batches = guard(cap::Vec::<Batch>::new(), alloc);
         let mut systems = guard(cap::Vec::<usize>::new(), alloc);
@@ -304,8 +305,9 @@ impl Pipeline {
         batches: &mut cap::Vec<Batch>,
         systems: &mut cap::Vec<usize>,
         assigned: &mut cap::Vec<(usize, usize)>,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         for phase in Phase::ALL {
             assigned.clear();
             // Each ID tracks the first batch after its latest writer and
@@ -365,8 +367,8 @@ impl Pipeline {
     }
 
     /// Execute one full tick across all canonical phases and batches in deterministic order.
-    pub fn run_tick<'a>(&self, world: &mut World<'a>) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
+    pub fn run_tick<'a>(&self, world: &mut World<'a>, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
         let schedule = guard(self.batches()?, alloc);
         for phase_sched in schedule.0.phases.as_slice() {
             for batch in schedule.0.phase_batches(phase_sched) {
@@ -383,7 +385,7 @@ impl Pipeline {
     /// Free all registered system descriptors via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }

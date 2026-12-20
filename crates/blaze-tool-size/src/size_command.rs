@@ -159,8 +159,9 @@ fn diff_rows<'r, 'a>(
     before: &'r [Row],
     after: &'r [Row],
     include_unchanged: bool,
-) -> Option<Scratch<'a, Delta<'r>>> using alloc: Alloc<'a> {
-    fn by_key<'r, 'a>(rows: &'r [Row]) -> Scratch<'a, ((&'r str, &'r str), u64)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Scratch<'a, Delta<'r>>> {
+    fn by_key<'r, 'a>(rows: &'r [Row], alloc: Alloc<'a>) -> Scratch<'a, ((&'r str, &'r str), u64)> {
         let mut out = Scratch::with_capacity(rows.len());
         out.extend_from_iter(rows.iter().map(|row| (row.key(), row.bytes)));
         out.sort_unstable_by_key(|row| row.0);
@@ -272,7 +273,7 @@ fn render_size_json<'a>(report: &SizeReport, alloc: Alloc<'a>) -> Result<Guarded
     ], alloc), alloc)
 }
 
-fn parse_report_rows(value: &Value<Alloc<'_>>, symbols: bool, rows: &mut Vec<Row>) -> Option<()> using alloc: Alloc<'_> {
+fn parse_report_rows(value: &Value<Alloc<'_>>, symbols: bool, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Option<()> {
     let list = value.as_list()?;
     if list.len() > MAX_REPORT_ROWS {
         return None;

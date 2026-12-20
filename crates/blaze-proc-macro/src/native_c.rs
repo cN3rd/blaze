@@ -301,7 +301,7 @@ impl Area for FileArea<'_> {
         Ok(file)
     }
 
-    fn read(&self, file: FileRef, into: &mut CapVec<u8>) -> Result<(), StoreFailed> using alloc: Alloc<'_> {
+    fn read(&self, file: FileRef, into: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed> {
         // Stored files can be larger, but an archive member is materialized in memory.
         if file.len > FileLimits::DEFAULT.bytes {
             return Err(StoreFailed);
@@ -402,7 +402,7 @@ impl RootFiles for CFiles<'_> {
         })
     }
 
-    fn read_output(&self, path: RelPath<'_>, most: u32, into: &mut CapVec<u8>) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn read_output(&self, path: RelPath<'_>, most: u32, into: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), Fault> {
         let refused = |code: u16| Fault::Files(FilesError { op: FilesOp::ReadOutput, root: self.out.root, code });
         let mut buf = [0u8; PATH_MOST];
         let host = join(&mut buf, &[self.out.folder, "/", path.as_str()]).ok_or(refused(TOO_LONG))?;
@@ -498,7 +498,7 @@ impl<'s> ShelfClang<'s> {
     }
 
     /// The guest path `guest` at its host folder.
-    fn host<'a>(&self, guest: &str) -> Result<Guarded<'a, CapString>, Refused<'a>> using alloc: Alloc<'a> {
+    fn host<'a>(&self, guest: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Refused<'a>> {
         let Some((laid, rest)) = laid_of(self.laid(), guest) else {
             return Err(refused(alloc, &["a path under no laid root: ", guest]));
         };
@@ -508,7 +508,7 @@ impl<'s> ShelfClang<'s> {
     }
 
     /// One argument with its guest paths made host paths.
-    fn host_arg<'a>(&self, arg: &str) -> Result<Guarded<'a, CapString>, Refused<'a>> using alloc: Alloc<'a> {
+    fn host_arg<'a>(&self, arg: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Refused<'a>> {
         if arg.starts_with('/') {
             return self.host(arg);
         }
@@ -547,7 +547,7 @@ impl<'s> ShelfClang<'s> {
     }
 
     /// `text` with each laid host folder (and the task folder) shown as its guest spelling.
-    fn shown<'a>(&self, text: &str) -> Guarded<'a, CapString> using alloc: Alloc<'a> {
+    fn shown<'a>(&self, text: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
         let mut shown = guard(CapString::from_str(text), alloc);
         for laid in self.laid() {
             shown = replace_all(shown.0.as_str(), laid.host, laid.guest);
@@ -590,7 +590,8 @@ const CLANG_SYSROOT_EQ: &str = "--sysroot=";
 fn push_linux_sysroot_flags<'a>(
     sdk_host: &str,
     out: &mut CapVec<Guarded<'a, CapString>>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     match sdk_host.strip_suffix("/usr") {
         Some("") => out.push(guard(CapString::from_str("--sysroot=/"), alloc)),
         Some(parent) => {
@@ -619,7 +620,8 @@ pub(crate) fn push_pinned_sysroot_flags<'a>(
     sdk_host: &str,
     existing_args: &[&str],
     out: &mut CapVec<Guarded<'a, CapString>>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let target_flag = CLANG_TARGET_EQ.trim_end_matches('=');
     let sysroot_flag = CLANG_SYSROOT_EQ.trim_end_matches('=');
     let has_target = existing_args
@@ -664,7 +666,7 @@ impl CCompiler for ShelfClang<'_> {
 }
 
 impl ShelfClang<'_> {
-    fn compile_in<'a>(&mut self, unit: &Compile<'_, '_>) -> Result<Compiled<'a>, Refused<'a>> using alloc: Alloc<'a> {
+    fn compile_in<'a>(&mut self, unit: &Compile<'_, '_>, alloc: Alloc<'a>) -> Result<Compiled<'a>, Refused<'a>> {
         let object_name = unit.output.rsplit('/').next().unwrap_or(unit.output);
         let mut held = Scratch::new();
         let text = |parts: &[&str]| {
@@ -842,7 +844,7 @@ impl ShelfClang<'_> {
     /// status and first lines), else the guest paths `report` named (none for
     /// `ReportSpec::WholeRoots`). The spec starts no program (`helpers` empty): each run is ONE
     /// driver job, run in clang's own process ([`jobs_of`]).
-    fn run_clang<'a>(&self, args: &[&str], roots: Roots<'_>, mounts: &[Mount<'_>], files: &CFiles<'_>, report: ReportSpec<'_>) -> Result<Result<GuardedVec<'a, GuardedString<'a>>, Compiled<'a>>, Refused<'a>> using alloc: Alloc<'a> {
+    fn run_clang<'a>(&self, args: &[&str], roots: Roots<'_>, mounts: &[Mount<'_>], files: &CFiles<'_>, report: ReportSpec<'_>, alloc: Alloc<'a>) -> Result<Result<GuardedVec<'a, GuardedString<'a>>, Compiled<'a>>, Refused<'a>> {
         let env = blaze_build_script::toolchain::DETERMINISTIC_SCRIPT_ENV;
         let spec = HermeticSpec::new(HermeticOpts {
             program: Program::Stored { name: "clang", digest: Digest(self.shelf.digest), path: self.clang },
@@ -930,7 +932,7 @@ fn preprocessed_stem(source: &str) -> Option<&str> {
     (!stem.is_empty()).then_some(stem)
 }
 
-pub(super) fn replace_all<'a>(text: &str, from: &str, to: &str) -> Guarded<'a, CapString> using alloc: Alloc<'a> {
+pub(super) fn replace_all<'a>(text: &str, from: &str, to: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
     if from.is_empty() {
         return guard(CapString::from_str(text), alloc);
     }

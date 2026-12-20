@@ -213,7 +213,8 @@ impl Show for SctFailure {
 #[inline]
 pub fn verify_termination(
     program: &SctProgram<'_>,
-) -> Result<TerminatingLoopProof, SctFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TerminatingLoopProof, SctFailure> {
     verify_termination_planted(program, NoPlant)
 }
 
@@ -221,7 +222,8 @@ pub fn verify_termination(
 pub fn verify_termination_planted(
     program: &SctProgram<'_>,
     plant: impl Planted<FormalPlant>,
-) -> Result<TerminatingLoopProof, SctFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TerminatingLoopProof, SctFailure> {
     let func_count = u16::try_from(program.arities.len()).map_err(|_| SctFailure::SizeOverflow)?;
     if func_count == 0 {
         return Err(SctFailure::InvalidFunc { func: FuncId(0) });
@@ -400,7 +402,8 @@ fn insert_graph(
     hdr: GraphHeader,
     limit: u32,
     work: &mut usize,
-) -> Result<(), SctFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SctFailure> {
     let mut lo = 0usize;
     let mut hi = order.len();
     while lo < hi {
@@ -441,7 +444,8 @@ fn compose_into(
     cols: u16,
     out: &mut CompactVec<EdgeCell>,
     work: &mut usize,
-) -> Result<(), SctFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SctFailure> {
     let r_len = usize::from(rows);
     let m_len = usize::from(mid);
     let c_len = usize::from(cols);

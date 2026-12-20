@@ -132,7 +132,8 @@ fn lower_compute_body(
     func_name: &str,
     is_gpu_kernel: bool,
     mut tile: Option<[u16; 3]>,
-) -> Result<AirGpuModule, ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AirGpuModule, ComputeAirLowerError> {
     graph.verify().map_err(ComputeAirLowerError::Graph)?;
     let &[primary_out] = graph.outputs() else {
         return Err(ComputeAirLowerError::OutputCount { count: graph.outputs().len() });
@@ -618,7 +619,8 @@ fn append_node<const N: usize>(
     policy: NumericPolicy,
     effects: EffectMask,
     types: [AirGpuTy; N],
-) -> Result<[ValId; N], ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[ValId; N], ComputeAirLowerError> {
     let outputs = types.map(|ty| {
         let value_effects = if ty.is_state() { effects } else { EffectMask::PURE };
         (ty, Uniformity::Uniform, value_effects)
@@ -643,7 +645,8 @@ fn append_for<const N: usize>(
         ValId,
         [ValId; N],
     ) -> Result<[ValId; N], ComputeAirLowerError>,
-) -> Result<[ValId; N], ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[ValId; N], ComputeAirLowerError> {
     let mut params = LinearGuard::new(CompactVec::new(), |v: CompactVec<_>| v.drop_with(alloc));
     params.try_reserve_exact(N.checked_add(1).ok_or(AIR_CAPACITY)?)
         .map_err(air_allocation)?;
@@ -679,7 +682,8 @@ fn build_pointwise_output(
     root: RegionId,
     out_buf: ValId,
     state: ValId,
-) -> Result<ValId, ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ValId, ComputeAirLowerError> {
     let nodes = graph.nodes();
     let unsupported =
         |idx| ComputeAirLowerError::UnsupportedNode { node: ComputeNodeId(usize_to_u32_sat(idx)) };
@@ -881,7 +885,8 @@ fn build_online_attention(
     causal: bool,
     scale_bits: u32,
     state: ValId,
-) -> Result<ValId, ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ValId, ComputeAirLowerError> {
     const READ: EffectMask = EffectMask::READ_MEM;
     const WRITE: EffectMask = EffectMask::WRITE_MEM;
     const READ_WRITE: EffectMask = READ.union(WRITE);
@@ -1085,7 +1090,8 @@ fn push_monoid_identity(
     op: MonoidOp,
     elem: ScalarTy,
     policy: NumericPolicy,
-) -> Result<NodeId, ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<NodeId, ComputeAirLowerError> {
     let kind = match elem {
         ScalarTy::F32 => NodeKind::ConstF32(op.identity_f32().to_bits()),
         ScalarTy::I32 => {
@@ -1134,7 +1140,8 @@ fn build_unary_elem_region(
     input_elem: ScalarTy,
     elem: ScalarTy,
     policy: NumericPolicy,
-) -> Result<RegionId, ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<RegionId, ComputeAirLowerError> {
     let r = module.create_region(
         RegionKind::Combinator,
         &[(AirGpuTy::Scalar(input_elem), Uniformity::Uniform, EffectMask::PURE)],
@@ -1226,7 +1233,8 @@ fn build_binary_elem_region(
     op: ElemOp,
     elem: ScalarTy,
     policy: NumericPolicy,
-) -> Result<RegionId, ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<RegionId, ComputeAirLowerError> {
     let r = module.create_region(
         RegionKind::Combinator,
         &[
@@ -1269,7 +1277,8 @@ fn build_structured_matmul(
     transpose_rhs: bool,
     elem: ScalarTy,
     policy: NumericPolicy,
-) -> Result<(ValId, ValId), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(ValId, ValId), ComputeAirLowerError> {
     let c0 = module.push_node(
         NodeKind::ConstU32(0),
         EffectMask::PURE,
@@ -1562,7 +1571,8 @@ fn same_region_producer(
 ///   `Source -> Map -> Reduce` and automatically remaps `Signal.producer_node` to `FusedPipeline`).
 fn annotate_cypress_events(
     module: &mut AirGpuModule,
-) -> Result<(), blaze_own::AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), blaze_own::AllocFailure> {
     let mut worklist =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<RegionId>| v.drop_with(alloc));
     for &func in module.funcs.as_slice() {
@@ -1707,7 +1717,8 @@ fn lower_verified(
     name: &str,
     tile: Option<[u16; 3]>,
     is_gpu_kernel: bool,
-) -> Result<(AirGpuModule, VerifiedGpuAir), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(AirGpuModule, VerifiedGpuAir), ComputeAirLowerError> {
     let mut module = LinearGuard::new(
         lower_compute_body(graph, name, is_gpu_kernel, tile)?,
         |m: AirGpuModule| m.drop_with(alloc),
@@ -1726,7 +1737,8 @@ pub fn lower_graph_to_gpu_air(
     graph: &ComputeGraph,
     name: &str,
     is_gpu_kernel: bool,
-) -> Result<(AirGpuModule, VerifiedGpuAir), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(AirGpuModule, VerifiedGpuAir), ComputeAirLowerError> {
     lower_verified(graph, name, None, is_gpu_kernel)
 }
 
@@ -1736,7 +1748,8 @@ pub fn lower_tiled_graph_to_gpu_air(
     name: &str,
     tile_dims: [u16; 3],
     is_gpu_kernel: bool,
-) -> Result<(AirGpuModule, VerifiedGpuAir), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(AirGpuModule, VerifiedGpuAir), ComputeAirLowerError> {
     lower_verified(graph, name, Some(tile_dims), is_gpu_kernel)
 }
 
@@ -1747,7 +1760,8 @@ pub fn fuse_graph_for_target(
     name: &str,
     is_gpu_kernel: bool,
     target: &TargetMemHierarchy,
-) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), ComputeAirLowerError> {
     let (module, ver) = lower_graph_to_gpu_air(graph, name, is_gpu_kernel)?;
     let fused_res =
         fuse_module_for_target(&module, &ver, target).map_err(ComputeAirLowerError::Fuse);
@@ -1761,7 +1775,8 @@ pub fn fuse_graph_for_placement(
     graph: &ComputeGraph,
     name: &str,
     placement: Placement,
-) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), ComputeAirLowerError> {
     let target = target_hierarchy_for_placement(placement);
     let is_gpu_kernel = !matches!(placement, Placement::Cpu);
     fuse_graph_for_target(graph, name, is_gpu_kernel, &target)
@@ -1773,7 +1788,8 @@ pub fn lower_graph_via_air_to_lir<B: Allocator + Copy>(
     graph: &ComputeGraph,
     name: &str,
     lir_alloc: B,
-) -> Result<(Func<B>, FusionStats), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Func<B>, FusionStats), ComputeAirLowerError> {
     let target = target_hierarchy_for_placement(Placement::Cpu);
     let (fused, fused_ver, stats) = fuse_graph_for_target(graph, name, false, &target)?;
     let func_res = lower_func_to_lir(&fused, &fused_ver, 0, lir_alloc)
@@ -1790,7 +1806,8 @@ pub fn emit_compute_msl_via_air_for_target(
     graph: &ComputeGraph,
     name: &str,
     msl_target: MslTarget,
-) -> Result<(String, FusionStats), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(String, FusionStats), ComputeAirLowerError> {
     let target = target_hierarchy_for_msl(msl_target);
     let version = match msl_target {
         MslTarget::Msl24Simdgroup => MslTargetVersion::V3_2,
@@ -1814,7 +1831,8 @@ pub fn emit_compute_msl_via_air_for_target(
 pub fn emit_compute_msl_via_air(
     graph: &ComputeGraph,
     name: &str,
-) -> Result<(String, FusionStats), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(String, FusionStats), ComputeAirLowerError> {
     emit_compute_msl_via_air_for_target(graph, name, MslTarget::Msl24Simdgroup)
 }
 
@@ -1823,7 +1841,8 @@ pub fn emit_compute_msl_via_air(
 pub fn emit_compute_wgsl_via_air(
     graph: &ComputeGraph,
     name: &str,
-) -> Result<(String, FusionStats), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(String, FusionStats), ComputeAirLowerError> {
     let target = target_hierarchy_for_placement(Placement::Gpu);
     let (fused, fused_ver, stats) = fuse_graph_for_target(graph, name, true, &target)?;
     let wgsl_res =
@@ -1840,7 +1859,8 @@ pub fn emit_compute_spirv_via_air_for_target(
     graph: &ComputeGraph,
     name: &str,
     target: &TargetMemHierarchy,
-) -> Result<(SpirvModule, SpirvStats, FusionStats), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(SpirvModule, SpirvStats, FusionStats), ComputeAirLowerError> {
     let (fused, fused_ver, stats) = fuse_graph_for_target(graph, name, true, target)?;
     let spv_res =
         emit_spirv(&fused, &fused_ver, 0, GpuEmitOpts::new().with_entry_name(name))
@@ -1861,7 +1881,8 @@ pub fn emit_compute_spirv_via_air_for_target(
 pub fn emit_compute_spirv_via_air(
     graph: &ComputeGraph,
     name: &str,
-) -> Result<(SpirvModule, SpirvStats, FusionStats), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(SpirvModule, SpirvStats, FusionStats), ComputeAirLowerError> {
     let target = target_hierarchy_for_placement(Placement::Gpu);
     emit_compute_spirv_via_air_for_target(graph, name, &target)
 }
@@ -1872,7 +1893,8 @@ pub fn emit_compute_ptx_via_air(
     graph: &ComputeGraph,
     name: &str,
     opts: PtxEmitOpts<'_>,
-) -> Result<(String, FusionStats), ComputeAirLowerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(String, FusionStats), ComputeAirLowerError> {
     let target = target_hierarchy_for_ptx(opts.target);
     let (fused, fused_ver, stats) = fuse_graph_for_target(graph, name, true, &target)?;
     let effective_opts = if opts.entry_name.is_some() { opts } else { opts.with_entry_name(name) };

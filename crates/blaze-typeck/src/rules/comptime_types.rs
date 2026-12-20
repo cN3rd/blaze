@@ -641,7 +641,7 @@ pub enum ResolvedComptimeType {
 }
 
 impl ResolvedComptimeType {
-    fn from_struct(value: ResolvedComptimeStruct) -> Result<Self, ComptimeTypeError> using alloc: Alloc<'_> {
+    fn from_struct(value: ResolvedComptimeStruct, alloc: Alloc<'_>) -> Result<Self, ComptimeTypeError> {
         let boxed = CapBox::try_new(value).map_err(|r| {
             r.value.drop_with(alloc);
             ComptimeTypeError::from(r.why)
@@ -793,7 +793,8 @@ impl<'a> ComptimeAliasView<'a> {
         self,
         resolver: &mut ComptimeTypeResolver,
         alias_item: ItemIdx,
-    ) -> Result<ResolvedComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeType, ComptimeTypeError> {
         let view = self.view;
         let (alias_name, rhs, revision) = resolver.resolve_alias_chain(self, alias_item, false)?;
         BrandedAlloc::scope(alloc, |cx| {
@@ -806,7 +807,8 @@ impl<'a> ComptimeAliasView<'a> {
         self,
         resolver: &mut ComptimeTypeResolver,
         alias_item: ItemIdx,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         let view = self.view;
         let (alias_name, rhs, revision) = resolver.resolve_alias_chain(self, alias_item, true)?;
         match BrandedAlloc::scope(alloc, |cx| {
@@ -831,7 +833,7 @@ impl SiblingIndex {
         Self { key: None, map: BTreeMap::new() }
     }
 
-    fn new(view: ZirView<'_>, key: ContentId) -> Result<Self, ComptimeTypeError> using alloc: Alloc<'_> {
+    fn new(view: ZirView<'_>, key: ContentId, alloc: Alloc<'_>) -> Result<Self, ComptimeTypeError> {
         let mut map = LinearGuard::new(BTreeMap::new(), |map| map.drop_with(alloc));
         for (i, &kind) in view.item_kind.iter().enumerate() {
             if ItemKind::from_byte(kind) == Some(ItemKind::Type) {
@@ -889,7 +891,7 @@ impl ComptimeTypeResolver {
     /// Creates an empty resolver with built-in `Partial`, `Required`, `Diff`, and `SoaColumns`
     /// constructors pre-registered (alongside built-in `KeyOf`, `FieldType`, `Pick`, `Omit`, and
     /// `T["key"]` indexed access in [`Self::eval_type_expr`]).
-    pub fn with_builtins() -> Result<Self, ComptimeTypeError> using alloc: Alloc<'_> {
+    pub fn with_builtins(alloc: Alloc<'_>) -> Result<Self, ComptimeTypeError> {
         let mut resolver = LinearGuard::new(
             Self {
                 arena: ComptimeTypeArena::new(),
@@ -925,7 +927,8 @@ impl ComptimeTypeResolver {
         def: ComptimeTypeDef<'_>,
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -945,7 +948,8 @@ impl ComptimeTypeResolver {
         &mut self,
         key: ComptimeTypeKey,
         def: ComptimeTypeDef<'_>,
-    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> {
         self.require_nominal_key(key)?;
         Ok(self.nominal.intern(key, def)?)
     }
@@ -958,7 +962,8 @@ impl ComptimeTypeResolver {
         comptime_args_digest: [u8; 32],
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -969,7 +974,8 @@ impl ComptimeTypeResolver {
         &mut self,
         ty: ComptimeType,
         comptime_args_digest: [u8; 32],
-    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> {
         let function = self.arena.get_synthesized_by_ty(ty).map(|e| e.comptime_fn_key)
             .or_else(|| self.arena.get_synthesized_enum_by_ty(ty).map(|e| e.comptime_fn_key))
             .ok_or(ComptimeTypeError::NotSynthesized { ty })?;
@@ -980,7 +986,8 @@ impl ComptimeTypeResolver {
         &mut self,
         ty: ComptimeType,
         key: ComptimeTypeKey,
-    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> {
         self.require_nominal_key(key)?;
         let result_key = self.arena.key_of(ty)
             .ok_or(TypeSynthesisError::UnknownTypeHandle { field_index: 0, handle: ty })?;
@@ -1003,7 +1010,8 @@ impl ComptimeTypeResolver {
         &mut self,
         ty: ComptimeType,
         key: ComptimeTypeKey,
-    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(SynthTypeId, bool), ComptimeTypeError> {
         if let Some(entry) = self.arena.get_synthesized_by_ty(ty) {
             let repr = match entry.repr {
                 StructRepr::Rust => SynthRepr::Rust,
@@ -1056,7 +1064,8 @@ impl ComptimeTypeResolver {
         &mut self,
         key: ComptimeTypeKey,
         outcome: ComptimeTypeEvalOutcome<'_>,
-    ) -> Result<(SynthTypeId, ContentId, bool), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(SynthTypeId, ContentId, bool), ComptimeTypeError> {
         let (id, hit) = match outcome {
             ComptimeTypeEvalOutcome::Arena(ty) => self.lower_nominal(ty, key)?,
             ComptimeTypeEvalOutcome::Definition(def) => self.intern_definition(key, def)?,
@@ -1073,7 +1082,8 @@ impl ComptimeTypeResolver {
         def: ComptimeTypeDef<'_>,
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<(SynthTypeId, ContentId, bool), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(SynthTypeId, ContentId, bool), ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -1088,7 +1098,8 @@ impl ComptimeTypeResolver {
         function: TypeKey,
         args: &[ComptimeTypeArg<'_>],
         limits: ComptimeEvalLimits,
-    ) -> Result<(ComptimeTypeKey, ComptimeType), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(ComptimeTypeKey, ComptimeType), ComptimeTypeError> {
         if limits.fuel < args.len() {
             return Err(ComptimeTypeError::Evaluation(ComptimeEvalFailure::FuelExhausted));
         }
@@ -1119,7 +1130,8 @@ impl ComptimeTypeResolver {
         edition: SyntaxEdition,
         extensions: Extensions,
         alias_name: &str,
-    ) -> Result<ComptimeTypeEvalResult, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeTypeEvalResult, ComptimeTypeError> {
         self.eval_type_position_call_result(
             &mut AirComptimeEvaluatorHook { host }, function, args, limits, edition, extensions, alias_name,
         )
@@ -1136,7 +1148,8 @@ impl ComptimeTypeResolver {
         edition: SyntaxEdition,
         extensions: Extensions,
         alias_name: &str,
-    ) -> Result<ComptimeTypeEvalResult, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeTypeEvalResult, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -1174,7 +1187,8 @@ impl ComptimeTypeResolver {
         edition: SyntaxEdition,
         extensions: Extensions,
         alias_name: &str,
-    ) -> Result<ResolvedNominalComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedNominalComptimeType, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -1190,7 +1204,8 @@ impl ComptimeTypeResolver {
         extensions: Extensions,
         alias_name: &str,
         revision: Option<AliasRevision>,
-    ) -> Result<ResolvedNominalComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedNominalComptimeType, ComptimeTypeError> {
         let hit = self.nominal.lookup(key).is_some();
         let resolved = if self.arena.get_synthesized_by_ty(ty).is_some() {
             ResolvedComptimeType::from_struct(
@@ -1214,7 +1229,8 @@ impl ComptimeTypeResolver {
         ty: ComptimeType,
         target: ComptimeType,
         keys: &[&str],
-    ) -> Result<ComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, ComptimeTypeError> {
         let target_key = self.arena.key_of(target)
             .ok_or(TypeSynthesisError::UnknownTypeHandle { field_index: 0, handle: target })?;
         let digest = comptime_args_digest(target_key, keys);
@@ -1227,7 +1243,8 @@ impl ComptimeTypeResolver {
         &mut self,
         name: &str,
         transform: ComptimeStructTransform,
-    ) -> Result<(), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ComptimeTypeError> {
         let name = TextHead::of(name);
         if name.is_cut() {
             return Err(ComptimeTypeError::InvalidTypeExpr { expr: name });
@@ -1252,7 +1269,8 @@ impl ComptimeTypeResolver {
         &mut self,
         name: &str,
         ty: ComptimeType,
-    ) -> Result<(), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ComptimeTypeError> {
         self.bind_alias(name, ty, None)
     }
 
@@ -1261,7 +1279,8 @@ impl ComptimeTypeResolver {
         name: &str,
         ty: ComptimeType,
         revision: Option<AliasRevision>,
-    ) -> Result<(), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ComptimeTypeError> {
         if name.is_empty() {
             return Ok(());
         }
@@ -1330,7 +1349,8 @@ impl ComptimeTypeResolver {
         cache_hit: bool,
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         let resolved = LinearGuard::new(
             self.build_resolved_struct(alias_name, synth_ty, cache_hit, edition, extensions)?,
             move |s: ResolvedComptimeStruct| s.drop_with(alloc),
@@ -1346,7 +1366,8 @@ impl ComptimeTypeResolver {
         cache_hit: bool,
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         let entry = *self
             .arena
             .get_synthesized_by_ty(synth_ty)
@@ -1375,7 +1396,8 @@ impl ComptimeTypeResolver {
         assoc_name: Name,
         fn_name: &str,
         requires_reflect: bool,
-    ) -> Result<(), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ComptimeTypeError> {
         let fn_name = TextHead::of(fn_name);
         if fn_name.is_cut() {
             return Err(ComptimeTypeError::InvalidTypeExpr { expr: fn_name });
@@ -1399,7 +1421,8 @@ impl ComptimeTypeResolver {
         target_name: &str,
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -1418,7 +1441,8 @@ impl ComptimeTypeResolver {
         &mut self,
         transform: ComptimeStructTransform,
         target_ty: ComptimeType,
-    ) -> Result<ComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, ComptimeTypeError> {
         let ty = match transform {
             ComptimeStructTransform::Partial => synthesize_partial(&mut self.arena, target_ty)?,
             ComptimeStructTransform::Required => synthesize_required(&mut self.arena, target_ty)?,
@@ -1447,7 +1471,8 @@ impl ComptimeTypeResolver {
         keys: &[&str],
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -1467,7 +1492,8 @@ impl ComptimeTypeResolver {
         keys: &[&str],
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -1486,7 +1512,8 @@ impl ComptimeTypeResolver {
         target_name: &str,
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         self.eval_struct_call(alias_name, "Required", target_name, edition, extensions)
     }
 
@@ -1498,7 +1525,8 @@ impl ComptimeTypeResolver {
         target_name: &str,
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -1520,7 +1548,8 @@ impl ComptimeTypeResolver {
         owned_keys: &[&str],
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -1541,7 +1570,8 @@ impl ComptimeTypeResolver {
         target_name: &str,
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         self.eval_struct_call(alias_name, "Archived", target_name, edition, extensions)
     }
 
@@ -1551,7 +1581,8 @@ impl ComptimeTypeResolver {
         &mut self,
         target_name: &str,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeEnum, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeEnum, ComptimeTypeError> {
         if !comptime_types_enabled(extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -1564,7 +1595,8 @@ impl ComptimeTypeResolver {
     fn eval_key_of_ty(
         &mut self,
         target_ty: ComptimeType,
-    ) -> Result<ResolvedComptimeEnum, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeEnum, ComptimeTypeError> {
         let hits_before = self.arena.cache_hits();
         let enum_ty = synthesize_key_of(&mut self.arena, target_ty)?;
         self.record_call(enum_ty, target_ty, &[])?;
@@ -1635,7 +1667,8 @@ impl ComptimeTypeResolver {
         expr: &str,
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeType, ComptimeTypeError> {
         BrandedAlloc::scope(alloc, |cx| {
             self.eval_type_expr_inner(cx, alias_name, expr, edition, extensions, true, None)
         })
@@ -1650,7 +1683,8 @@ impl ComptimeTypeResolver {
         extensions: Extensions,
         record_non_struct_alias: bool,
         revision: Option<AliasRevision>,
-    ) -> Result<ResolvedComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeType, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -1796,7 +1830,8 @@ impl ComptimeTypeResolver {
         alias_name: &str,
         expr: &str,
         depth: usize,
-    ) -> Result<ComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ComptimeType, ComptimeTypeError> {
         if depth > MAX_TYPE_EXPR_DEPTH {
             return Err(ComptimeTypeError::Synthesis(TypeSynthesisError::DepthLimitExceeded {
                 max_depth: MAX_TYPE_EXPR_DEPTH,
@@ -1922,7 +1957,8 @@ impl ComptimeTypeResolver {
         aliases: ComptimeAliasView<'v>,
         root: ItemIdx,
         struct_only: bool,
-    ) -> Result<(&'v str, &'v str, AliasRevision), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(&'v str, &'v str, AliasRevision), ComptimeTypeError> {
         let ComptimeAliasView { view, key } = aliases;
         let not_alias = ComptimeTypeError::NotAComptimeTypeAlias { item: root };
         let (root_name, root_rhs) = extract_type_alias_rhs(view, root).ok_or(not_alias)?;
@@ -1998,7 +2034,8 @@ impl ComptimeTypeResolver {
         root: ItemIdx,
         rhs: &str,
         struct_only: bool,
-    ) -> Result<(), ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ComptimeTypeError> {
         BrandedAlloc::scope(alloc, |cx| {
             let mut clean_buf = LinearGuard::new(BrandedVecIdx::<u8, usize>::new(), |v| v.free(cx));
             let trimmed = strip_rust_comments(cx, rhs, &mut clean_buf)?;
@@ -2029,7 +2066,8 @@ impl ComptimeTypeResolver {
         &mut self,
         view: ZirView<'_>,
         alias_item: ItemIdx,
-    ) -> Result<ResolvedComptimeType, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeType, ComptimeTypeError> {
         ComptimeAliasView::new(view)?.resolve_type_expr_alias(self, alias_item)
     }
 
@@ -2042,7 +2080,8 @@ impl ComptimeTypeResolver {
         &mut self,
         view: ZirView<'_>,
         alias_item: ItemIdx,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         ComptimeAliasView::new(view)?.resolve_type_alias(self, alias_item)
     }
 
@@ -2056,7 +2095,8 @@ impl ComptimeTypeResolver {
         target_name: &str,
         edition: SyntaxEdition,
         extensions: Extensions,
-    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }
@@ -2090,7 +2130,8 @@ impl ComptimeTypeResolver {
         &self,
         view: ZirView<'_>,
         impl_item: ItemIdx,
-    ) -> Result<ResolvedImplFor, ComptimeTypeError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ResolvedImplFor, ComptimeTypeError> {
         if !comptime_types_enabled_for(view.edition, view.extensions) {
             return Err(ComptimeTypeError::RequiresBlazeEdition);
         }

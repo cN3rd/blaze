@@ -670,7 +670,8 @@ fn encode_decayed_bodies<'a>(
 
 fn ranked_body_entries<'a>(
     weights: impl Iterator<Item = ([u8; 32], u64)>,
-) -> Scratch<'a, ([u8; 32], u64)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Scratch<'a, ([u8; 32], u64)> {
     let mut entries = Scratch::with_capacity(weights.size_hint().0);
     entries.extend_from_iter(weights);
     entries.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -804,7 +805,8 @@ fn encode_pgo_record<'a>(
     flat: &[u8],
     prior: Option<&PgoRecord<'_>>,
     fresh: &[(CallContextKey, u64)],
-) -> Result<Scratch<'a, u8>, PgoRecordError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, u8>, PgoRecordError> {
     if flat.len() > MAX_FLAT_PROFILE_BYTES {
         return Err(PgoRecordError::LimitExceeded);
     }

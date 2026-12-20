@@ -37,7 +37,8 @@ pub(crate) const MAX_SESSION_DIAGNOSTICS: usize = 16_384;
 pub(crate) fn read_frame<'a>(
     frame: &[u8],
     most_depth: usize,
-) -> Result<Value<Alloc<'a>>, FromJsonError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Value<Alloc<'a>>, FromJsonError<Alloc<'a>>> {
     let limits = JsonLimits { most_bytes: MAX_SESSION_FRAME_BYTES, most_depth, ..JsonLimits::SHIPPED };
     let invalid = |reason: &str| {
         FromJsonError::Shape(Cursor::root(&Value::Null, alloc).invalid("session frame", &reason))
@@ -130,7 +131,8 @@ fn session_path(
     ws_hex: &[u8; WORKSPACE_HASH_HEX_LEN],
     name: &str,
     suffix: &str,
-) -> Result<CompactString, &'static str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactString, &'static str> {
     if !ws_hex.iter().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')) {
         return Err("workspace hash must be 12 lowercase ASCII hex characters");
     }
@@ -151,7 +153,8 @@ fn session_path(
 pub fn session_snapshot_rel(
     ws_hex: &[u8; WORKSPACE_HASH_HEX_LEN],
     name: &str,
-) -> Result<CompactString, &'static str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactString, &'static str> {
     session_path(ws_hex, name, ".blzrepl")
 }
 
@@ -160,7 +163,8 @@ pub fn session_snapshot_rel(
 pub fn session_socket_rel(
     ws_hex: &[u8; WORKSPACE_HASH_HEX_LEN],
     name: &str,
-) -> Result<CompactString, &'static str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactString, &'static str> {
     session_path(ws_hex, name, ".sock")
 }
 
@@ -173,7 +177,7 @@ pub fn validate_session_code(code: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn session_line<'a>(frame: &'a [u8]) -> Result<&'a [u8], CompactString> using alloc: Alloc<'_> {
+fn session_line<'a>(frame: &'a [u8], alloc: Alloc<'_>) -> Result<&'a [u8], CompactString> {
     // The socket reader strips LF itself. Accept its residual CR, but discount
     // the terminator from the byte budget only when LF proves it is complete.
     let line = frame.strip_suffix(b"\n").unwrap_or(frame);
@@ -204,7 +208,7 @@ pub enum SessionRequest {
 
 impl SessionRequest {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         if let Self::Eval { code, .. } = self {
             code.free();
         }
@@ -252,7 +256,7 @@ pub enum SessionReply {
 
 impl SessionReply {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::Eval(resp) => resp.drop_with(alloc),
             Self::Pong { .. } | Self::Closed => {}
@@ -273,7 +277,8 @@ impl<'a> DropWith<Alloc<'a>> for SessionReply {
 /// [`MAX_SESSION_FRAME_BYTES`].
 pub fn encode_session_request(
     req: &SessionRequest,
-) -> Result<CompactString, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactString, CompactString> {
     let mut map = Map::new_in(alloc);
     match req {
         SessionRequest::Eval { code, reset, edition, format } => {
@@ -312,7 +317,8 @@ pub fn encode_session_request(
 /// Strictly decode one [`SessionRequest`] JSON frame (refusing oversized frames & unknown fields).
 pub fn decode_session_request(
     frame: &[u8],
-) -> Result<SessionRequest, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SessionRequest, CompactString> {
     let frame = session_line(frame)?;
     let val = read_frame(frame, 1).map_err(|err| {
         CompactString::from_str(blaze_own::text::format(alloc, core::format_args!("{err}")).as_str())
@@ -374,7 +380,8 @@ pub fn decode_session_request(
 /// [`MAX_SESSION_FRAME_BYTES`].
 pub fn encode_session_reply(
     reply: &SessionReply,
-) -> Result<CompactString, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompactString, CompactString> {
     let mut map = Map::new_in(alloc);
     match reply {
         SessionReply::Eval(resp) => {
@@ -447,7 +454,8 @@ pub fn encode_session_reply(
 /// Strictly decode one [`SessionReply`] JSON frame.
 pub fn decode_session_reply(
     frame: &[u8],
-) -> Result<SessionReply, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SessionReply, CompactString> {
     let frame = session_line(frame)?;
     let val = read_frame(frame, 4).map_err(|err| {
         CompactString::from_str(blaze_own::text::format(alloc, core::format_args!("{err}")).as_str())

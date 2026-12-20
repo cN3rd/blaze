@@ -215,7 +215,7 @@ pub struct UpstreamRef<'a> {
     pub ref_path: Guarded<'a, String>,
 }
 
-fn config_string<'a>(value: &str) -> Guarded<'a, String> using alloc: Alloc<'a> {
+fn config_string<'a>(value: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
     guard(String::from_str(value), alloc)
 }
 
@@ -226,7 +226,7 @@ pub fn parse_config<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) ->
     }
 }
 
-fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>) -> RepoConfig<'a> using alloc: Alloc<'a> {
+fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig<'a> {
     let mut cfg = RepoConfig::default_config();
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -302,7 +302,7 @@ fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>) -> RepoConfig<'a> 
     cfg
 }
 
-fn config_path<'a>(val: &[u8]) -> Option<Guarded<'a, String>> using alloc: Alloc<'a> {
+fn config_path<'a>(val: &[u8], alloc: Alloc<'a>) -> Option<Guarded<'a, String>> {
     if val.is_empty() || val.len() > crate::MAX_PATH_BYTES || val.contains(&0) {
         return None;
     }

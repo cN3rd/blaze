@@ -372,7 +372,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         None
     }
 
-    fn solve_inner(&mut self) -> AdtFactsTable<'a> using alloc: Alloc<'a> {
+    fn solve_inner(&mut self, alloc: Alloc<'a>) -> AdtFactsTable<'a> {
         self.rows.sort_unstable_by_key(|r| r.key);
         let mut previous = None;
         self.rows.retain_mut(|row| previous.replace(row.key) != Some(row.key));
@@ -413,7 +413,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         table
     }
 
-    fn solve_groups(&self, table: &mut AdtFactsTable<'a>) -> Option<()> using alloc: Alloc<'a> {
+    fn solve_groups(&self, table: &mut AdtFactsTable<'a>, alloc: Alloc<'a>) -> Option<()> {
         let n = self.rows.len().min(MOST_ADTS);
         // Each ADT's edges: the given ADTs its fields name, sorted, no repeats.
         let mut edge_at = guard(Vec::with_capacity(n), alloc);
@@ -484,7 +484,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// The variances of a group: the fixed point from all-bivariant down (Jacobi rounds: each
     /// round reads the last round's answers). A member whose constraints cannot be taken is
     /// refused and the rounds start again without it: at most one restart per member.
-    fn solve_variances(&self, members: &[u32], table: &mut AdtFactsTable<'a>, ctx: &mut Vec<Solving>, next: &mut Vec<Solving>) -> Option<()> using alloc: Alloc<'a> {
+    fn solve_variances(&self, members: &[u32], table: &mut AdtFactsTable<'a>, ctx: &mut Vec<Solving>, next: &mut Vec<Solving>, alloc: Alloc<'a>) -> Option<()> {
         for &m in members.iter() {
             let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
             let lo = u32::try_from(table.variances.len()).ok()?;
@@ -609,7 +609,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// The outlives requirements of a group (declared and inferred): the fixed point from the
     /// empty set up (Jacobi rounds; the sets only grow), a member that cannot be read refused
     /// and the rounds started again without it.
-    fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable<'a>) -> Option<()> using alloc: Alloc<'a> {
+    fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable<'a>, alloc: Alloc<'a>) -> Option<()> {
         let capacity = members.len().min(MOST_ADTS);
         let mut old = guard(Vec::with_capacity(capacity), alloc);
         let mut new = guard(Vec::with_capacity(capacity), alloc);
@@ -1041,7 +1041,7 @@ struct Groups<'a> {
 
 const UNSEEN: u32 = u32::MAX;
 
-fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32]) -> Option<Groups<'a>> using alloc: Alloc<'a> {
+fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], alloc: Alloc<'a>) -> Option<Groups<'a>> {
     let n = edge_at.len();
     let mut index = Covariant::new(Vec::from_elem(UNSEEN, n), alloc);
     let mut low = Covariant::new(Vec::from_elem(0u32, n), alloc);

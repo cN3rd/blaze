@@ -349,7 +349,8 @@ fn push_unit_deps<'g, 'u>(
     u: &Unit<'_>,
     visited: &mut [bool],
     stack: &mut CapVec<(&'g Unit<'u>, &'static str)>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     for dep in u.deps.iter() {
         let idx = dep.unit.index();
         if let Some((slot, unit)) = visited.get_mut(idx).filter(|slot| !**slot).zip(active_graph.units.get(idx)) {
@@ -365,7 +366,7 @@ fn push_unit_deps<'g, 'u>(
     }
 }
 
-fn enqueue_package<E>(id: LockId, seen: &mut [bool], stack: &mut CapVec<LockId>) -> Result<(), DepsDigestError<E>> using alloc: Alloc<'_> {
+fn enqueue_package<E>(id: LockId, seen: &mut [bool], stack: &mut CapVec<LockId>, alloc: Alloc<'_>) -> Result<(), DepsDigestError<E>> {
     let slot = seen.get_mut(id.index()).ok_or(DepsDigestError::InvalidPackage(id))?;
     if !*slot {
         *slot = true;
@@ -379,7 +380,8 @@ fn write_path_pin_cached<'a, S: AsRef<str>, E>(
     path_files: &mut impl FnMut(LockId) -> Result<S, E>,
     row: &mut CapString,
     pkg_id: LockId,
-) -> Result<(), DepsDigestError<E>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), DepsDigestError<E>> {
     let slot = path_cache.get_mut(pkg_id.index()).ok_or(DepsDigestError::InvalidPackage(pkg_id))?;
     let hex = match slot {
         Some(hex) => hex,
@@ -422,7 +424,8 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
     lock: &blaze_manifest::lock::Lock<'_>,
     script: UnitId,
     mut path_files: impl FnMut(blaze_manifest::lock::LockId) -> Result<S, E>,
-) -> Result<Option<[u8; 32]>, DepsDigestError<E>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<[u8; 32]>, DepsDigestError<E>> {
     let package = |id: LockId| lock.packages.get(id.index()).ok_or(DepsDigestError::<E>::InvalidPackage(id));
     let root_package = package(root.package)?;
     let scratch_alloc = alloc;

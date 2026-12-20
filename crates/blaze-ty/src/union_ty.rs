@@ -426,7 +426,8 @@ fn may_overlap_with_stack(
     b: Ty,
     disjoint_bounds: &[DisjointBound],
     stack: &mut cap::Vec<(Ty, Ty)>,
-) -> Result<bool, UnionError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, UnionError> {
     stack.clear();
     // Charge work when scheduled, including pending siblings. Each list slot
     // pays for at most one child, even when the argument has no type to push.

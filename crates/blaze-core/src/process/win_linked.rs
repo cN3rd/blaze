@@ -286,8 +286,7 @@ fn encoding_error(command: &Command, error: io::Error) -> LinkError {
 }
 
 /// Encodes `os` as a NUL-terminated UTF-16 sequence into `out`, refusing embedded NULs.
-fn encode_wide_nul_into(os: &OsStr, out: &mut cap::Vec<u16>) -> Result<(), WinError>
-using alloc: Alloc<'_>
+fn encode_wide_nul_into(os: &OsStr, out: &mut cap::Vec<u16>, alloc: Alloc<'_>) -> Result<(), WinError>
 {
     out.clear();
     out.try_reserve(os.len() + 1).map_err(|_| WinError(ERROR_NOT_ENOUGH_MEMORY))?;
@@ -301,8 +300,7 @@ using alloc: Alloc<'_>
 }
 
 /// Returns `true` iff `path` names an existing non-directory file on Windows.
-fn is_existing_file(path: &Path, scratch: &mut cap::Vec<u16>) -> Result<bool, WinError>
-using alloc: Alloc<'_>
+fn is_existing_file(path: &Path, scratch: &mut cap::Vec<u16>, alloc: Alloc<'_>) -> Result<bool, WinError>
 {
     encode_wide_nul_into(path.as_os_str(), scratch)?;
     let cstr = WideCStr::new(scratch.as_slice()).ok_or(WinError(ERROR_INVALID_PARAMETER))?;
@@ -317,8 +315,8 @@ fn resolve_program_into(
     env: &[(OsString, OsString)],
     dir: &Path,
     out: &mut cap::Vec<u16>,
+    alloc: Alloc<'_>,
 ) -> Result<bool, WinError>
-using alloc: Alloc<'_>
 {
     let mut has_sep = false;
     for unit in program.as_os_str().encode_wide() {

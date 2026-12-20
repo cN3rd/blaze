@@ -233,7 +233,7 @@ impl<'n> Store<'n> {
 }
 
 /// Appends a decimal `usize` to a `cap::String` without `std::fmt`.
-fn push_usize(out: &mut cap::String, mut n: usize) using alloc: Alloc<'_> {
+fn push_usize(out: &mut cap::String, mut n: usize, alloc: Alloc<'_>) {
     let mut buf = [0u8; 20];
     let mut pos = buf.len();
     for digit in buf.iter_mut().rev() {
@@ -260,8 +260,8 @@ pub(crate) fn synthesize_delegated_method<'a>(
     method_name: &str,
     delegate_expr: &str,
     edition: Edition,
+    alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, cap::String>, Why>
-using alloc: Alloc<'a>
 {
     #[derive(Clone, Copy)]
     struct Tok {

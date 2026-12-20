@@ -685,8 +685,8 @@ pub struct VfsEntry<'a> {
 }
 
 impl<'a> VfsEntry<'a> {
-    fn file(inode: u64, mode: u32, bytes: GuardedVec<'a, u8>, mtime_ns: u64, readonly: bool) -> Self
-    using alloc: Alloc<'a> {
+    fn file(inode: u64, mode: u32, bytes: GuardedVec<'a, u8>, mtime_ns: u64, readonly: bool, alloc: Alloc<'a>) -> Self
+{
         Self {
             kind: VfsEntryKind::File,
             inode,
@@ -698,7 +698,7 @@ impl<'a> VfsEntry<'a> {
         }
     }
 
-    fn dir(inode: u64, permissions: u32, mtime_ns: u64, readonly: bool) -> Self using alloc: Alloc<'a> {
+    fn dir(inode: u64, permissions: u32, mtime_ns: u64, readonly: bool, alloc: Alloc<'a>) -> Self {
         Self {
             kind: VfsEntryKind::Dir,
             inode,
@@ -710,7 +710,7 @@ impl<'a> VfsEntry<'a> {
         }
     }
 
-    fn symlink(inode: u64, target: &str, mtime_ns: u64) -> Self using alloc: Alloc<'a> {
+    fn symlink(inode: u64, target: &str, mtime_ns: u64, alloc: Alloc<'a>) -> Self {
         Self {
             kind: VfsEntryKind::Symlink,
             inode,
@@ -1225,7 +1225,7 @@ impl<'a> CowVfs<'a> {
 }
 
 /// Normalize a guest path without allocating an intermediate joined path.
-pub fn normalize_abs_path<'a>(base_dir: &str, raw: &str) -> GuardedString<'a> using alloc: Alloc<'a> {
+pub fn normalize_abs_path<'a>(base_dir: &str, raw: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
     let base = if raw.starts_with('/') { "" } else { base_dir };
     let mut parts = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
     for seg in base.split('/').chain(raw.split('/')) {

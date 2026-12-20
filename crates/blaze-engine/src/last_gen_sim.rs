@@ -274,7 +274,7 @@ impl LastAnswer for GenLast {
         Serial(self.moved_at(&cell))
     }
 
-    fn readers(&self, cell: CellId) -> Result<cap::Vec<Name>, LastError> using alloc: Alloc<'_> {
+    fn readers(&self, cell: CellId, alloc: Alloc<'_>) -> Result<cap::Vec<Name>, LastError> {
         let Some(readers) = self.readers.get(&cell) else {
             return Ok(cap::Vec::new());
         };
@@ -285,12 +285,12 @@ impl LastAnswer for GenLast {
         Ok(out)
     }
 
-    fn file_tasks(&self, file: Name) -> Result<cap::Vec<Name>, LastError> using alloc: Alloc<'_> {
+    fn file_tasks(&self, file: Name, alloc: Alloc<'_>) -> Result<cap::Vec<Name>, LastError> {
         let names: &[Name] = self.by_file.get(&file).map_or(&[], |names| names.as_slice());
         Ok(cap::Vec::from_slice(names))
     }
 
-    fn owed(&self) -> Result<cap::Vec<Planned>, LastError> using alloc: Alloc<'_> {
+    fn owed(&self, alloc: Alloc<'_>) -> Result<cap::Vec<Planned>, LastError> {
         let mut out = cap::Vec::with_capacity(self.owed.len());
         for planned in self.owed.values() {
             out.push(*planned);
@@ -298,7 +298,7 @@ impl LastAnswer for GenLast {
         Ok(out)
     }
 
-    fn owed_cells(&self) -> Result<cap::Vec<(CellId, Serial)>, LastError> using alloc: Alloc<'_> {
+    fn owed_cells(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(CellId, Serial)>, LastError> {
         let mut out = cap::Vec::with_capacity(self.owed_cells.len());
         for (id, at) in self.owed_cells.iter() {
             out.push((*id, Serial(*at)));
@@ -306,7 +306,7 @@ impl LastAnswer for GenLast {
         Ok(out)
     }
 
-    fn with_findings(&self) -> Result<cap::Vec<(Name, u32)>, LastError> using alloc: Alloc<'_> {
+    fn with_findings(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(Name, u32)>, LastError> {
         let mut out = cap::Vec::with_capacity(self.findings.len());
         for name in self.findings.iter() {
             out.push((*name, self.rows.get(name).map_or(0, |row| row.findings)));

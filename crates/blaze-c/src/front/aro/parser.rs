@@ -68,7 +68,8 @@ impl fmt::Display for FrontParseError {
 pub fn parse_tokens(
     pp: &Preprocessor,
     ast: &mut Ast,
-) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<NodeId, ParseError> {
     if pp.state() != FrontState::Done {
         return Err(ParseError::PreprocessorIncomplete { state: pp.state() });
     }
@@ -457,7 +458,8 @@ impl Parser<'_> {
         &mut self,
         name: Sym,
         is_typedef: bool,
-    ) -> Result<(), ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ParseError> {
         if !name.is_none() {
             let index = at(name.0);
             while self.visible.len() <= index {
@@ -483,7 +485,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn translation_unit(&mut self) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+    fn translation_unit(&mut self, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         let start = self.span();
         let mut declarations = LinearGuard::new(
             CompactVec::new(),
@@ -544,7 +546,8 @@ impl Parser<'_> {
     fn specifiers(
         &mut self,
         depth: usize,
-    ) -> Result<Specifiers, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Specifiers, ParseError> {
         check_depth(depth)?;
         let span = self.span();
         let mut ty = NodeId::NONE;
@@ -710,7 +713,8 @@ impl Parser<'_> {
         &mut self,
         word: K,
         depth: usize,
-    ) -> Result<(NodeId, NodeId), ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(NodeId, NodeId), ParseError> {
         check_depth(depth)?;
         let start_pos = self.pos;
         let start = self.span();
@@ -797,7 +801,8 @@ impl Parser<'_> {
         mode: DeclaratorMode,
         ops: &mut CompactVec<Derived>,
         depth: usize,
-    ) -> Result<Sym, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Sym, ParseError> {
         check_depth(depth)?;
         let start = ops.len();
         while self.kind(0) == T::Star {
@@ -897,7 +902,8 @@ impl Parser<'_> {
         mut ty: NodeId,
         ops: &[Derived],
         mode: DeclaratorMode,
-    ) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, ParseError> {
         for (index, op) in ops.iter().enumerate().rev() {
             let adjust = index == 0 && matches!(mode, DeclaratorMode::Parameter);
             ty = match *op {
@@ -926,7 +932,8 @@ impl Parser<'_> {
         base: NodeId,
         mode: DeclaratorMode,
         depth: usize,
-    ) -> Result<(Sym, NodeId), ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(Sym, NodeId), ParseError> {
         let mut ops = LinearGuard::new(
             CompactVec::new(),
             |v: CompactVec<Derived>| v.drop_with(alloc),
@@ -939,7 +946,8 @@ impl Parser<'_> {
     fn parameters(
         &mut self,
         depth: usize,
-    ) -> Result<(NodeRange, bool), ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(NodeRange, bool), ParseError> {
         check_depth(depth)?;
         if self.eat(T::RParen) {
             return Ok((NodeRange::EMPTY, false));
@@ -986,7 +994,7 @@ impl Parser<'_> {
         Ok((self.ast.push_list(params.as_slice())?, variadic))
     }
 
-    fn type_name(&mut self, depth: usize) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+    fn type_name(&mut self, depth: usize, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         let spec = self.specifiers(depth)?;
         if spec.is_typedef || spec.safety.is_some() || spec.flags & !QUALIFIERS != 0 {
             return Err(self.expected("type name"));
@@ -999,7 +1007,8 @@ impl Parser<'_> {
         &mut self,
         out: &mut CompactVec<NodeId>,
         depth: usize,
-    ) -> Result<(), ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ParseError> {
         let spec = self.specifiers(depth)?;
         if self.kind(0) == T::Semi && !spec.is_typedef && spec.safety.is_none() {
             let record = if spec.record.is_some() {
@@ -1077,7 +1086,8 @@ impl Parser<'_> {
         &mut self,
         params: NodeRange,
         depth: usize,
-    ) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, ParseError> {
         let scope = self.bindings.len();
         for index in 0..at(params.len) {
             let &param = self.ast.list(params).get(index)
@@ -1090,7 +1100,7 @@ impl Parser<'_> {
         Ok(body)
     }
 
-    fn initializer(&mut self, depth: usize) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+    fn initializer(&mut self, depth: usize, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         check_depth(depth)?;
         let span = self.span();
         if !self.eat(T::LBrace) {
@@ -1112,7 +1122,7 @@ impl Parser<'_> {
         Ok(self.ast.push_init_list(list, self.through_previous(span))?)
     }
 
-    fn compound(&mut self, depth: usize) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+    fn compound(&mut self, depth: usize, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         check_depth(depth)?;
         let start = self.span();
         self.require_token(T::LBrace)?;
@@ -1138,7 +1148,8 @@ impl Parser<'_> {
         &mut self,
         end: T,
         depth: usize,
-    ) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, ParseError> {
         let expr = if self.kind(0) == end {
             NodeId::NONE
         } else {
@@ -1151,7 +1162,8 @@ impl Parser<'_> {
     fn parenthesized_expression(
         &mut self,
         depth: usize,
-    ) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, ParseError> {
         self.require_token(T::LParen)?;
         let expr = self.expression(COMMA, depth)?;
         self.require_token(T::RParen)?;
@@ -1162,7 +1174,8 @@ impl Parser<'_> {
         &mut self,
         start: Span,
         depth: usize,
-    ) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, ParseError> {
         self.require_token(T::LParen)?;
         let scope = self.bindings.len();
         let init_start = self.span();
@@ -1236,7 +1249,7 @@ impl Parser<'_> {
         Ok(self.through_previous(start))
     }
 
-    fn statement(&mut self, depth: usize) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+    fn statement(&mut self, depth: usize, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         check_depth(depth)?;
         let start = self.span();
         if self.kind(0) == T::LBrace {
@@ -1325,7 +1338,8 @@ impl Parser<'_> {
         &mut self,
         minimum: u8,
         depth: usize,
-    ) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, ParseError> {
         check_depth(depth)?;
         let start = self.span();
         let mut lhs = self.prefix(depth)?;
@@ -1356,7 +1370,7 @@ impl Parser<'_> {
         Ok(lhs)
     }
 
-    fn prefix(&mut self, depth: usize) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+    fn prefix(&mut self, depth: usize, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         check_depth(depth)?;
         let start = self.span();
         if self.eat_word(K::Sizeof) {
@@ -1405,7 +1419,7 @@ impl Parser<'_> {
         self.postfix(depth)
     }
 
-    fn postfix(&mut self, depth: usize) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+    fn postfix(&mut self, depth: usize, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         let start = self.span();
         let mut expr = self.primary(depth)?;
         let mut chain = 0;
@@ -1464,7 +1478,7 @@ impl Parser<'_> {
         Ok(expr)
     }
 
-    fn primary(&mut self, depth: usize) -> Result<NodeId, ParseError> using alloc: Alloc<'_> {
+    fn primary(&mut self, depth: usize, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         let token = self.token(0).ok_or_else(|| self.expected("expression"))?;
         let span = token.span;
         if token.kind == T::LParen {

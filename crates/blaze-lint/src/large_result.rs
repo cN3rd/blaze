@@ -42,7 +42,7 @@ impl<'u> Stream<'u> {
         rules::Stream::enabled(set) || set.runs(Rule::EagerOkOrConstruct) || set.runs(Rule::LargeResultErr)
     }
 
-    pub(crate) fn new(saw: u64, active: Option<&RuleSet>) -> Self using alloc: Alloc<'_> {
+    pub(crate) fn new(saw: u64, active: Option<&RuleSet>, alloc: Alloc<'_>) -> Self {
         Self {
             // A result-only walk needs no module finding buckets.
             modules: if active.is_some_and(rules::Stream::enabled) { Some(rules::Stream::new(saw)) } else { None },
@@ -64,7 +64,8 @@ impl<'u> Stream<'u> {
 
     pub(crate) fn token(
         &mut self, set: &RuleSet, v: &View<'u, '_>, cands: &mut Vec<Cand>, i: usize, in_use: bool,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         if let Some(modules) = &mut self.modules {
             modules.token(set, v, cands, i, in_use)?;
         }
@@ -126,7 +127,7 @@ impl<'u> Stream<'u> {
         Ok(())
     }
 
-    pub(crate) fn finish(self, cands: &mut Vec<Cand>) -> Result<(), LintError> using alloc: Alloc<'_> {
+    pub(crate) fn finish(self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
         self.scopes.free();
         self.definitions.free();
         self.errors.free();
@@ -139,7 +140,8 @@ impl<'u> Stream<'u> {
 
 fn report(
     v: &View<'_, '_>, cands: &mut Vec<Cand>, at: usize, template: Template,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if !template.rule().lint().is_some_and(|name| is_locally_allowed(v, at, name)) {
         cands.try_push(Cand { template, range: v.span(at, at), arg: None, plan: Plan::None })?;
     }

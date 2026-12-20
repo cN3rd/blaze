@@ -625,7 +625,8 @@ pub(crate) fn fp_to_i128_name(signed: bool, double: bool) -> &'static str {
 pub(crate) fn emit_x64_fp_to_i128(
     code: &mut cap::Vec<u8>, signed: bool, double: bool,
     call: impl FnOnce(&mut cap::Vec<u8>, &'static str),
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     const XMM14: u8 = 14;
     const F64_2_128: u64 = (1023 + 128) << 52;
     const F64_2_127: u64 = (1023 + 127) << 52;

@@ -13,20 +13,19 @@ use super::{OrdStrategy, binary_search_with, is_sorted_with, sort_with};
 /// Sorts `slice` in place using the lexically active `ord` strategy (defaulting to
 /// [`super::NaturalOrd`] when no `with ord = ...` scope is active).
 #[inline]
-pub fn sort<T, O: OrdStrategy<T>>(slice: &mut [T]) using ord: &O {
+pub fn sort<T, O: OrdStrategy<T>>(slice: &mut [T], ord: &O) {
     sort_with(slice, ord);
 }
 
 /// Returns `true` iff `slice` is sorted under the lexically active `ord` strategy.
 #[inline]
-pub fn is_sorted<T, O: OrdStrategy<T>>(slice: &[T]) -> bool using ord: &O {
+pub fn is_sorted<T, O: OrdStrategy<T>>(slice: &[T], ord: &O) -> bool {
     is_sorted_with(slice, ord)
 }
 
 /// Binary-searches `slice` under the lexically active `ord` strategy.
 #[inline]
-pub fn binary_search<T, O: OrdStrategy<T>>(slice: &[T], target: &T) -> Result<usize, usize>
-using ord: &O
+pub fn binary_search<T, O: OrdStrategy<T>>(slice: &[T], target: &T, ord: &O) -> Result<usize, usize>
 {
     binary_search_with(slice, target, ord)
 }

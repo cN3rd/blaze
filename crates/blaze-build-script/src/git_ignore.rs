@@ -42,12 +42,12 @@ pub(crate) struct Ignores<'a> {
 }
 
 impl<'a> Ignores<'a> {
-    pub(crate) fn new() -> Self using alloc: Alloc<'a> {
+    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
         Ignores { exclude: None, folders: guard(BTreeMap::new(), alloc), files_read: 0 }
     }
 
     /// The rules of the file `path`, read and parsed.
-    fn parse(&mut self, path: &str, files: &mut impl GitFiles) -> Scratch<'a, Rule<'a>> using alloc: Alloc<'a> {
+    fn parse(&mut self, path: &str, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Scratch<'a, Rule<'a>> {
         let mut bytes = Scratch::new();
         let mut rules = Scratch::new();
         self.files_read = self.files_read.saturating_add(1);
@@ -65,7 +65,7 @@ impl<'a> Ignores<'a> {
 
     /// A lookup never shifts previously cached folders, even when incremental
     /// status visits them in reverse order.
-    fn folder_rule(&mut self, work: &str, base: &str, path: &str, directory: bool, files: &mut impl GitFiles) -> Result<Option<bool>, Refused> using alloc: Alloc<'a> {
+    fn folder_rule(&mut self, work: &str, base: &str, path: &str, directory: bool, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Option<bool>, Refused> {
         if let Some(rules) = self.folders.0.get(base) {
             return last_of(rules, base, path, directory);
         }
@@ -78,7 +78,7 @@ impl<'a> Ignores<'a> {
 
     /// Whether `path` (from the worktree's root) is ignored by the repository's served ignore
     /// files, in git's precedence (the type's docs).
-    pub(crate) fn ignored(&mut self, work: &str, common: &str, path: &str, directory: bool, files: &mut impl GitFiles) -> Result<bool, Refused> using alloc: Alloc<'a> {
+    pub(crate) fn ignored(&mut self, work: &str, common: &str, path: &str, directory: bool, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<bool, Refused> {
         let mut answer = false;
         if self.exclude.is_none() {
             let info = join(common, "info/exclude");

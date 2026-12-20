@@ -1493,7 +1493,8 @@ fn cross_game_composition_and_adversarial_falsification() {
 fn invoke_producer<#[blaze::linear] P: ProofProducer>(
     producer: &mut P,
     query: &P::Query,
-) -> Result<KernelProof, P::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<KernelProof, P::Error> {
     producer.produce(query)
 }
 

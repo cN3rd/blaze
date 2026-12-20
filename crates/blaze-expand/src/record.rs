@@ -244,26 +244,26 @@ struct Columns<'a> {
 }
 
 impl<'a> Columns<'a> {
-    fn new() -> Columns<'a> using alloc: Alloc<'a> {
+    fn new(alloc: Alloc<'a>) -> Columns<'a> {
         Columns { columns: core::array::from_fn(|_| guard(Vec::new(), alloc)) }
     }
 
-    fn leb(&mut self, column: RecordColumn, value: u64) using alloc: Alloc<'_> {
+    fn leb(&mut self, column: RecordColumn, value: u64, alloc: Alloc<'_>) {
         let (bytes, len) = blaze_leb128::encode_u64(value);
         column.select(&mut self.columns).0.extend_from_iter(bytes.into_iter().take(len));
     }
 
-    fn put(&mut self, column: RecordColumn, bytes: &[u8]) using alloc: Alloc<'_> {
+    fn put(&mut self, column: RecordColumn, bytes: &[u8], alloc: Alloc<'_>) {
         column.select(&mut self.columns).0.extend_from_slice(bytes);
     }
 
     /// A text of the notes: its start and length.
-    fn note(&mut self, text: Text) using alloc: Alloc<'_> {
+    fn note(&mut self, text: Text, alloc: Alloc<'_>) {
         self.leb(RecordColumn::Diagnostics, u64::from(text.at));
         self.leb(RecordColumn::Diagnostics, u64::from(text.len));
     }
 
-    fn range(&mut self, column: RecordColumn, range: Range) using alloc: Alloc<'_> {
+    fn range(&mut self, column: RecordColumn, range: Range, alloc: Alloc<'_>) {
         self.leb(column, u64::from(range.start));
         self.leb(column, u64::from(range.end));
     }
@@ -290,7 +290,7 @@ impl Expansion<'_> {
     /// The record's columns, each its own bytes in `alloc`, before any root: what a kept
     /// expansion's entry holds ([`crate::kept::write_entry`]), read back by
     /// [`Expansion::read_columns`].
-    pub(crate) fn write_columns<'b>(&self) -> [Guarded<'b, Vec<u8>>; COLUMNS] using alloc: Alloc<'b> {
+    pub(crate) fn write_columns<'b>(&self, alloc: Alloc<'b>) -> [Guarded<'b, Vec<u8>>; COLUMNS] {
         let mut c = Columns::new();
         write_stream(&mut c, &self.tokens);
         for origin in self.origins.iter() {
@@ -406,7 +406,7 @@ pub use blaze_surface::RecordBytes;
 
 /// The stream's columns: each token's entry, text, length, context and suffix, then the
 /// context table.
-fn write_stream(c: &mut Columns<'_>, tokens: &TokenStream<'_>) using alloc: Alloc<'_> {
+fn write_stream(c: &mut Columns<'_>, tokens: &TokenStream<'_>, alloc: Alloc<'_>) {
     for token in tokens.tokens() {
         c.put(RecordColumn::Tokens, &token_word(token.kind).to_le_bytes());
         let text = tokens.text_of(token);
@@ -534,7 +534,7 @@ pub fn expansion_tokens(buffer: &[u8]) -> Result<Tokens<'_>, RecordError> {
     Tokens::open(tokens).map_err(|error| RecordError::Tokens { error })
 }
 
-fn write_diagnostic(c: &mut Columns<'_>, diagnostic: Diagnostic) using alloc: Alloc<'_> {
+fn write_diagnostic(c: &mut Columns<'_>, diagnostic: Diagnostic, alloc: Alloc<'_>) {
     let column = RecordColumn::Diagnostics;
     let tag = |c: &mut Columns<'_>, tag: u8| c.put(column, &[tag]);
     let origin = |c: &mut Columns<'_>, at: Option<TokenOrigin>| c.leb(column, origin_option(at));
@@ -939,7 +939,8 @@ fn read_tokens<'a>(
 
 fn read_tokens_in<'a>(
     r: &mut Reader<'_>,
-) -> Result<TokenStream<'a>, RecordError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<TokenStream<'a>, RecordError> {
     let mut stream = TokenStream::new_in(alloc);
     let words = r.col(RecordColumn::Tokens).bytes;
     if words.len() % 4 != 0 {

@@ -467,7 +467,8 @@ fn write_data_directories(
     exception: (u32, u32),
     reloc: (u32, u32),
     iat: (u32, u32),
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     for index in 0..NUM_DATA_DIRECTORIES {
         let (rva, size) = match index {
             DIR_EXPORT => export,
@@ -486,7 +487,8 @@ fn write_data_directories(
 pub fn emit_pe32plus<'a>(
     spec: &PeSpec<'a>,
     out: &mut Vec<u8>,
-) -> Result<PeEmitSummary, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PeEmitSummary, ExportError> {
     let mut sink = PeVecImageSink { out, alloc };
     emit_pe32plus_into_sink(spec, &mut sink, &SequentialExportRunner).map_err(ExportError::PeEmit)?
 }
@@ -520,7 +522,8 @@ pub fn emit_pe32plus_into_sink<R: ExportRunner, S: ImageSink<Error: Send>>(
     spec: &PeSpec<'_>,
     sink: &mut S,
     runner: &R,
-) -> Result<Result<PeEmitSummary, ExportError>, S::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<PeEmitSummary, ExportError>, S::Error> {
     emit_pe32plus_to_output(spec, &mut ContiguousSink(sink), runner)
 }
 
@@ -528,7 +531,8 @@ pub fn emit_pe32plus_into_slices<R: ExportRunner, S: SliceOutputSink>(
     spec: &PeSpec<'_>,
     sink: &mut S,
     runner: &R,
-) -> Result<Result<PeEmitSummary, ExportError>, S::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<PeEmitSummary, ExportError>, S::Error> {
     emit_pe32plus_to_output(spec, &mut OffsetSink(sink), runner)
 }
 
@@ -536,7 +540,8 @@ fn emit_pe32plus_to_output<R: ExportRunner, S: EmitSink>(
     spec: &PeSpec<'_>,
     sink: &mut S,
     runner: &R,
-) -> Result<Result<PeEmitSummary, ExportError>, S::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<PeEmitSummary, ExportError>, S::Error> {
     match plan_and_emit_pe32plus(spec, sink, runner) {
         Ok(image) => image,
         Err(error) => Ok(Err(ExportError::PeEmit(error))),
@@ -547,7 +552,8 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     spec: &PeSpec<'a>,
     sink: &mut S,
     runner: &R,
-) -> Result<Result<Result<PeEmitSummary, ExportError>, S::Error>, PeEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<Result<PeEmitSummary, ExportError>, S::Error>, PeEmitError> {
     // 1. Validate inputs up front.
     if spec.text.is_empty() {
         return Err(PeEmitError::EmptyText);
@@ -1158,7 +1164,8 @@ fn build_idata(
     idata_rva: u32,
     imports: &[PeImportDll<'_>],
     out: &mut Vec<u8>,
-) -> Result<BuiltIdata, PeEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<BuiltIdata, PeEmitError> {
     // Count total IAT/ILT 64-bit slots (sum of (symbols.len() + 1) across all DLLs).
     let mut total_slots: usize = 0;
     for dll in imports {
@@ -1348,7 +1355,8 @@ fn build_edata(
     rdata_rva: u32,
     data_rva: u32,
     out: &mut Vec<u8>,
-) -> Result<(), PeEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PeEmitError> {
     let count = sorted_exports.len();
     let ordinal_count = u16::try_from(count)
         .map_err(|cause| PeEmitError::Integer { what: "export ordinal count", cause })?;
@@ -1460,7 +1468,8 @@ fn build_unwind_tables(
     sorted_unwind: &[PeUnwindEntry],
     pdata_out: &mut Vec<u8>,
     xdata_out: &mut Vec<u8>,
-) -> Result<(), PeEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PeEmitError> {
     let (pdata_stride, xdata_stride) = match arch {
         PeArch::X86_64 => (12, 4),
         PeArch::Aarch64 => (8, 8),
@@ -1525,7 +1534,8 @@ fn build_base_relocs(
     rdata_rva: u32,
     data_rva: u32,
     out: &mut Vec<u8>,
-) -> Result<(), PeEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PeEmitError> {
     let mut rvas = LinearGuard::new(Vec::<u32>::new(), move |v| v.drop_with(alloc));
     rvas.try_reserve(relocs.len()).map_err(PeEmitError::Alloc)?;
     for &r in relocs {
@@ -2460,7 +2470,8 @@ pub(crate) fn write_laid_par_into_sink<R: ExportRunner, S: EmitSink>(
     sink: &mut S,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<Result<(u32, [u8; 16]), ExportError>, S::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<(u32, [u8; 16]), ExportError>, S::Error> {
     match write_laid_image_par_into_sink(
         arch,
         PeKind::Executable,
@@ -2491,7 +2502,8 @@ pub(crate) fn write_dylib_laid_par<R: ExportRunner>(
     out: &mut Vec<u8>,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<(u32, [u8; 16]), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(u32, [u8; 16]), ExportError> {
     let mut sink = ContiguousSink(VecImageSink::new(out, alloc));
     match write_laid_image_par_into_sink(
         arch,
@@ -2524,7 +2536,8 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     sink: &mut S,
     runner: &R,
     times: &mut ExportLinkTimes,
-) -> Result<Result<Result<(u32, [u8; 16]), ExportError>, S::Error>, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<Result<(u32, [u8; 16]), ExportError>, S::Error>, ExportError> {
     let t_write = runner.now_ns();
     let image_base = kind.default_image_base();
 

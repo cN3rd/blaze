@@ -308,7 +308,8 @@ impl<'a> OwnedIndex<'a> {
         raw: Scratch<'a, u8>,
         limits: Limits,
         plant: impl Planted<GitStatusPlant>,
-    ) -> Result<OwnedIndex<'a>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<OwnedIndex<'a>, GitError> {
         let ParsedIndex { v4_paths, is_v4, entries, conflicts, cache_tree, .. } =
             parse_index_body(&raw, limits, plant)?;
         Ok(OwnedIndex { raw, v4_paths, is_v4, entries, conflicts, cache_tree })
@@ -401,7 +402,8 @@ fn parse_index_body<'i, 'a>(
     bytes: &'i [u8],
     limits: Limits,
     plant: impl Planted<GitStatusPlant>,
-) -> Result<ParsedIndex<'i, 'a>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ParsedIndex<'i, 'a>, GitError> {
     let (version, count) = index_header(bytes, limits)?;
     let mut entries = Scratch::with_capacity(crate::index32(count));
     let mut conflicts = Scratch::new();
@@ -619,7 +621,8 @@ fn parse_cache_tree<'a>(
     end: usize,
     limits: Limits,
     count: u32,
-) -> Result<CacheTree<'a>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<CacheTree<'a>, GitError> {
     let mut nodes = Scratch::<CacheTreeNode>::new();
     let count = crate::narrow::<_, i32>(count, err(start, ErrorKind::BudgetExceeded))?;
     // Stack frames: (node_idx, remaining_children, last_child_idx).

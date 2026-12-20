@@ -258,14 +258,14 @@ pub struct ServeLoop<'a, H: Handles, P: Planted<ServePlant> = NoPlant> {
 
 impl<'a, H: Handles> ServeLoop<'a, H, NoPlant> {
     /// A loop over `workers` code workers, its tables in `alloc`.
-    pub fn new(workers: u32) -> Result<ServeLoop<'a, H, NoPlant>, ServeError> using alloc: Alloc<'a> {
+    pub fn new(workers: u32, alloc: Alloc<'a>) -> Result<ServeLoop<'a, H, NoPlant>, ServeError> {
         ServeLoop::planted(workers, NoPlant)
     }
 }
 
 impl<'a, H: Handles, P: Planted<ServePlant>> ServeLoop<'a, H, P> {
     /// [`ServeLoop::new`] with a plant: the controls' constructor.
-    pub fn planted(workers: u32, plant: P) -> Result<ServeLoop<'a, H, P>, ServeError> using alloc: Alloc<'a> {
+    pub fn planted(workers: u32, plant: P, alloc: Alloc<'a>) -> Result<ServeLoop<'a, H, P>, ServeError> {
         if workers == 0 {
             return Err(ServeError::NoWorkers);
         }

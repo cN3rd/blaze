@@ -288,7 +288,7 @@ mod tests {
 
     use super::{Blocked, Mode, WaitRow, lock, register, register_lock, snapshot, thread_mark};
 
-    fn sample(rows: &mut Vec<WaitRow>) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn sample(rows: &mut Vec<WaitRow>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         rows.clear();
         snapshot(
             rows.capacity(),

@@ -157,7 +157,7 @@ struct Seg {
     fixups: bool,
 }
 
-fn add(sects: &mut Vec<Sect>, name: &'static str, seg: &'static str, p: &Placed, flags: u32, keep_empty: bool) using alloc: Alloc<'_> {
+fn add(sects: &mut Vec<Sect>, name: &'static str, seg: &'static str, p: &Placed, flags: u32, keep_empty: bool, alloc: Alloc<'_>) {
     if p.len == 0 && !keep_empty {
         return;
     }
@@ -168,7 +168,7 @@ fn add(sects: &mut Vec<Sect>, name: &'static str, seg: &'static str, p: &Placed,
 /// Writes `image` as an MH_DYLIB for arm64 macOS whose install name and code-signing identifier
 /// are `identifier` (the record's 64-hex id), into `out` (its contents replaced). The libraries
 /// are `image.libraries`, loaded by flat lookup.
-pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>) -> Result<(), DylibError<'a>> using alloc: Alloc<'_> {
+pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), DylibError<'a>> {
     if image.platform != Platform::MacosArm64 {
         return Err(DylibError::NotMac);
     }
@@ -510,7 +510,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>) -> Resu
     Ok(())
 }
 
-fn export_trie<'a>(image: &Image<'a>, thread_vars: &Placed) -> Result<Vec<u8>, DylibError<'a>> using alloc: Alloc<'_> {
+fn export_trie<'a>(image: &Image<'a>, thread_vars: &Placed, alloc: Alloc<'_>) -> Result<Vec<u8>, DylibError<'a>> {
     let tlv_end = thread_vars.at.checked_add(thread_vars.len).ok_or(shape("ThreadVars end overflows", thread_vars.at))?;
     let mut entries = Vec::<(&'a [u8], u64, u64)>::try_with_capacity(image.exports.len()).map_err(DylibError::Alloc)?;
     for &(name, at) in image.exports.iter() {

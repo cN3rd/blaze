@@ -1634,7 +1634,7 @@ impl<'a> Findings<'a> {
 }
 
 impl FindingColumns {
-    fn push_edit(&mut self, range: Span, text: &str) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn push_edit(&mut self, range: Span, text: &str, alloc: Alloc<'_>) -> Result<(), LintError> {
         let from = count(self.text.len())?;
         self.text.try_extend_from_slice(text.as_bytes())?;
         let to = count(self.text.len())?;

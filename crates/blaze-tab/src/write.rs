@@ -253,7 +253,8 @@ pub fn write_into<'a, A: Allocator>(
     value: &Value<A>,
     out: &mut cap::String,
     options: WriteOptions,
-) -> Result<(), WriteError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), WriteError<Alloc<'a>>> {
     render(value, &mut CapOutput { text: out, alloc }, options)
 }
 
@@ -261,7 +262,8 @@ fn render<'a, A: Allocator>(
     value: &Value<A>,
     out: &mut impl Output,
     options: WriteOptions,
-) -> Result<(), WriteError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), WriteError<Alloc<'a>>> {
     let mut frames = LinearGuard::new(cap::Vec::<WriteFrame<'_, 'a, A>>::new(), move |frames| {
         frames.drop_with_fn(alloc, drop)
     });
@@ -453,7 +455,8 @@ fn detect_table<'v, 'a, A: Allocator>(
     items: &'v [Value<A>],
     options: WriteOptions,
     tables: &mut TableSizes,
-) -> Option<Columns<'v, 'a, A>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Columns<'v, 'a, A>> {
     let min_coverage_pct = match options.tables {
         TableMode::Off => return None,
         TableMode::HomogeneousOnly => 100u8,
@@ -548,7 +551,8 @@ pub(super) fn meets_coverage(total_present: usize, total_cells: usize, min_cover
 fn format_write_path<'v, 'a, A: Allocator>(
     stack: &[WriteFrame<'v, 'a, A>],
     keys: KeyOrder,
-) -> cap::String using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> cap::String {
     let mut path = cap::String::new();
     let mut out = CapOutput { text: &mut path, alloc };
     for frame in stack.iter() {

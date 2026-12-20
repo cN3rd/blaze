@@ -1089,7 +1089,8 @@ fn object_at_depth<T: Tys>(tys: &mut T, scratch: &mut Scratch<'_>, t: Ty, depth:
 fn object_args<T: Tys>(
     tys: &mut T, query: List, witness: List, first: u32, mut scope: Option<(&mut Scratch<'_>, u32)>,
     pairs: &mut CapVec<(Ty, Ty)>, cost: &mut Cost,
-) -> Result<Option<u32>, SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<u32>, SolveError> {
     let Some(count) = query.len.checked_sub(1) else { return Ok(None) };
     let Some(start) = witness.len.checked_sub(count) else { return Ok(None) };
     let region = |list, i| is_region(tys.kind(tys.list_get(list, i)));
@@ -1124,7 +1125,8 @@ fn object_args<T: Tys>(
 fn object_supertraits<T: Tys, F: Facts>(
     tys: &mut T, ask: &Ask<'_, F>, reads: &mut FactReads<'_>, step: StepId, w: &mut Work<'_>,
     principal: (Def, List), query: (Def, List), witnesses: &mut CapVec<List>, cost: &mut Cost,
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     let self_ty = tys.list_get(principal.1, 0);
     let mut queue = guard(CapVec::new(), alloc);
     let mut seen = guard(blaze_own::cap::BTreeSet::new(), alloc);
@@ -1182,7 +1184,8 @@ fn uncertain_object_args<T: Tys>(tys: &T, query: List, slots: List) -> bool {
 fn fold_object<T: Tys>(
     tys: &mut T, scratch: &mut Scratch<'_>, root: Ty,
     mut replace: impl FnMut(&mut T, Ty, u32) -> Result<Option<Ty>, SolveError>,
-) -> Result<Ty, SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Ty, SolveError> {
     use blaze_solve::term::Flags;
     let mut exits = guard(CapVec::<usize>::new(), alloc);
     let mut pending = 1usize;
@@ -1222,7 +1225,8 @@ fn fold_object<T: Tys>(
 fn replace_object_projections<T: Tys>(
     tys: &mut T, w: &mut Work<'_>, self_ty: Ty, bindings: &[(Def, List, Ty)], p: &mut Pred,
     cost: &mut Cost, step: StepId,
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     let mut shift = Scratch::new_in(alloc);
     let mut replace = |tys: &mut T, root: Ty, preserve_head: bool| {
         let mut refused = false;
@@ -1425,7 +1429,7 @@ fn class_of<F: Facts>(ask: &Ask<'_, F>, reads: &mut FactReads<'_>, goal: Pred) -
     })
 }
 
-fn list_into<T: Tys>(tys: &T, l: List, out: &mut CapVec<Ty>) using alloc: Alloc<'_> {
+fn list_into<T: Tys>(tys: &T, l: List, out: &mut CapVec<Ty>, alloc: Alloc<'_>) {
     out.clear();
     for i in 0..l.len {
         out.push(tys.list_get(l, i));
@@ -1442,7 +1446,8 @@ fn sizedness<T: Tys, F: Facts>(
     k: TyKind,
     meta: bool,
     cost: &mut Cost,
-) -> Result<bool, Stop> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, Stop> {
     Ok(match k {
         TyKind::Infer(Var { kind: VarKind::Int | VarKind::Float, .. })
         | TyKind::Uint(_)
@@ -1495,7 +1500,7 @@ fn sizedness<T: Tys, F: Facts>(
 
 /// `step_copy_clone` (builtin.rs): whether the builtin rule gives `k: Copy`/`Clone`, its
 /// constituents pushed to `out`.
-fn copy_clone<T: Tys>(tys: &T, k: TyKind, out: &mut CapVec<Ty>) -> bool using alloc: Alloc<'_> {
+fn copy_clone<T: Tys>(tys: &T, k: TyKind, out: &mut CapVec<Ty>, alloc: Alloc<'_>) -> bool {
     match k {
         TyKind::FnDef(..) | TyKind::FnPtr(..) | TyKind::Error => true,
         TyKind::Tuple(l) | TyKind::Record(_, _, l) | TyKind::Union(l) => {
@@ -1593,7 +1598,8 @@ fn auto_constituents<T: Tys, F: Facts>(
     trait_: Def,
     lang: Option<Lang>,
     cost: &mut Cost,
-) -> Result<bool, Stop> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, Stop> {
     Ok(match k {
         TyKind::Uint(_)
         | TyKind::Int(_)
@@ -1685,7 +1691,8 @@ pub(crate) fn import_list<T: Tys>(
     l: List,
     args: &[Ty],
     out: &mut CapVec<Ty>,
-) -> Result<List, SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<List, SolveError> {
     out.clear();
     for i in 0..l.len {
         let bad = SolveError::Malformed(Malformed::PortableIndex { node: l.start, len: len32(p.lists.len()).unwrap_or(u32::MAX) });
@@ -1705,7 +1712,8 @@ fn import_pred<T: Tys>(
     pred: Pred,
     args: &[Ty],
     out: &mut CapVec<Ty>,
-) -> Result<Pred, SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Pred, SolveError> {
     let inst = Inst { args, bound: &[] };
     Ok(match pred {
         Pred::Trait { trait_, args: a, polarity } => Pred::Trait { trait_, args: import_list(tys, s, p, a, args, out)?, polarity },
@@ -1769,7 +1777,7 @@ fn bare(k: TyKind) -> TyKind {
     }
 }
 
-fn push_list<T: Tys>(tys: &T, l: List, m: List, pairs: &mut CapVec<(Ty, Ty)>) using alloc: Alloc<'_> {
+fn push_list<T: Tys>(tys: &T, l: List, m: List, pairs: &mut CapVec<(Ty, Ty)>, alloc: Alloc<'_>) {
     for i in 0..l.len {
         pairs.push((tys.list_get(l, i), tys.list_get(m, i)));
     }
@@ -1801,7 +1809,7 @@ enum RegionEq {
     Projection(u32),
 }
 
-fn same<T: Tys>(tys: &T, a: Ty, b: Ty, pairs: &mut CapVec<(Ty, Ty)>, cost: &mut Cost) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+fn same<T: Tys>(tys: &T, a: Ty, b: Ty, pairs: &mut CapVec<(Ty, Ty)>, cost: &mut Cost, alloc: Alloc<'_>) -> Result<bool, SolveError> {
     same_with(tys, a, b, RegionEq::ErasedWildcard, pairs, cost)
 }
 
@@ -1809,7 +1817,8 @@ fn same<T: Tys>(tys: &T, a: Ty, b: Ty, pairs: &mut CapVec<(Ty, Ty)>, cost: &mut 
 /// signature in an arena that does not check the sort and binder at construction.
 fn same_with<T: Tys>(
     tys: &T, a: Ty, b: Ty, regions: RegionEq, pairs: &mut CapVec<(Ty, Ty)>, cost: &mut Cost,
-) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, SolveError> {
     pairs.clear();
     pairs.push((a, b));
     // The pending stack returns to its old length when a binder's children end.
@@ -1931,13 +1940,14 @@ fn same_with<T: Tys>(
     Ok(true)
 }
 
-fn same_list<T: Tys>(tys: &T, l: List, m: List, pairs: &mut CapVec<(Ty, Ty)>, cost: &mut Cost) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+fn same_list<T: Tys>(tys: &T, l: List, m: List, pairs: &mut CapVec<(Ty, Ty)>, cost: &mut Cost, alloc: Alloc<'_>) -> Result<bool, SolveError> {
     same_list_with(tys, l, m, RegionEq::ErasedWildcard, pairs, cost)
 }
 
 fn same_list_with<T: Tys>(
     tys: &T, l: List, m: List, regions: RegionEq, pairs: &mut CapVec<(Ty, Ty)>, cost: &mut Cost,
-) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, SolveError> {
     if l.len != m.len {
         return Ok(false);
     }
@@ -1950,13 +1960,14 @@ fn same_list_with<T: Tys>(
 }
 
 /// Whether two predicates are the same (terms by [`same`]).
-fn same_pred<T: Tys>(tys: &T, a: Pred, b: Pred, pairs: &mut CapVec<(Ty, Ty)>, cost: &mut Cost) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+fn same_pred<T: Tys>(tys: &T, a: Pred, b: Pred, pairs: &mut CapVec<(Ty, Ty)>, cost: &mut Cost, alloc: Alloc<'_>) -> Result<bool, SolveError> {
     same_pred_with(tys, a, b, RegionEq::ErasedWildcard, pairs, cost)
 }
 
 fn same_pred_with<T: Tys>(
     tys: &T, a: Pred, b: Pred, regions: RegionEq, pairs: &mut CapVec<(Ty, Ty)>, cost: &mut Cost,
-) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, SolveError> {
     // Two-term predicates of one variant: their terms, pairwise.
     let two = match (a, b) {
         (Pred::Trait { trait_: t1, args: a1, polarity: p1 }, Pred::Trait { trait_: t2, args: a2, polarity: p2 }) => {

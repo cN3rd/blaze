@@ -162,7 +162,8 @@ pub fn check_body_unsafe_policy(
     policy: UnsafePolicy,
     is_blessed: bool,
     out: &mut Vec<UnsafeDisallowedDiag>,
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     if !policy.forbids_non_blessed() || is_blessed {
         return Ok(());
     }

@@ -188,7 +188,8 @@ impl EventArray {
         &mut self,
         producer_node: NodeId,
         proc_kind: ProcKind,
-    ) -> Result<EventId, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<EventId, AllocFailure> {
         // The verifier reserves MAX as an invalid count. Publish the new count
         // only after the signal has been appended.
         if self.next_event >= u32::MAX - 1 {
@@ -210,18 +211,19 @@ impl EventArray {
         event: EventId,
         consumer_node: NodeId,
         proc_kind: ProcKind,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         self.push_op(EventOp::Wait { event, consumer_node, proc_kind })
     }
 
     /// Appends a raw event without changing the number of allocated IDs.
-    pub fn push_op(&mut self, op: EventOp) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    pub fn push_op(&mut self, op: EventOp, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         self.ops.try_push(op).map_err(|refused| refused.why)
     }
 
     /// Frees the underlying event buffer in `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.ops.free();
     }
 }
@@ -441,7 +443,8 @@ impl IndexSpace {
         self,
         val_slot: u16,
         idx_slot: u16,
-    ) -> LoopletProgram using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> LoopletProgram {
         let mut prog = LoopletProgram::new();
         let mut node = self.to_looplet();
         match &mut node.kind {
@@ -1708,7 +1711,7 @@ impl AirGpuModule {
     // ---- Builder mutation helpers ----
 
     /// Interns a function name string and returns its [`RangeU32`].
-    pub fn push_name(&mut self, name: &str) -> RangeU32 using alloc: Alloc<'_> {
+    pub fn push_name(&mut self, name: &str, alloc: Alloc<'_>) -> RangeU32 {
         let start = usize_to_u32_sat(self.names.len());
         if self.names.try_push_str(name).is_err() {
             return RangeU32::INVALID;
@@ -1717,7 +1720,7 @@ impl AirGpuModule {
     }
 
     /// Appends a slice of `ValId`s to [`Self::val_pool`] and returns its range.
-    pub fn push_val_list(&mut self, vals: &[ValId]) -> RangeU32 using alloc: Alloc<'_> {
+    pub fn push_val_list(&mut self, vals: &[ValId], alloc: Alloc<'_>) -> RangeU32 {
         let start = usize_to_u32_sat(self.val_pool.len());
         if self.val_pool.try_extend_from_slice(vals).is_err() {
             return RangeU32::INVALID;
@@ -1726,7 +1729,7 @@ impl AirGpuModule {
     }
 
     /// Appends tuple field types and returns their range.
-    pub fn push_type_list(&mut self, types: &[AirGpuTy]) -> RangeU32 using alloc: Alloc<'_> {
+    pub fn push_type_list(&mut self, types: &[AirGpuTy], alloc: Alloc<'_>) -> RangeU32 {
         let start = usize_to_u32_sat(self.type_pool.len());
         if self.type_pool.try_extend_from_slice(types).is_err() {
             return RangeU32::INVALID;
@@ -1735,7 +1738,7 @@ impl AirGpuModule {
     }
 
     /// Appends a slice of `NodeId`s to [`Self::node_pool`] and returns its range.
-    pub fn push_node_list(&mut self, nodes: &[NodeId]) -> RangeU32 using alloc: Alloc<'_> {
+    pub fn push_node_list(&mut self, nodes: &[NodeId], alloc: Alloc<'_>) -> RangeU32 {
         let start = usize_to_u32_sat(self.node_pool.len());
         if self.node_pool.try_extend_from_slice(nodes).is_err() {
             return RangeU32::INVALID;
@@ -1744,7 +1747,7 @@ impl AirGpuModule {
     }
 
     /// Appends switch arms to [`Self::switch_arms`] and returns their range.
-    pub fn push_switch_arms(&mut self, arms: &[SwitchArm]) -> RangeU32 using alloc: Alloc<'_> {
+    pub fn push_switch_arms(&mut self, arms: &[SwitchArm], alloc: Alloc<'_>) -> RangeU32 {
         let start = usize_to_u32_sat(self.switch_arms.len());
         if self.switch_arms.try_extend_from_slice(arms).is_err() {
             return RangeU32::INVALID;
@@ -1753,7 +1756,7 @@ impl AirGpuModule {
     }
 
     /// Appends fused stages to [`Self::fused_stages`] and returns their range.
-    pub fn push_fused_stages(&mut self, stages: &[FusedStage]) -> RangeU32 using alloc: Alloc<'_> {
+    pub fn push_fused_stages(&mut self, stages: &[FusedStage], alloc: Alloc<'_>) -> RangeU32 {
         let start = usize_to_u32_sat(self.fused_stages.len());
         if self.fused_stages.try_extend_from_slice(stages).is_err() {
             return RangeU32::INVALID;
@@ -1762,7 +1765,7 @@ impl AirGpuModule {
     }
 
     // Reserve both sides before publishing any ports. Index 65535 is representable.
-    fn reserve_ports(&mut self, count: usize) -> bool using alloc: Alloc<'_> {
+    fn reserve_ports(&mut self, count: usize, alloc: Alloc<'_>) -> bool {
         count <= usize::from(u16::MAX) + 1
             && self.vals.try_reserve(count).is_ok()
             && self.val_pool.try_reserve(count).is_ok()
@@ -1775,7 +1778,8 @@ impl AirGpuModule {
         &mut self,
         kind: RegionKind,
         param_specs: &[(AirGpuTy, Uniformity, EffectMask)],
-    ) -> RegionId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> RegionId {
         if self.regions.try_reserve(1).is_err() || !self.reserve_ports(param_specs.len()) {
             return RegionId(u32::MAX);
         }
@@ -1799,7 +1803,8 @@ impl AirGpuModule {
         region: RegionId,
         nodes: &[NodeId],
         results: &[ValId],
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let node_range = self.push_node_list(nodes);
         let res_range = self.push_val_list(results);
         if let Some(slot) = self.regions.column_mut::<2>().get_mut(region.index()) {
@@ -1818,7 +1823,8 @@ impl AirGpuModule {
         uniformity: Uniformity,
         policy: NumericPolicy,
         out_specs: &[(AirGpuTy, Uniformity, EffectMask)],
-    ) -> NodeId using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> NodeId {
         if self.nodes.try_reserve(1).is_err() || !self.reserve_ports(out_specs.len()) {
             return NodeId(u32::MAX);
         }
@@ -1843,7 +1849,8 @@ impl AirGpuModule {
         root_region: RegionId,
         is_gpu_kernel: bool,
         workgroup_size: [u32; 3],
-    ) -> usize using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> usize {
         if self.funcs.try_reserve(1).is_err() {
             return usize::MAX;
         }
@@ -1867,7 +1874,8 @@ impl AirGpuModule {
         &mut self,
         producer_node: NodeId,
         proc_kind: ProcKind,
-    ) -> Result<EventId, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<EventId, AllocFailure> {
         self.events.push_signal(producer_node, proc_kind)
     }
 
@@ -1878,7 +1886,8 @@ impl AirGpuModule {
         event: EventId,
         consumer_node: NodeId,
         proc_kind: ProcKind,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         self.events.push_wait(event, consumer_node, proc_kind)
     }
 
@@ -2002,7 +2011,7 @@ impl AirGpuModule {
 
     /// Frees every SoA table and side pool owned by this module in `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.funcs.free();
         self.shared_tiles.free();
         self.names.free();

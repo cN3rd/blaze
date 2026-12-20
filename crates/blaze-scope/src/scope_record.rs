@@ -266,7 +266,7 @@ fn put(strings: &mut RecordBytes<'_>, s: &str) -> Result<(u32, u32), BuildError>
 
 /// Computes the canonical 128-bit export Bloom mask for `module`'s encoded `ModuleScope` bytes,
 /// copying into `scratch` if `scope` is not 16-byte aligned.
-fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>) -> u128 using alloc: Alloc<'_> {
+fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>, alloc: Alloc<'_>) -> u128 {
     let view = if scope.as_ptr().align_offset(ALIGN) == 0 {
         ScopeView::read(scope)
     } else {
@@ -284,7 +284,7 @@ fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>) ->
 }
 
 /// The indices `0..n` in increasing order of `key`; two equal keys are [`BuildError::Twice`].
-fn order<'b>(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str) -> Result<GuardedVec<'b, usize>, BuildError> using alloc: Alloc<'b> {
+fn order<'b>(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str, alloc: Alloc<'b>) -> Result<GuardedVec<'b, usize>, BuildError> {
     let mut order = GuardedVec::from_iter_in(0..n, alloc);
     order.sort_unstable_by_key(|&i| key(i));
     if let Some(w) = order.windows(2).find(|w| key(w[0]) == key(w[1])) {
@@ -313,7 +313,7 @@ pub(crate) fn write_with_blooms<'b>(parts: &Parts<'_>, blooms: &[u128], declarat
     with alloc = alloc { assemble(parts, |i| blooms[i], declarations) }
 }
 
-fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>) -> Result<RecordBytes<'b>, BuildError> using alloc: Alloc<'b> {
+fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
     let inner = declarations.is_none();
     let declarations = declarations.unwrap_or(&[]);
     let mut reaches = guard(Vec::from_slice(parts.reaches), alloc);

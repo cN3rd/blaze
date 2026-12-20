@@ -107,7 +107,8 @@ pub fn collect_closure<'a, S: ObjectStore<'a> + ?Sized>(
     deepen: Option<u32>,
     limits: WireLimits,
     out: &mut Vec<Oid>,
-) -> Result<(), GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), GitError> {
     let mut boundary = Scratch::new();
     collect_with_boundary(store, wants, haves, &[], deepen, limits, out, &mut boundary)
 }
@@ -120,7 +121,8 @@ fn queue_object(
     oid: Oid,
     expected: Option<ObjectKind>,
     limit: usize,
-) -> Result<(), GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GitError> {
     if let Some(known) = seen.get_mut(&oid) {
         if let Some(want) = expected {
             if let Some(got) = *known {
@@ -152,7 +154,8 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
     limits: WireLimits,
     out: &mut Vec<Oid>,
     boundary: &mut Vec<Oid>,
-) -> Result<(), GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), GitError> {
     out.clear();
     boundary.clear();
     let limits = limits.bounded();
@@ -1031,8 +1034,8 @@ pub struct WireClient;
 
 impl WireClient {
     /// Collect fetch wants or haves once per object, retaining advertisement order.
-    pub fn unique_tips<'a>(tips: impl Iterator<Item = Oid>) -> Result<Scratch<'a, Oid>, GitError>
-    using alloc: Alloc<'a> {
+    pub fn unique_tips<'a>(tips: impl Iterator<Item = Oid>, alloc: Alloc<'a>) -> Result<Scratch<'a, Oid>, GitError>
+{
         let mut seen = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
         let mut out = Scratch::new();
         for tip in tips {
@@ -1073,7 +1076,8 @@ impl WireClient {
     /// Parses a Protocol v2 `ls-refs` response into structured [`RemoteRef`] entries.
     pub fn parse_ls_refs<'a>(
         body: &[u8],
-    ) -> Result<Scratch<'a, RemoteRef<'a>>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Scratch<'a, RemoteRef<'a>>, GitError> {
         if body.len() > MAX_CONTROL_BYTES {
             return Err(wire_budget(0));
         }
@@ -1225,7 +1229,8 @@ impl WireClient {
     /// Parses a `git-receive-pack` advertisement (Smart HTTP or Stream).
     pub fn parse_receive_pack_advert<'a>(
         body: &[u8],
-    ) -> Result<ReceivePackAdvert<'a>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<ReceivePackAdvert<'a>, GitError> {
         if body.len() > MAX_CONTROL_BYTES {
             return Err(wire_budget(0));
         }
@@ -1422,7 +1427,8 @@ impl WireClient {
     pub fn parse_push_response<'a>(
         body: &[u8],
         sideband: bool,
-    ) -> Result<PushReport<'a>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PushReport<'a>, GitError> {
         if body.len() > MAX_CONTROL_BYTES {
             return Err(wire_budget(0));
         }
@@ -1504,7 +1510,8 @@ pub enum HttpParse<'a> {
 pub fn parse_http_request<'a>(
     bytes: &[u8],
     max_body: usize,
-) -> Result<HttpParse<'a>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<HttpParse<'a>, GitError> {
     let max_body = max_body.min(usize::try_from(WireLimits::SHIPPED.most_pack_bytes).unwrap_or(usize::MAX));
     let Some(hdr_end) = find_subslice(bytes, b"\r\n\r\n") else {
         if bytes.len() > 64 * 1024 {
@@ -1643,7 +1650,8 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
     limits: WireLimits,
     pack_opts: PackWriteOpts,
     out: &mut Vec<u8>,
-) -> Result<(), GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), GitError> {
     let mut payload = Scratch::new();
     let target = req.target.as_str();
     let (path, query) = match target.split_once('?') {
@@ -1707,7 +1715,8 @@ fn write_http_response(
     content_type: &str,
     body: &[u8],
     out: &mut Vec<u8>,
-) -> Result<(), GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GitError> {
     out.clear();
     let needed = body.len().checked_add(160)
         .and_then(|n| n.checked_add(reason.len()))

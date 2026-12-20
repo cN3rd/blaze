@@ -177,7 +177,7 @@ impl<'a> SpaceBuilder<'a> {
         }
     }
 
-    fn text(&mut self, parts: &[&[u8]]) -> Result<Span, SpaceError> using alloc: Alloc<'_> {
+    fn text(&mut self, parts: &[&[u8]], alloc: Alloc<'_>) -> Result<Span, SpaceError> {
         let start = self.pool.len();
         for p in parts {
             append(&mut self.pool, p)?;
@@ -189,7 +189,7 @@ impl<'a> SpaceBuilder<'a> {
         Ok(Span { start, end })
     }
 
-    fn entry(&mut self, parts: NameParts<'_>, kind: VarKind) -> Result<u32, SpaceError> using alloc: Alloc<'_> {
+    fn entry(&mut self, parts: NameParts<'_>, kind: VarKind, alloc: Alloc<'_>) -> Result<u32, SpaceError> {
         let name = self.text(&parts.parts)?;
         let at = self.entries.len();
         let Ok(original) = u32::try_from(at) else { return Err(SpaceError::TooManyVars { vars: at }) };

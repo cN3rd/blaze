@@ -192,7 +192,8 @@ impl SpawnAnswer {
         #[blaze::consumes] stderr: Vec<u8>,
         #[blaze::consumes] written: Vec<Written>,
         #[blaze::consumes] seen: Vec<Seen>,
-    ) -> Result<SpawnAnswer, AnswerError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SpawnAnswer, AnswerError> {
         let mut answer = LinearGuard::new(
             Self { status, stdout, stderr, written, seen },
             |value| value.drop_with(alloc),
@@ -227,7 +228,7 @@ impl SpawnAnswer {
     }
 
     /// The one encoding: the layout word, then every field in declared order.
-    pub fn encode(&self, out: &mut Vec<u8>) using alloc: Alloc<'_> {
+    pub fn encode(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
         self.write_record(&mut (out, alloc));
     }
 
@@ -271,7 +272,7 @@ impl SpawnAnswer {
 
     /// The answer in `bytes`, refused unless canonical.
     /// Each field is copied into the answer's allocator, so replay can release the input immediately.
-    pub fn decode(bytes: &[u8]) -> Result<SpawnAnswer, Malformed> using alloc: Alloc<'_> {
+    pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<SpawnAnswer, Malformed> {
         let mut take = Take::new(bytes);
         let layout = take.u64()?;
         if layout != LAYOUT {

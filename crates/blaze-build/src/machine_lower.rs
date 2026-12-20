@@ -46,7 +46,8 @@ pub fn build_do_machine_body<A: Allocator + Copy>(
 
 fn abi_type<A: Allocator>(
     air: &mut DirectAirLowering<A>, ground: PTy, ty: PortableTy,
-) -> AirTy using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> AirTy {
     if let Some(id) = air.air_types.get(ground) {
         return id;
     }
@@ -62,7 +63,8 @@ pub(crate) fn prepare<A: Allocator + Copy>(
     adts: &dyn Adts,
     grace_max_steps: u32,
     backing: A,
-) -> Result<AirCoroutine, BuildError> using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+) -> Result<AirCoroutine, BuildError>
 {
     let view = air.view();
     let invalid_entry = || BuildError::Malformed { what: "a .do machine without a valid AIR entry" };
@@ -227,7 +229,8 @@ pub(crate) fn prepare<A: Allocator + Copy>(
 fn insert_params(
     body: &mut AirBodyBuilder, roots: &mut CapVec<Option<PlaceId>>,
     first: u32, count: u32, pointer: AirTy,
-) -> Result<PlaceId, BuildError> using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+) -> Result<PlaceId, BuildError>
 {
     let invalid = || BuildError::Malformed { what: "inconsistent AIR parameter and root columns" };
     let extra = usize::try_from(count).map_err(|_| invalid())?;
@@ -422,7 +425,7 @@ fn witness_slot(
     })
 }
 
-fn push_place(body: &mut AirBodyBuilder, place: Place) -> PlaceId using alloc: Alloc<'_>
+fn push_place(body: &mut AirBodyBuilder, place: Place, alloc: Alloc<'_>) -> PlaceId
 {
     // The caller reserves the full column range with air_column_start before pushing.
     let id = PlaceId(u32::try_from(body.places.len()).unwrap_or(u32::MAX));
@@ -432,7 +435,8 @@ fn push_place(body: &mut AirBodyBuilder, place: Place) -> PlaceId using alloc: A
 
 fn append(
     body: &mut AirBodyBuilder, order: &mut Option<CapVec<u32>>, kind: StmtKind, span: Span,
-) using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+)
 {
     // prepare checks the entire statement range, including both trailing blocks.
     let start = u32::try_from(body.statements.len()).unwrap_or(u32::MAX);

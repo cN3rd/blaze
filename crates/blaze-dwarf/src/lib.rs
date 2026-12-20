@@ -110,7 +110,8 @@ fn refused<T: Copy>(error: blaze_own::Refused<T>) -> DwarfError {
 fn append_leb(
     out: &mut Vec<u8>,
     encoded: ([u8; blaze_leb128::MAX_LEN], usize),
-) -> Result<(), DwarfError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DwarfError> {
     let (bytes, len) = encoded;
     let used = bytes.get(..len).ok_or(DwarfError::Invalid("invalid LEB128 encoding length"))?;
     out.try_extend_from_slice(used).map_err(DwarfError::Allocation)
@@ -128,7 +129,7 @@ fn unit_length(total: usize) -> Result<u32, DwarfError> {
     Ok(len)
 }
 
-fn name(out: &mut Vec<u8>, text: &str) -> Result<(), DwarfError> using alloc: Alloc<'_> {
+fn name(out: &mut Vec<u8>, text: &str, alloc: Alloc<'_>) -> Result<(), DwarfError> {
     // Reject an unrepresentable path before scanning or copying its bytes.
     let end = out.len().checked_add(text.len()).and_then(|n| n.checked_add(1))
         .ok_or(DwarfError::Invalid("DWARF path length overflow"))?;
@@ -153,7 +154,8 @@ impl<'a> Encoder<'a> {
         files: &[DebugLineFile<'_>],
         min_inst_len: u8,
         bytes: &'a mut Vec<u8>,
-    ) -> Result<Self, DwarfError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, DwarfError> {
         if min_inst_len == 0 {
             return Err(DwarfError::Invalid("zero DWARF minimum instruction length"));
         }
@@ -190,7 +192,8 @@ impl<'a> Encoder<'a> {
         row_base: u64,
         rows: &[DebugLineRow],
         order: &mut Vec<usize>,
-    ) -> Result<(), DwarfError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DwarfError> {
         if rows.is_empty() {
             return Ok(());
         }
@@ -242,7 +245,7 @@ impl<'a> Encoder<'a> {
         Ok(())
     }
 
-    fn row(&mut self, previous: DebugLineRow, row: DebugLineRow) -> Result<(), DwarfError> using alloc: Alloc<'_> {
+    fn row(&mut self, previous: DebugLineRow, row: DebugLineRow, alloc: Alloc<'_>) -> Result<(), DwarfError> {
         let out = &mut *self.bytes;
         if row.file_idx != previous.file_idx {
             out.try_push(4).map_err(refused)?;
@@ -287,7 +290,7 @@ impl<'a> Encoder<'a> {
         Ok(())
     }
 
-    fn advance_pc(&mut self, delta: u64) -> Result<(), DwarfError> using alloc: Alloc<'_> {
+    fn advance_pc(&mut self, delta: u64, alloc: Alloc<'_>) -> Result<(), DwarfError> {
         let out = &mut *self.bytes;
         let min_inst_len = u64::from(self.min_inst_len);
         let operations = delta / min_inst_len;
@@ -320,7 +323,8 @@ impl<'a> Encoder<'a> {
 pub fn encode_debug_line(
     program: &DebugLineProgram<'_>,
     min_inst_len: u8,
-) -> Result<Vec<u8>, DwarfError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, DwarfError> {
     if program.sequences.iter().all(|sequence| sequence.rows.is_empty()) {
         return Ok(Vec::new());
     }
@@ -347,7 +351,8 @@ pub fn encode_placed(
     placed: impl Iterator<Item = FunctionRange>,
     min_inst_len: u8,
     image_base: u64,
-) -> Result<Vec<u8>, DwarfError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, DwarfError> {
     if info.functions.iter().all(|function| function.rows.is_empty()) {
         return Ok(Vec::new());
     }
@@ -645,7 +650,8 @@ fn close_row<'r>(
     ranges: &mut Vec<LineRange<'r>>,
     previous: Option<ResolvedLine<'r>>,
     end: u64,
-) -> Result<(), DwarfError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DwarfError> {
     if let Some(line) = previous {
         if end < line.address {
             return Err(DwarfError::Invalid("DWARF line sequence goes backwards"));
@@ -665,7 +671,8 @@ fn decode_unit<'r>(
     bytes: &'r [u8],
     dwarf64: bool,
     ranges: &mut Vec<LineRange<'r>>,
-) -> Result<(), DwarfError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DwarfError> {
     let mut unit = Reader::new(bytes);
     if u16::from_le_bytes(unit.fixed()?) != 4 {
         return Err(DwarfError::Invalid("expected DWARF version 4 line table"));

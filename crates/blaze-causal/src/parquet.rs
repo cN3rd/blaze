@@ -153,7 +153,8 @@ pub fn write_causal_parquet_with_options<'a, A: Allocator>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
     options: Options,
-) -> Result<cap::Vec<u8>, CausalParquetError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<cap::Vec<u8>, CausalParquetError> {
     // The codec returns an allocator-owning buffer without a safe ownership transfer.
     // Keep the default CLI path zero-copy and convert only for custom options.
     let bytes = encode_checked(graph, meta, options)?;
@@ -165,7 +166,8 @@ fn encode_checked<'a, A: Allocator>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
     options: Options,
-) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
     if meta.schema != CAUSAL_SCHEMA {
         return Err(CausalParquetError::UnsupportedSchema);
     }
@@ -186,7 +188,8 @@ pub(super) fn encode_causal_parquet<'a, A: Allocator>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
     options: Options,
-) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
     encode_rows(graph, meta, options)
 }
 
@@ -194,7 +197,8 @@ fn encode_rows<'a, A: Allocator>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
     options: Options,
-) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
     let rows = graph.rows();
 
     let fields = Vec::from_iter_in(causal_fields(), alloc);

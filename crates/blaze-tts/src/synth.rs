@@ -846,7 +846,7 @@ impl AudioTrack {
 
     /// Releases the sample buffer back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.samples.free();
     }
 }
@@ -863,7 +863,8 @@ impl<'a> DropWith<Alloc<'a>> for AudioTrack {
 pub fn synthesize_klatt(
     plan: &UtterancePlan,
     opts: SynthOpts,
-) -> Result<AudioTrack, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AudioTrack, TtsError> {
     synthesize_frames(plan.frames(), opts)
 }
 
@@ -873,7 +874,8 @@ pub fn synthesize_klatt(
 pub fn synthesize_frames(
     frames: &[ProsodyFrame],
     opts: SynthOpts,
-) -> Result<AudioTrack, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AudioTrack, TtsError> {
     if frames.is_empty() {
         return Err(TtsError::EmptyInput);
     }
@@ -1026,7 +1028,8 @@ pub fn synthesize_sustained_phoneme(
     f0_hz: f32,
     duration_frames: u16,
     opts: SynthOpts,
-) -> Result<AudioTrack, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AudioTrack, TtsError> {
     let n = usize::from(duration_frames.max(1));
     if n > MAX_SYNTH_SAMPLES / FRAME_HOP_SAMPLES {
         return Err(TtsError::OutputLimitExceeded {

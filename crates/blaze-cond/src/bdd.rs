@@ -848,8 +848,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
 
     /// The variables `f` depends on, in the space's order, into `out` (cleared first): a
     /// record's cfg read list.
-    pub fn support(&mut self, arena: Arena<'a>, f: Cond, out: &mut CompactVec<Var>) -> Result<(), CondError>
-    using alloc: Alloc<'_>
+    pub fn support(&mut self, arena: Arena<'a>, f: Cond, out: &mut CompactVec<Var>, alloc: Alloc<'_>) -> Result<(), CondError>
     {
         out.clear();
         self.post_order(arena, f)?;
@@ -920,8 +919,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
 
     /// A configuration of `valid` that satisfies `f`, into `out` (cleared first): the
     /// variables on one path, the low edge taken where it can be. `false` if there is none.
-    pub fn any_sat(&mut self, arena: Arena<'a>, f: Cond, valid: Cond, out: &mut Witness) -> Result<bool, CondError>
-    using alloc: Alloc<'_>
+    pub fn any_sat(&mut self, arena: Arena<'a>, f: Cond, valid: Cond, out: &mut Witness, alloc: Alloc<'_>) -> Result<bool, CondError>
     {
         out.clear();
         let mut e = self.and(arena, f, valid)?;

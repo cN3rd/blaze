@@ -404,7 +404,7 @@ fn opt(map: &[u32], old: u32, what: &'static str) -> Result<u32, ModelError> {
 
 impl<'m, 'd, P: Planted<CanonPlant>> Canon<'m, 'd, P> {
     /// The new number of record `old`, numbering an anonymous one now (first reach).
-    fn record(&mut self, old: u32) -> Result<u32, ModelError> using alloc: Alloc<'_> {
+    fn record(&mut self, old: u32, alloc: Alloc<'_>) -> Result<u32, ModelError> {
         let slot = self.rec_map.get_mut_at(at(old)).ok_or(ModelError::Dangling { what: "a record", index: old })?;
         if *slot == NONE {
             let new = count(self.rec_order.len(), "records")?;
@@ -414,7 +414,7 @@ impl<'m, 'd, P: Planted<CanonPlant>> Canon<'m, 'd, P> {
         Ok(*slot)
     }
 
-    fn ty(&mut self, old: u32, depth: u32) -> Result<u32, ModelError> using alloc: Alloc<'_> {
+    fn ty(&mut self, old: u32, depth: u32, alloc: Alloc<'_>) -> Result<u32, ModelError> {
         if depth > MOST_DEPTH {
             return Err(ModelError::TooDeep { ty: TypeId(old) });
         }
@@ -475,7 +475,7 @@ impl<'m, 'd, P: Planted<CanonPlant>> Canon<'m, 'd, P> {
     }
 
     /// Walks the fields and bases of every record numbered and not yet walked.
-    fn drain(&mut self) -> Result<(), ModelError> using alloc: Alloc<'_> {
+    fn drain(&mut self, alloc: Alloc<'_>) -> Result<(), ModelError> {
         while let Some(&old) = self.rec_order.get(self.rec_walked) {
             self.rec_walked += 1;
             let row = *self.model.records.get(at(old)).ok_or(ModelError::Dangling { what: "a record", index: old })?;
@@ -498,7 +498,8 @@ fn sorted<T, K: Ord>(
     kind: DeclKind,
     name: impl Fn(&T) -> u32,
     key: impl Fn(&T) -> Result<K, ModelError>,
-) -> Result<Vec<u32>, ModelError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u32>, ModelError> {
     let mut keys = crate::scoped(Vec::with_capacity(items.len()));
     for (k, row) in items.iter().enumerate() {
         if kind != DeclKind::Record || name(row) != NONE {
@@ -520,7 +521,7 @@ fn sorted<T, K: Ord>(
 
 /// The record of `model`, in `alloc`. `plant` is [`blaze_own::planted::NoPlant`] but in a
 /// control.
-pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>) -> Result<crate::RecordBytes<'b>, ModelError> using alloc: Alloc<'b> {
+pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>, alloc: Alloc<'b>) -> Result<crate::RecordBytes<'b>, ModelError> {
     let names = model.name_ends.len();
     // Names: sorted by text, each once.
     let mut name_order = crate::scoped(Vec::<u32>::with_capacity(names));

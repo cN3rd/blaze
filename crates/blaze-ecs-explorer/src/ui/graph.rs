@@ -90,7 +90,7 @@ impl GraphBuffers {
     /// Free the backing buffers with the active allocator.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -188,7 +188,8 @@ pub fn step_and_pack(
     find_cur_slot: Option<u32>,
     light_theme: bool,
     out: &mut GraphBuffers,
-) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), EcsError> {
     out.nodes.clear();
     out.edges.clear();
     out.labels.clear();

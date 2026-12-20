@@ -141,7 +141,8 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         damping: f32,
         max_iters: usize,
         eps: f32,
-    ) -> cap::Vec<f32> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> cap::Vec<f32> {
         self.personalized_pagerank(doc_count, &[], damping, max_iters, eps)
     }
 
@@ -167,7 +168,8 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         damping: f32,
         max_iters: usize,
         eps: f32,
-    ) -> cap::Vec<f32> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> cap::Vec<f32> {
         if doc_count == 0 || doc_count > MAX_RANK_DOCS {
             return cap::Vec::new();
         }

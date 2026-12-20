@@ -60,7 +60,8 @@ pub(crate) enum TrieError {
 /// until no ULEB grows.
 pub(crate) fn encode_export_trie<'n>(
     entries: &[(&'n [u8], u64, u64)],
-) -> Result<Vec<u8>, TrieError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, TrieError> {
     let node_index = |n: u32, what: &'static str| {
         usize::try_from(n).map_err(|cause| TrieError::Integer { what, len: u64::from(n), cause })
     };

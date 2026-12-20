@@ -807,7 +807,7 @@ pub(crate) mod child_transport_tests {
             Ok(())
         }
 
-        fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> using alloc: Alloc<'_> {
+        fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
             into.clear();
             if let Some(reply) = self.pending.take() {
                 into.extend_from_slice(&reply);

@@ -57,7 +57,7 @@ struct Pos {
 }
 
 impl SnapshotCodec for Pos {
-    fn encode_snapshot(&self, out: &mut cap::Vec<u8>) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
         out.try_extend_from_slice(&self.x.to_le_bytes())?;
         out.try_extend_from_slice(&self.y.to_le_bytes())?;
         Ok(())
@@ -83,7 +83,7 @@ struct Vel {
 }
 
 impl SnapshotCodec for Vel {
-    fn encode_snapshot(&self, out: &mut cap::Vec<u8>) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
         out.try_extend_from_slice(&self.dx.to_le_bytes())?;
         out.try_extend_from_slice(&self.dy.to_le_bytes())?;
         Ok(())
@@ -106,7 +106,7 @@ impl SnapshotCodec for Vel {
 struct Health(i32);
 
 impl SnapshotCodec for Health {
-    fn encode_snapshot(&self, out: &mut cap::Vec<u8>) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
         out.try_extend_from_slice(&self.0.to_le_bytes())?;
         Ok(())
     }
@@ -751,7 +751,7 @@ impl RefWorld {
         Self { entities: CapFlatMap::new() }
     }
 
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.entities.free();
     }
 
@@ -816,7 +816,7 @@ impl RefWorld {
         false
     }
 
-    fn despawn_cascade(&mut self, root: Entity) using alloc: Alloc<'_> {
+    fn despawn_cascade(&mut self, root: Entity, alloc: Alloc<'_>) {
         let mut queue = cap::Vec::<Entity>::new();
         queue.push(root);
         let mut head = 0usize;
@@ -884,8 +884,9 @@ fn run_ecs_model_body(
     plant_skip_swap_row: bool,
     world: &mut World<'static>,
     a: Alloc<'static>,
+    alloc: Alloc<'static>,
 ) -> Result<(), Broke>
-using alloc: Alloc<'static> {
+{
     world.set_plant_skip_swap_row_update(plant_skip_swap_row);
     let _pos_id = world
         .register_copy_component::<Pos>("Pos")
@@ -2374,8 +2375,8 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
     }
 
     impl SnapshotCodec for GameConfig {
-        fn encode_snapshot(&self, out: &mut cap::Vec<u8>) -> Result<(), EcsError>
-        using alloc: Alloc<'_> {
+        fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError>
+{
             out.try_extend_from_slice(&self.gravity.to_le_bytes())?;
             Ok(())
         }
@@ -2392,8 +2393,8 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
     struct SparseMana(u32);
 
     impl SnapshotCodec for SparseMana {
-        fn encode_snapshot(&self, out: &mut cap::Vec<u8>) -> Result<(), EcsError>
-        using alloc: Alloc<'_> {
+        fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError>
+{
             out.try_extend_from_slice(&self.0.to_le_bytes())?;
             Ok(())
         }

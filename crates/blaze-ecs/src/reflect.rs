@@ -125,7 +125,7 @@ impl core::error::Error for ReflectError {}
 /// Live runtime reflection interface for ECS components backed by `bstd::data::Value<Alloc<'a>>`.
 pub trait ReflectComponent: 'static {
     /// Convert `&self` into a format-neutral [`Value`].
-    fn reflect_to_value<'a>(&self) -> Result<Value<Alloc<'a>>, ReflectError> using alloc: Alloc<'a>;
+    fn reflect_to_value<'a>(&self, alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, ReflectError>;
 
     /// Decode `Self` from a [`Cursor`] (accepting JSON integers as floats for floating-point
     /// fields and checking all numeric ranges strictly).
@@ -136,7 +136,7 @@ pub trait ReflectComponent: 'static {
         Self: Sized;
 
     /// Describe this component's type and fields as a [`Value`].
-    fn schema<'a>() -> Result<Value<Alloc<'a>>, AllocFailure> using alloc: Alloc<'a>;
+    fn schema<'a>(alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, AllocFailure>;
 
     /// Optional static [`TypeReflect`] metadata (field names, offsets, sizes, alignments, and
     /// canonical [`TypeTag`]s) for automatic Flecs Explorer inspection and zero-copy V1 -> V2
@@ -148,8 +148,7 @@ pub trait ReflectComponent: 'static {
 
     /// Construct a fresh value from a [`Value`] (used by `POST /api/entity`, component attach, and
     /// snapshot restore).
-    fn from_patch_value<'a>(val: &Value<Alloc<'a>>) -> Result<Self, ReflectError>
-    using alloc: Alloc<'a>
+    fn from_patch_value<'a>(val: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Self, ReflectError>
     where
         Self: Sized,
     {
@@ -158,8 +157,7 @@ pub trait ReflectComponent: 'static {
     }
 
     /// Patch `self` in-place from a full or partial [`Value`].
-    fn patch_value<'a>(&mut self, patch: &Value<Alloc<'a>>) -> Result<(), ReflectError>
-    using alloc: Alloc<'a>
+    fn patch_value<'a>(&mut self, patch: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<(), ReflectError>
     where
         Self: Sized,
     {
@@ -182,8 +180,8 @@ pub trait ReflectComponent: 'static {
     }
 }
 
-pub(super) fn schema_map<'a>(entries: &[(&str, &str)]) -> Result<Map<Alloc<'a>>, AllocFailure>
-using alloc: Alloc<'a> {
+pub(super) fn schema_map<'a>(entries: &[(&str, &str)], alloc: Alloc<'a>) -> Result<Map<Alloc<'a>>, AllocFailure>
+{
     let mut map = Map::new_in(alloc);
     for &(key, value) in entries {
         let _: Option<_> = map.insert(
@@ -195,8 +193,8 @@ using alloc: Alloc<'a> {
 }
 
 /// Build a primitive schema with the canonical Rust type name.
-pub(crate) fn primitive_schema<'a>(ty_name: &str) -> Result<Value<Alloc<'a>>, AllocFailure>
-using alloc: Alloc<'a> {
+pub(crate) fn primitive_schema<'a>(ty_name: &str, alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, AllocFailure>
+{
     Ok(Value::Map(schema_map(&[("kind", "primitive"), ("type", ty_name)])?))
 }
 
@@ -210,7 +208,7 @@ trait Primitive: Sized + 'static + for<'a> ToValue<Alloc<'a>> {
 
 impl<T: Primitive> ReflectComponent for T {
     #[inline]
-    fn reflect_to_value<'a>(&self) -> Result<Value<Alloc<'a>>, ReflectError> using alloc: Alloc<'a> {
+    fn reflect_to_value<'a>(&self, alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, ReflectError> {
         Ok(ToValue::to_value(self, alloc))
     }
 
@@ -222,7 +220,7 @@ impl<T: Primitive> ReflectComponent for T {
     }
 
     #[inline]
-    fn schema<'a>() -> Result<Value<Alloc<'a>>, AllocFailure> using alloc: Alloc<'a> {
+    fn schema<'a>(alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, AllocFailure> {
         primitive_schema(T::TAG.as_str())
     }
 }
@@ -358,7 +356,7 @@ impl Primitive for f64 {
 }
 
 impl<T: ReflectComponent> ReflectComponent for Option<T> {
-    fn reflect_to_value<'a>(&self) -> Result<Value<Alloc<'a>>, ReflectError> using alloc: Alloc<'a> {
+    fn reflect_to_value<'a>(&self, alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, ReflectError> {
         match self {
             Some(v) => v.reflect_to_value(),
             None => Ok(Value::Null),
@@ -375,7 +373,7 @@ impl<T: ReflectComponent> ReflectComponent for Option<T> {
         }
     }
 
-    fn schema<'a>() -> Result<Value<Alloc<'a>>, AllocFailure> using alloc: Alloc<'a> {
+    fn schema<'a>(alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, AllocFailure> {
         let mut map = schema_map(&[("kind", "option")])?;
         let _: Option<_> = map.insert(OwnString::try_from_str_in("inner", alloc)?, T::schema()?);
         Ok(Value::Map(map))
@@ -387,8 +385,9 @@ impl<T: ReflectComponent> ReflectComponent for Option<T> {
 pub fn struct_schema<'a>(
     name: &str,
     fields: &[(&str, &str)],
+    alloc: Alloc<'a>,
 ) -> Result<Value<Alloc<'a>>, AllocFailure>
-using alloc: Alloc<'a> {
+{
     let mut root = schema_map(&[("kind", "struct"), ("name", name)])?;
     let mut list = blaze_own::Vec::try_with_capacity_in(fields.len(), alloc)?;
     for &(fname, ftype) in fields {
@@ -404,8 +403,9 @@ using alloc: Alloc<'a> {
 #[inline]
 pub fn struct_schema_from_reflect<'a>(
     reflect: &TypeReflect,
+    alloc: Alloc<'a>,
 ) -> Result<Value<Alloc<'a>>, AllocFailure>
-using alloc: Alloc<'a> {
+{
     reflect.to_schema_value(alloc)
 }
 
@@ -414,7 +414,8 @@ using alloc: Alloc<'a> {
 pub fn newtype_schema<'a>(
     name: &str,
     inner_type: &str,
+    alloc: Alloc<'a>,
 ) -> Result<Value<Alloc<'a>>, AllocFailure>
-using alloc: Alloc<'a> {
+{
     Ok(Value::Map(schema_map(&[("kind", "newtype"), ("name", name), ("type", inner_type)])?))
 }

@@ -97,7 +97,8 @@ pub(super) struct LocalSummary {
 
 pub(super) fn summarize<F: EffectFacts>(
     body: AirBodyView<'_>,
-) -> Step<Vec<LocalSummary>, F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<Vec<LocalSummary>, F> {
     let initial = LocalSummary {
         addresses: 0, only_shrinks: true, written: false, escaped: false, borrow: None,
     };

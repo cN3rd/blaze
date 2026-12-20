@@ -269,7 +269,7 @@ const FRAGMENTS: [&str; 14] = [
     "struct Q;\n",
 ];
 
-fn file<'a>(tape: &Tape) -> Result<Guarded<'a, String>, Broke> using alloc: Alloc<'a> {
+fn file<'a>(tape: &Tape, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, Broke> {
     let mut text = string(alloc);
     for snippet in
         tape.vec(0..=12, "snippets", |tape| tape.pick(&SNIPPETS, "snippet").copied())
@@ -289,7 +289,7 @@ fn boundary(text: &str, mut at: usize) -> usize {
 }
 
 /// Where an edit goes: anywhere, at a cut, inside a string, or inside a comment.
-fn place(tape: &Tape, text: &str) -> usize using alloc: Alloc<'_> {
+fn place(tape: &Tape, text: &str, alloc: Alloc<'_>) -> usize {
     let kind = tape.index(5, "where");
     if kind == 4 {
         return boundary(text, tape.index(text.len() + 1, "anywhere"));
@@ -310,7 +310,7 @@ fn place(tape: &Tape, text: &str) -> usize using alloc: Alloc<'_> {
     boundary(text, at)
 }
 
-fn edit<'a>(tape: &Tape, text: &str) -> Result<Guarded<'a, String>, Broke> using alloc: Alloc<'a> {
+fn edit<'a>(tape: &Tape, text: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, Broke> {
     let at = place(tape, text);
     let fragment = *tape.pick(&FRAGMENTS, "fragment").ok_or_else(|| Broke::oracle("missing fragment"))?;
     let cut_to = boundary(text, at + tape.index(8, "length"));
@@ -325,7 +325,7 @@ fn edit<'a>(tape: &Tape, text: &str) -> Result<Guarded<'a, String>, Broke> using
     Ok(out)
 }
 
-fn parts<'a>(text: &str) -> Guarded<'a, Vec<Part>> using alloc: Alloc<'a> {
+fn parts<'a>(text: &str, alloc: Alloc<'a>) -> Guarded<'a, Vec<Part>> {
     let mut parts = vector::<Part>(alloc);
     super::serial_ranges(text, SkipOptions::CURRENT, |range| with alloc = alloc {
         parts.push(Part {
@@ -340,7 +340,7 @@ fn resplit_equals_split(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     with alloc = heap().alloc() { check_resplit(tape, plant) }
 }
 
-fn check_resplit(tape: &Tape, plant: Plant) -> Result<(), Broke> using alloc: Alloc<'_> {
+fn check_resplit(tape: &Tape, plant: Plant, alloc: Alloc<'_>) -> Result<(), Broke> {
     let before = file(tape)?;
     let mut after = edit(tape, &before)?;
     if tape.coin("two edits") {
@@ -384,7 +384,7 @@ fn the_oracle_catches_a_suffix_kept_unsynced() {
 }
 
 /// `join` of speculative scans from any starts (char boundaries, mid-token too) is the split.
-fn joined_equals_split(text: &str, starts: &[u32]) -> Result<(), Broke> using alloc: Alloc<'_> {
+fn joined_equals_split(text: &str, starts: &[u32], alloc: Alloc<'_>) -> Result<(), Broke> {
     let len = u32::try_from(text.len()).map_err(|_| Broke::oracle("source exceeds u32"))?;
     let mut chunks = vector::<super::Speculated<'_>>(alloc);
     chunks.reserve(starts.len());

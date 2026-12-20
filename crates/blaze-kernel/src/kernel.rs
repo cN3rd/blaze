@@ -293,7 +293,7 @@ pub struct ProofTree {
 impl ProofTree {
     /// Frees the step buffer back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.steps.free();
     }
 }
@@ -438,7 +438,7 @@ pub struct EqualityProof {
 impl EqualityProof {
     /// Frees the term and step buffers back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.steps.free();
         self.terms.free();
     }
@@ -818,7 +818,7 @@ pub struct ResourceProof {
 impl ResourceProof {
     /// Frees the operation buffer back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.ops.free();
     }
 }
@@ -1013,7 +1013,7 @@ pub enum KernelProof {
 impl KernelProof {
     /// Frees any owned certificate buffers back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::Derivation(t) => t.free(),
             Self::Equality(e) => e.free(),
@@ -1044,7 +1044,8 @@ pub trait ProofProducer {
     fn produce(
         &mut self,
         query: &Self::Query,
-    ) -> Result<KernelProof, Self::Error> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<KernelProof, Self::Error>;
 }
 
 // ---------------------------------------------------------------------------
@@ -1381,7 +1382,8 @@ impl ProofKernel {
     pub fn verify_equality(
         axioms: &[DeclaredEqAxiom],
         proof: &EqualityProof,
-    ) -> Result<VerifiedEquality, KernelError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<VerifiedEquality, KernelError> {
         let terms = proof.terms.as_slice();
         let steps = proof.steps.as_slice();
         if terms.is_empty() || steps.is_empty() {

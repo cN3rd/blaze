@@ -153,7 +153,7 @@ fn item(key: u128) -> ItemId {
     ItemId(fixture_index(index))
 }
 
-fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
+fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
     let mut tys = PortableTys::new();
     for ty in [
         PortableTy::Unit,
@@ -950,7 +950,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn local(&mut self, ty: AirTy, kind: LocalKind) -> PlaceId using alloc: Alloc<'_> {
+    fn local(&mut self, ty: AirTy, kind: LocalKind, alloc: Alloc<'_>) -> PlaceId {
         let local = Local(fixture_index(self.body.locals.len()));
         let place = PlaceId(fixture_index(self.body.places.len()));
         self.body.locals.push(LocalDecl {
@@ -964,7 +964,7 @@ impl Fixture {
         place
     }
 
-    fn project(&mut self, base: PlaceId, projection: Proj, ty: AirTy) -> PlaceId using alloc: Alloc<'_>
+    fn project(&mut self, base: PlaceId, projection: Proj, ty: AirTy, alloc: Alloc<'_>) -> PlaceId
     {
         let place = PlaceId(fixture_index(self.body.places.len()));
         let local = self.body.places[base.index()].local;
@@ -977,19 +977,19 @@ impl Fixture {
         place
     }
 
-    fn constant(&mut self, ty: AirTy, kind: ConstKind) -> Operand using alloc: Alloc<'_> {
+    fn constant(&mut self, ty: AirTy, kind: ConstKind, alloc: Alloc<'_>) -> Operand {
         let id = ConstId(fixture_index(self.body.consts.len()));
         self.body.consts.push(ConstDecl { ty, kind });
         Operand::Const(id)
     }
 
-    fn operands(&mut self, ops: &[Operand]) -> Range using alloc: Alloc<'_> {
+    fn operands(&mut self, ops: &[Operand], alloc: Alloc<'_>) -> Range {
         let start = fixture_index(self.body.operands.len());
         self.body.operands.extend_from_slice(ops);
         Range { start, end: fixture_index(self.body.operands.len()) }
     }
 
-    fn callee(&mut self, key: u128) -> CalleeId using alloc: Alloc<'_> {
+    fn callee(&mut self, key: u128, alloc: Alloc<'_>) -> CalleeId {
         let id = CalleeId(fixture_index(self.body.callees.len()));
         let item = item(key);
         let args = Range::EMPTY;
@@ -1002,7 +1002,7 @@ impl Fixture {
         id
     }
 
-    fn call(&mut self, key: u128, args: &[Operand], span: (u32, u32)) using alloc: Alloc<'_>
+    fn call(&mut self, key: u128, args: &[Operand], span: (u32, u32), alloc: Alloc<'_>)
     {
         let callee = self.callee(key);
         let args = self.operands(args);
@@ -1025,13 +1025,13 @@ impl Fixture {
         self.stmt(stmt, span);
     }
 
-    fn borrow_shared(&mut self, place: PlaceId, ty: AirTy) -> PlaceId using alloc: Alloc<'_> {
+    fn borrow_shared(&mut self, place: PlaceId, ty: AirTy, alloc: Alloc<'_>) -> PlaceId {
         let dest = self.local(ty, LocalKind::Temp(1));
         self.borrow(dest, place, BorrowKind::Shared);
         dest
     }
 
-    fn borrow(&mut self, dest: PlaceId, place: PlaceId, kind: BorrowKind) using alloc: Alloc<'_> {
+    fn borrow(&mut self, dest: PlaceId, place: PlaceId, kind: BorrowKind, alloc: Alloc<'_>) {
         let statement = fixture_index(self.body.statements.len());
         let loan = fixture_index(self.body.loans.len());
         let origin = self.body.origins;
@@ -1040,25 +1040,25 @@ impl Fixture {
         self.stmt(StmtKind::BorrowPlace { dest, place, kind, loan }, (0, 3));
     }
 
-    fn word(&mut self, bits: u128) -> Operand using alloc: Alloc<'_> {
+    fn word(&mut self, bits: u128, alloc: Alloc<'_>) -> Operand {
         self.constant(WORD, ConstKind::Scalar { bits })
     }
 
-    fn switch(&mut self, on: Operand, zero: Block, otherwise: Block) using alloc: Alloc<'_> {
+    fn switch(&mut self, on: Operand, zero: Block, otherwise: Block, alloc: Alloc<'_>) {
         let start = fixture_index(self.body.cases.len());
         self.body.cases.push(SwitchCase { value: 0, target: zero });
         let cases = Range { start, end: start + 1 };
         self.stmt(StmtKind::SwitchInt { on, cases, otherwise }, (1, 2));
     }
 
-    fn branch(&mut self, input: PlaceId, op: BinOp, rhs: Operand, no: Block, yes: Block)
-    using alloc: Alloc<'_> {
+    fn branch(&mut self, input: PlaceId, op: BinOp, rhs: Operand, no: Block, yes: Block, alloc: Alloc<'_>)
+{
         let cond = self.local(BOOL, LocalKind::Temp(fixture_index(self.body.locals.len())));
         self.assign(cond, Value::Binary { op, lhs: Operand::Copy(input), rhs }, (0, 1));
         self.switch(Operand::Copy(cond), no, yes);
     }
 
-    fn checked(&mut self, input: PlaceId, op: BinOp, step: u128) -> Operand using alloc: Alloc<'_> {
+    fn checked(&mut self, input: PlaceId, op: BinOp, step: u128, alloc: Alloc<'_>) -> Operand {
         let fields = self.body.tys.push_list(&[WORD, BOOL]);
         let ty = self.body.tys.push(PortableTy::Tuple(fields));
         let pair = self.local(ty, LocalKind::Temp(fixture_index(self.body.locals.len())));
@@ -1078,12 +1078,12 @@ impl Fixture {
         Operand::Copy(result)
     }
 
-    fn assign(&mut self, dest: PlaceId, value: Value, span: (u32, u32)) using alloc: Alloc<'_>
+    fn assign(&mut self, dest: PlaceId, value: Value, span: (u32, u32), alloc: Alloc<'_>)
     {
         self.stmt(StmtKind::Assign { dest, value }, span);
     }
 
-    fn stmt(&mut self, kind: StmtKind, (lo, hi): (u32, u32)) using alloc: Alloc<'_>
+    fn stmt(&mut self, kind: StmtKind, (lo, hi): (u32, u32), alloc: Alloc<'_>)
     {
         self.body.statements.push(Statement { kind, span: Span { lo, hi } });
         if kind.is_terminator() {
@@ -1277,7 +1277,8 @@ impl<'w> Source for Src<'w> {
     fn ask(
         &mut self,
         inst: u128,
-    ) -> Result<Answer<Known<u128>, u128>, ScanError<Infallible>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Answer<Known<u128>, u128>, ScanError<Infallible>> {
         if self.world.pending.contains(&inst) {
             return Ok(Answer::Need(inst));
         }
@@ -1306,7 +1307,7 @@ impl<'w> Source for Src<'w> {
     }
 }
 
-fn solved(world: &World, roots: &[u128]) -> Solver<u128> using alloc: Alloc<'_> {
+fn solved(world: &World, roots: &[u128], alloc: Alloc<'_>) -> Solver<u128> {
     let mut solver = guard(Solver::new(), alloc);
     let mut src = Src { world };
     for &root in roots {
@@ -2039,8 +2040,8 @@ fn recorded_summary_keeps_the_first_strongest_witness_per_parameter() {
         type Need = u32;
         type Error = Infallible;
 
-        fn ask(&mut self, _: u32) -> Result<Answer<Known<u32>, u32>, Infallible>
-        using alloc: Alloc<'_> {
+        fn ask(&mut self, _: u32, alloc: Alloc<'_>) -> Result<Answer<Known<u32>, u32>, Infallible>
+{
             let via = |param, mode, lo| Via {
                 param,
                 mode,
@@ -2088,7 +2089,8 @@ impl Source for Ring {
     fn ask(
         &mut self,
         inst: u32,
-    ) -> Result<Answer<Known<u32>, u32>, Infallible> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Answer<Known<u32>, u32>, Infallible> {
         use blaze_own::cap::Vec;
         use crate::{Call, Mode, Root, Scan, Sub, Via, Witness};
 

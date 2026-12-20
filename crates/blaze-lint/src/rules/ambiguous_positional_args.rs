@@ -107,7 +107,8 @@ pub(super) fn check(
     view: &View<'_, '_>,
     cands: &mut Vec<Cand>,
     fix_buf: &mut Vec<u8>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if !view.scope.blaze_edition {
         return Ok(());
     }
@@ -148,7 +149,8 @@ struct Scratch<'a> {
 fn scan<'a>(
     view: &View<'a, '_>, cands: &mut Vec<Cand>, fix_buf: &mut Vec<u8>, local: &super::LocalMacros,
     scratch: &mut Scratch<'a>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let Scratch { signatures, params, blocks, non_calls, closures, associated, shadows, names, args, modules } = scratch;
     let mut type_end = 0;
     let mut in_use = false;
@@ -443,7 +445,8 @@ struct Shadow<'a> {
 
 fn bind<'a>(
     view: &View<'a, '_>, from: usize, to: usize, start: usize, end: usize, shadows: &mut Vec<Shadow<'a>>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let mut outcome = Ok(());
     each_pattern_name(view, from, to, |at| {
         if let Some(name) = view.path_ident(at) {
@@ -461,7 +464,8 @@ fn bind<'a>(
 fn bindings<'a>(
     view: &View<'a, '_>, i: usize, limit: usize, closures: &mut ClosureBounds, shadows: &mut Vec<Shadow<'a>>,
     non_calls: &mut Vec<core::ops::Range<usize>>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let mut outcome = Ok(());
     if matches!(view.ident(i), Some("match" | "for" | "if" | "while")) {
         control_patterns(view, i, limit, |from, to, start, end| {
@@ -602,7 +606,8 @@ fn mark_run(view: &View<'_, '_>, run: &mut [Parameter]) -> Option<()> {
 
 fn parameters(
     view: &View<'_, '_>, open: usize, close: usize, params: &mut Vec<Parameter>,
-) -> Result<Option<bool>, LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<bool>, LintError> {
     let mut at = open + 1;
     let mut receiver = false;
     let mut run_start = params.len();
@@ -637,7 +642,7 @@ fn parameters(
 }
 
 /// One entry per argument, including labeled arguments.
-fn arguments(view: &View<'_, '_>, open: usize, args: &mut Vec<Option<Span>>) -> Result<bool, LintError> using alloc: Alloc<'_> {
+fn arguments(view: &View<'_, '_>, open: usize, args: &mut Vec<Option<Span>>, alloc: Alloc<'_>) -> Result<bool, LintError> {
     let Some(close) = view.closing(open) else { return Ok(false) };
     let mut at = open + 1;
     while at < close {

@@ -271,8 +271,7 @@ impl CapabilityRecorder {
     }
 
     /// Creates a recorder with pre-reserved body byte capacity.
-    pub fn try_with_capacity(code_id: [u8; 32], body_bytes: usize) -> Result<Self, AllocFailure>
-    using alloc: Alloc<'_>
+    pub fn try_with_capacity(code_id: [u8; 32], body_bytes: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
         let body = Vec::try_with_capacity(body_bytes)?;
         Ok(Self { code_id, event_count: 0, body })
@@ -299,8 +298,8 @@ impl CapabilityRecorder {
         kind: CapabilityEventKind,
         input_hash: [u8; 32],
         payload: &[u8],
+        alloc: Alloc<'_>,
     ) -> Result<u64, RecordError>
-    using alloc: Alloc<'_>
     {
         if payload.len() > MAX_EVENT_PAYLOAD_BYTES {
             return Err(RecordError::PayloadTooLarge {
@@ -342,7 +341,7 @@ impl CapabilityRecorder {
     }
 
     /// Seals the recorded stream into a complete BLAKE3-authenticated `BZTR01\0\0` byte vector.
-    pub fn seal(&self) -> Result<Vec<u8>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn seal(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, AllocFailure> {
         let digest = compute_trace_blake3(&self.code_id, self.event_count, self.body.as_slice());
         let total = TRACE_HEADER_LEN.saturating_add(self.body.len());
         let mut out = LinearGuard::new(Vec::try_with_capacity(total)?, |v: Vec<u8>| {
@@ -357,7 +356,7 @@ impl CapabilityRecorder {
     }
 
     /// Seals the trace and frees this recorder's working buffer.
-    pub fn into_sealed(self) -> Result<Vec<u8>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn into_sealed(self, alloc: Alloc<'_>) -> Result<Vec<u8>, AllocFailure> {
         let recorder = LinearGuard::new(self, |r: Self| r.drop_with(alloc));
         recorder.seal()
     }
@@ -399,7 +398,7 @@ impl fmt::Debug for CapabilityReplayer<'_> {
 impl<'a> CapabilityReplayer<'a> {
     /// Verifies `BZTR01\0\0` magic, BLAKE3 integrity digest, framing bounds, and strict sequence
     /// ordering **once** and opens a zero-copy replay cursor at `seq = 0`.
-    pub fn open(bytes: &'a [u8]) -> Result<Self, ReplayError> using alloc: Alloc<'_> {
+    pub fn open(bytes: &'a [u8], alloc: Alloc<'_>) -> Result<Self, ReplayError> {
         Self::open_inner(bytes, None)
     }
 
@@ -408,8 +407,8 @@ impl<'a> CapabilityReplayer<'a> {
     pub fn open_for_code(
         bytes: &'a [u8],
         expected_code_id: &[u8; 32],
+        alloc: Alloc<'_>,
     ) -> Result<Self, ReplayError>
-    using alloc: Alloc<'_>
     {
         Self::open_inner(bytes, Some(expected_code_id))
     }
@@ -417,8 +416,8 @@ impl<'a> CapabilityReplayer<'a> {
     fn open_inner(
         bytes: &'a [u8],
         expected_code_id: Option<&[u8; 32]>,
+        alloc: Alloc<'_>,
     ) -> Result<Self, ReplayError>
-    using alloc: Alloc<'_>
     {
         let Some(hdr) = bytes.get(..TRACE_HEADER_LEN) else {
             return Err(ReplayError::TruncatedHeader { actual_len: bytes.len() });

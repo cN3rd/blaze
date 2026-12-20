@@ -55,7 +55,8 @@ impl<'o, 'a> Assembled<'o, 'a> {
     /// and a diagnostic. No partial assembly is published.
     pub fn new(
         parts: impl Iterator<Item = (u32, &'o Outline<'a>)>,
-    ) -> Assembled<'o, 'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Assembled<'o, 'a> {
         if let Some(assembled) = Self::try_new(parts) {
             return assembled;
         }
@@ -68,7 +69,8 @@ impl<'o, 'a> Assembled<'o, 'a> {
 
     fn try_new(
         parts: impl Iterator<Item = (u32, &'o Outline<'a>)>,
-    ) -> Option<Self> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Option<Self> {
         let mut placed = vector::<Placed<'o, 'a>>(alloc);
         let mut disambiguators = vector::<(ItemIndex, u32)>(alloc);
         let mut siblings = guard(Map::<ContentId, u32, BuildKeyHasher>::with_hasher(
@@ -230,7 +232,7 @@ impl<'o, 'a> Assembled<'o, 'a> {
     }
 
     /// The outline of the whole file, copied out: equal to the whole file's walk.
-    pub fn to_outline<'b>(&self) -> Outline<'b> using alloc: Alloc<'b> {
+    pub fn to_outline<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
         let items = self.len().min(super::INITIAL_ROWS);
         let attrs = wide(self.attrs).min(super::INITIAL_ROWS);
         let mut out = Outline {

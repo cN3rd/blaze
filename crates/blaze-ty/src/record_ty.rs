@@ -285,7 +285,7 @@ impl<'a, 's> RecordTy<'a, 's> {
 
     /// Produces the canonical `FIELDS` const string matching `core::record::Record<FIELDS, T>`,
     /// e.g. `"depth,name,open"`.
-    pub fn canonical_fields_str(&self) -> String using alloc: Alloc<'_> {
+    pub fn canonical_fields_str(&self, alloc: Alloc<'_>) -> String {
         let cap: usize = self.fields.iter().map(|f| f.name.len() + 1).sum();
         let mut out = crate::guarded::guard(String::with_capacity(cap), alloc);
         for (i, field) in self.fields.iter().enumerate() {

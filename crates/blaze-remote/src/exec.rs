@@ -167,7 +167,7 @@ fn buffer<'a, T>(len: usize, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<T>
     Ok(LinearGuard::new(items, move |v: cap::Vec<T>| v.drop_with(alloc)))
 }
 
-fn put_ref(out: &mut cap::Vec<u8>, it: &RecordRef) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+fn put_ref(out: &mut cap::Vec<u8>, it: &RecordRef, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     out.try_extend_from_slice(&it.tag.0.to_le_bytes())?;
     out.try_extend_from_slice(&[0, 0])?;
     out.try_extend_from_slice(&it.key.0)

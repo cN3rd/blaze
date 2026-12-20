@@ -268,7 +268,8 @@ pub fn extract_direct_calls(
     arch: Arch,
     node_by_sym: &Map<[u8; 32], usize, FixedState, SharedAlloc<'static>>,
     out: &mut CapVec<u32>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.clear();
     let Ok(view) = read_bzcode10(code_record_bytes) else {
         return;
@@ -1043,11 +1044,11 @@ impl<'a> DropWith<Alloc<'a>> for NodeTable {
 }
 
 impl NodeTable {
-    fn with_capacity<'a>(n: usize) -> Covariant<'a, Self> using alloc: Alloc<'a> {
+    fn with_capacity<'a>(n: usize, alloc: Alloc<'a>) -> Covariant<'a, Self> {
         Covariant::new(Self { slab: blaze_own::cap::Soa::with_capacity(n) }, alloc)
     }
 
-    fn push(&mut self, row: NodeRow) using alloc: Alloc<'_> {
+    fn push(&mut self, row: NodeRow, alloc: Alloc<'_>) {
         self.slab.push((
             row.symbol, row.lir_key, row.clobbers, row.escape_mask, row.scc, row.remaining_callers, row.flags,
         ));
@@ -2049,7 +2050,8 @@ fn cache_get_slice_or_copy<C: ExportLtoCache>(
 fn put_owned_batch<C: ExportLtoCache, B: AsRef<[u8]>>(
     cache: &C,
     entries: &[(bool, [u8; 32], B)],
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if entries.is_empty() {
         return;
     }
@@ -2514,7 +2516,8 @@ fn absorb_vtable(
     bytes: &[u8],
     exact: &mut CapVec<(Symbol, VtableSlotOffset, Symbol)>,
     dynamic: &mut CapVec<(VtableMethodOffset, Symbol)>,
-) -> Result<(), ExportLtoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ExportLtoError> {
     let datum = DatumView::read(bytes).map_err(|error| ExportLtoError::Record {
         symbol: vsym.0, error: CodeRecordError::VtableDatum(error),
     })?;
@@ -2561,7 +2564,8 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
     batch_profiles: &[EmitProfile],
     frontier: &F,
     shared: SharedAlloc<'static>,
-) -> Result<(), ExportLtoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ExportLtoError> {
     let bn = mod_bodies.len().min(batch_origins.len());
     if bn == 0 {
         return Ok(());
@@ -4179,7 +4183,8 @@ impl CompileSession {
         view: blaze_lir::View<'v>,
         bound: Option<BoundRef<'d>>,
         funcs: &mut CapVec<Callee<'_>>,
-    ) -> Result<(crate::front2::builtins_shim::Routines<'d>, blaze_lir::Verified<'v>), ParLtoErr> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(crate::front2::builtins_shim::Routines<'d>, blaze_lir::Verified<'v>), ParLtoErr> {
         let routines = Self::bind_finished(&view, bound, funcs)
             .map_err(|error| ParLtoErr::Record { symbol: symbol.0, error })?;
         let verified = verify(view)

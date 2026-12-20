@@ -478,7 +478,8 @@ impl Lines for SymbolOnlyLines {
 pub fn build_gdb_jit_elf_object(
     entries: &[PerfMapEntry],
     arch: Arch,
-) -> Result<blaze_own::cap::Vec<u8>, JitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<blaze_own::cap::Vec<u8>, JitError> {
     if entries.len() > MAX_GDB_JIT_BATCH {
         return Err(JitError::TooLarge {
             what: "GDB/LLDB JIT batch entries",

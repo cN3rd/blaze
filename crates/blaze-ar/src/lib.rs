@@ -90,7 +90,7 @@ const FMAG: &[u8] = b"`\n";
 const SYMBOL_INDEXES: [&[u8]; 6] = [b"/", b"/SYM64/", b"__.SYMDEF", b"__.SYMDEF SORTED", b"__.SYMDEF_64", b"__.SYMDEF_64 SORTED"];
 
 /// Reads an archive's members in place: each name and member's bytes borrow `bytes`.
-pub fn read<'a>(bytes: &'a [u8]) -> Result<Archive<'a>, ArError> using alloc: Alloc<'a> {
+pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Archive<'a>, ArError> {
     if bytes.starts_with(THIN_HEADER) {
         return Err(ArError::Thin);
     }
@@ -244,7 +244,7 @@ impl<'a> DropWith<Alloc<'a>> for Names<'_> {
 impl<'a> Names<'a> {
     const SHORT: usize = 64;
 
-    pub fn new(table: &'a [u8], terminator: u8) -> Result<Self, AllocFailure> using alloc: Alloc<'_> {
+    pub fn new(table: &'a [u8], terminator: u8, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         let mut ends = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         let mut start = 0;
         for (i, &byte) in table.iter().enumerate() {

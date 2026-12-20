@@ -332,16 +332,16 @@ impl<'a> Table<'a> {
     }
 }
 
-fn put32(out: &mut CapVec<u8>, n: u32) using alloc: Alloc<'_> {
+fn put32(out: &mut CapVec<u8>, n: u32, alloc: Alloc<'_>) {
     out.extend_from_slice(&n.to_le_bytes());
 }
 
-fn put_span(out: &mut CapVec<u8>, span: Span) using alloc: Alloc<'_> {
+fn put_span(out: &mut CapVec<u8>, span: Span, alloc: Alloc<'_>) {
     put32(out, span.at);
     put32(out, span.len);
 }
 
-fn put_run(out: &mut CapVec<u8>, run: Run) using alloc: Alloc<'_> {
+fn put_run(out: &mut CapVec<u8>, run: Run, alloc: Alloc<'_>) {
     put32(out, run.first);
     put32(out, run.count);
 }

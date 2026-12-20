@@ -192,8 +192,8 @@ pub trait ObjectStore<'a> {
     fn has_object(&self, oid: &Oid) -> bool;
 
     /// Reads object `oid` into `out` (cleared first). Returns `Ok(None)` if absent.
-    fn read_object_into(&self, oid: &Oid, out: &mut CapVec<u8>) -> Result<Option<ObjectKind>, GitError>
-        using alloc: Alloc<'a>;
+    fn read_object_into(&self, oid: &Oid, out: &mut CapVec<u8>, alloc: Alloc<'a>) -> Result<Option<ObjectKind>, GitError>
+;
 
     /// Returns the raw (uncompressed) byte length of `oid` without necessarily reading or
     /// decompressing its payload. Stores like `.bgit` `BGIX` answer in O(log N) with zero
@@ -209,7 +209,7 @@ pub trait ObjectStore<'a> {
     fn write_object(&mut self, kind: ObjectKind, body: &[u8]) -> Result<Oid, GitError>;
 
     /// Appends all object OIDs currently stored into `out`.
-    fn list_oids_into(&self, out: &mut CapVec<Oid>) -> Result<(), GitError> using alloc: Alloc<'a>;
+    fn list_oids_into(&self, out: &mut CapVec<Oid>, alloc: Alloc<'a>) -> Result<(), GitError>;
 }
 
 /// Validate the identity of every object supplied by a pluggable store before use.
@@ -217,7 +217,8 @@ pub(crate) fn read_verified<'a, S: ObjectStore<'a> + ?Sized>(
     store: &S,
     oid: &Oid,
     out: &mut CapVec<u8>,
-) -> Result<Option<ObjectKind>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<ObjectKind>, GitError> {
     out.clear();
     match store.read_object_into(oid, out) {
         Ok(Some(kind)) if oid_of(kind, out) == *oid => Ok(Some(kind)),
@@ -243,8 +244,8 @@ pub trait RefStore<'a> {
     fn read_ref(&self, name: &str, alloc: Alloc<'a>) -> Result<Option<RefTarget<'a>>, GitError>;
     fn resolve_ref(&self, name: &str) -> Result<Option<Oid>, GitError>;
     /// Replace the output with the matching references in name order.
-    fn list_refs_into(&self, prefix: &str, out: &mut CapVec<RefEntry<'a>>) -> Result<(), GitError>
-        using alloc: Alloc<'a>;
+    fn list_refs_into(&self, prefix: &str, out: &mut CapVec<RefEntry<'a>>, alloc: Alloc<'a>) -> Result<(), GitError>
+;
     fn apply_ref_updates(
         &mut self,
         updates: &[RefUpdate<'_>],
@@ -295,8 +296,7 @@ pub fn encode_tree<'a>(
     Ok(())
 }
 
-pub fn encode_tree_into(entries: &[TreeBuildEntry<'_>], out: &mut CapVec<u8>) -> Result<(), GitError>
-    using alloc: Alloc<'_>
+pub fn encode_tree_into(entries: &[TreeBuildEntry<'_>], out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), GitError>
 {
     out.clear();
     write_tree(entries, |bytes| {
@@ -305,8 +305,7 @@ pub fn encode_tree_into(entries: &[TreeBuildEntry<'_>], out: &mut CapVec<u8>) ->
     })
 }
 
-fn write_tree(entries: &[TreeBuildEntry<'_>], mut write: impl FnMut(&[u8]) -> Result<(), GitError>) -> Result<(), GitError>
-    using alloc: Alloc<'_>
+fn write_tree(entries: &[TreeBuildEntry<'_>], mut write: impl FnMut(&[u8]) -> Result<(), GitError>, alloc: Alloc<'_>) -> Result<(), GitError>
 {
     if entries.len() > crate::index32(crate::Limits::SHIPPED.most_worktree_entries) {
         return Err(GitError { file: GitFile::Worktree, at: 0, kind: ErrorKind::BudgetExceeded });
@@ -389,7 +388,8 @@ pub fn encode_commit_into(
     committer: Signature<'_>,
     message: &str,
     out: &mut CapVec<u8>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.clear();
     write_commit(tree, parents, author, committer, message, |bytes| {
         with alloc = alloc {
@@ -635,8 +635,7 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
         self.objects.0.contains_key(oid)
     }
 
-    fn read_object_into(&self, oid: &Oid, out: &mut CapVec<u8>) -> Result<Option<ObjectKind>, GitError>
-        using alloc: Alloc<'a>
+    fn read_object_into(&self, oid: &Oid, out: &mut CapVec<u8>, alloc: Alloc<'a>) -> Result<Option<ObjectKind>, GitError>
     {
         out.clear();
         let Some(obj) = self.objects.0.get(oid) else {
@@ -674,7 +673,7 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
         Ok(oid)
     }
 
-    fn list_oids_into(&self, out: &mut CapVec<Oid>) -> Result<(), GitError> using alloc: Alloc<'a> {
+    fn list_oids_into(&self, out: &mut CapVec<Oid>, alloc: Alloc<'a>) -> Result<(), GitError> {
         let start = out.len();
         out.try_reserve(self.objects.0.len())
             .map_err(|why| GitError::allocation(GitFile::SlabIndex, start, why))?;
@@ -715,8 +714,7 @@ impl<'a> RefStore<'a> for MemStore<'a> {
         self.resolve_internal(name)
     }
 
-    fn list_refs_into(&self, prefix: &str, out: &mut CapVec<RefEntry<'a>>) -> Result<(), GitError>
-        using alloc: Alloc<'a>
+    fn list_refs_into(&self, prefix: &str, out: &mut CapVec<RefEntry<'a>>, alloc: Alloc<'a>) -> Result<(), GitError>
     {
         out.clear();
         for (name, target) in self.refs.0.iter() {
@@ -756,7 +754,8 @@ impl<'a> MemStore<'a> {
         &mut self,
         updates: &[RefUpdate<'_>],
         atomic: bool,
-    ) -> Result<Scratch<'a, RefUpdateStatus>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Scratch<'a, RefUpdateStatus>, GitError> {
         if updates.len() > crate::index32(crate::Limits::SHIPPED.most_index_entries) {
             return Err(GitError { file: GitFile::Ref, at: 0, kind: ErrorKind::BudgetExceeded });
         }

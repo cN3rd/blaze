@@ -79,7 +79,7 @@ struct Tok<'t> {
     at: u32,
 }
 
-fn tokens<'t, 'a>(text: &'t str) -> Option<Guarded<'a, Vec<Tok<'t>>>> using alloc: Alloc<'a> {
+fn tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<Guarded<'a, Vec<Tok<'t>>>> {
     if u32::try_from(text.len()).is_err() {
         return None;
     }
@@ -276,7 +276,7 @@ pub enum InputMark<'t> {
 /// Record group ends once, on the first nested call. Only words and colons can
 /// start paths, so openers' offsets are free to hold their closing byte ends.
 /// As in group_end, count all delimiters alike. Unclosed groups reach EOF.
-fn index_group_ends(t: &mut [Tok<'_>], eof: u32) -> bool using alloc: Alloc<'_> {
+fn index_group_ends(t: &mut [Tok<'_>], eof: u32, alloc: Alloc<'_>) -> bool {
     let mut ends = vector::<u32>(alloc);
     for token in t.iter_mut().rev() {
         match path_token(token.kind) {

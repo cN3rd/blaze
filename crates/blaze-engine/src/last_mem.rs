@@ -585,7 +585,8 @@ impl<'a> LastAnswer for Answer<'a> {
     fn take_row_fast(
         &self,
         task: Name,
-    ) -> Result<Option<Option<(RowFacts, Vec<CellId>, Vec<(Cell, CellDigest)>, bool)>>, LastError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<Option<(RowFacts, Vec<CellId>, Vec<(Cell, CellDigest)>, bool)>>, LastError> {
         if self.work.as_ref().is_some_and(|w| w.rows.contains_key(&task)) || self.rows.contains_key(&task) {
             return Ok(None);
         }
@@ -770,7 +771,7 @@ impl<'a> LastAnswer for Answer<'a> {
         }
     }
 
-    fn readers(&self, cell: CellId) -> Result<Vec<Name>, LastError> using alloc: Alloc<'_> {
+    fn readers(&self, cell: CellId, alloc: Alloc<'_>) -> Result<Vec<Name>, LastError> {
         let mut out = try_guarded_column(0, alloc)?;
         // A page-backed answer can also carry an eager in-memory index from an earlier fold.
         // Both describe the same base, so combine them before applying the request's delta.
@@ -880,7 +881,7 @@ impl<'a> LastAnswer for Answer<'a> {
         });
     }
 
-    fn file_tasks(&self, file: Name) -> Result<Vec<Name>, LastError> using alloc: Alloc<'_> {
+    fn file_tasks(&self, file: Name, alloc: Alloc<'_>) -> Result<Vec<Name>, LastError> {
         if let Some(names) = self.resident_file_tasks(file) {
             return Ok(Vec::try_from_slice(names)?);
         }
@@ -898,7 +899,7 @@ impl<'a> LastAnswer for Answer<'a> {
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn file_member_keys(&self, file: Name) -> Result<Option<Vec<(Name, Option<Key>)>>, LastError> using alloc: Alloc<'_> {
+    fn file_member_keys(&self, file: Name, alloc: Alloc<'_>) -> Result<Option<Vec<(Name, Option<Key>)>>, LastError> {
         let row_key = |name: Name| -> Option<Option<Key>> {
             if let Some(slot) = self.work.as_ref().and_then(|work| work.rows.get(&name)) {
                 return Some(slot.as_ref().map(|row| row.key));
@@ -957,15 +958,15 @@ impl<'a> LastAnswer for Answer<'a> {
         Ok(page.planned_key(file, name))
     }
 
-    fn owed(&self) -> Result<Vec<Planned>, LastError> using alloc: Alloc<'_> {
+    fn owed(&self, alloc: Alloc<'_>) -> Result<Vec<Planned>, LastError> {
         Ok(collect_column(self.current_owed_tasks().values().copied())?)
     }
 
-    fn owed_cells(&self) -> Result<Vec<(CellId, Serial)>, LastError> using alloc: Alloc<'_> {
+    fn owed_cells(&self, alloc: Alloc<'_>) -> Result<Vec<(CellId, Serial)>, LastError> {
         Ok(collect_column(self.current_owed_cells().iter().map(|(id, at)| (*id, Serial(at.0))))?)
     }
 
-    fn with_findings(&self) -> Result<Vec<(Name, u32)>, LastError> using alloc: Alloc<'_> {
+    fn with_findings(&self, alloc: Alloc<'_>) -> Result<Vec<(Name, u32)>, LastError> {
         let mut rows = try_guarded_column(self.with_findings.len(), alloc)?;
         for &name in self.with_findings.iter() {
             let count = match self.work.as_ref().and_then(|work| work.rows.get(&name)) {

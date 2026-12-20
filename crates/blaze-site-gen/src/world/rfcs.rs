@@ -17,8 +17,9 @@ fn add_issue<'a>(
     id: &'static str,
     title: &'static str,
     paragraphs: &[(&'static str, &[&str])],
+    alloc: Alloc<'a>,
 ) -> Result<(), SiteGenError>
-using alloc: Alloc<'a> {
+{
     let issue = add_block(w, section, Block::Issue { id, title })?;
     w.relate::<Status>(issue, status_open)?;
     for &(text, cites) in paragraphs {
@@ -38,8 +39,9 @@ pub(crate) fn populate_rfcs<'a>(
     refs_root: Entity,
     status_draft: Entity,
     status_open: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<(Entity, Entity, Entity, Entity), SiteGenError>
-using alloc: Alloc<'a> {
+{
     let rfc_cap = build_rfc_capabilities(w, rfc_prefab, page_rfcs, page_charter, refs_root, status_draft, status_open)?;
     let rfc_lin = build_rfc_linear_types(w, rfc_prefab, page_rfcs, page_charter, rfc_cap, refs_root, status_draft, status_open)?;
     let rfc_lean = build_rfc_lean(w, rfc_prefab, page_rfcs, page_charter, rfc_cap, rfc_lin, refs_root, status_draft, status_open)?;
@@ -55,8 +57,9 @@ fn build_rfc_capabilities<'a>(
     refs_root: Entity,
     status_draft: Entity,
     status_open: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<Entity, SiteGenError>
-using alloc: Alloc<'a> {
+{
     let rfc = w.instantiate(rfc_prefab)?;
     w.set_name(rfc, "site.rfcs.capabilities")?;
     w.set_parent(rfc, page_rfcs)?;
@@ -156,8 +159,9 @@ fn build_rfc_linear_types<'a>(
     refs_root: Entity,
     status_draft: Entity,
     status_open: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<Entity, SiteGenError>
-using alloc: Alloc<'a> {
+{
     let rfc = w.instantiate(rfc_prefab)?;
     w.set_name(rfc, "site.rfcs.linear-types")?;
     w.set_parent(rfc, page_rfcs)?;
@@ -235,8 +239,9 @@ fn build_rfc_lean<'a>(
     refs_root: Entity,
     status_draft: Entity,
     status_open: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<Entity, SiteGenError>
-using alloc: Alloc<'a> {
+{
     let rfc = w.instantiate(rfc_prefab)?;
     w.set_name(rfc, "site.rfcs.lean")?;
     w.set_parent(rfc, page_rfcs)?;
@@ -363,8 +368,9 @@ fn build_rfc_specs<'a>(
     refs_root: Entity,
     status_draft: Entity,
     status_open: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<Entity, SiteGenError>
-using alloc: Alloc<'a> {
+{
     let rfc = w.instantiate(rfc_prefab)?;
     w.set_name(rfc, "site.rfcs.specs")?;
     w.set_parent(rfc, page_rfcs)?;

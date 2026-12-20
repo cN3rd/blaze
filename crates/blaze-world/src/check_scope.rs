@@ -78,7 +78,7 @@ use crate::{Scoped, Side, World};
 // Keep allocation failures recoverable, including on the work lists that grow
 // during traversal. All the vectors in a walk share its single allocator.
 impl<'a, T> Scoped<'a, T> {
-    fn try_with_capacity(count: usize) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
+    fn try_with_capacity(count: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         Ok(Self::new(Vec::try_with_capacity(count)?, alloc))
     }
 }
@@ -291,7 +291,7 @@ pub fn check_scope_in<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_cor
     with alloc = alloc { walk(graph, owner, no_core) }
 }
 
-fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool) -> Result<CheckScope<'a>, ScopeError<'n>> using alloc: Alloc<'a> {
+fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc: Alloc<'a>) -> Result<CheckScope<'a>, ScopeError<'n>> {
     let n = graph.len();
     let side = check_side(graph, owner)?;
     let memory = |why: AllocFailure| ScopeError::Memory { owner: graph.name(owner), why };
@@ -354,7 +354,7 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
         with alloc = alloc { Self::build(graph) }
     }
 
-    fn build<G: CrateGraph<'n>>(graph: &G) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
+    fn build<G: CrateGraph<'n>>(graph: &G, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         let count = graph.len();
         let mut readers = Scoped::try_with_capacity(0)?;
         let mut scopes = Scoped::try_with_capacity(count)?;
@@ -420,7 +420,8 @@ fn append_readers<'n, G: CrateGraph<'n>>(
     no_core: bool,
     reached: &mut WordSet<'_>,
     readers: &mut Vec<(usize, Seen)>,
-) -> Result<Result<(Side, ReaderSpan), ScopeError<'n>>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Result<(Side, ReaderSpan), ScopeError<'n>>, AllocFailure> {
     let start = readers.len();
     readers.try_push((owner, Seen::Owner)).map_err(|refused| refused.why)?;
     reached.touched.sort_unstable();
@@ -458,7 +459,7 @@ fn append_readers<'n, G: CrateGraph<'n>>(
     Ok(Ok((side, start..readers.len())))
 }
 
-fn filled<'a, T: Copy>(count: usize, value: T) -> Result<Scoped<'a, T>, AllocFailure> using alloc: Alloc<'a> {
+fn filled<'a, T: Copy>(count: usize, value: T, alloc: Alloc<'a>) -> Result<Scoped<'a, T>, AllocFailure> {
     let mut values = Scoped::try_with_capacity(count)?;
     values.try_resize(count, value)?;
     Ok(values)
@@ -472,7 +473,7 @@ struct WordSet<'a> {
 }
 
 impl<'a> WordSet<'a> {
-    fn new(count: usize) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
+    fn new(count: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         let words = count / 64 + usize::from(count % 64 != 0);
         Ok(Self { bits: filled(words, 0)?, touched: Scoped::try_with_capacity(words)? })
     }
@@ -485,7 +486,7 @@ impl<'a> WordSet<'a> {
         Some(())
     }
 
-    fn add(&mut self, word: usize, bits: u64) -> Option<bool> using alloc: Alloc<'_> {
+    fn add(&mut self, word: usize, bits: u64, alloc: Alloc<'_>) -> Option<bool> {
         let slot = self.bits.get_mut(word)?;
         let old = *slot;
         if (old | bits) == old {
@@ -498,7 +499,7 @@ impl<'a> WordSet<'a> {
         Some(true)
     }
 
-    fn union(&mut self, row: &[(usize, u64)]) -> Option<bool> using alloc: Alloc<'_> {
+    fn union(&mut self, row: &[(usize, u64)], alloc: Alloc<'_>) -> Option<bool> {
         let mut changed = false;
         for &(word, bits) in row {
             changed |= self.add(word, bits)?;
@@ -536,7 +537,7 @@ fn component_words<'s>(bits: &'s [(usize, u64)], bounds: &[usize], component: us
 
 impl<'a> DependencyClosure<'a> {
     // The inner error identifies the first dependency outside the graph.
-    fn new<'n, G: CrateGraph<'n>>(graph: &G) -> Result<Result<Self, usize>, AllocFailure> using alloc: Alloc<'a> {
+    fn new<'n, G: CrateGraph<'n>>(graph: &G, alloc: Alloc<'a>) -> Result<Result<Self, usize>, AllocFailure> {
         let count = graph.len();
         let boundaries = count.checked_add(1).ok_or(AllocFailure::CapacityOverflow {
             what: "dependency boundaries", len: count, additional: 1,
@@ -671,7 +672,7 @@ impl<'a> DependencyClosure<'a> {
         Ok(Ok(Self { edges, ends, components, bits, row_bounds, #[cfg(test)] order }))
     }
 
-    fn reach_owner<'n, G: CrateGraph<'n>>(&self, graph: &G, owner: usize, reached: &mut WordSet<'_>) -> Result<Side, ScopeError<'n>> using alloc: Alloc<'_> {
+    fn reach_owner<'n, G: CrateGraph<'n>>(&self, graph: &G, owner: usize, reached: &mut WordSet<'_>, alloc: Alloc<'_>) -> Result<Side, ScopeError<'n>> {
         let missing = |krate| ScopeError::NoSuchCrate { krate, crates: self.components.as_slice().len() };
         let deps = segment(self.edges.as_slice(), self.ends.as_slice(), owner).ok_or_else(|| missing(owner))?;
         let side = check_side_with(graph, owner, || deps.iter().copied())?;
@@ -687,7 +688,7 @@ impl<'a> DependencyClosure<'a> {
         Ok(side)
     }
 
-    fn extend(&self, at: usize, reached: &mut WordSet<'_>) -> Option<bool> using alloc: Alloc<'_> {
+    fn extend(&self, at: usize, reached: &mut WordSet<'_>, alloc: Alloc<'_>) -> Option<bool> {
         let component = *self.components.as_slice().get(at)?;
         reached.union(component_words(self.bits.as_slice(), self.row_bounds.as_slice(), component)?)
     }

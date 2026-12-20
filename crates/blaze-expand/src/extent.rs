@@ -297,7 +297,7 @@ struct Boundary {
     visible: u32,
 }
 
-fn boundaries<'a>(tokens: &[Token]) -> Guarded<'a, Vec<Boundary>> using alloc: Alloc<'a> {
+fn boundaries<'a>(tokens: &[Token], alloc: Alloc<'a>) -> Guarded<'a, Vec<Boundary>> {
     let count = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<Boundary>());
     let mut storage = guard(Vec::<Boundary>::with_capacity(count + 1), alloc);
     let rows = &mut storage.0;
@@ -364,7 +364,7 @@ impl<'s, 'a> Words<'s, 'a> {
         }
     }
 
-    fn read(stream: &'s TokenStream<'_>) -> Self using alloc: Alloc<'a> {
+    fn read(stream: &'s TokenStream<'_>, alloc: Alloc<'a>) -> Self {
         let tokens = stream.tokens();
         let capacity = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
         let mut words = guard(Vec::<u32>::with_capacity(capacity + parser::Tokens::PAD), alloc);
@@ -462,7 +462,8 @@ impl<'s, 'a> Words<'s, 'a> {
         &self,
         prefix: Prefix,
         range: Range<usize>,
-    ) -> Result<Guarded<'b, Vec<Range<usize>>>, ExtentError> using alloc: Alloc<'b> {
+        alloc: Alloc<'b>,
+    ) -> Result<Guarded<'b, Vec<Range<usize>>>, ExtentError> {
         let mut out = guard(Vec::<Range<usize>>::new(), alloc);
         self.visit_list(prefix, range, |piece, _| with alloc = alloc { out.0.push(piece) })?;
         Ok(out)
@@ -475,7 +476,8 @@ impl<'s, 'a> Words<'s, 'a> {
         prefix: Prefix,
         range: Range<usize>,
         mut visit: impl FnMut(Range<usize>, &Tree<'_>),
-    ) -> Result<(), ExtentError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ExtentError> {
         if range.start > range.end || range.end > self.tokens.len() {
             return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(self.tokens.len()) });
         }
@@ -538,7 +540,8 @@ impl<'s, 'a> Words<'s, 'a> {
         prefix: Prefix,
         from: usize,
         output: parser::Output,
-    ) -> Result<Tree<'b>, ExtentError> using alloc: Alloc<'b> {
+        alloc: Alloc<'b>,
+    ) -> Result<Tree<'b>, ExtentError> {
         let base = self.word_of(from, prefix)?;
         let mut node_storage = guard(Vec::<Node>::new(), alloc);
         let mut open_storage = guard(Vec::<u32>::new(), alloc);
@@ -546,7 +549,7 @@ impl<'s, 'a> Words<'s, 'a> {
         let open = &mut open_storage.0;
         let mut word = base;
         // Word ranges first; tokens once the parse is whole.
-        fn leaf(nodes: &mut Vec<Node>, parent: u32, kind: SyntaxKind, word: usize, n: usize) using alloc: Alloc<'_> {
+        fn leaf(nodes: &mut Vec<Node>, parent: u32, kind: SyntaxKind, word: usize, n: usize, alloc: Alloc<'_>) {
             let past = index(nodes.len() + 1);
             nodes.push(Node { kind, start: index(word), end: index(word + n), parent, past, leaf: true });
         }

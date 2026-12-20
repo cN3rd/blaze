@@ -417,7 +417,7 @@ pub fn verify_closure_safety(input: &ClosureSafetyInput<'_>) -> ScriptSafety {
 
 /// Scans a Rust source file for all 13 [`UnsafeConstruct`] classes, returning every finding
 /// with exact 1-based `(line, col)` coordinates in `alloc`.
-pub fn scan_source_for_unsafe(src: &str) -> Vec<SourceFinding> using alloc: Alloc<'_> {
+pub fn scan_source_for_unsafe(src: &str, alloc: Alloc<'_>) -> Vec<SourceFinding> {
     let mut out = guard(Vec::new(), alloc);
     scan_source_for_unsafe_into(src, |hit| with alloc = alloc { out.0.push(hit) });
     out.dismiss().0

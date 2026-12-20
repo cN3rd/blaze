@@ -142,7 +142,8 @@ fn is_valid_lean_path(path: &str) -> bool {
 pub fn extract_trait_laws<'a>(
     view: ZirView<'a>,
     trait_item: ItemIdx,
-) -> CapVec<ZirTraitLaw<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ZirTraitLaw<'a>> {
     if view.extensions.is_none() {
         return CapVec::new();
     }
@@ -254,7 +255,8 @@ pub fn extract_trait_laws<'a>(
 pub fn extract_impl_proofs<'a>(
     view: ZirView<'a>,
     impl_item: ItemIdx,
-) -> CapVec<ZirImplProof<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ZirImplProof<'a>> {
     if view.extensions.is_none() {
         return CapVec::new();
     }

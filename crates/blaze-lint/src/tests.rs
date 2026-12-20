@@ -2688,7 +2688,8 @@ fn matched<
     patterns: &[TokenPattern],
     syms: &[u8],
     plant: MatchPlant,
-) -> Vec<(u16, u32, u32)> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<(u16, u32, u32)> {
     let mut state = 0u16;
     let mut got = Vec::new();
     for (at, sym) in syms.iter().enumerate() {
@@ -2708,7 +2709,7 @@ fn matched<
 }
 
 /// The oracle: each sequence compared at each position on its own.
-fn scanned(patterns: &[TokenPattern], syms: &[u8]) -> Vec<(u16, u32, u32)> using alloc: Alloc<'_> {
+fn scanned(patterns: &[TokenPattern], syms: &[u8], alloc: Alloc<'_>) -> Vec<(u16, u32, u32)> {
     let mut got = Vec::new();
     for (row, pattern) in patterns.iter().enumerate() {
         let pattern = pattern.as_slice();
@@ -2905,7 +2906,7 @@ fn messages() {
 type Abs = (Template, u32, u32);
 
 /// The file linted as one unit.
-fn whole(text: &str, scope: Scope) -> Vec<Abs> using alloc: Alloc<'_> {
+fn whole(text: &str, scope: Scope, alloc: Alloc<'_>) -> Vec<Abs> {
     let mut out = Findings::new_in(alloc);
     let unit = Unit { text, holes: &[], scope };
     match lint(&RuleSet::ALL, &unit, alloc, &mut out) {
@@ -3012,7 +3013,7 @@ fn zir_tokens_match_text_lint_around_item_holes() {
 
 /// The file linted item by item, as a driver does: the root with its items as holes, then each
 /// item in its parent's scope for it, its own children as holes. Ranges made absolute.
-fn split(text: &str, scope: Scope, prelexed: bool) -> Vec<Abs> using alloc: Alloc<'_> {
+fn split(text: &str, scope: Scope, prelexed: bool, alloc: Alloc<'_>) -> Vec<Abs> {
     let zir = parsed_zir(text, alloc);
     let Ok(units) = Units::plan_zir(zir.view(), alloc) else { panic!("plan ZIR fixture") };
     let mut scopes = Vec::new();
@@ -3094,7 +3095,7 @@ const SIGNATURES: [&str; 8] = [
 const BEFORE: [&str; 5] = ["", "", "// clone: arc", "// SAFETY: x", "// recursion: calls another impl"];
 const ATTRS: [&str; 5] = ["", "", "#[test]", "#[cfg(test)]", "#[inline]"];
 
-fn put_lines(out: &mut String, indent: &str, text: &str) using alloc: Alloc<'_> {
+fn put_lines(out: &mut String, indent: &str, text: &str, alloc: Alloc<'_>) {
     for line in text.split('\n') {
         out.push_str(indent);
         out.push_str(line);
@@ -3102,7 +3103,7 @@ fn put_lines(out: &mut String, indent: &str, text: &str) using alloc: Alloc<'_> 
     }
 }
 
-fn gen_fn(tape: &Tape, indent: &str, names: &mut u32, out: &mut String) using alloc: Alloc<'_> {
+fn gen_fn(tape: &Tape, indent: &str, names: &mut u32, out: &mut String, alloc: Alloc<'_>) {
     let name = fixture_text(format_args!("f{names}"));
     *names += 1;
     let before = *tape.one_of(&BEFORE, "before");
@@ -3132,7 +3133,7 @@ fn gen_fn(tape: &Tape, indent: &str, names: &mut u32, out: &mut String) using al
     put_lines(out, indent, "}");
 }
 
-fn gen_fns(tape: &Tape, indent: &str, names: &mut u32, out: &mut String) using alloc: Alloc<'_> {
+fn gen_fns(tape: &Tape, indent: &str, names: &mut u32, out: &mut String, alloc: Alloc<'_>) {
     let count = tape.below(3, "fns") + 1;
     for _ in 0..count {
         gen_fn(tape, indent, names, out);
@@ -3140,7 +3141,7 @@ fn gen_fns(tape: &Tape, indent: &str, names: &mut u32, out: &mut String) using a
 }
 
 /// A file of items, each starting its own line, two or three levels deep.
-fn gen_file(tape: &Tape) -> String using alloc: Alloc<'_> {
+fn gen_file(tape: &Tape, alloc: Alloc<'_>) -> String {
     let mut out = String::new();
     let mut names = 0u32;
     let count = tape.below(4, "items") + 1;
@@ -3195,7 +3196,7 @@ enum Plant {
 }
 
 /// The token boundaries of `text`: every token's start and end.
-fn boundaries(text: &str) -> BTreeSet<u32> using alloc: Alloc<'_> {
+fn boundaries(text: &str, alloc: Alloc<'_>) -> BTreeSet<u32> {
     let mut at = 0u32;
     let mut set = BTreeSet::new();
     set.insert(0);
@@ -3208,7 +3209,7 @@ fn boundaries(text: &str) -> BTreeSet<u32> using alloc: Alloc<'_> {
 
 /// The significant tokens of `text` (no whitespace or comment): ranges, and whether any is an
 /// error token.
-fn significant(text: &str) -> (Vec<(u32, u32)>, bool) using alloc: Alloc<'_> {
+fn significant(text: &str, alloc: Alloc<'_>) -> (Vec<(u32, u32)>, bool) {
     let mut at = 0u32;
     let mut out = Vec::new();
     let mut bad = false;
@@ -3262,7 +3263,7 @@ fn fix_oracle_rejects_malformed_literals_and_trivia() {
 }
 
 /// The oracle over one generated file.
-fn check_file(text: &str, scope: Scope, plant: Plant) -> Result<(), Broke> using alloc: Alloc<'_> {
+fn check_file(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Result<(), Broke> {
     let shift = |mut list: Vec<Abs>| {
         if plant == Plant::RangeOffByOne {
             for f in list.iter_mut() {
@@ -3291,7 +3292,7 @@ fn check_file(text: &str, scope: Scope, plant: Plant) -> Result<(), Broke> using
 
 /// Every first fix applied: each edit respects token boundaries, the result's tokens are the
 /// old ones with those replaced, it lexes, and the corrected sites stay fixed.
-fn check_fixes(text: &str, scope: Scope, plant: Plant) -> Result<(), Broke> using alloc: Alloc<'_> {
+fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Result<(), Broke> {
     let mut out = Findings::new_in(alloc);
     let unit = Unit { text, holes: &[], scope };
     if let Err(error) = lint(&RuleSet::ALL, &unit, alloc, &mut out) {
@@ -3475,7 +3476,7 @@ enum OwnPlant {
 /// Lints stage does (blaze-cli lints.rs), each range given its children's lengths back by
 /// `real_range`; and every place of each unit outside its children through `own_place` and
 /// `real_place` and back to itself.
-fn split_own(text: &str, scope: Scope, plant: OwnPlant) -> Result<Vec<Abs>, Broke> using alloc: Alloc<'_> {
+fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Result<Vec<Abs>, Broke> {
     let zir = parsed_zir(text, alloc);
     let units = Units::plan_zir(zir.view(), alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("the units were refused: {e:?}")))?;
     let variants = Variants::gather(text, alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("the file's variants were refused: {e:?}")))?;
@@ -3522,7 +3523,7 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant) -> Result<Vec<Abs>, Brok
 }
 
 /// Check just this rule because whole-file import diagnostics need not be item-local.
-fn assert_partitioned_findings(text: &str, scope: Scope, template: Template, expected: &[Abs]) using alloc: Alloc<'_> {
+fn assert_partitioned_findings(text: &str, scope: Scope, template: Template, expected: &[Abs], alloc: Alloc<'_>) {
     let check = |mode: &str, rows: Vec<Abs>| {
         let matches = rows.iter().filter(|row| row.0 == template).eq(expected.iter());
         rows.free();

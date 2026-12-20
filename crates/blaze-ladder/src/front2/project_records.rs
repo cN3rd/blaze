@@ -491,7 +491,8 @@ fn chain_rows<'n>(
     outline: &Outline<'_>,
     chain: ChainOf<'_>,
     rows: &mut Vec<(u32, ContentId, u32, BodyRef<'n>)>,
-) -> Result<(), ChainError<'n>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ChainError<'n>> {
     for (entry, body) in run {
         let Some(item) = usize::try_from(entry).ok().and_then(|at| outline.items().get(at)) else {
             return Err(ChainError::NoEntry { file, entry, body });

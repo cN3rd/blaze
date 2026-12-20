@@ -164,7 +164,8 @@ pub fn write_header(
     kind: FrameKind,
     flags: u8,
     stream: StreamId,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     if len > MOST_FRAME {
         return Err(AllocFailure::CapacityOverflow {
             what: "HTTP/2 frame payload", len: 0, additional: usize::try_from(len).unwrap_or(usize::MAX),
@@ -285,8 +286,8 @@ fn require_stream(stream: StreamId) -> Result<(), AllocFailure> {
 }
 
 /// Appends a DATA frame.
-pub fn write_data(out: &mut Vec<u8>, stream: StreamId, bytes: &[u8], end: bool) -> Result<(), AllocFailure>
-using alloc: Alloc<'_> {
+pub fn write_data(out: &mut Vec<u8>, stream: StreamId, bytes: &[u8], end: bool, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+{
     require_stream(stream)?;
     let len = payload_len(bytes.len())?;
     out.try_reserve(framed_len(bytes.len(), usize::MAX)?)?;
@@ -304,7 +305,8 @@ pub fn write_headers(
     block: &[u8],
     end_stream: bool,
     max_frame: u32,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     require_stream(stream)?;
     let max = usize::try_from(max_frame.min(MOST_FRAME)).unwrap_or(usize::MAX);
     out.try_reserve(framed_len(block.len(), max)?)?;
@@ -328,7 +330,7 @@ pub fn write_headers(
 }
 
 /// Appends a SETTINGS frame of `entries`.
-pub fn write_settings(out: &mut Vec<u8>, entries: &[SettingEntry]) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+pub fn write_settings(out: &mut Vec<u8>, entries: &[SettingEntry], alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     let bytes = entries.len().checked_mul(6).ok_or(AllocFailure::CapacityOverflow {
         what: "HTTP/2 SETTINGS entries", len: 0, additional: entries.len(),
     })?;
@@ -343,20 +345,20 @@ pub fn write_settings(out: &mut Vec<u8>, entries: &[SettingEntry]) -> Result<(),
 }
 
 /// Appends a SETTINGS ACK (section 6.5: "the ACK flag ... the frame's payload MUST be empty").
-pub fn write_settings_ack(out: &mut Vec<u8>) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+pub fn write_settings_ack(out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     write_header(out, 0, FrameKind::Settings, flags::ACK, StreamId::ZERO)
 }
 
 /// Appends a PING (section 6.7: 8 octets of opaque data).
-pub fn write_ping(out: &mut Vec<u8>, data: [u8; 8], ack: bool) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+pub fn write_ping(out: &mut Vec<u8>, data: [u8; 8], ack: bool, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     out.try_reserve(HEADER_LEN + 8)?;
     write_header(out, 8, FrameKind::Ping, if ack { flags::ACK } else { 0 }, StreamId::ZERO)?;
     out.try_extend_from_slice(&data)
 }
 
 /// Appends a GOAWAY with no debug data (section 6.8).
-pub fn write_goaway(out: &mut Vec<u8>, last: StreamId, code: ErrorCode) -> Result<(), AllocFailure>
-using alloc: Alloc<'_> {
+pub fn write_goaway(out: &mut Vec<u8>, last: StreamId, code: ErrorCode, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+{
     out.try_reserve(HEADER_LEN + 8)?;
     write_header(out, 8, FrameKind::GoAway, 0, StreamId::ZERO)?;
     out.try_extend_from_slice(&(last.0 & MAX_31).to_be_bytes())?;
@@ -364,8 +366,8 @@ using alloc: Alloc<'_> {
 }
 
 /// Appends a RST_STREAM (section 6.4).
-pub fn write_rst(out: &mut Vec<u8>, stream: StreamId, code: ErrorCode) -> Result<(), AllocFailure>
-using alloc: Alloc<'_> {
+pub fn write_rst(out: &mut Vec<u8>, stream: StreamId, code: ErrorCode, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+{
     require_stream(stream)?;
     out.try_reserve(HEADER_LEN + 4)?;
     write_header(out, 4, FrameKind::RstStream, 0, stream)?;
@@ -374,8 +376,8 @@ using alloc: Alloc<'_> {
 
 /// Appends a WINDOW_UPDATE (section 6.9). Reject values outside the nonzero 31-bit
 /// range before writing anything. Masking an oversized increment would change the credit.
-pub fn write_window_update(out: &mut Vec<u8>, stream: StreamId, increment: u32) -> Result<(), AllocFailure>
-using alloc: Alloc<'_> {
+pub fn write_window_update(out: &mut Vec<u8>, stream: StreamId, increment: u32, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+{
     if !(1..=MAX_31).contains(&increment) {
         return Err(AllocFailure::CapacityOverflow {
             what: "HTTP/2 WINDOW_UPDATE increment outside 1..=2147483647",
@@ -389,8 +391,8 @@ using alloc: Alloc<'_> {
 }
 
 /// Appends a PRIORITY frame (section 6.3); only tests send one.
-pub fn write_priority(out: &mut Vec<u8>, stream: StreamId, priority: Priority) -> Result<(), AllocFailure>
-using alloc: Alloc<'_> {
+pub fn write_priority(out: &mut Vec<u8>, stream: StreamId, priority: Priority, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+{
     require_stream(stream)?;
     out.try_reserve(HEADER_LEN + 5)?;
     write_header(out, 5, FrameKind::Priority, 0, stream)?;

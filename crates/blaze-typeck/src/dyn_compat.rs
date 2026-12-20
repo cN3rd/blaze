@@ -433,7 +433,7 @@ fn verdict_planted_recording<W: World>(
 /// with an empty range (`DiagCode::covers_the_item`), in the order the traits are first met.
 /// A fact the world lacks is `Stop::Need`; a trait it cannot decide is `CheckError::
 /// DynUndecided`, never compatible.
-pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own::cap::Vec<crate::diag::Diag>) -> Result<(), Stop> using alloc: Alloc<'_> {
+pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own::cap::Vec<crate::diag::Diag>, alloc: Alloc<'_>) -> Result<(), Stop> {
     let mut reads = Reads::new_in(world, alloc);
     let mut roots = crate::scratch_vec::<PTy>(alloc);
     let adt = reads.adt(item)?;

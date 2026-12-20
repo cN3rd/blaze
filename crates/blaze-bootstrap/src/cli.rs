@@ -184,7 +184,7 @@ impl<'a> BuildArgs<'a> {
         }
     }
 
-    fn set_check_item(&mut self, value: Text<'a>) -> Result<(), BootstrapError<'a>> using alloc: Alloc<'a> {
+    fn set_check_item(&mut self, value: Text<'a>, alloc: Alloc<'a>) -> Result<(), BootstrapError<'a>> {
         if self.check_items.is_some() {
             return Err(BootstrapError::Cli(fmt_msg(format_args!("duplicate --check-item"), alloc)));
         }
@@ -196,7 +196,7 @@ impl<'a> BuildArgs<'a> {
         Ok(())
     }
 
-    fn set_cache_dir(&mut self, path: Text<'a>) -> Result<(), BootstrapError<'a>> using alloc: Alloc<'a> {
+    fn set_cache_dir(&mut self, path: Text<'a>, alloc: Alloc<'a>) -> Result<(), BootstrapError<'a>> {
         if self.cache_dir.is_some() {
             return Err(BootstrapError::Cli(fmt_msg(format_args!("duplicate --cache-dir"), alloc)));
         }
@@ -207,7 +207,7 @@ impl<'a> BuildArgs<'a> {
         Ok(())
     }
 
-    fn set_check_changes(&mut self, path: Text<'a>) -> Result<(), BootstrapError<'a>> using alloc: Alloc<'a> {
+    fn set_check_changes(&mut self, path: Text<'a>, alloc: Alloc<'a>) -> Result<(), BootstrapError<'a>> {
         if self.check_changes.is_some() {
             return Err(BootstrapError::Cli(fmt_msg(format_args!("duplicate --check-changes"), alloc)));
         }
@@ -220,7 +220,7 @@ impl<'a> BuildArgs<'a> {
 }
 
 impl<'a> CheckItem<'a> {
-    fn parse(selector: &str) -> Result<Self, BootstrapError<'a>> using alloc: Alloc<'a> {
+    fn parse(selector: &str, alloc: Alloc<'a>) -> Result<Self, BootstrapError<'a>> {
         let malformed = || BootstrapError::Cli(fmt_msg(
             format_args!("--check-item expects 32 hex digits or crate::function, got `{selector}`"), alloc,
         ));
@@ -246,7 +246,7 @@ pub fn parse_args<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<CliAction<'a>, 
     with alloc = alloc { parse_action(args) }
 }
 
-fn parse_action<'a>(args: &[&str]) -> Result<CliAction<'a>, BootstrapError<'a>> using alloc: Alloc<'a> {
+fn parse_action<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<CliAction<'a>, BootstrapError<'a>> {
     let Some((&first, rest)) = args.split_first() else {
         return Err(BootstrapError::Cli(fmt_msg(
             format_args!("expected subcommand `build` or `run` (pass --help for usage)"),
@@ -391,7 +391,8 @@ fn take_value<'a>(
     rest: &[&str],
     index: &mut usize,
     flag: &str,
-) -> Result<Text<'a>, BootstrapError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Text<'a>, BootstrapError<'a>> {
     let next = *index + 1;
     let Some(&value) = rest.get(next) else {
         return Err(BootstrapError::Cli(fmt_msg(

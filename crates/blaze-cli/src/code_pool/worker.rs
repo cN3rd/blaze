@@ -824,7 +824,7 @@ impl HitProgramAirLane {
         }
     }
 
-    fn drain(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>) using alloc: Alloc<'_> {
+    fn drain(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>, alloc: Alloc<'_>) {
         let end = self.written.load(Ordering::Acquire);
         let mut cur = self.drained.load(Ordering::Acquire);
         while cur < end {
@@ -886,7 +886,7 @@ impl HitProgramAirLog {
         }
     }
 
-    fn drain(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>) using alloc: Alloc<'_> {
+    fn drain(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>, alloc: Alloc<'_>) {
         for lane in self.lanes.iter() {
             lane.drain(out);
         }
@@ -977,7 +977,7 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
         self
     }
 
-    pub(crate) fn drain_hit_program_air(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>) using alloc: Alloc<'_> {
+    pub(crate) fn drain_hit_program_air(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>, alloc: Alloc<'_>) {
         self.hit_program_air.drain(out);
     }
 

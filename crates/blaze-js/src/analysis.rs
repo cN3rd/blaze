@@ -167,7 +167,8 @@ impl<'src> ModuleInfo<'src> {
     pub(crate) fn analyze(
         safe: &VerifiedSafeTree<'_, 'src>,
         limits: JsCompileLimits,
-    ) -> Result<ModuleInfo<'src>, JsEmitError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ModuleInfo<'src>, JsEmitError> {
         let cst = safe.cst();
         let mut module = scoped(ModuleInfo {
             fn_index: BTreeMap::new(),
@@ -321,7 +322,7 @@ impl<'src> ModuleInfo<'src> {
     }
 
     /// Store each call once as a reverse edge, then visit only newly async functions.
-    fn propagate_async(&mut self, cst: &Cst<'src>) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    fn propagate_async(&mut self, cst: &Cst<'src>, alloc: Alloc<'_>) -> Result<(), JsEmitError> {
         let mut pending = scoped(Vec::new());
         for f in self.functions.as_slice() {
             if f.is_async {
@@ -414,7 +415,8 @@ fn find_const_value_expr(cst: &Cst<'_>, item: NodeId) -> Option<NodeId> {
 fn analyze_fn<'src>(
     cst: &Cst<'src>,
     fn_node: NodeId,
-) -> Result<Option<FnInfo<'src>>, JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<FnInfo<'src>>, JsEmitError> {
     let Some(name_node) = cst.child_of_kind(fn_node, SyntaxKind::NAME) else { return Ok(None) };
     let name = cst.trimmed_text(name_node);
     let is_pub = cst.has_child_kind(fn_node, SyntaxKind::VISIBILITY);
@@ -548,7 +550,8 @@ fn classify_return_wrapper(cst: &Cst<'_>, ret_type: Option<NodeId>) -> ReturnWra
 pub(crate) fn subtree_contains_suspension(
     cst: &Cst<'_>,
     root: NodeId,
-) -> Result<bool, JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, JsEmitError> {
     let mut stack = scoped(Vec::new());
     stack.try_push(root).map_err(|r| r.why)?;
     while let Some(id) = stack.pop() {

@@ -253,7 +253,7 @@ pub fn topo_sort<'a>(
 // The scheduler validates all endpoints but returns no partial order on a cycle.
 // Recover the blocked units, including dependents of cycles, only for the diagnostic.
 #[cold]
-fn cycle_error<'a>(graph: &UnitGraph<'_>) -> BootstrapError<'a> using alloc: Alloc<'a> {
+fn cycle_error<'a>(graph: &UnitGraph<'_>, alloc: Alloc<'a>) -> BootstrapError<'a> {
     // Visit each dependency once. An unfinished unit is either on the current
     // path or already blocked. Reaching either blocks the entire active path.
     let mut resolved = LinearGuard::new(

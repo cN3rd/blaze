@@ -172,7 +172,8 @@ pub fn encode<'b>(rows: &[HeadRow<'_>], reads: &[(ReadName, ReadDigest)], alloc:
 fn encode_rows<'b>(
     rows: &[HeadRow<'_>],
     reads: &[(ReadName, ReadDigest)],
-) -> Result<GuardedVec<'b, u8>, HeadError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<GuardedVec<'b, u8>, HeadError> {
     let tests = count(rows.len(), "rows")?;
     let mut order = LinearGuard::new(CapVec::with_capacity(rows.len()), |v| v.drop_with(alloc));
     for row in rows {

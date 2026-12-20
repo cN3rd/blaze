@@ -50,7 +50,7 @@ impl RunTelemetry {
         Self { profile_txt: None, start_txt: None, logical_cores }
     }
 
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
             profile_txt: self.profile_txt.as_ref().map(|s| CompactString::from_str(s.as_str())),
             start_txt: self.start_txt.as_ref().map(|s| CompactString::from_str(s.as_str())),
@@ -59,7 +59,7 @@ impl RunTelemetry {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.profile_txt.drop_with(alloc);
         self.start_txt.drop_with(alloc);
     }
@@ -86,7 +86,7 @@ impl KpiLedger {
         Self { repo_tab: None, local_tab: None }
     }
 
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
             repo_tab: self.repo_tab.as_ref().map(|s| CompactString::from_str(s.as_str())),
             local_tab: self.local_tab.as_ref().map(|s| CompactString::from_str(s.as_str())),
@@ -94,7 +94,7 @@ impl KpiLedger {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.repo_tab.drop_with(alloc);
         self.local_tab.drop_with(alloc);
     }
@@ -119,7 +119,7 @@ pub struct AbRequest {
 }
 
 impl AbRequest {
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
             rev_a: CompactString::from_str(self.rev_a.as_str()),
             rev_b: CompactString::from_str(self.rev_b.as_str()),
@@ -130,7 +130,7 @@ impl AbRequest {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.rev_a.free();
         self.rev_b.free();
         self.cmd.free();
@@ -160,7 +160,8 @@ pub struct AbPairObs {
 pub fn interleaved_schedule_in(
     pairs: usize,
     seed: u64,
-) -> CompactVec<bool> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CompactVec<bool> {
     let mut state = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut schedule = CompactVec::with_capacity(pairs.min(MAX_AB_PAIRS));
     for i in (0..pairs).step_by(2) {
@@ -218,7 +219,7 @@ const _: () = assert!(core::mem::size_of::<ParsedSpan>() == 40);
 
 impl ParsedSpan {
     #[blaze::consumes]
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.phase.free();
     }
 }
@@ -238,7 +239,8 @@ impl<'a> DropWith<Alloc<'a>> for ParsedSpan {
 /// `floor_ms`, `floor_ratio`, `cold_fast_leak`, `max_recoverable_ms`.
 pub fn parse_run_last_table(
     telemetry: &RunTelemetry,
-) -> TableValue using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> TableValue {
     let cores = f64::from(telemetry.logical_cores.max(1));
     let spans = parse_all_spans(telemetry, false);
     let mut tbl = build_bottleneck_table_from_spans(&spans, cores, false);
@@ -251,7 +253,8 @@ pub fn parse_run_last_table(
 /// (`build phases`, `lto phases`, `link phases`, `run phases`, `start.txt`).
 pub fn parse_run_spans_table(
     telemetry: &RunTelemetry,
-) -> TableValue using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> TableValue {
     let cores = f64::from(telemetry.logical_cores.max(1));
     let spans = parse_all_spans(telemetry, true);
     let mut tbl = build_bottleneck_table_from_spans(&spans, cores, true);
@@ -264,7 +267,8 @@ pub fn parse_run_spans_table(
 /// `max_recoverable_ms` so Lever #1 is always row 0.
 pub fn rank_bottlenecks_table(
     tb: &TableValue,
-) -> Result<TableValue, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TableValue, CompactString> {
     let Some(phase_idx) = tb.col_index("phase") else {
         return Err(CompactString::from_str(
             "`.bottlenecks()` requires a table with a `phase` column (e.g. `runs.last()` or `runs.spans()`)",
@@ -463,7 +467,8 @@ fn build_bottleneck_table_from_spans(
     spans: &CompactVec<ParsedSpan>,
     cores: f64,
     include_group: bool,
-) -> TableValue using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> TableValue {
     let mut columns = CompactVec::with_capacity(if include_group { 11 } else { 10 });
     columns.push(CompactString::from_str("phase"));
     if include_group {
@@ -509,7 +514,8 @@ fn build_bottleneck_table_from_spans(
 fn parse_all_spans(
     telemetry: &RunTelemetry,
     include_subphases: bool,
-) -> CompactVec<ParsedSpan> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CompactVec<ParsedSpan> {
     let mut spans: CompactVec<ParsedSpan> = CompactVec::new();
     // The CLI writes Phases to both files. Meter readings and JIT/LTO
     // counters describe only the command that wrote that file.
@@ -685,7 +691,8 @@ fn parse_main_phases_line(
     beside_cpu_total: f64,
     lto_cold_fast_leak: bool,
     spans: &mut CompactVec<ParsedSpan>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Strip trailing `(ns; ...)` note.
     let body = rest.split('(').next().unwrap_or(rest);
     for seg in body.split('·') {
@@ -714,7 +721,8 @@ fn push_span(
     wall_ms: f64,
     cpu_ms: f64,
     cold_fast_leak: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Until sorting, spans are append-only. CompactVec has a u32 length, so
     // the last stored index is at most u32::MAX - 1 and its successor fits.
     let order = spans.as_slice().last().map_or(0, |prev| prev.order + 1);
@@ -826,7 +834,8 @@ fn find_kv_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 pub fn parse_kpis_table(
     ledger: &KpiLedger,
     crate_filter: Option<&str>,
-) -> Result<TableValue, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TableValue, CompactString> {
     let cols = [
         "revision_id",
         "crate",
@@ -1141,7 +1150,8 @@ impl NigParams {
 pub fn detect_changepoints_table(
     tb: &TableValue,
     metric_opt: Option<&str>,
-) -> Result<TableValue, CompactString> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TableValue, CompactString> {
     let metric = metric_opt.unwrap_or("cold_ms");
     let Some(val_idx) = tb.col_index(metric) else {
         let mut msg = CompactString::from_str("`.changepoints`: unknown metric column `");
@@ -1502,7 +1512,8 @@ fn baseline_scale(values: &[f64]) -> (f64, f64) {
 pub fn analyze_ab_table(
     req: &AbRequest,
     samples: &[AbPairObs],
-) -> TableValue using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> TableValue {
     let cols = [
         "rev_a",
         "rev_b",
@@ -1861,7 +1872,8 @@ fn format_stratum_in(
     warm_vs_cold: &str,
     cores: i64,
     cpu_load_milli: i64,
-) -> CompactString using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CompactString {
     let bucket = if cpu_load_milli < 250 {
         "idle"
     } else if cpu_load_milli < 750 {

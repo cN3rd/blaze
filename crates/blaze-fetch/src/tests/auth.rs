@@ -106,7 +106,8 @@ impl CredentialProcess for ScriptedProcess {
         extra_env: &[(&str, &str)],
         timeout_ms: u64,
         max_output_bytes: usize,
-    ) -> Result<ProcessOutput, ProcessFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ProcessOutput, ProcessFailure> {
         let a = self::alloc();
         self.last_program = Some(OwnString::from_str_in(program, a));
         with alloc = a {

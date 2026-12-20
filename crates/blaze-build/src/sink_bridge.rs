@@ -579,7 +579,7 @@ fn direct_op_eligible(
 
 // Only a complete acyclic scan admits direct selection. On malformed edges or
 // unavailable scratch, require materialization and full LIR verification.
-fn has_cycle(places: &[u32], edges: &[(Block, Block)]) -> bool using alloc: Alloc<'_> {
+fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: Alloc<'_>) -> bool {
     if edges.iter().all(|&(from, to)| {
         matches!((places.get(from.index()), places.get(to.index())), (Some(a), Some(b)) if a < b)
     }) {

@@ -1025,7 +1025,8 @@ fn prepare_frontier(
     frontier: &mut CapVec<Name>,
     visited: &mut Set<Name, BuildKeyHasher>,
     skipped: impl Fn(Name) -> bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     frontier.sort_unstable();
     dedup_sorted(frontier);
     let mut kept = 0;
@@ -2715,7 +2716,7 @@ pub(crate) struct ShardDirRow {
 }
 
 impl ShardDirRow {
-    fn put_into(&self, out: &mut CapVec<u8>) using alloc: Alloc<'_> {
+    fn put_into(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
         out.push(self.bucket);
         out.extend_from_slice(&[0u8; 3]);
         out.extend_from_slice(&self.body_count.to_le_bytes());

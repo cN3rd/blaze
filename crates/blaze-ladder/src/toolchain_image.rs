@@ -257,8 +257,8 @@ impl<'id> ToolchainImageBuilder<'id> {
     /// a whole-image BLAKE3 checksum trailer.
     ///
     /// Rejects duplicate `(EntryKind, ItemKey)` keys with [`ToolchainImageError::DuplicateEntry`].
-    pub fn try_encode<'a>(&self) -> Result<Covariant<'a, Vec<u8>>, ToolchainImageError>
-    using alloc: Alloc<'a> {
+    pub fn try_encode<'a>(&self, alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<u8>>, ToolchainImageError>
+{
         let entry_count = u32::try_from(self.entries.len())
             .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry count" })?;
         if entry_count > MAX_TOOLCHAIN_IMAGE_ENTRIES {

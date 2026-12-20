@@ -124,7 +124,8 @@ impl Drop for TokensBuilder<'_> {
 fn append_column<T: Copy>(
     column: &mut CompactVec<T>,
     values: &[T],
-) -> Result<(), BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), BuildError> {
     let capacity = column.capacity();
     if capacity != 0 && values.len() > capacity - column.len() {
         let required = column.len().checked_add(values.len())

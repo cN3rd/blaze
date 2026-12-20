@@ -366,7 +366,7 @@ impl TransitionSystem for BorrowRegionMachine {
 
 /// Coinductively prove Blaze's ownership, XOR-mutability, zero-UAF, zero-double-free, and
 /// frame-lifetime non-dangling invariant over all unbounded traces.
-pub fn prove_memory_and_borrow_safety<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_memory_and_borrow_safety<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let machine = BorrowRegionMachine { allow_shared_while_mut: false };
     prove_invariant(
         &machine,
@@ -385,7 +385,7 @@ pub fn prove_memory_and_borrow_safety<'a>() -> LangPropertyReport<'a> using allo
 
 /// Control 1: dropping the `mut_active == 0` exclusivity guard from `BorrowShared` MUST be
 /// caught as `CoindVerdict::StepViolated` with an exact aliasing counterexample.
-pub fn verify_planted_mut_aliasing_control<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn verify_planted_mut_aliasing_control<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let broken = BorrowRegionMachine { allow_shared_while_mut: true };
     expect_step_violation(
         &broken,
@@ -558,7 +558,7 @@ impl TransitionSystem for LinearResourceMachine {
 }
 
 /// Coinductively prove `#[blaze::linear]` zero-leak and exact-once consumption safety.
-pub fn prove_linear_resource_safety<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_linear_resource_safety<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let machine = LinearResourceMachine { allow_leak_on_scope_exit: false };
     prove_invariant(
         &machine,
@@ -577,7 +577,7 @@ pub fn prove_linear_resource_safety<'a>() -> LangPropertyReport<'a> using alloc:
 
 /// Control 2: removing the `state != Live` guard on `ScopeExit` MUST be refuted as
 /// `CoindVerdict::StepViolated` (catches linear resource leak on early return).
-pub fn verify_planted_linear_leak_control<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn verify_planted_linear_leak_control<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let broken = LinearResourceMachine { allow_leak_on_scope_exit: true };
     expect_step_violation(
         &broken,
@@ -603,7 +603,7 @@ fn eff_sub(b: &mut BvBuilder<'_>, lhs: BvId, rhs: BvId) -> PredId {
 
 /// Universally prove all 8-bit effect row lattice laws (reflexivity, antisymmetry, transitivity,
 /// join LUB) plus `#[blaze::pure]` and `#![blaze::sans_io]` capability confinement.
-pub fn prove_effect_and_capability_soundness<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_effect_and_capability_soundness<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let name = "lang_safety::effect_and_capability_soundness";
     let mut b = BvBuilder::new_in(alloc);
 
@@ -1971,7 +1971,7 @@ fn build_core_blaze_cic_env<'a>(
 /// Constructively prove Core-Blaze Type Preservation (`CoreBlaze.preservation`) and Progress
 /// (`CoreBlaze.progress`) inside [`KernelEnv`] with **zero axioms**, export the self-contained
 /// Lean 4 `.export` certificate, and audit it through `BLAZE-PCC-V1`.
-pub fn prove_core_blaze_type_soundness_cic<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_core_blaze_type_soundness_cic<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let name = "lang_safety::core_blaze_type_soundness";
     let (mut env, handles) = match build_core_blaze_cic_env(alloc) {
         Ok(res) => res,
@@ -2096,7 +2096,7 @@ fn build_ct_eq_mask(b: &mut BvBuilder<'_>, x: BvId, y: BvId) -> (BvId, PredId) {
 
 /// Self-composition 2-safety proof of constant-time `ct_select` and `ct_eq_mask` non-interference
 /// plus exact 32-bit functional correctness.
-pub fn prove_constant_time_non_interference<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_constant_time_non_interference<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let name = "lang_safety::constant_time_non_interference";
     let mut b = BvBuilder::new_in(alloc);
 
@@ -2201,7 +2201,7 @@ pub fn prove_constant_time_non_interference<'a>() -> LangPropertyReport<'a> usin
 
 /// Control 3: a secret-dependent branch `obs = (secret < 10)` MUST be refuted by self-composition
 /// with an exact diverging pair `(secret_1, secret_2)`.
-pub fn verify_planted_secret_timing_control<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn verify_planted_secret_timing_control<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let name = "planted::secret_timing_leak";
     let mut b = BvBuilder::new_in(alloc);
     let s1 = b.add_bv_var("secret_1", 32);
@@ -2259,7 +2259,7 @@ fn build_pure_query(b: &mut BvBuilder<'_>, body: BvId, dep_sig: BvId, cfg: BvId)
 ///    `VerifiedArtifact`).
 /// 2. Omitting `cfg` from `K_bad = (body, dep_sig)` is refuted with an exact colliding pair
 ///    producing `TwoValues`.
-pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_incremental_key_soundness<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let name = "lang_safety::incremental_key_soundness";
 
     // Part A: Complete key determinism.
@@ -2389,7 +2389,7 @@ pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using all
 
 /// Execute all 6 machine-checked language metatheorems and all 3 causal planted-soundness-hole
 /// controls, returning a structured [`LangPropertyReport`] for each item.
-pub fn verify_language_safety_suite<'a>() -> Guarded<'a, Vec<LangPropertyReport<'a>>> using alloc: Alloc<'a> {
+pub fn verify_language_safety_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<LangPropertyReport<'a>>> {
     let mut reports = guard(Vec::with_capacity(9), alloc);
     reports.get_mut().push(prove_memory_and_borrow_safety());
     reports.get_mut().push(prove_linear_resource_safety());

@@ -110,7 +110,7 @@ fn audited_module_is<'a>(
     })
 }
 
-fn copy_bytes<'a>(bytes: &[u8]) -> CapScratch<'a, u8> using alloc: Alloc<'a> {
+fn copy_bytes<'a>(bytes: &[u8], alloc: Alloc<'a>) -> CapScratch<'a, u8> {
     let mut copy = CapScratch::with_capacity(bytes.len());
     copy.extend_from_slice(bytes);
     copy
@@ -1448,7 +1448,8 @@ impl<'h> SuiteCache<'h> {
         any_unkeyed: &mut bool,
         datums_purity: &mut Result<(), NotKept>,
         datums_purity_detail: &mut Option<&'s str>,
-    ) -> Result<Option<&'s CachedPub>, ParentError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<&'s CachedPub>, ParentError> {
         let Some(entry) = self.pubs.get(&symbol.0) else {
             return Ok(None);
         };
@@ -1934,7 +1935,8 @@ fn encode_boot_frontier(
     walk: &Walk<'_>,
     view: &crate::boot_image::ImageView<'_>,
     out: &mut Vec<u8>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut row_to_idx = guard(blaze_hash::cap::Map::new(), alloc);
     let mut ordered = CapScratch::new();
     let mut chain = CapScratch::new();
@@ -1997,7 +1999,7 @@ fn encode_boot_frontier(
     }
 }
 
-fn decode_boot_frontier<'b, 'a>(bytes: &'b [u8]) -> Option<CapScratch<'a, FrontierRow<'b>>> using alloc: Alloc<'a> {
+fn decode_boot_frontier<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Option<CapScratch<'a, FrontierRow<'b>>> {
     if bytes.len() < BOOT_FRONTIER_HEADER_LEN || bytes.get(0..8) != Some(BOOT_FRONTIER_MAGIC.as_slice()) {
         return None;
     }

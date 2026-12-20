@@ -48,8 +48,8 @@ pub(crate) fn u8_of(v: u32) -> Option<u8> {
     u8::try_from(v).ok()
 }
 
-pub(crate) fn vec_filled<'a, T: Copy>(len: usize, val: T) -> ScratchVecGuard<'a, T>
-using alloc: Alloc<'a> {
+pub(crate) fn vec_filled<'a, T: Copy>(len: usize, val: T, alloc: Alloc<'a>) -> ScratchVecGuard<'a, T>
+{
     scratch_vec(cap::Vec::from_elem(val, len))
 }
 

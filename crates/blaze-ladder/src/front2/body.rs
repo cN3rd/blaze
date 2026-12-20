@@ -2322,7 +2322,7 @@ pub(super) fn trim_marks(
     tail.get(..keep).unwrap_or_default()
 }
 
-fn copy_scratch<'a, T: Copy>(src: &[T]) -> Covariant<'a, CapVec<T>> using alloc: Alloc<'a> {
+fn copy_scratch<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> Covariant<'a, CapVec<T>> {
     Covariant::new(CapVec::from_slice(src), alloc)
 }
 
@@ -3643,7 +3643,7 @@ mod closure_param_regions_tests {
         }
     }
 
-    fn region_rows<'a>(body: &TypeckBody) -> Covariant<'a, CapVec<RegionRow>> using alloc: blaze_own::Alloc<'a> {
+    fn region_rows<'a>(body: &TypeckBody, alloc: blaze_own::Alloc<'a>) -> Covariant<'a, CapVec<RegionRow>> {
         let mut out = Covariant::new(CapVec::with_capacity(body.closure_param_regions.len()), alloc);
         for r in body.closure_param_regions.iter() {
             out.push((r.param, r.path, r.own, r.kind));

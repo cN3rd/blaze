@@ -59,8 +59,7 @@ pub enum TreeError {
 /// [`file_digest`]. The bytes are the proc-macro route's, so one tree has one digest whoever
 /// computes it. `files` must be strictly sorted by path (refused, never sorted here);
 /// `scratch` is cleared and holds the encoding.
-pub fn tree_digest<'f, I>(files: I, scratch: &mut Vec<u8>) -> Result<ContentId, TreeError>
-using alloc: Alloc<'_>
+pub fn tree_digest<'f, I>(files: I, scratch: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<ContentId, TreeError>
 where
     I: IntoIterator<Item = (&'f [u8], &'f [u8])>,
 {

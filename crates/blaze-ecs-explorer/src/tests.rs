@@ -17,8 +17,8 @@ struct Transform2D {
 }
 
 impl ReflectComponent for Transform2D {
-    fn reflect_to_value<'a>(&self) -> Result<blaze_data::Value<Alloc<'a>>, ReflectError>
-    using alloc: Alloc<'a> {
+    fn reflect_to_value<'a>(&self, alloc: Alloc<'a>) -> Result<blaze_data::Value<Alloc<'a>>, ReflectError>
+{
         let mut m = blaze_data::Map::new_in(alloc);
         let _ = m.insert(blaze_own::String::try_from_str_in("x", alloc)?, self.x.reflect_to_value()?);
         let _ = m.insert(blaze_own::String::try_from_str_in("y", alloc)?, self.y.reflect_to_value()?);
@@ -43,8 +43,8 @@ impl ReflectComponent for Transform2D {
         })
     }
 
-    fn schema<'a>() -> Result<blaze_data::Value<Alloc<'a>>, blaze_own::AllocFailure>
-    using alloc: Alloc<'a> {
+    fn schema<'a>(alloc: Alloc<'a>) -> Result<blaze_data::Value<Alloc<'a>>, blaze_own::AllocFailure>
+{
         blaze_ecs::reflect::struct_schema(
             "Transform2D",
             &[("x", "f32"), ("y", "f32"), ("active", "bool")],
@@ -59,8 +59,8 @@ struct Velocity2D {
 }
 
 impl ReflectComponent for Velocity2D {
-    fn reflect_to_value<'a>(&self) -> Result<blaze_data::Value<Alloc<'a>>, ReflectError>
-    using alloc: Alloc<'a> {
+    fn reflect_to_value<'a>(&self, alloc: Alloc<'a>) -> Result<blaze_data::Value<Alloc<'a>>, ReflectError>
+{
         let mut m = blaze_data::Map::new_in(alloc);
         let _ =
             m.insert(blaze_own::String::try_from_str_in("vx", alloc)?, self.vx.reflect_to_value()?);
@@ -80,8 +80,8 @@ impl ReflectComponent for Velocity2D {
         })
     }
 
-    fn schema<'a>() -> Result<blaze_data::Value<Alloc<'a>>, blaze_own::AllocFailure>
-    using alloc: Alloc<'a> {
+    fn schema<'a>(alloc: Alloc<'a>) -> Result<blaze_data::Value<Alloc<'a>>, blaze_own::AllocFailure>
+{
         blaze_ecs::reflect::struct_schema("Velocity2D", &[("vx", "i32"), ("vy", "i32")])
     }
 }
@@ -90,8 +90,8 @@ impl ReflectComponent for Velocity2D {
 struct Score(u32);
 
 impl ReflectComponent for Score {
-    fn reflect_to_value<'a>(&self) -> Result<blaze_data::Value<Alloc<'a>>, ReflectError>
-    using alloc: Alloc<'a> {
+    fn reflect_to_value<'a>(&self, alloc: Alloc<'a>) -> Result<blaze_data::Value<Alloc<'a>>, ReflectError>
+{
         self.0.reflect_to_value()
     }
 
@@ -101,8 +101,8 @@ impl ReflectComponent for Score {
         Ok(Self(<u32 as ReflectComponent>::reflect_from_cursor(c)?))
     }
 
-    fn schema<'a>() -> Result<blaze_data::Value<Alloc<'a>>, blaze_own::AllocFailure>
-    using alloc: Alloc<'a> {
+    fn schema<'a>(alloc: Alloc<'a>) -> Result<blaze_data::Value<Alloc<'a>>, blaze_own::AllocFailure>
+{
         blaze_ecs::reflect::newtype_schema("Score", "u32")
     }
 }
@@ -851,8 +851,8 @@ fn reflect_attr_type_reflect_and_soa_columns_in_ecs_world() -> Result<(), TestEr
     }
 
     impl ReflectComponent for AutoParticle {
-        fn reflect_to_value<'a>(&self) -> Result<blaze_data::Value<Alloc<'a>>, ReflectError>
-        using alloc: Alloc<'a> {
+        fn reflect_to_value<'a>(&self, alloc: Alloc<'a>) -> Result<blaze_data::Value<Alloc<'a>>, ReflectError>
+{
             let mut m = blaze_data::Map::new_in(alloc);
             let _ =
                 m.insert(blaze_own::String::try_from_str_in("x", alloc)?, self.x.reflect_to_value()?);
@@ -882,8 +882,8 @@ fn reflect_attr_type_reflect_and_soa_columns_in_ecs_world() -> Result<(), TestEr
             })
         }
 
-        fn schema<'a>() -> Result<blaze_data::Value<Alloc<'a>>, blaze_own::AllocFailure>
-        using alloc: Alloc<'a> {
+        fn schema<'a>(alloc: Alloc<'a>) -> Result<blaze_data::Value<Alloc<'a>>, blaze_own::AllocFailure>
+{
             blaze_ecs::reflect::struct_schema_from_reflect(&Self::TYPE_REFLECT)
         }
 

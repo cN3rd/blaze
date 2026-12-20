@@ -319,7 +319,7 @@ impl Executor for Model {
         "model"
     }
 
-    fn answer(&self, request: &SpawnRequest, files: &dyn Files) -> Result<SpawnAnswer, SpawnRefused> using alloc: Alloc<'_> {
+    fn answer(&self, request: &SpawnRequest, files: &dyn Files, alloc: Alloc<'_>) -> Result<SpawnAnswer, SpawnRefused> {
         *self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(request.key(alloc));
         let refused = |what: &str| with alloc = alloc {
             SpawnRefused::Refused {
@@ -381,7 +381,7 @@ impl Executor for Counting<'_> {
         "counting"
     }
 
-    fn answer(&self, _request: &SpawnRequest, _files: &dyn Files) -> Result<SpawnAnswer, SpawnRefused> using alloc: Alloc<'_> {
+    fn answer(&self, _request: &SpawnRequest, _files: &dyn Files, alloc: Alloc<'_>) -> Result<SpawnAnswer, SpawnRefused> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         let mut stdout = cap::Vec::new();
         stdout.extend_from_slice(b"23.1.4\n");
@@ -477,7 +477,7 @@ fn defer(sandbox: &mut ScriptSandbox, argv: &[&str]) {
 
 /// The script's record as script.rs makes it at the run's end: its files, then its requests
 /// and their states (`c_inputs`).
-fn record_of<'a>(sandbox: &ScriptSandbox) -> GuardedVec<'a, u8> using alloc: Alloc<'a> {
+fn record_of<'a>(sandbox: &ScriptSandbox, alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
     let mut outputs = blaze_build_script::Outputs::new_in("/out", alloc);
     for (name, bytes) in sandbox.out_files() {
         outputs.add_file(name, bytes, blaze_build_script::outputs::FileLimits { bytes: 1 << 20, files: 16 }, alloc).required("a file of OUT_DIR");

@@ -1120,7 +1120,8 @@ fn trait_self_supers(
     tys: tc::PTys<'_>,
     direct: &mut Vec<u128>,
     self_outlives: &mut Vec<tc::regions::Region>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     direct.clear();
     self_outlives.clear();
     for sc in def.supertraits.iter() {
@@ -1333,7 +1334,8 @@ fn copy_impl_state<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     trait_: Option<tc::ItemKey>,
     adt: tc::ItemKey,
-) -> Result<CopyImpl, ImplsUnknown> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CopyImpl, ImplsUnknown> {
     let trait_ = trait_.ok_or(ImplsUnknown::NoLangItem)?;
     let shape = tc::Shape::Adt(adt);
     // Keep the owned answer across mutable head queries. Only a partial answer needs a copy.
@@ -1375,7 +1377,8 @@ fn auto_copy_of<'n, 'a, S: NamesSource<'n>>(
     langs: BorrowLangs,
     root: tc::ItemKey,
     need: &mut Covariant<'a, Vec<bool>>,
-) -> Result<(bool, Option<(u32, u32)>), FactUnread> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(bool, Option<(u32, u32)>), FactUnread> {
     let generics = r.store.adts.get(&root).ok_or(FactUnread::Unmade { item: root, why: AdtUnmade::NoRow, what: "an auto-`Copy` struct's row" })?.generics;
     let start = need.len();
     let bound = FactUnread::Bound { item: root, what: "a body's copy-argument masks", most: u32::MAX };
@@ -1402,7 +1405,8 @@ fn auto_copy_walk<'n, 'a, S: NamesSource<'n>>(
     root: tc::ItemKey,
     start: usize,
     need: &mut Covariant<'a, Vec<bool>>,
-) -> Result<bool, FactUnread> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<bool, FactUnread> {
     use tc::PNode as N;
     const WHAT: &str = "an auto-`Copy` struct's field types";
     let table = |error| FactUnread::Table { item: Some(root), what: WHAT, error };
@@ -1719,7 +1723,8 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     c: &tc::Checked<'_>,
     langs: BorrowLangs,
     plant: FactsPlant,
-) -> BorrowFacts<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> BorrowFacts<'a> {
     let ctx = GatherCtx { owner, c, langs, plant };
     let mut g = BorrowFacts::new_in(alloc);
     g.fn_binders = plant != FactsPlant::FnBindersFree;
@@ -1815,7 +1820,8 @@ fn collect_owner_param_traits<'n, 'a, S: NamesSource<'n>>(
     g: &mut BorrowFacts<'a>,
     lt_pool: &mut Vec<Option<tc::regions::Region>>,
     param_traits: &mut Vec<(u32, tc::ItemKey, usize, usize)>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let owner_regions = r.store.regions.reader(alloc);
     // Kept as read: an error is the body's refusal where a clause's lifetimes are needed
     // (before, `.ok()` and the clause taken with no lifetimes).
@@ -1931,7 +1937,8 @@ impl<'a> CopySupers<'a> {
 
     fn read<'n, S: NamesSource<'n>>(
         &mut self, r: &mut Records<'_, 'n, S>, t: tc::ItemKey, g: &mut BorrowFacts<'_>, what: &'static str,
-    ) -> bool using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> bool {
         ensure_trait_members(r, t, &mut g.unread, what);
         let Some(def) = r.store.trait_defs.probe(t).loaded() else {
             if self.recorded.insert(t) {
@@ -1952,7 +1959,8 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
     owner: tc::ItemKey,
     langs: BorrowLangs,
     g: &mut BorrowFacts<'a>,
-) -> Covariant<'a, Vec<(u32, tc::regions::Region)>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Covariant<'a, Vec<(u32, tc::regions::Region)>> {
     let mut param_outlives = Covariant::new(Vec::<(u32, tc::regions::Region)>::new(), alloc);
     let mut lt_pool = Covariant::new(Vec::<Option<tc::regions::Region>>::new(), alloc);
     let mut param_traits = Covariant::new(Vec::<(u32, tc::ItemKey, usize, usize)>::new(), alloc);
@@ -2092,7 +2100,8 @@ fn gather_callees_and_seeds<'n, 'a, S: NamesSource<'n>>(
     ctx: GatherCtx<'_, '_>,
     g: &mut BorrowFacts<'a>,
     work: &mut GatherWork<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let GatherCtx { owner, c, .. } = ctx;
     let items: &mut Vec<u128> = &mut work.items;
     let opaques: &mut Vec<u128> = &mut work.opaques;
@@ -2630,7 +2639,8 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
 fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, items: &[u128],
     out: &mut Covariant<'a, Vec<(u128, u16, tc::FieldView)>>,
-) -> Result<(), FactUnread> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), FactUnread> {
     const MAX_METHODS: usize = 32;
     // Across crates, lower_member resolves the defining crate from the method head
     // and source_member records the body read for the caller's dependencies.
@@ -2714,7 +2724,8 @@ fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
     ctx: GatherCtx<'_, '_>,
     g: &mut BorrowFacts<'a>,
     work: &mut GatherWork<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let GatherCtx { owner, c, .. } = ctx;
     let items: &[u128] = &work.items;
     let traits: &mut Vec<u128> = &mut work.traits;
@@ -2864,7 +2875,8 @@ fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
     owner: tc::ItemKey,
     g: &mut BorrowFacts<'a>,
     work: &mut GatherWork<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let traits: &mut Vec<u128> = &mut work.traits;
     let opaques: &mut Vec<u128> = &mut work.opaques;
     let mut walk = TypeWalk::new(alloc);
@@ -2977,7 +2989,8 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
     copy_tr: tc::ItemKey,
     g: &mut BorrowFacts<'a>,
     owner_copy_adts: &mut Vec<u128>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let GatherCtx { owner, c, .. } = ctx;
     let mut visited = Covariant::new(Set::new(), alloc);
     let mut stack = Covariant::new(Vec::new(), alloc);
@@ -3103,7 +3116,8 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     g: &mut BorrowFacts<'a>,
     work: &mut GatherWork<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let items: &mut Vec<u128> = &mut work.items;
     let opaques: &mut Vec<u128> = &mut work.opaques;
     let traits: &[u128] = &work.traits;
@@ -3212,7 +3226,8 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
 // order even when two paths share a child near the cutoff.
 fn walk_bounded(
     tys: tc::PTys<'_>, root: tc::PTy, stack: &mut Vec<tc::PTy>, limit: u32, mut visit: impl FnMut(tc::PNode),
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     stack.clear();
     stack.push(root);
     for _ in 0..limit {
@@ -3294,7 +3309,8 @@ fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
     c: &tc::Checked<'_>,
     g: &BorrowFacts<'a>,
     work: &GatherWork<'a>,
-) -> Covariant<'a, Vec<u128>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Covariant<'a, Vec<u128>> {
     let mut adts = Covariant::new(Vec::<u128>::new(), alloc);
     for n in c.types.view().nodes() {
         if let tc::PNode::Adt(k, _) = n {
@@ -3322,7 +3338,8 @@ fn gather_adt_rows<'n, 'a, S: NamesSource<'n>>(
     adts: &[u128],
     adt_facts: Option<&super::adt_facts::AdtFactsTable<'a>>,
     g: &mut BorrowFacts<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let mut alias_guard: Option<fields::FieldAliasGuard<'a>> = None;
     let mut variant_lens = Covariant::new(Vec::new(), alloc);
     for &k in adts.iter() {
@@ -3342,7 +3359,8 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
     ctx: GatherCtx<'_, '_>,
     key: tc::ItemKey,
     g: &mut BorrowFacts<'a>,
-) -> (Option<bool>, Option<(u32, u32)>, Option<bool>) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> (Option<bool>, Option<(u32, u32)>, Option<bool>) {
     let GatherCtx { langs, plant, .. } = ctx;
     let k = key.0;
     let copy_state = copy_impl_state(r, langs.copy, key);
@@ -3414,7 +3432,8 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
     alias_guard: &mut Option<fields::FieldAliasGuard<'a>>,
     variant_lens: &mut Vec<u32>,
     g: &mut BorrowFacts<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let GatherCtx { owner, c, langs, plant } = ctx;
     let key = tc::ItemKey(k);
     // The store holds only the ADTs something asked for: ask. One that cannot be made stays
@@ -3610,7 +3629,8 @@ fn gather_inst_drop_and_copy<'n, 'a, S: NamesSource<'n>>(
     adt_facts: Option<&super::adt_facts::AdtFactsTable<'a>>,
     owner_copy_adts: &[u128],
     g: &mut BorrowFacts<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let GatherCtx { owner, c, langs, plant } = ctx;
     if !owner_copy_adts.is_empty() && plant != FactsPlant::NoCopyArgs {
         g.copy_args.retain_mut(|entry| owner_copy_adts.binary_search(&entry.0).is_err());
@@ -3673,7 +3693,8 @@ fn ensure_deref_selected_impls<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     g: &mut BorrowFacts<'a>,
     selected: &mut Vec<(u128, Option<tc::Name>)>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let target_name = tc::Name::of("Target");
     let prev_selected_len = selected.len();
     for &(_, imp) in g.deref_impls.iter() {
@@ -3691,7 +3712,8 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
     work: &GatherWork<'a>,
     regions: &dyn RegionFacts,
     g: &mut BorrowFacts<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let GatherCtx { owner, c, .. } = ctx;
     let items: &[u128] = &work.items;
     let opaques: &[u128] = &work.opaques;
@@ -3810,7 +3832,8 @@ fn gather_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     roots: &[u128],
     regions: &dyn RegionFacts,
     g: &mut BorrowFacts<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let GatherCtx { owner, c, plant, .. } = ctx;
     for &node in c.types.view().nodes() {
         count_node(node, g);
@@ -3851,7 +3874,7 @@ fn gather_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     }
 }
 
-fn count_node(node: tc::PNode, g: &mut BorrowFacts<'_>) using alloc: Alloc<'_> {
+fn count_node(node: tc::PNode, g: &mut BorrowFacts<'_>, alloc: Alloc<'_>) {
     if let tc::PNode::ExTrait(tr, _) = node {
         g.trait_counts.push((tr.0, None));
     } else if let tc::PNode::Alias { trait_, name, .. } | tc::PNode::ExProj { trait_, name, .. } = node {
@@ -3872,13 +3895,13 @@ impl<'a> TypeWalk<'a> {
         Self { stack: Covariant::new(Vec::new(), alloc), seen: Covariant::new(Set::new(), alloc) }
     }
 
-    fn push(&mut self, t: tc::PTy) using alloc: Alloc<'_> {
+    fn push(&mut self, t: tc::PTy, alloc: Alloc<'_>) {
         if self.seen.insert(t.0) {
             self.stack.push(t);
         }
     }
 
-    fn list(&mut self, tys: tc::PTys<'_>, args: tc::List) using alloc: Alloc<'_> {
+    fn list(&mut self, tys: tc::PTys<'_>, args: tc::List, alloc: Alloc<'_>) {
         if let Ok(list) = tys.list(args) {
             for &t in list {
                 self.push(t);
@@ -3886,7 +3909,7 @@ impl<'a> TypeWalk<'a> {
         }
     }
 
-    fn visit(&mut self, tys: tc::PTys<'_>, mut limit: Option<u32>, mut visit: impl FnMut(tc::PNode)) -> bool using alloc: Alloc<'_> {
+    fn visit(&mut self, tys: tc::PTys<'_>, mut limit: Option<u32>, mut visit: impl FnMut(tc::PNode), alloc: Alloc<'_>) -> bool {
         while let Some(t) = self.stack.pop() {
             if let Some(left) = limit {
                 if left == 0 {
@@ -3914,7 +3937,7 @@ impl<'a> TypeWalk<'a> {
         true
     }
 
-    fn clause(&mut self, tys: tc::PTys<'_>, cl: &tc::PClause, g: &mut BorrowFacts<'_>) using alloc: Alloc<'_> {
+    fn clause(&mut self, tys: tc::PTys<'_>, cl: &tc::PClause, g: &mut BorrowFacts<'_>, alloc: Alloc<'_>) {
         match *cl {
             tc::PClause::Trait { trait_, args } => {
                 g.trait_counts.push((trait_.0, None));
@@ -3946,7 +3969,8 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     roots: &[u128],
     regions: &dyn RegionFacts,
     g: &mut BorrowFacts<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let tys = r.store.tys.view();
     let mut walk = TypeWalk::new(alloc);
     region_roots(r, work, &g.assoc_items, regions, |t| walk.push(t));
@@ -4023,7 +4047,8 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
 fn resolve_rpitit_alias_counts<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     g: &mut BorrowFacts<'_>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Alias counts are grouped by trait. Index each made head once, preserving
     // the first row for a name. A failed load is still retried for the next alias.
     let mut indexed = None;
@@ -4257,7 +4282,7 @@ const MOST_RPITIT_STEPS: u32 = 256;
 /// `None`: its facts were refused (its head unmade, a field's column unread, an ADT it names
 /// refused): the ADT gets no row, and the lowering records each relation through it as
 /// `Unified::VarianceUnknown` (blaze-borrow variance.rs), never a silent `In`.
-fn adt_variances_in(table: &super::adt_facts::AdtFactsTable<'_>, key: u128, list: &mut Vec<blaze_typeck::borrow_air::Variance>) -> Option<(u32, u32)> using alloc: Alloc<'_> {
+fn adt_variances_in(table: &super::adt_facts::AdtFactsTable<'_>, key: u128, list: &mut Vec<blaze_typeck::borrow_air::Variance>, alloc: Alloc<'_>) -> Option<(u32, u32)> {
     let given = table.variances(key)?;
     let lo = u32::try_from(list.len()).ok()?;
     let hi = lo.checked_add(u32::try_from(given.len()).ok()?)?;
@@ -4312,7 +4337,7 @@ fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner
 /// fields' region columns (head_record.rs `RegionReader::field`, the one home of a field's
 /// regions) and solved group by group. An ADT whose head cannot be made is a typed refusal,
 /// and so is every ADT whose answer needs it.
-fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128]) -> super::adt_facts::AdtFactsTable<'a> using alloc: Alloc<'a> {
+fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128], alloc: Alloc<'a>) -> super::adt_facts::AdtFactsTable<'a> {
     use super::adt_facts::{AdtFactsInput, AdtFactsRefusal, MOST_ADTS};
     use super::adt_variance::{AdtLang, MOST_LAID_NODES, children};
     let cell = r.index.lang("unsafe_cell").map(checker_of);
@@ -4852,7 +4877,8 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     interiors: &mut AsyncInteriors<'a>,
     inspection: Inspection<'_, '_>,
     plant: FactsPlant,
-) -> BorrowVerdict<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> BorrowVerdict<'a> {
     let (mut show, observe) = match inspection {
         Inspection::None => (None, None),
         Inspection::Flow(out) => (Some(out), None),

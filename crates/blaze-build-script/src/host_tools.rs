@@ -173,7 +173,8 @@ pub fn host_tools<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) -> R
 fn parse_tools<'t, 'a>(
     text: &'t str,
     target: &'t str,
-) -> Result<GuardedVec<'a, HostTool<'t>>, HostToolError<'t>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<GuardedVec<'a, HostTool<'t>>, HostToolError<'t>> {
     let (rows, _) = object(text, "host_tools", 0).ok_or(HostToolError::NoRow { target })?;
     let (row, _) = object(rows, target, 0).ok_or(HostToolError::NoRow { target })?;
     let names = scalar(row, "names").ok_or(HostToolError::Malformed { target, tool: "", field: "names" })?;
@@ -295,7 +296,7 @@ pub fn granted<'t, 'a>(tools: &[HostTool<'t>], package: &str, alloc: Alloc<'a>) 
 
 /// Top-level JSON object key names inside `{ ... }`, in order. Sans-IO helper for scanning every
 /// target row in `pins/clang.json`'s `host_tools` table without hardcoding target triples.
-fn top_level_keys<'t, 'a>(obj: &'t str) -> GuardedVec<'a, &'t str> using alloc: Alloc<'a> {
+fn top_level_keys<'t, 'a>(obj: &'t str, alloc: Alloc<'a>) -> GuardedVec<'a, &'t str> {
     let mut keys = GuardedVec::new();
     let bytes = obj.as_bytes();
     let mut depth = 0usize;

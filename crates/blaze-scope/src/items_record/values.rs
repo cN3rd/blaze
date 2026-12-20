@@ -93,7 +93,7 @@ pub(super) fn encoded_len_bound(rows: usize, text_bytes: usize) -> usize {
 
 /// Appends the section for `rows` (the solve's, `CrateNames::values`) to `out`, a record whose
 /// header is written, and sets its count and offset in the header. No rows: nothing is written.
-pub(super) fn append(out: &mut RecordBytes<'_>, rows: &[ValueRow<'_>], text_bytes: usize) -> Result<(), ItemsRecordError> using alloc: Alloc<'_> {
+pub(super) fn append(out: &mut RecordBytes<'_>, rows: &[ValueRow<'_>], text_bytes: usize, alloc: Alloc<'_>) -> Result<(), ItemsRecordError> {
     if rows.is_empty() {
         return Ok(());
     }

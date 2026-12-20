@@ -78,7 +78,7 @@ fn fake_home(name: &str, shelf: bool) -> (PathBuf, PathBuf) {
     (home, sdk)
 }
 
-fn produce<'a>(home: &Path, sdk: &Path) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> using alloc: Alloc<'a> {
+fn produce<'a>(home: &Path, sdk: &Path, alloc: Alloc<'a>) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> {
     command_native_setting(
         home.to_str().required("a UTF-8 home"),
         sdk.to_str().required("a UTF-8 SDK folder"),

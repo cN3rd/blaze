@@ -188,7 +188,7 @@ pub struct UnitLinted {
 }
 
 impl<'a> Units<'a> {
-    fn try_with_capacity(items: usize) -> Result<Self, LintError> using alloc: Alloc<'a> {
+    fn try_with_capacity(items: usize, alloc: Alloc<'a>) -> Result<Self, LintError> {
         let units = items.checked_add(1).ok_or(LintError::TooMany)?;
         Ok(Self {
             list: LintOutput::keep(Vec::try_with_capacity(units)?, alloc),

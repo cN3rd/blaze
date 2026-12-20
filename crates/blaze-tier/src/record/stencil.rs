@@ -190,7 +190,8 @@ impl<'a, T: DropWith<Alloc<'a>>> StencilGuard<'a, T> {
 /// and source positions from the stencil. The two guards own their buffers independently.
 pub fn extract_stencil<'a>(
     view: RecordView<'_>,
-) -> Result<(StencilGuard<'a, FunctionStencil>, StencilGuard<'a, RelocParams>), FormError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(StencilGuard<'a, FunctionStencil>, StencilGuard<'a, RelocParams>), FormError> {
     let mut stencil_guard = StencilGuard::new(FunctionStencil {
         code: cap::Vec::new(),
         relro: cap::Vec::new(),
@@ -291,7 +292,7 @@ fn normalize_stream_target<I: Copy + Eq + TryFrom<u32>>(
 
 /// The 2 KiB stack budget covers 1024 targets. Only records exceeding the number of
 /// *referenced* targets expressible by RelocSlot need a second pass with 32-bit IDs.
-pub fn stencil_digest(view: RecordView<'_>) -> StencilDigest using alloc: Alloc<'_> {
+pub fn stencil_digest(view: RecordView<'_>, alloc: Alloc<'_>) -> StencilDigest {
     let targets = view.targets();
     let narrow = |remap: &mut [u16]| {
         let mut next = 0u32;

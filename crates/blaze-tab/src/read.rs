@@ -616,7 +616,7 @@ impl<'t, 'a> Parser<'t, 'a> {
         }
     }
 
-    fn open_table(&mut self, inner_lbracket: usize) -> Result<(), ReadError<Alloc<'a>>> using alloc: Alloc<'a> {
+    fn open_table(&mut self, inner_lbracket: usize, alloc: Alloc<'a>) -> Result<(), ReadError<Alloc<'a>>> {
         self.at = inner_lbracket + 1;
         let mut keys = LinearGuard::new(cap::BTreeSet::new(), move |set| set.drop_with(alloc));
         let seen = &mut *keys;

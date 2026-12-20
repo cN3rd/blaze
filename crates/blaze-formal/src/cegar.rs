@@ -195,7 +195,8 @@ const _: () = assert!(core::mem::size_of::<BfsNode>() == 16);
 /// Runs the bounded CEGAR predicate-abstraction loop on `system`.
 pub fn verify_cegar(
     system: &CegarSystem<'_>,
-) -> Result<CegarOutcome, CegarError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CegarOutcome, CegarError> {
     // Octagon's matrix operations require an invariant allocator brand.
     BrandedAlloc::scope(alloc, |branded| verify_branded(system, branded))
 }
@@ -203,7 +204,8 @@ pub fn verify_cegar(
 fn verify_branded<'id>(
     system: &CegarSystem<'_>,
     branded: &BrandedAlloc<'id, Alloc<'_>>,
-) -> Result<CegarOutcome, CegarError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CegarOutcome, CegarError> {
     // Even dead transitions must be well formed. Bottom validates operands
     // without allocating a matrix or computing the transition's image.
     {
@@ -564,7 +566,8 @@ fn discover_interpolants<'id, A: Allocator>(
     init_constraints: &[OctConstraint],
     preds: &mut CompactVec<OctConstraint>,
     branded: &BrandedAlloc<'id, A>,
-) -> Result<u32, CegarError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, CegarError> {
     let mut added = 0u32;
 
     // 1. Check negations of failing target constraints that are directly entailed by `strong_oct`
@@ -674,7 +677,8 @@ fn conflicts_with(target: &Octagon<'_>, cand: OctConstraint) -> Result<bool, Ceg
 fn add_decomposed_pred(
     preds: &mut CompactVec<OctConstraint>,
     c: OctConstraint,
-) -> Result<u32, CegarError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, CegarError> {
     let mut count = 0u32;
     match c {
         OctConstraint::EqConst { var, value } => {
@@ -714,7 +718,8 @@ fn add_decomposed_pred(
 fn add_unique_pred(
     preds: &mut CompactVec<OctConstraint>,
     cand: OctConstraint,
-) -> Result<bool, CegarError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, CegarError> {
     if preds.as_slice().contains(&cand) {
         return Ok(false);
     }

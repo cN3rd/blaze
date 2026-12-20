@@ -15,7 +15,7 @@ use crate::{
     must_err, must_ok, read_in, to_vec_in, why, write_into_planted,
 };
 
-fn hex(text: &str) -> cap::Vec<u8> using alloc: Alloc<'_> {
+fn hex(text: &str, alloc: Alloc<'_>) -> cap::Vec<u8> {
     let mut digits = cap::Vec::with_capacity(text.len());
     digits.extend_from_iter(text.bytes().filter(|b| !b.is_ascii_whitespace()));
     let len = digits.len() / 2;
@@ -274,7 +274,7 @@ fn check_agrees_with_the_reader() {
 }
 
 /// `n` levels, one-element arrays and one-entry maps (key `"k"`) by turns, around a `0`.
-fn nested(n: usize) -> cap::Vec<u8> using alloc: Alloc<'_> {
+fn nested(n: usize, alloc: Alloc<'_>) -> cap::Vec<u8> {
     let mut bytes = cap::Vec::with_capacity(n + (n / 2) * 2 + 1);
     for i in 0..n {
         if i % 2 == 0 {

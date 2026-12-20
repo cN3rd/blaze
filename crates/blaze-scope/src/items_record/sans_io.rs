@@ -57,7 +57,8 @@ fn set_coverage(
     open: &mut Option<usize>,
     target: usize,
     covered: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     match (*open, covered) {
         (None, true) => *open = Some(target - 1),
         (Some(start), false) => {
@@ -76,7 +77,7 @@ struct AttrBrackets<'a> {
 }
 
 impl AttrBrackets<'_> {
-    fn end(&mut self, bytes: &[u8], open: usize) -> Option<usize> using alloc: Alloc<'_> {
+    fn end(&mut self, bytes: &[u8], open: usize, alloc: Alloc<'_>) -> Option<usize> {
         if let Some(&known) = self.ends.0.get(&open) {
             return known;
         }
@@ -123,7 +124,8 @@ fn scan_file(
     text: &str,
     marker_end: usize,
     intervals: &mut Vec<(usize, usize)>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let mut brackets = AttrBrackets {
         ends: guard(super::Map::new(), alloc),
         opens: guard(Vec::new(), alloc),
@@ -210,7 +212,8 @@ fn scan_file(
 pub(super) fn file_indexes<'a>(
     names: &CrateNames<'_>,
     intervals: &mut Vec<(usize, usize)>,
-) -> Guarded<'a, Vec<SansIoFileIndex>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, Vec<SansIoFileIndex>> {
     let mut files = guard(Vec::with_capacity(names.files.len()), alloc);
     for file in names.files.iter() {
         files.0.push(SansIoFileIndex::new(file.text, intervals));
@@ -219,7 +222,7 @@ pub(super) fn file_indexes<'a>(
 }
 
 impl SansIoFileIndex {
-    pub(super) fn new(text: &str, intervals: &mut Vec<(usize, usize)>) -> Self using alloc: Alloc<'_> {
+    pub(super) fn new(text: &str, intervals: &mut Vec<(usize, usize)>, alloc: Alloc<'_>) -> Self {
         let start = intervals.len();
         let marker = first_marker_end(text);
         let leading = marker.map_or(false, |end| scan_file(text, end, intervals));
@@ -243,7 +246,8 @@ impl<'a> ModuleSansIoCache<'a> {
         modules: &[ItemKey],
         files: &[SansIoFileIndex],
         intervals: &[(usize, usize)],
-    ) -> Self using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Self {
         const UNKNOWN: u8 = u8::MAX;
         const VISITING: u8 = UNKNOWN - 1;
         let root = files.first().map_or(false, |file| file.leading);

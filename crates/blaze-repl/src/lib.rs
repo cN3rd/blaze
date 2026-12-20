@@ -148,7 +148,7 @@ pub enum ReplError {
 
 impl ReplError {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::Incomplete | Self::SessionLimit => {}
             Self::UnknownMetaCommand(cmd) => cmd.free(),
@@ -204,7 +204,7 @@ pub struct EvalDiagnostic {
 
 impl EvalDiagnostic {
     /// Convert from a [`blaze_api::Diagnostic`] into compact storage.
-    pub fn from_api<B: Allocator>(diag: &Diagnostic<B>) -> Self using alloc: Alloc<'_> {
+    pub fn from_api<B: Allocator>(diag: &Diagnostic<B>, alloc: Alloc<'_>) -> Self {
         Self {
             severity: diag.severity,
             code: diag.code.as_ref().map(|s| CompactString::from_str(s.as_str())),
@@ -216,7 +216,7 @@ impl EvalDiagnostic {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.code.drop_with(alloc);
         self.message.free();
         self.file.drop_with(alloc);
@@ -351,14 +351,16 @@ impl<B: Allocator + Clone> ToValue<B> for EvalResponse {
 /// [`blaze_data::Cursor`].
 pub fn decode_eval_response_json<'a>(
     json: &str,
-) -> Result<EvalResponse, FromJsonError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<EvalResponse, FromJsonError<Alloc<'a>>> {
     let val = session_wire::read_frame(json.as_bytes(), 3)?;
     Ok(decode_eval_response(&Cursor::root(&val, alloc))?)
 }
 
 fn decode_eval_response<'a>(
     cursor: &Cursor<'_, '_, Alloc<'a>>,
-) -> Result<EvalResponse, ShapeError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<EvalResponse, ShapeError<Alloc<'a>>> {
     // Unknown fields can still invalidate the response after the callback.
     let mut diagnostics = LinearGuard::new(CompactVec::<EvalDiagnostic>::new(), |v| {
         v.drop_with_alloc_elems(alloc)
@@ -395,7 +397,7 @@ fn decode_eval_response<'a>(
 }
 
 /// Encode an [`EvalResponse`] as deterministic compact JSON (sorted keys).
-pub fn encode_eval_response_json(response: &EvalResponse) -> CompactString using alloc: Alloc<'_> {
+pub fn encode_eval_response_json(response: &EvalResponse, alloc: Alloc<'_>) -> CompactString {
     let val = response.to_value(alloc);
     match to_string_in(&val, JsonWriteOptions::COMPACT, alloc) {
         Ok(text) => CompactString::from_str(text.as_str()),

@@ -218,7 +218,7 @@ pub fn job_vars<'a>(jobs: Jobs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (&'stati
 }
 
 /// `-` as `_`, uppercased: how Cargo spells a feature or cfg name in a variable's name.
-fn shout(out: &mut CapString, name: &str) using alloc: Alloc<'_> {
+fn shout(out: &mut CapString, name: &str, alloc: Alloc<'_>) {
     for ch in name.chars() {
         out.push(if ch == '-' { '_' } else { ch.to_ascii_uppercase() });
     }
@@ -261,7 +261,7 @@ pub fn env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
     with alloc = alloc { build_env(given) }
 }
 
-fn build_env<'a>(given: &Given<'_, '_>) -> Env<'a> using alloc: Alloc<'a> {
+fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
     let mut entries = GuardedVec::new();
     let mut set = |name: &str, value: &str| with alloc = alloc {
         let order = entries.len();

@@ -827,7 +827,7 @@ enum ArrayLiteralTys<'b, 'g> {
     Collected(Guarded<'g, CapVec<u64>>),
 }
 
-pub(super) fn mark_array_ty(bits: &mut CapVec<u64>, ty: AirTy) using alloc: Alloc<'_> {
+pub(super) fn mark_array_ty(bits: &mut CapVec<u64>, ty: AirTy, alloc: Alloc<'_>) {
     let word = ty.index() / 64;
     let mask = 1u64 << (ty.0 % 64);
     if let Some(slot) = bits.get_mut(word) {

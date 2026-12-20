@@ -446,7 +446,8 @@ pub(crate) fn scan_blzlir_direct_callees(
     blzlir_bytes: &[u8],
     limit: usize,
     out: &mut blaze_own::cap::Vec<CodeSymbol>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if limit == 0 {
         return;
     }
@@ -623,7 +624,7 @@ impl Bodies for BlzlirBodies<'_, '_> {
     }
 }
 
-fn put_at_place<T: Copy>(vec: &mut blaze_own::cap::Vec<T>, place: usize, val: T, fill: T) -> Option<()> using alloc: Alloc<'_> {
+fn put_at_place<T: Copy>(vec: &mut blaze_own::cap::Vec<T>, place: usize, val: T, fill: T, alloc: Alloc<'_>) -> Option<()> {
     if place >= vec.len() {
         let len = place.checked_add(1)?;
         if vec.try_reserve(len - vec.len()).is_err() {

@@ -346,8 +346,7 @@ impl Identities for Parent<'_, '_> {
 }
 
 impl<'id, 'a> Parent<'id, 'a> {
-    fn index_functions(functions: &[Function]) -> Result<BTreeMap<InstanceKey, CodeId>, Error>
-    using alloc: Alloc<'a>
+    fn index_functions(functions: &[Function], alloc: Alloc<'a>) -> Result<BTreeMap<InstanceKey, CodeId>, Error>
     {
         if functions.iter().zip(functions.iter().skip(1)).all(|(a, b)| a.instance < b.instance) {
             let mut ids = BTreeMap::new();

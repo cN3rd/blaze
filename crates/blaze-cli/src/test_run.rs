@@ -253,7 +253,8 @@ pub(crate) trait Answers {
         entered: &[FnName],
         reads: &[ReadName],
         digests: &mut CapVec<(ReadName, ReadDigest)>,
-    ) -> Result<(Address, AtAddress<'s>), RunError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<(Address, AtAddress<'s>), RunError>;
 }
 
 /// This build's zygotes: none can be started, because the code builder cannot build test

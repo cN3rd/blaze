@@ -384,7 +384,7 @@ pub(crate) fn encode<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)
     }
 }
 
-fn encode_in<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>]) -> GuardedVec<'b, u8> using alloc: Alloc<'b> {
+fn encode_in<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {
     let mut handed = guard(Vec::from_slice(handed), alloc);
     handed.0.sort_unstable();
     dedup_sorted(&mut handed.0);

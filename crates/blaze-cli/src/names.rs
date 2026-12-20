@@ -1147,7 +1147,8 @@ fn encode_expansions_in(
     names: &blaze_scope::resolve::CrateNames<'_>,
     crate_name: &str,
     kept: blaze_own::SharedAlloc<'static>,
-) -> Result<(KeptBytes, crate::work::Extras, ContentId), Unwritten> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(KeptBytes, crate::work::Extras, ContentId), Unwritten> {
     let unwritten = |why: &str| Unwritten { crate_name: crate_name.into(), section: "expansions", why: why.into() };
     let g = Global;
     let prepared = blaze_scope::expansion_records::prepare(names, alloc)

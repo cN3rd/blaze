@@ -78,7 +78,7 @@ impl<T> Drop for Rows<'_, T> {
     }
 }
 
-fn rows<'a, T>(len: usize) -> Rows<'a, T> using alloc: Alloc<'a> {
+fn rows<'a, T>(len: usize, alloc: Alloc<'a>) -> Rows<'a, T> {
     let mut rows = Rows(CapVec::with_capacity(len.min(crate::MAX_INITIAL_CAPACITY)), alloc);
     for _ in 0..len {
         rows.0.push(CompactVec::new());
@@ -114,7 +114,7 @@ struct State<'s, 'a> {
     work: Scratch<'a, Work<'s>>,
 }
 
-fn set<'a>(bits: &mut CompactVec<u64>, at: usize, root: LockId) -> Result<bool, UnitError<'a>> using alloc: Alloc<'_> {
+fn set<'a>(bits: &mut CompactVec<u64>, at: usize, root: LockId, alloc: Alloc<'_>) -> Result<bool, UnitError<'a>> {
     let (word, bit) = (at / 64, 1u64 << (at % 64));
     if bits.len() <= word {
         bits.try_resize(word + 1, 0).map_err(UnitError::Allocation)?;
@@ -449,7 +449,8 @@ impl<'l, 'a> Resolution<'l, 'a> {
         host: &'l TargetDesc<'a>,
         mode: Mode<'l, 'a>,
         resolver: Resolver,
-    ) -> Resolution<'l, 'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Resolution<'l, 'a> {
         let n = lock.packages.len();
         let mut members = scratch_capacity(n, alloc);
         members.resize(n, false);
@@ -562,7 +563,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         Ok(())
     }
 
-    fn record_package(&mut self, id: LockId, mut package: Package<'a>) -> Result<(), UnitError<'a>> using alloc: Alloc<'_> {
+    fn record_package(&mut self, id: LockId, mut package: Package<'a>, alloc: Alloc<'_>) -> Result<(), UnitError<'a>> {
         // Per-package caches and node bitsets use compact, u32-sized rows.
         let me = self.lock.get_package(id).ok_or(UnitError::RootUnanswered { root: id })?;
         if package.name != me.name {
@@ -862,7 +863,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         UnitError::NoSuchFeature { package: package.name.clone(), feature: own(feature, self.alloc), asked_by: own(by, self.alloc) }
     }
 
-    fn fixpoint<'s>(&'s self, pick: &mut dyn FnMut(usize) -> usize) -> Result<State<'s, 'a>, UnitError<'a>> using alloc: Alloc<'a> {
+    fn fixpoint<'s>(&'s self, pick: &mut dyn FnMut(usize) -> usize, alloc: Alloc<'a>) -> Result<State<'s, 'a>, UnitError<'a>> {
         let nodes = self.lock.packages.len().checked_mul(2).ok_or(UnitError::RootUnanswered { root: LockId(u32::MAX) })?;
         // Patch provenance lives in answers, which can arrive after the parent.
         // Snapshot it once per pass, deduplicating equivalent URLs per child.
@@ -903,7 +904,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
     }
 
     /// The roots' features, from the command line's flags (or explicit host-unit feature sets).
-    fn seed<'s>(&'s self, st: &mut State<'s, 'a>) -> Result<(), UnitError<'a>> using alloc: Alloc<'a> {
+    fn seed<'s>(&'s self, st: &mut State<'s, 'a>, alloc: Alloc<'a>) -> Result<(), UnitError<'a>> {
         let ask = match &self.mode {
             Mode::Workspace(ask) => ask,
             Mode::HostUnits(host_roots) => {
@@ -1023,7 +1024,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         Ok(())
     }
 
-    fn step<'s>(&'s self, st: &mut State<'s, 'a>, work: Work<'s>) -> Result<(), UnitError<'a>> using alloc: Alloc<'_> {
+    fn step<'s>(&'s self, st: &mut State<'s, 'a>, work: Work<'s>, alloc: Alloc<'_>) -> Result<(), UnitError<'a>> {
         match work {
             Work::Visit(n) => {
                 let index = n.index();
@@ -1090,7 +1091,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         Ok(())
     }
 
-    fn value<'s>(&'s self, st: &mut State<'s, 'a>, n: Node, value: V<'s>, by: &'s str) -> Result<(), UnitError<'a>> using alloc: Alloc<'_> {
+    fn value<'s>(&'s self, st: &mut State<'s, 'a>, n: Node, value: V<'s>, by: &'s str, alloc: Alloc<'_>) -> Result<(), UnitError<'a>> {
         let id = n.id;
         let Some(package) = self.facts(id, &mut st.needs)? else { return Ok(()) };
         let side = n.side;
@@ -1194,7 +1195,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
     /// whose facts are not answered keeps the target (empty): the walk reports that package as
     /// needed or unavailable. An integration test, example or bench builds with the
     /// dev-dependencies (rule 8), so its `dep/feature` may name one; a binary's may not.
-    fn required_off<'s>(&'s self, st: &State<'s, 'a>, id: LockId, package: &Package<'a>, kind: LeftOutKind, name: &str, required: &[Text<'a>]) -> Result<Scratch<'a, Text<'a>>, UnitError<'a>> using alloc: Alloc<'a> {
+    fn required_off<'s>(&'s self, st: &State<'s, 'a>, id: LockId, package: &Package<'a>, kind: LeftOutKind, name: &str, required: &[Text<'a>], alloc: Alloc<'a>) -> Result<Scratch<'a, Text<'a>>, UnitError<'a>> {
         let n = node(id, Side::Target).index();
         let mut off: Scratch<'a, Text<'a>> = scratch(alloc);
         let asked_by = || {
@@ -1255,7 +1256,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
     }
 
     /// The units, walked from the roots.
-    fn units<'s>(&'s self, st: &State<'s, 'a>) -> Result<Pass<'a>, UnitError<'a>> using alloc: Alloc<'a> {
+    fn units<'s>(&'s self, st: &State<'s, 'a>, alloc: Alloc<'a>) -> Result<Pass<'a>, UnitError<'a>> {
         let mut needs: Scratch<'a, LockId> = scratch(alloc);
         let mut unavailable: Scratch<'a, LockId> = scratch(alloc);
         let mut keys: Scratch<'a, Key> = scratch(alloc);

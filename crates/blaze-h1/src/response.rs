@@ -754,7 +754,8 @@ fn read_line(
     limit: usize,
     over: Why,
     malformed: Why,
-) -> Result<bool, Why> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, Why> {
     let input = input.get(*at..).ok_or(malformed)?;
     let room = limit.checked_sub(buf.len()).ok_or(over)?;
     let mut cr = buf.last() == Some(&b'\r');

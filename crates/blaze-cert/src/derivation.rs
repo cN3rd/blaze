@@ -151,7 +151,7 @@ impl<'d> Words<'d> {
     }
 
     /// Appends every word to `out` (the decoder takes `&[u32]`; the bytes need not be aligned).
-    pub fn copy_into(&self, out: &mut CapVec<u32>) using alloc: Alloc<'_> {
+    pub fn copy_into(&self, out: &mut CapVec<u32>, alloc: Alloc<'_>) {
         // The view's offsets are in whole words, even for an empty range.
         out.extend_from_iter(self.bytes.chunks_exact(4).map_while(|b| le32(b, 0)));
     }
@@ -449,7 +449,7 @@ impl<'a> Builder<'a> {
 
     /// Writes the certificate's bytes to `out` (cleared first): the same steps give the same
     /// bytes on every machine (rule 25).
-    pub fn finish(&self, out: &mut CapVec<u8>) -> Result<(), BuildError> using alloc: Alloc<'_> {
+    pub fn finish(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), BuildError> {
         if let Some(e) = self.spent {
             return Err(e);
         }

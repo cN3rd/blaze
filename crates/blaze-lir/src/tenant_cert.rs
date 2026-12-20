@@ -568,8 +568,8 @@ impl TenantCert {
     }
 
     /// Appends the canonical 204-byte wire representation into `out`.
-    pub fn encode_into(&self, out: &mut cap::Vec<u8>) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_> {
+    pub fn encode_into(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+{
         out.try_extend_from_slice(&self.encode_fixed())
     }
 

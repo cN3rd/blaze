@@ -52,7 +52,7 @@ fn get(url: &str) -> Request<'static> {
     Request::get(url, shared())
 }
 
-fn ios(client: &mut Client<'static>) -> Vec<Io<'static>> using alloc: Alloc<'_> {
+fn ios(client: &mut Client<'static>, alloc: Alloc<'_>) -> Vec<Io<'static>> {
     let mut out = Vec::new();
     while let Some(io) = client.next_io() {
         out.push(io);
@@ -60,7 +60,7 @@ fn ios(client: &mut Client<'static>) -> Vec<Io<'static>> using alloc: Alloc<'_> 
     out
 }
 
-fn events(client: &mut Client<'static>) -> Vec<Event<'static>> using alloc: Alloc<'_> {
+fn events(client: &mut Client<'static>, alloc: Alloc<'_>) -> Vec<Event<'static>> {
     let mut out = Vec::new();
     while let Some(event) = client.next_event() {
         out.push(event);
@@ -70,7 +70,7 @@ fn events(client: &mut Client<'static>) -> Vec<Event<'static>> using alloc: Allo
 
 /// Every send the client asks of `conn` until it asks none, each completed: their bytes. The
 /// other IO it asks meanwhile is dropped.
-fn sent(client: &mut Client<'static>, conn: ConnId) -> Vec<u8> using alloc: Alloc<'_> {
+fn sent(client: &mut Client<'static>, conn: ConnId, alloc: Alloc<'_>) -> Vec<u8> {
     let mut written = Vec::new();
     for _ in 0..16 {
         let mut any = false;
@@ -91,7 +91,7 @@ fn sent(client: &mut Client<'static>, conn: ConnId) -> Vec<u8> using alloc: Allo
 
 /// Starts `request` as `id` and returns the connection and first flight (the request
 /// for plain HTTP or the ClientHello for HTTPS).
-fn open(client: &mut Client<'static>, id: u64, request: Request<'static>) -> (ConnId, Vec<u8>) using alloc: Alloc<'_> {
+fn open(client: &mut Client<'static>, id: u64, request: Request<'static>, alloc: Alloc<'_>) -> (ConnId, Vec<u8>) {
     must_ok(client.request(RequestId(id), request), "submit request");
     let Some(Io::Connect { conn, .. }) = client.next_io() else { panic!("no connect asked") };
     client.complete(Completion::Connected { conn });
@@ -104,7 +104,7 @@ fn received(client: &mut Client<'static>, conn: ConnId, bytes: &[u8]) {
 }
 
 /// `events` as status, body and whether they ended in `Done`, for a request that did not fail.
-fn answer(events: &[Event<'static>]) -> (u16, Vec<u8>, bool) using alloc: Alloc<'_> {
+fn answer(events: &[Event<'static>], alloc: Alloc<'_>) -> (u16, Vec<u8>, bool) {
     let mut status = 0;
     let mut body = Vec::new();
     let mut done = false;
@@ -120,7 +120,7 @@ fn answer(events: &[Event<'static>]) -> (u16, Vec<u8>, bool) using alloc: Alloc<
 }
 
 /// `events` answered `status` with `body`, whole.
-fn assert_answer(events: &[Event<'static>], status: u16, body: &[u8]) using alloc: Alloc<'_> {
+fn assert_answer(events: &[Event<'static>], status: u16, body: &[u8], alloc: Alloc<'_>) {
     let (got_status, got_body, done) = answer(events);
     assert_eq!(got_status, status, "{events:?}");
     assert_eq!(got_body.as_slice(), body, "{events:?}");
@@ -291,7 +291,7 @@ fn zero_idle_time_closes_on_completion() {
 
 /// A client with one request answered on `first`, kept, and `request` sent on it (taken from
 /// the pool), its bytes as written.
-fn on_a_pooled_connection(request: Request<'static>) -> (Client<'static>, ConnId, Vec<u8>) using alloc: Alloc<'_> {
+fn on_a_pooled_connection(request: Request<'static>, alloc: Alloc<'_>) -> (Client<'static>, ConnId, Vec<u8>) {
     let mut client = client();
     let (first, _flight) = open(&mut client, 1, get("http://example.test/a"));
     received(&mut client, first, b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
@@ -796,7 +796,7 @@ fn a_slow_asker_holds_the_transfer_back() {
 
 /// The answer's events, and what the server read, for `url` asked of an in-memory TLS server
 /// holding a self-signed certificate for `localhost` that the client trusts as its one root.
-fn tls_exchange(url: &str) -> (Vec<Event<'static>>, Vec<u8>) using alloc: Alloc<'_> {
+fn tls_exchange(url: &str, alloc: Alloc<'_>) -> (Vec<Event<'static>>, Vec<u8>) {
     tls_exchange_trusting(url, true)
 }
 
@@ -808,7 +808,7 @@ fn throwaway_root() -> (std::vec::Vec<u8>, std::vec::Vec<u8>) {
 
 /// [`tls_exchange`], the client's one root given as DER ([`crate::roots::with_der`]): the
 /// server's own when `trusted`, else another throwaway root.
-fn tls_exchange_trusting(url: &str, trusted: bool) -> (Vec<Event<'static>>, Vec<u8>) using alloc: Alloc<'_> {
+fn tls_exchange_trusting(url: &str, trusted: bool, alloc: Alloc<'_>) -> (Vec<Event<'static>>, Vec<u8>) {
     tls_response(url, trusted, true, None)
 }
 
@@ -818,7 +818,8 @@ fn tls_response(
     trusted: bool,
     negotiate: bool,
     close: Option<bool>,
-) -> (Vec<Event<'static>>, Vec<u8>) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (Vec<Event<'static>>, Vec<u8>) {
     let (key, der) = throwaway_root();
     let other = throwaway_root().1;
     let root: &[u8] = if trusted { &der } else { &other };
@@ -1035,7 +1036,7 @@ fn refused_event_slot_does_not_start_a_request() {
 }
 
 /// The connect `client` asks first, to `host:port`: its connection, connected.
-fn connected(client: &mut Client<'static>, host: &str, port: u16) -> ConnId using alloc: Alloc<'_> {
+fn connected(client: &mut Client<'static>, host: &str, port: u16, alloc: Alloc<'_>) -> ConnId {
     let asked = ios(client);
     let Some(Io::Connect { conn, host: to, port: at }) = asked.first().cloned() else {
         panic!("no connect first: {asked:?}")
@@ -1103,7 +1104,7 @@ fn an_http_origin_through_an_http_proxy_is_asked_in_absolute_form() {
 fn an_address_the_client_does_not_ask_fails_by_name_before_any_io() {
     with alloc = shared().local() {
         let mut client = client();
-        fn refused(client: &mut Client<'static>, request: Request<'static>) -> Error<'static> using alloc: Alloc<'_> {
+        fn refused(client: &mut Client<'static>, request: Request<'static>, alloc: Alloc<'_>) -> Error<'static> {
             must_ok(client.request(RequestId(1), request), "submit request");
             let got = events(client);
             let asked = ios(client);

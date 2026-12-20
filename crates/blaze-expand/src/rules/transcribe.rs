@@ -669,7 +669,8 @@ fn count<B: Values>(
     binding: B::Node,
     max: u32,
     budget: &mut super::Budget,
-) -> Result<u32, Bound> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, Bound> {
     let mut storage = guard(CapVec::<(B::Node, u32, u32, u32)>::new(), alloc);
     let stack = &mut storage.0;
     let mut total = 0u32;

@@ -643,7 +643,7 @@ pub fn eh_frame_hdr_len(eh_frame: &[u8], eh_frame_at: u64) -> Result<usize, Unwi
 
 /// Appends `.eh_frame_hdr` for the relocated `eh_frame` placed at `eh_frame_at`, the header to
 /// be placed at `hdr_at` (both image-relative).
-pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Vec<u8>) -> Result<(), UnwindInfoError> using alloc: Alloc<'_> {
+pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), UnwindInfoError> {
     let rel = |value: u64, field: i128, at: u64| -> Result<i32, UnwindInfoError> {
         let Ok(delta) = i32::try_from(i128::from(value) - i128::from(hdr_at) - field) else {
             return Err(UnwindInfoError::BadFde { at });

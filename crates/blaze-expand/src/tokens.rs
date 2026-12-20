@@ -178,7 +178,8 @@ pub(crate) fn push_text(
     table: &mut CapVec<u8>,
     text: &str,
     which: Table,
-) -> Result<Text, StreamError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Text, StreamError> {
     check_table::<u8>(table.len(), text.len(), which)?;
     let range = text_range(table.len(), text.len(), which)?;
     table.try_extend_from_slice(text.as_bytes()).map_err(|_| StreamError::TooLarge { table: which })?;
@@ -866,7 +867,7 @@ impl<'a> TokenStream<'a> {
         }
     }
 
-    fn unbalanced_in(&self, range: core::ops::Range<usize>, mut pair: impl FnMut(u32, u32)) -> Option<u32> using alloc: Alloc<'_> {
+    fn unbalanced_in(&self, range: core::ops::Range<usize>, mut pair: impl FnMut(u32, u32), alloc: Alloc<'_>) -> Option<u32> {
         let mut open = guard(CapVec::<u32>::new(), alloc);
         let end = range.end;
         for at in range {
@@ -927,7 +928,7 @@ impl<'a> TokenStream<'a> {
 
     // Guard the empty stream before any reserve so a later allocation failure
     // releases the earlier tables. Both clone and refill keep all contexts.
-    fn prepared<'b>(&self) -> TokenStream<'b> using alloc: Alloc<'b> {
+    fn prepared<'b>(&self, alloc: Alloc<'b>) -> TokenStream<'b> {
         let mut out = TokenStream::new_in(alloc);
         out.tables.0.tokens.reserve_exact(self.len());
         out.tables.0.text.reserve(self.text_table().len());
@@ -1365,7 +1366,8 @@ fn lex_placed_in<'a>(
     shape: InputShape,
     edition: Edition,
     mut places: Option<impl FnMut(usize, (u32, u32))>,
-) -> Result<TokenStream<'a>, LexError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<TokenStream<'a>, LexError> {
     use parser::SyntaxKind::{
         F_STRING, INNER_DOC_COMMENT, L_BRACK, L_CURLY, L_PAREN, LIFETIME_IDENT, OUTER_DOC_COMMENT,
         R_BRACK, R_CURLY, R_PAREN, REGEX_STRING, UNDERSCORE,
@@ -2138,7 +2140,7 @@ mod text_tests {
     const PIECES: [&str; 6] = ["a", "é", "日本", "🦀", "r#x", ""];
 
     // Each Buf guards its own string, including on truncate, clear and a failed push.
-    fn keep<'a>(texts: &mut CapVec<Buf<'a>>, text: &str) using alloc: Alloc<'a> {
+    fn keep<'a>(texts: &mut CapVec<Buf<'a>>, text: &str, alloc: Alloc<'a>) {
         texts.reserve(1);
         let mut saved = Buf::new_in(alloc);
         saved.push_str(text);
@@ -2148,7 +2150,7 @@ mod text_tests {
     /// A drawn stream: idents, punctuation, groups and literals whose texts are drawn pieces
     /// (some longer than a feed), each pushed text kept beside it, then copied token by token
     /// ([`TokenStream::push_from`]) into a second stream.
-    fn drawn<'a>(tape: &Tape, texts: &mut CapVec<Buf<'a>>) -> TokenStream<'a> using alloc: Alloc<'a> {
+    fn drawn<'a>(tape: &Tape, texts: &mut CapVec<Buf<'a>>, alloc: Alloc<'a>) -> TokenStream<'a> {
         let ctx = Ctx::root(Edition::ALL[tape.index(Edition::ALL.len(), "edition")]);
         let mut stream = TokenStream::new_in(alloc);
         let count = tape.index(if cfg!(miri) { 12 } else { 300 }, "tokens");
@@ -2174,7 +2176,7 @@ mod text_tests {
     }
 
     /// A drawn text of up to five pieces.
-    fn piece_text<'a>(tape: &Tape) -> Buf<'a> using alloc: Alloc<'a> {
+    fn piece_text<'a>(tape: &Tape, alloc: Alloc<'a>) -> Buf<'a> {
         let mut text = Buf::new_in(alloc);
         for _ in 0..tape.index(6, "pieces") {
             text.push_str(PIECES[tape.index(PIECES.len(), "piece")]);

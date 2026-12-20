@@ -95,7 +95,7 @@ enum Update {
     Assign(Source),
 }
 
-fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize) using alloc: Alloc<'_> {
+fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, alloc: Alloc<'_>) {
     let mut locals = Locals::new();
     let mut pending: Vec<(usize, &'u str, Update)> = Vec::new();
     let mut undo: Vec<(usize, &'u str, Option<Source>)> = Vec::new();

@@ -505,7 +505,8 @@ fn parse_quoted_string_literal<'a>(
     source: &str,
     start: usize,
     mut line: u32,
-) -> Option<(Covariant<'a, String>, usize, u32)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<(Covariant<'a, String>, usize, u32)> {
     let bytes = source.as_bytes();
     let len = bytes.len();
     if start >= len || bytes[start] != b'"' {
@@ -719,7 +720,7 @@ fn extract_fenced_blocks<'a>(
 
 /// Wraps `doctest` into a complete standalone Rust `src/main.rs` suitable for `blaze check`
 /// (`compile_fail` and `no_run` doctests), adding `fn main()` unless present or disabled.
-pub(crate) fn wrap_for_check<'a>(doctest: &Doctest<'_>) -> Guarded<'a, String> using alloc: Alloc<'a> {
+pub(crate) fn wrap_for_check<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Guarded<'a, String> {
     let (attrs, body) = split_crate_attrs(doctest.code.0.as_str());
     let mut out = guard(String::new(), alloc);
     out.0.push_str(attrs.0.as_str());
@@ -741,7 +742,7 @@ pub(crate) fn wrap_for_check<'a>(doctest: &Doctest<'_>) -> Guarded<'a, String> u
 
 /// Wraps `doctest` into a `src/lib.rs` with a single `#[test]` entry suitable for execution under
 /// Blaze's own `blaze test --lib` runner (`run` and `should_panic` doctests).
-pub(crate) fn wrap_for_test<'a>(doctest: &Doctest<'_>) -> Guarded<'a, String> using alloc: Alloc<'a> {
+pub(crate) fn wrap_for_test<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Guarded<'a, String> {
     let (attrs, body) = split_crate_attrs(doctest.code.0.as_str());
     let should_panic = matches!(doctest.kind, DoctestKind::ShouldPanic);
     let mut out = guard(String::new(), alloc);
@@ -827,7 +828,8 @@ fn scan_external_mods<'s, 'f, 'a>(
     parent_dir: &'f str,
     child_dir: &'f str,
     frame: &'f Frame,
-) -> Result<Scratch<'a, ExternalMod<'s, 'f>>, CliError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, ExternalMod<'s, 'f>>, CliError> {
     use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 
     // Keep literals whole and discard trivia, so neither line breaks nor semicolons
@@ -1176,7 +1178,7 @@ fn join_rel<'f>(dir: &str, child: &str, suffix: &str, frame: &'f Frame) -> Resul
 
 /// Computes the relative path from a nested scratch directory (of depth `depth` segments beneath the
 /// checkout root) back to `pkg_dir` (which is relative to the checkout root; `""` for root pkg).
-fn rel_path_to_pkg<'a>(depth: usize, pkg_dir: &str) -> Covariant<'a, String> using alloc: Alloc<'a> {
+fn rel_path_to_pkg<'a>(depth: usize, pkg_dir: &str, alloc: Alloc<'a>) -> Covariant<'a, String> {
     let mut s = Covariant::new(String::new(), alloc);
     for idx in 0..depth {
         if idx > 0 {
@@ -2250,7 +2252,7 @@ pub fn wrap_cases() {}
         }
     }
 
-    fn assert_external_mod_scan() using alloc: Alloc<'_> {
+    fn assert_external_mod_scan(alloc: Alloc<'_>) {
         let src = r#"
 pub mod alpha; pub mod delta; /* mod nope; */ // mod neither;
 const TEXT: &str = "; mod fake;";

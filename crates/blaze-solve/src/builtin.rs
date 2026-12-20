@@ -214,7 +214,8 @@ pub(crate) fn adt_fields<T: Tys, F: Facts>(
     d: Def,
     args: List,
     out: &mut CapVec<Ty>,
-) -> Result<(), Stop> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Stop> {
     let adt = cx.adt(d)?;
     cx.scratch.stats.adt_fields += crate::len64(adt.fields.len());
     for (field, &f) in adt.fields.iter().enumerate() {
@@ -2049,7 +2050,8 @@ pub(crate) fn params_reached(
     mut which: impl FnMut(TyKind) -> Option<u32>,
     out: &mut [bool],
     work: &mut CapVec<u32>,
-) -> Result<(), SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SolveError> {
     let bad_heap = || SolveError::Malformed(crate::error::bad_pred());
     let push = |work: &mut CapVec<u32>, node: u32| -> Result<(), SolveError> {
         let mut at = work.len();

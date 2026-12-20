@@ -560,7 +560,8 @@ pub(crate) fn run_with<'a>(
     unit: &Unit<'_>,
     scratch: &mut Scratch<'a>,
     out: &mut Findings<'a>,
-) -> Result<PassDone, LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PassDone, LintError> {
     run_with_wave1(rules, unit, scratch, out, &mut crate::wave1::Stream::disabled())
 }
 
@@ -570,7 +571,8 @@ pub(crate) fn run_with_wave1<'a>(
     scratch: &mut Scratch<'a>,
     out: &mut Findings<'a>,
     wave1: &mut crate::wave1::Stream<'_, '_>,
-) -> Result<PassDone, LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PassDone, LintError> {
     run(rules, unit, scratch, out, wave1, None)
 }
 
@@ -580,7 +582,8 @@ pub(crate) fn run_with_zir<'a>(
     scratch: &mut Scratch<'a>,
     out: &mut Findings<'a>,
     tokens: ZirTokens<'_>,
-) -> Result<PassDone, LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PassDone, LintError> {
     run(rules, unit, scratch, out, &mut crate::wave1::Stream::disabled(), Some(tokens))
 }
 
@@ -591,7 +594,8 @@ fn run<'a>(
     out: &mut Findings<'a>,
     wave1: &mut crate::wave1::Stream<'_, '_>,
     tokens: Option<ZirTokens<'_>>,
-) -> Result<PassDone, LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PassDone, LintError> {
     if u32::try_from(unit.text.len()).is_err() {
         return Err(LintError::TooLong { len: unit.text.len() });
     }
@@ -708,7 +712,8 @@ pub(crate) fn run_file_imports<'a>(
     scope: Scope,
     scratch: &mut Scratch<'a>,
     out: &mut Findings<'a>,
-) -> Result<PassDone, LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PassDone, LintError> {
     if u32::try_from(text.len()).is_err() {
         return Err(LintError::TooLong { len: text.len() });
     }
@@ -963,7 +968,7 @@ impl LexState {
 impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     // ---- the lex ------------------------------------------------------------------------
 
-    fn lex(&mut self, holes: &[Span], mut tokens: Option<ZirTokens<'_>>) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn lex(&mut self, holes: &[Span], mut tokens: Option<ZirTokens<'_>>, alloc: Alloc<'_>) -> Result<(), LintError> {
         let len = self.text.len();
         let mut at = 0usize;
         let mut st = LexState::new();
@@ -1013,7 +1018,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         to: usize,
         st: &mut LexState,
         tokens: Option<&mut ZirTokens<'_>>,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         if from >= to {
             return Ok(());
         }
@@ -1086,14 +1092,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     // Whitespace and ordinary comments aren't included in the packed parser words.
     // The lexer distinguishes line comments
     // from `//` inside a block comment, and visits only gaps containing a comment opener.
-    fn read_zir_trivia(&mut self, from: usize, to: usize, st: &mut LexState) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn read_zir_trivia(&mut self, from: usize, to: usize, st: &mut LexState, alloc: Alloc<'_>) -> Result<(), LintError> {
         if memchr(b'/', &self.bytes[from..to]).is_some() {
             self.lex_run(from, to, st)?;
         }
         Ok(())
     }
 
-    fn lex_run(&mut self, from: usize, to: usize, st: &mut LexState) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn lex_run(&mut self, from: usize, to: usize, st: &mut LexState, alloc: Alloc<'_>) -> Result<(), LintError> {
         if from >= to {
             return Ok(());
         }
@@ -1124,7 +1130,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     #[inline]
-    fn push_token(&mut self, k: K, start: u32, end: u32, st: &mut LexState) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn push_token(&mut self, k: K, start: u32, end: u32, st: &mut LexState, alloc: Alloc<'_>) -> Result<(), LintError> {
         // The one probe per identifier: its number in the rules' word table, or none.
         let mut trig = 0u64;
         let word = match k {
@@ -1472,7 +1478,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         false
     }
 
-    fn line_comment(&mut self, start: u32, end: u32) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn line_comment(&mut self, start: u32, end: u32, alloc: Alloc<'_>) -> Result<(), LintError> {
         self.line_comments.try_push(Span::new(start, end))?;
         if self.rules.runs(Rule::Allocs) {
             self.cost.add(Rule::Allocs);
@@ -1486,7 +1492,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Records each `//` line comment inside a gap already verified by
     /// `is_ignorable_gap` to contain only ASCII whitespace and `//` line comments.
-    fn scan_gap_comments(&mut self, from: usize, to: usize) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn scan_gap_comments(&mut self, from: usize, to: usize, alloc: Alloc<'_>) -> Result<(), LintError> {
         let mut i = from;
         // Bounded: each turn advances `i` past whitespace or one line comment.
         while i < to {
@@ -1654,7 +1660,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     #[inline]
-    fn push_region(&mut self, span: Span, flavor: TestBits) using alloc: Alloc<'_> {
+    fn push_region(&mut self, span: Span, flavor: TestBits, alloc: Alloc<'_>) {
         let mut region = self.regions.last().copied().unwrap_or(TestRegion { start: 0, cfg_end: 0, attr_end: 0 });
         region.start = span.start;
         if flavor.meets(TestBits::CFG) {
@@ -1693,7 +1699,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         &mut self,
         top_level_imports: bool,
         wave1: &mut crate::wave1::Stream<'_, '_>,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         let n = self.toks.len();
         self.enter_import_scope(0, n, false);
         let run_seqs = (self.saw & SAW_SEQ) != 0
@@ -2300,7 +2307,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    fn open_brace(&mut self, open_tok: usize) using alloc: Alloc<'_> {
+    fn open_brace(&mut self, open_tok: usize, alloc: Alloc<'_>) {
         let mut in_is_empty = self.frames.last().is_some_and(|f| f.in_is_empty);
         let mut in_const = self.const_depth.is_some() || self.frames.last().is_some_and(|f| f.in_const)
             || self.is_word(self.back(open_tok, 1), "const");
@@ -2492,7 +2499,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     /// A child inherits marks above its first line and after its last line.
-    fn hole(&mut self, i: usize, t: Tok, inherited: u16) using alloc: Alloc<'_> {
+    fn hole(&mut self, i: usize, t: Tok, inherited: u16, alloc: Alloc<'_>) {
         let first = self.line_context(t.start);
         let last = self.line_context(t.end);
         let context = crate::Context {
@@ -2542,7 +2549,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     fn on_word(
         &mut self, i: usize, t: Tok, quoted_until: usize,
         handles: &mut HandleIndex<'u>, mutations: Option<&crate::autofix::Mutations<'u>>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         if self.rules.runs(Rule::Renamed) {
             self.record_owner(handles, i, t);
         }
@@ -3270,7 +3278,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     // ---- test code ----------------------------------------------------------------------
 
     /// Test attributes apply even mid-line. Only the allocator mark is line-based.
-    fn attribute(&mut self, i: usize, t: Tok) using alloc: Alloc<'_> {
+    fn attribute(&mut self, i: usize, t: Tok, alloc: Alloc<'_>) {
         if t.in_attr() {
             return;
         }
@@ -3358,7 +3366,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// clones.rs: `.clone()` (not `..clone`), or `Clone::clone(`; its kind by its comment,
     /// then by its receiver's declaration in this item.
-    fn clone_call(&mut self, i: usize, t: Tok, handles: &mut HandleIndex<'u>) using alloc: Alloc<'_> {
+    fn clone_call(&mut self, i: usize, t: Tok, handles: &mut HandleIndex<'u>, alloc: Alloc<'_>) {
         let next = self.tok(i + 1);
         let receiver = if self.method(i) {
             let closes = matches!(next, Some(n) if n.k == K::P(b'('))
@@ -3424,7 +3432,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// call determine whether handle_at can suggest a sharing method.
     fn declared_handle(
         &mut self, index: &mut HandleIndex<'u>, recv: Receiver<'u>, call: usize,
-    ) -> Option<HandleKind> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<HandleKind> {
         if recv.is_field {
             if !index.fields_ready {
                 for k in 0..self.toks.len() {
@@ -3531,7 +3540,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     // ---- fn and type: allocs, untyped, recursion ----------------------------------------
 
-    fn fn_word(&mut self, i: usize, t: Tok) using alloc: Alloc<'_> {
+    fn fn_word(&mut self, i: usize, t: Tok, alloc: Alloc<'_>) {
         self.last_fn = Some(i);
         let name = self.tok(i + 1);
         let named = match name {
@@ -3605,7 +3614,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     /// untyped.rs's alias kind: `type X = <a Result with an untyped error>;`.
-    fn type_word(&mut self, i: usize, t: Tok) using alloc: Alloc<'_> {
+    fn type_word(&mut self, i: usize, t: Tok, alloc: Alloc<'_>) {
         if !self.rules.runs(Rule::Untyped) || (self.scope.bin_root && !self.in_module()) || self.scope.build_script {
             return;
         }
@@ -4173,7 +4182,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// Pair candidate type angles once for every rule. Ordinary groups isolate
     /// comparisons from outer types. Only '<' needs a forward link, so reuse
     /// its vacant delimiter slot and the lexer's stack.
-    fn index_angles(&mut self) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn index_angles(&mut self, alloc: Alloc<'_>) -> Result<(), LintError> {
         let Some(first) = self.toks.iter().position(|t| t.k == K::P(b'<')) else { return Ok(()) };
         for (i, tok) in self.toks.iter().enumerate().skip(first) {
             match tok.k {
@@ -4953,7 +4962,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// no reason over it, here or on an ancestor item ([`crate::Scope::lock_reason`]), it is
     /// one finding over the path. `Self::new` inside the type's own impl is not seen (the rule
     /// says less, never more).
-    fn lock_ctor(&mut self, i: usize, t: Tok, w: &str) using alloc: Alloc<'_> {
+    fn lock_ctor(&mut self, i: usize, t: Tok, w: &str, alloc: Alloc<'_>) {
         if self.in_use || self.method(i) || (self.colons_before(i) && !self.lock_path_head(i)) || !self.colons_at(i + 1) {
             return;
         }
@@ -5935,7 +5944,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Accumulate binding agreement once per function/name. An unknown or
     /// conflicting binding permanently rules out an automatic rewrite there.
-    fn record_owner(&mut self, handles: &mut HandleIndex<'u>, k: usize, token: Tok) using alloc: Alloc<'_> {
+    fn record_owner(&mut self, handles: &mut HandleIndex<'u>, k: usize, token: Tok, alloc: Alloc<'_>) {
         let from = match self.sig {
             Some(sig) => sig.fn_at,
             None => {
@@ -6088,7 +6097,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    fn mut_borrow_event(&mut self, i: usize, tok: Tok, state: &mut MutBorrows<'u>) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn mut_borrow_event(&mut self, i: usize, tok: Tok, state: &mut MutBorrows<'u>, alloc: Alloc<'_>) -> Result<(), LintError> {
         match tok.k {
             K::P(b'{' | b'(' | b'[') => {
                 state.delimiter_depth += 1;
@@ -6853,7 +6862,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// stops and redundant bounds checks.
     fn manual_index_loop(
         &mut self, i: usize, for_tok: Tok, index_uses: &mut Option<blaze_hash::cap::Map<usize, usize>>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let (Some(idx_tok), Some(in_tok), Some(zero_tok), Some(d1), Some(d2)) =
             (self.tok(i + 1), self.tok(i + 2), self.tok(i + 3), self.tok(i + 4), self.tok(i + 5))
         else {
@@ -7067,7 +7077,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     // ---- the end ------------------------------------------------------------------------
 
     /// The candidates outside the test code their rule exempts, written out.
-    fn emit(&mut self, out: &mut crate::FindingColumns) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn emit(&mut self, out: &mut crate::FindingColumns, alloc: Alloc<'_>) -> Result<(), LintError> {
         if self.cands.is_empty() {
             return Ok(());
         }

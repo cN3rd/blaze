@@ -73,7 +73,7 @@ fn slot(hash: u64, salt: u64, slots: usize) -> usize {
     reduce(mix(hash ^ salt), slots)
 }
 
-fn scratch<T: Clone>(len: usize, value: T) -> Option<Vec<T>> using alloc: Alloc<'_> {
+fn scratch<T: Clone>(len: usize, value: T, alloc: Alloc<'_>) -> Option<Vec<T>> {
     match Vec::try_from_elem(value, len) {
         Ok(out) => Some(out),
         Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => None,
@@ -132,7 +132,8 @@ impl<A: Allocator + Clone> PtrHash<A> {
         buckets: usize,
         slots: usize,
         remap_width: usize,
-    ) -> Option<u32> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<u32> {
         let mut members = scratch(hashes.len(), (0usize, 0u64))?;
         let mut offsets = scratch(buckets + 1, 0usize)?;
         let mut order = scratch(buckets, 0usize)?;

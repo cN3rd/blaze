@@ -606,7 +606,8 @@ fn merge_frame<A: Allocator + Copy>(
     mut patch: Map<A>,
     pending: &mut CapVec<(String<A>, Value<A>, Value<A>)>,
     storage: A,
-) -> Result<MergeFrame<A>, PointerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<MergeFrame<A>, PointerError> {
     let mut target_map = MapBuilder::new(target.len(), storage)?;
     // Keep the patch keys in place for lookup until the partition is complete.
     // Each active frame owns a suffix until its child starts.
@@ -681,7 +682,8 @@ fn merge_maps<A: Allocator + Copy>(
     root_patch_map: Map<A>,
     max_depth: usize,
     storage: A,
-) -> Result<Value<A>, PointerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Value<A>, PointerError> {
     let mut stack = LinearGuard::new(CapVec::<MergeFrame<A>>::new(), move |v| v.drop_with(alloc));
     let mut pending = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     stack
@@ -808,7 +810,8 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
     expr: &str,
     limits: PathLimits,
     storage: A,
-) -> Result<Vec<&'a Value<A>, A>, PointerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<&'a Value<A>, A>, PointerError> {
     if limits.most_matches == 0 {
         return Err(PointerError::TooManyMatches { limit: 0 });
     }
@@ -925,7 +928,8 @@ fn push_match<'a, A: Allocator>(
     out: &mut Matches<'_, 'a, A>,
     val: &'a Value<A>,
     most_matches: usize,
-) -> Result<(), PointerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PointerError> {
     let len = match out {
         Matches::Result(v) => v.len(),
         Matches::Scratch(v) => v.len(),
@@ -947,7 +951,8 @@ fn apply_selector<'a, A: Allocator>(
     out: &mut Matches<'_, 'a, A>,
     steps_used: &mut usize,
     limits: PathLimits,
-) -> Result<(), PointerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PointerError> {
     match selector {
         Selector::Field { start, end, escape_quote } => match node {
             Value::Map(map) => {
@@ -1047,7 +1052,8 @@ fn apply_slice<'a, A: Allocator>(
     out: &mut Matches<'_, 'a, A>,
     steps_used: &mut usize,
     limits: PathLimits,
-) -> Result<(), PointerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PointerError> {
     if step == 0 || items.is_empty() {
         return Ok(());
     }
@@ -1092,7 +1098,8 @@ fn parse_jsonpath_into(
     expr: &str,
     most_segments: usize,
     steps: &mut CapVec<PathStep>,
-) -> Result<(), PointerError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), PointerError> {
     let bytes = expr.as_bytes();
     if bytes.first() != Some(&b'$') {
         return Err(PointerError::InvalidPathSyntax { offset: 0 });

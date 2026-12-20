@@ -711,7 +711,8 @@ fn plan<'a, R: ExportRunner>(
     changed: &[PatchEdit<'_>],
     policy: PlacementPolicy,
     runner: &R,
-) -> Result<Planned<'a>, PlanError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Planned<'a>, PlanError> {
     let fixed = policy == PlacementPolicy::FixedSlots;
     let platform = previous.platform();
     let x86 = platform.is_x86_64();

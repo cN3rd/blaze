@@ -112,7 +112,8 @@ impl<'a> IgnoreStack<'a> {
         &mut self,
         bytes: &[u8],
         plant: impl Planted<GitStatusPlant>,
-    ) -> Scratch<'a, IgnoreRule<'a>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Scratch<'a, IgnoreRule<'a>> {
         let mut out = Scratch::new();
         for line in crate::metadata_lines(bytes) {
             if line.len() > self.remaining_bytes {
@@ -180,7 +181,8 @@ fn eval_rules(rules: &[IgnoreRule<'_>], base: &str, path: &str, is_dir: bool) ->
 fn parse_rule_line<'a>(
     raw: &[u8],
     plant: impl Planted<GitStatusPlant>,
-) -> Option<IgnoreRule<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<IgnoreRule<'a>> {
     // Strip UTF-8 BOM on line 1 if present.
     let raw = raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(raw);
     if *raw.first()? == b'#' {

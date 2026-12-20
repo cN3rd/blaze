@@ -527,7 +527,7 @@ fn pinned_fork(tree: Digest) -> Guarded<SourcePins> {
 struct NoYanks;
 
 impl Index for NoYanks {
-    fn file(&mut self, _: &str, package: &str, out: &mut CapVec<u8>) -> bool using alloc: Alloc<'_> {
+    fn file(&mut self, _: &str, package: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> bool {
         assert!(out.is_empty());
         let line = match package {
             "foo" => "{\"name\":\"foo\",\"vers\":\"1.2.0\",\"yanked\":false}\n",
@@ -619,7 +619,7 @@ fn advisory_scope_agrees_with_the_fetch_plan() {
 fn registry_checksum_conflicts_and_yanks_are_independent() {
     struct IndexRows;
     impl Index for IndexRows {
-        fn file(&mut self, _: &str, _: &str, out: &mut CapVec<u8>) -> bool using alloc: Alloc<'_> {
+        fn file(&mut self, _: &str, _: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> bool {
             out.extend_from_slice(format!(
                 r#"{{"name":"foo","vers":"1.2.0+a","cksum":"{SUM}","yanked":true}}
 {{"name":"foo","vers":"1.2.0+b","cksum":"{}"}}

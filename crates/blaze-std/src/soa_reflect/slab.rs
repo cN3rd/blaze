@@ -66,7 +66,7 @@ impl<T: SoaRow> Soa<T> {
 
     pub fn ids(&self) -> RowIdIter<T> { RowIdIter::new(self.len()) }
 
-    pub fn try_with_capacity(capacity: usize) -> Result<Self, AllocFailure> using alloc: Alloc<'_> {
+    pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         let mut rows = Self::new();
         if let Err(err) = rows.grow(capacity, true) {
             rows.free();
@@ -76,17 +76,17 @@ impl<T: SoaRow> Soa<T> {
     }
 
     /// Use the same live allocator for every growth and release.
-    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         self.grow(additional, false)
     }
 
-    fn grow(&mut self, additional: usize, exact: bool) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn grow(&mut self, additional: usize, exact: bool, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         // SAFETY: alloc owns the slab, the schema is unchanged and exclusive
         // access permits moving every live row.
         unsafe { self.slab.try_grow(T::LAYOUT.slab_fields(), additional, exact) }
     }
 
-    pub fn try_push(&mut self, row: T) -> Result<RowId<T>, SoaPushError<T>> using alloc: Alloc<'_> {
+    pub fn try_push(&mut self, row: T, alloc: Alloc<'_>) -> Result<RowId<T>, SoaPushError<T>> {
         let len = self.slab.len();
         let Ok(raw_id) = u32::try_from(len) else {
             return Err(SoaPushError::IndexOverflow { value: row });
@@ -268,7 +268,7 @@ impl<T: SoaRow> Soa<T> {
 
     /// Return storage to the original allocator even on destructor unwind.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         let mut rows = blaze_own::LinearGuard::new(self, |owner| owner.free_empty_slab(&alloc));
         rows.clear();
     }

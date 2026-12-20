@@ -132,7 +132,8 @@ impl RustTraitGame {
     /// coherence checking into `engine`.
     pub fn install_rules(
         engine: &mut EgglogEngine,
-    ) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), EgglogError> {
         use trait_rel::{
             BLANKET_RULE, COHERENT_IMPL, IMPL, OVERLAP, R_BASE_IMPL, R_BLANKET_SAT,
             R_COHERENCE_OVERLAP, R_SUPERTRAIT_SAT, R_SUPERTRAIT_TRANS, SATISFIED, SUPERTRAIT,
@@ -190,7 +191,8 @@ impl RustTraitGame {
     /// and verifies it via [`ProofKernel::verify_proof_tree`].
     pub fn solve_and_verify(
         query: &TraitQuery<'_>,
-    ) -> Result<VerifiedDerivation, GameError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<VerifiedDerivation, GameError> {
         use trait_rel::{BLANKET_RULE, COHERENT_IMPL, IMPL, OVERLAP, SATISFIED, SUPERTRAIT};
 
         let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));
@@ -251,7 +253,8 @@ impl RustTraitGame {
         assoc_proj_op: TermOp,
         self_ty_op: TermOp,
         concrete_item_op: TermOp,
-    ) -> Result<VerifiedEquality, GameError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<VerifiedEquality, GameError> {
         let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));
 
         let self_ty = engine.egraph_mut().add_term(self_ty_op, &[])?;
@@ -339,7 +342,8 @@ pub struct BorrowGame;
 impl BorrowGame {
     pub fn install_rules(
         engine: &mut EgglogEngine,
-    ) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), EgglogError> {
         use borrow_rel::{
             ACTIVE_MUT, ACTIVE_SHARED, ALIAS_CONFLICT, BORROW_WELL_FORMED, CFG_EDGE, CFG_REACH,
             LOAN_LIVE, LOAN_ORIGIN_MUT, LOAN_ORIGIN_SHARED, MEM_SAFE, MOVED_AT, NOT_KILLED,
@@ -471,7 +475,8 @@ impl BorrowGame {
     /// [`ResourceSolver`], then certifies a canonical [`VerifiedMemSafety`] via [`ProofKernel`].
     pub fn check_and_certify(
         prog: &BorrowProgram<'_>,
-    ) -> Result<VerifiedMemSafety, GameError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<VerifiedMemSafety, GameError> {
         use borrow_rel::{
             ALIAS_CONFLICT, BORROW_WELL_FORMED, CFG_EDGE, LOAN_LIVE, LOAN_ORIGIN_MUT,
             LOAN_ORIGIN_SHARED, MEM_SAFE, MOVED_AT, NOT_KILLED, USED_AT, USE_AFTER_MOVE,
@@ -735,7 +740,8 @@ pub struct RegionGame;
 impl RegionGame {
     pub fn install_rules(
         engine: &mut EgglogEngine,
-    ) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), EgglogError> {
         use region_rel::{
             ALLOC_IN, MEM_SAFE, R_ESCAPE, R_MEM_SAFE, R_REFL_OUTLIVES, R_STRICT_BASE,
             R_STRICT_TO_OUTLIVES, R_STRICT_TRANS, R_USE_AFTER_END, R_VALID_USE, REGION_DECL,
@@ -819,7 +825,8 @@ impl RegionGame {
     /// teardown in [`ResourceSolver`], and certifies a canonical [`VerifiedMemSafety`].
     pub fn check_and_certify(
         prog: &RegionProgram<'_>,
-    ) -> Result<VerifiedMemSafety, GameError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<VerifiedMemSafety, GameError> {
         use region_rel::{
             ALLOC_IN, MEM_SAFE, REGION_DECL, REGION_ENDED, REGION_ESCAPE, REGION_PARENT,
             REGION_VALID_USE, REGION_WELL_FORMED, USED_IN,
@@ -1105,7 +1112,8 @@ pub struct SepLogicGame;
 impl SepLogicGame {
     pub fn install_rules(
         engine: &mut EgglogEngine,
-    ) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), EgglogError> {
         use sep_rel::{
             CELL_OWNED, FRAME_OVERLAP, MEM_SAFE, R_FRAME_OVERLAP, R_MEM_SAFE, R_OWN_LEFT,
             R_OWN_RIGHT, SEP_CONJ, SEP_WELL_FORMED,
@@ -1157,7 +1165,8 @@ impl SepLogicGame {
     /// and [`ArithOracle`] slice partition) and certifies a canonical [`VerifiedMemSafety`].
     pub fn check_and_certify(
         prog: &SepLogicProgram<'_>,
-    ) -> Result<VerifiedMemSafety, GameError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<VerifiedMemSafety, GameError> {
         use sep_rel::{CELL_OWNED, FRAME_OVERLAP, MEM_SAFE, SEP_CONJ, SEP_WELL_FORMED};
 
         let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));

@@ -956,7 +956,8 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         authority_slice: &[f32],
         cx: &BrandedAlloc<'_, &A>,
         output: Alloc<'_>,
-    ) -> SearchResponse using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> SearchResponse {
         let doc_count = self.index.docs.len();
         let single_branch = [QueryBranch::new(query.text, None, 1.0)];
         let branches: &[QueryBranch<'_>] = if !query.branches.is_empty() {
@@ -1280,7 +1281,8 @@ impl<A: Allocator + Clone> SearchEngine<A> {
 
 fn build_enum_facets<'a>(
     items: impl Iterator<Item = (&'a str, usize)>,
-) -> cap::Vec<FacetCount> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> cap::Vec<FacetCount> {
     let mut out = cap::Vec::new();
     for (label, count) in items {
         if count > 0 {

@@ -159,13 +159,13 @@ impl<'a> SourceIndexes<'a> {
 /// For each token of `stream`, the record token it is or is part of (a lifetime's `'` and name
 /// the same one; an invisible delimiter the record token after it), then the record's token
 /// count: the `word_at` of the one conversion ([`crate::parser_words`]).
-pub fn record_indexes<'a>(stream: &TokenStream<'_>) -> GuardedVec<'a, u32> using alloc: Alloc<'a> {
+pub fn record_indexes<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u32> {
     let mut indexes = guard(Vec::new(), alloc);
     emit_indexes(stream, &mut indexes.0);
     GuardedVec::new(indexes)
 }
 
-fn emit_indexes(stream: &TokenStream<'_>, indexes: &mut Vec<u32>) using alloc: Alloc<'_> {
+fn emit_indexes(stream: &TokenStream<'_>, indexes: &mut Vec<u32>, alloc: Alloc<'_>) {
     indexes.reserve(stream.len().min(4095) + 1);
     emit_words(stream, |_| {}, |at| indexes.push(at));
 }
@@ -245,7 +245,8 @@ fn token_record_in<'b>(
     stream: &TokenStream<'_>,
     origins: &[TokenOrigin],
     maps: &OriginMaps<'_>,
-) -> Result<&'b [u8], TokenRecordError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<&'b [u8], TokenRecordError> {
     if stream.len() != origins.len() {
         return Err(TokenRecordError::OriginCount { tokens: stream.len(), origins: origins.len() });
     }
@@ -292,7 +293,8 @@ fn token_record_in<'b>(
 fn record_groups<'a>(
     stream: &TokenStream<'_>,
     parser: &crate::body::ParserWords<'_>,
-) -> Result<Guarded<'a, Vec<TokenRange>>, TokenRecordError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, Vec<TokenRange>>, TokenRecordError> {
     let mut groups = guard(Vec::new(), alloc);
     let mut invalid = None;
     let bad = stream.check_groups(|open, close| {

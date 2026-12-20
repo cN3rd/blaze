@@ -484,7 +484,8 @@ impl Tape {
         label: &'static str,
         element: impl FnMut(&Tape) -> T,
         mut cmp: impl FnMut(&T, &T) -> Ordering,
-    ) -> Option<CapVec<T>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<CapVec<T>> {
         if sizes.is_empty() {
             return None;
         }

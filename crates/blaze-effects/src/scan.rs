@@ -318,8 +318,8 @@ impl<N, E> Exit<N, E> {
 
 type Step<T, F> = Result<T, Exit<<F as EffectFacts>::Need, <F as EffectFacts>::Error>>;
 
-fn append<T: Copy, N, E>(rows: &mut Vec<T>, value: T) -> Result<(), Exit<N, E>>
-using alloc: Alloc<'_> {
+fn append<T: Copy, N, E>(rows: &mut Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Exit<N, E>>
+{
     match rows.try_push(value) {
         Ok(()) => Ok(()),
         Err(_) => Err(Exit::LIMIT),
@@ -424,7 +424,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         need_or(self.facts.shape(ty))
     }
 
-    fn slot(&mut self) -> Step<usize, F> using alloc: Alloc<'_> {
+    fn slot(&mut self, alloc: Alloc<'_>) -> Step<usize, F> {
         let id = self.slots.len();
         if self.slots.try_reserve(1).is_err() {
             return Err(Exit::LIMIT);
@@ -458,7 +458,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn insert(&mut self, id: usize, fact: Fact) -> Step<(), F> using alloc: Alloc<'_> {
+    fn insert(&mut self, id: usize, fact: Fact, alloc: Alloc<'_>) -> Step<(), F> {
         let id = self.root(id)?;
         let Ok(fresh) = self.known.try_insert((id, fact)) else { return Err(Exit::LIMIT) };
         if fresh {
@@ -484,7 +484,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn link(&mut self, id: usize, edge: Flow) -> Step<(), F> using alloc: Alloc<'_> {
+    fn link(&mut self, id: usize, edge: Flow, alloc: Alloc<'_>) -> Step<(), F> {
         let id = self.root(id)?;
         let Ok(fresh) = self.edges.try_insert((id, edge)) else { return Err(Exit::LIMIT) };
         if fresh {
@@ -502,7 +502,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
     /// A call can copy any reachable pointer into every reachable local.
     /// Their contents therefore have the same closure. Union by size shares
     /// that closure instead of materializing a local-by-pointer product.
-    fn expose(&mut self, pool: usize, local: u32) -> Step<(), F> using alloc: Alloc<'_> {
+    fn expose(&mut self, pool: usize, local: u32, alloc: Alloc<'_>) -> Step<(), F> {
         let mut a = self.root(pool)?;
         let mut b = self.root(idx(local))?;
         if a == b {
@@ -552,7 +552,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn drain(&mut self) -> Step<(), F> using alloc: Alloc<'_> {
+    fn drain(&mut self, alloc: Alloc<'_>) -> Step<(), F> {
         let mut next = 0;
         while let Some(&(edge, fact)) = self.pending.get(next) {
             next += 1;
@@ -599,7 +599,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn location(&mut self, place: PlaceId) -> Step<Location, F> using alloc: Alloc<'_> {
+    fn location(&mut self, place: PlaceId, alloc: Alloc<'_>) -> Step<Location, F> {
         let mut path = guard(Vec::new(), alloc);
         let mut at = place;
         let mut loc = loop {
@@ -648,7 +648,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(loc)
     }
 
-    fn operand(&mut self, op: Operand, into: usize) -> Step<(), F> using alloc: Alloc<'_> {
+    fn operand(&mut self, op: Operand, into: usize, alloc: Alloc<'_>) -> Step<(), F> {
         // Reused ranges still cost work when the operand has no facts.
         self.charge(1)?;
         match op {
@@ -698,7 +698,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         holds_pointers(dst)
     }
 
-    fn value_flows(&mut self, value: Value, into: usize) -> Step<(), F> using alloc: Alloc<'_> {
+    fn value_flows(&mut self, value: Value, into: usize, alloc: Alloc<'_>) -> Step<(), F> {
         match value {
             Value::Use(op) | Value::Repeat { operand: op, .. } => {
                 self.operand(op, into)?
@@ -754,7 +754,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn store(&mut self, dest: PlaceId, from: usize) -> Step<(), F> using alloc: Alloc<'_> {
+    fn store(&mut self, dest: PlaceId, from: usize, alloc: Alloc<'_>) -> Step<(), F> {
         let address = self.location(dest)?.address;
         self.link(address, Flow::Store(from))?;
         Ok(())
@@ -765,7 +765,8 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         callee: Option<CalleeId>,
         args: impl Iterator<Item = Operand>,
         dest: Option<PlaceId>,
-    ) -> Step<(), F> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Step<(), F> {
         let inputs = self.slot()?;
         if let Some(id) = callee {
             if let Callee::Value(op) = *self.body.callees.get(id.index()).ok_or(Exit::LIMIT)? {
@@ -791,7 +792,8 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         place: PlaceId,
         context: Option<Local>,
         style: DropStyle,
-    ) -> Step<(), F> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Step<(), F> {
         let ty = self.body.places.get(place.index()).ok_or(Exit::LIMIT)?.ty;
         let target = need_or(self.facts.drop_glue(ty, style))?;
         append(&mut self.drops, target)?;
@@ -808,7 +810,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn settle(&mut self, reachable: &[bool]) -> Step<(), F> using alloc: Alloc<'_> {
+    fn settle(&mut self, reachable: &[bool], alloc: Alloc<'_>) -> Step<(), F> {
         let body = self.body;
         for (block, &live) in body.blocks.iter().zip(reachable) {
             if !live {
@@ -924,7 +926,8 @@ impl<I: Copy> Scan<I> {
         region: Region,
         w: Witness<I>,
         slots: &mut [Option<usize>],
-    ) -> Result<(), Exit<N, E>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Exit<N, E>> {
         match region.root {
             Root::Global => self.word(EffectSet::STATE, w),
             Root::Param(param) => {
@@ -952,14 +955,16 @@ impl<I: Copy> Scan<I> {
 pub fn scan<F: EffectFacts>(
     body: VerifiedAirBody<'_>,
     facts: &F,
-) -> Result<Answer<Scan<F::Inst>, F::Need>, ScanError<F::Error>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Answer<Scan<F::Inst>, F::Need>, ScanError<F::Error>> {
     finish_got(scan_inner(body, facts))
 }
 
 fn scan_inner<F: EffectFacts>(
     body: VerifiedAirBody<'_>,
     facts: &F,
-) -> Step<Scan<F::Inst>, F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<Scan<F::Inst>, F> {
     let body = body.view();
     let locals = body.locals.len();
     // Bound the edge × fact and argument × root products separately. Allow
@@ -1186,7 +1191,8 @@ fn call_events<F: EffectFacts>(
     out: &mut Scan<F::Inst>,
     recursion: &recursion::RecursionCtx<'_>,
     block: usize,
-) -> Step<(), F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<(), F> {
     let callee = *w.body.callees.get(callee.index()).ok_or(Exit::LIMIT)?;
     let target = match callee {
         Callee::Value(op) => {
@@ -1277,7 +1283,8 @@ fn drop_events<F: EffectFacts>(
     at: Span,
     subs: &mut SubBuf,
     out: &mut Scan<F::Inst>,
-) -> Step<(), F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<(), F> {
     if let Some(target) = target {
         if matches!(target, Target::Row { .. } | Target::Unseen(_)) {
             return record_target(target, at, RecursionMeasure::None, &[], out).map_err(Exit::Err);
@@ -1302,7 +1309,8 @@ fn record_target<I: Copy, E>(
     measure: RecursionMeasure,
     arg_subs: &[Sub],
     out: &mut Scan<I>,
-) -> Result<(), ScanError<E>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ScanError<E>> {
     match target {
         Target::Body(i) | Target::Allocator(i) => {
             let Ok(subs_start) = Cast::<usize, u32>::narrow(out.subs.len()) else {
@@ -1332,7 +1340,8 @@ fn arg_subs_of<F: EffectFacts>(
     op: Operand,
     arg: u32,
     into: &mut SubBuf,
-) -> Step<(), F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<(), F> {
     let f = w.operand_facts(op)?;
     let hop = w.shape(operand_ty(w.body, op).ok_or(Exit::LIMIT)?)?.hop();
     subs_from_facts(w, f, arg, hop, into)
@@ -1347,7 +1356,8 @@ fn subs_from_facts<F: EffectFacts>(
     arg: u32,
     hop: Option<Mode>,
     into: &mut SubBuf,
-) -> Step<(), F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<(), F> {
     into.remaining = into.remaining.checked_sub(facts.len()).ok_or(Exit::LIMIT)?;
     let mut local = None;
     let mut external = false;
@@ -1436,7 +1446,7 @@ impl DropWith<Alloc<'_>> for SubBuf {
 }
 
 /// Validate both keys because clearing rows between calls leaves stale indices.
-fn push_sub<N, E>(into: &mut SubBuf, s: Sub) -> Result<(), Exit<N, E>> using alloc: Alloc<'_> {
+fn push_sub<N, E>(into: &mut SubBuf, s: Sub, alloc: Alloc<'_>) -> Result<(), Exit<N, E>> {
     let slot = match s.root {
         Root::Global => 0,
         Root::Param(j) => idx(j).checked_add(1).ok_or(Exit::LIMIT)?,
@@ -1481,7 +1491,8 @@ fn value_events<F: EffectFacts>(
     out: &mut Scan<F::Inst>,
     via_slots: &mut [Option<usize>],
     remaining: &mut usize,
-) -> Step<(), F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<(), F> {
     match value {
         Value::Use(op) | Value::Repeat { operand: op, .. } | Value::Unary { operand: op, .. } => {
             operand_events(w, op, at, out)?;
@@ -1573,7 +1584,8 @@ fn compute_reachable<F: EffectFacts>(
     body: AirBodyView<'_>,
     facts: &F,
     ssa: &[Option<Option<Value>>],
-) -> Step<Reachable, F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<Reachable, F> {
     let blocks = body.blocks.len();
     let Ok(reachable) = Vec::try_from_elem(false, blocks) else {
         return Err(Exit::LIMIT);
@@ -1687,7 +1699,8 @@ const MAX_CONST_ASSERT_DEPTH: usize = 8;
 /// means it was assigned more than once or had its address taken (never folded).
 fn build_ssa_consts<F: EffectFacts>(
     body: AirBodyView<'_>,
-) -> Step<Vec<Option<Option<Value>>>, F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<Vec<Option<Option<Value>>>, F> {
     let locals = body.locals.len();
     let Ok(defs) = Vec::try_from_elem(None, locals) else {
         return Err(Exit::LIMIT);

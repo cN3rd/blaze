@@ -55,7 +55,8 @@ fn read_bounded_line(
     cx: &Cx,
     reader: &mut BufReader<'_, ToolInput<'_>>,
     out: &mut blaze_own::cap::Vec<u8>,
-) -> Result<Frame, CliError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Frame, CliError> {
     out.clear();
     let max_keep = MAX_MESSAGE_BYTES + 2;
     let mut remaining = 2 * MAX_MESSAGE_BYTES;

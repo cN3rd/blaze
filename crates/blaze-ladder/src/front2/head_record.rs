@@ -2732,7 +2732,7 @@ impl Out<'_, '_, '_, '_> {
 
     /// Pushes `n`'s children not yet written, the first on top. Every form is named: one a
     /// head never holds is refused here.
-    fn push_children(&mut self, n: PNode) -> Result<(), E> using alloc: Alloc<'_> {
+    fn push_children(&mut self, n: PNode, alloc: Alloc<'_>) -> Result<(), E> {
         self.kids.clear();
         match n {
             PNode::Bool
@@ -2786,7 +2786,7 @@ impl Out<'_, '_, '_, '_> {
         Ok(())
     }
 
-    fn kid_list(&mut self, l: List) -> Result<(), E> using alloc: Alloc<'_> {
+    fn kid_list(&mut self, l: List, alloc: Alloc<'_>) -> Result<(), E> {
         let ts = self.tys.list(l).map_err(E::table)?;
         self.kids.extend_from_slice(ts);
         Ok(())
@@ -5206,7 +5206,7 @@ impl blaze_typeck::region_facts::HeadRegionRead for FiledRegions {
 }
 
 /// `(k, n)` into the key-sorted `v`; whether `k` was there with another count.
-fn note(v: &mut CapVec<(ItemKey, u32)>, k: ItemKey, n: u32) -> bool using alloc: Alloc<'_> {
+fn note(v: &mut CapVec<(ItemKey, u32)>, k: ItemKey, n: u32, alloc: Alloc<'_>) -> bool {
     match v.binary_search_by(|e| e.0.cmp(&k)) {
         Ok(i) => v.get(i).map_or(true, |entry| entry.1 != n),
         Err(i) => {
@@ -5216,7 +5216,7 @@ fn note(v: &mut CapVec<(ItemKey, u32)>, k: ItemKey, n: u32) -> bool using alloc:
     }
 }
 
-fn note_alias(v: &mut CapVec<(ItemKey, Name, u32)>, trait_: ItemKey, name: Name, n: u32) -> bool using alloc: Alloc<'_> {
+fn note_alias(v: &mut CapVec<(ItemKey, Name, u32)>, trait_: ItemKey, name: Name, n: u32, alloc: Alloc<'_>) -> bool {
     match v.binary_search_by(|e| (e.0, e.1).cmp(&(trait_, name))) {
         Ok(i) => v.get(i).map_or(true, |entry| entry.2 != n),
         Err(i) => {

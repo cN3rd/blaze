@@ -155,7 +155,8 @@ type Shadow<'a> = (usize, &'a str, Option<(usize, Number)>);
 
 fn bind<'a>(
     v: &View<'a, '_>, at: usize, end: usize, scope: Scope, locals: &mut Locals<'a>, undo: &mut Vec<Shadow<'a>>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let name = at + usize::from(matches!(v.ident(at), Some("mut" | "uniq")));
     let kind = if v.punct(name + 1, b':') && !v.colons(name + 1) {
         number_type(v, name + 2).map_or(Number::NonInteger, |(kind, _)| kind)
@@ -191,7 +192,8 @@ fn bind<'a>(
 
 fn shadow<'a>(
     key: &'a str, kind: Number, scope: Scope, locals: &mut Locals<'a>, undo: &mut Vec<Shadow<'a>>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let previous = locals.try_insert(key, (scope.function, kind))?;
     undo.try_push((scope.end, key, previous))?;
     Ok(())
@@ -199,7 +201,8 @@ fn shadow<'a>(
 
 fn bind_parameters<'a>(
     v: &View<'a, '_>, mut at: usize, close: usize, scope: Scope, locals: &mut Locals<'a>, undo: &mut Vec<Shadow<'a>>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     while at < close {
         let Some(next) = field_separator(v, at, close, b',') else { break };
         bind(v, at, next, scope, locals, undo)?;
@@ -282,7 +285,7 @@ fn operand(
     (sensitive(v, end), kind)
 }
 
-pub(super) fn check(v: &View<'_, '_>, cands: &mut Vec<Cand>) -> Result<(), LintError> using alloc: Alloc<'_> {
+pub(super) fn check(v: &View<'_, '_>, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
     let local = super::local_macro_masks(v)?;
     let mut scopes = Vec::new();
     let mut locals = Locals::new();
@@ -303,7 +306,8 @@ fn scan<'a>(
     v: &View<'a, '_>, cands: &mut Vec<Cand>, local: &super::LocalMacros, scopes: &mut Vec<Scope>,
     locals: &mut Locals<'a>, closures: &mut ClosureBounds, undo: &mut Vec<Shadow<'a>>,
     patterns: &mut Vec<(usize, usize, usize, usize)>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let non_operand_keyword = |at| matches!(v.ident(at), Some(
         "return" | "break" | "yield" | "if" | "while" | "match" | "in" | "as"
     ));

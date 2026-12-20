@@ -98,7 +98,8 @@ pub fn emit_structural_air<'m, F: Facts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
-) -> Result<Guarded<'m, EmittedBorrowAir<'m>>, BorrowAirError> using alloc: Alloc<'m> {
+    alloc: Alloc<'m>,
+) -> Result<Guarded<'m, EmittedBorrowAir<'m>>, BorrowAirError> {
     let args = flow_index(body.params.len())?;
     // Bound both the call stack and expansion of shared or cyclic input graphs.
     let nodes = body.exprs.len().saturating_add(body.pats.len()).saturating_add(body.stmts.len());
@@ -237,7 +238,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         self.ck.types.view().node(ty).map_err(BorrowAirError::Column)
     }
 
-    fn operand(&self, place: Place, ty: PTy) -> Emit<Operand> using alloc: Alloc<'m> {
+    fn operand(&self, place: Place, ty: PTy, alloc: Alloc<'m>) -> Emit<Operand> {
         let types = self.ck.types.view();
         let copy = pty_is_copy(
             CopyWalk {
@@ -260,7 +261,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         Ok(if copy { Operand::Copy(place) } else { Operand::Move(place) })
     }
 
-    fn local(&mut self, identity: Identity, span: Span) -> Emit<Local> using alloc: Alloc<'m> {
+    fn local(&mut self, identity: Identity, span: Span, alloc: Alloc<'m>) -> Emit<Local> {
         let local = self.builder.add_local();
         self.identities.try_push(identity).map_err(|r| BorrowAirError::Allocation(r.why))?;
         self.builder.stmt(StmtKind::StorageLive(local), span);
@@ -268,7 +269,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         Ok(local)
     }
 
-    fn temp(&mut self, e: ExprId, role: Role) -> Emit<Place> using alloc: Alloc<'m> {
+    fn temp(&mut self, e: ExprId, role: Role, alloc: Alloc<'m>) -> Emit<Place> {
         let local = self.local(Identity::Temp(e, role), self.expr_span(e))?;
         Ok(self.builder.local(local.0))
     }
@@ -302,7 +303,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         self.open = false;
     }
 
-    fn clean(&mut self, mark: usize) -> Emit<()> using alloc: Alloc<'m> {
+    fn clean(&mut self, mark: usize, alloc: Alloc<'m>) -> Emit<()> {
         for index in (mark..self.cleanup.len()).rev() {
             if !self.open {
                 break;
@@ -336,7 +337,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         Ok(())
     }
 
-    fn leave(&mut self, mark: usize) -> Emit<()> using alloc: Alloc<'m> {
+    fn leave(&mut self, mark: usize, alloc: Alloc<'m>) -> Emit<()> {
         self.clean(mark)?;
         self.cleanup.truncate(mark);
         Ok(())
@@ -344,7 +345,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
 
     // While exit_budget is None, steps holds the shared cleanup balance.
     // Nested exits spend it directly. Only the outer exit restores the body walk.
-    fn clean_exit(&mut self, mark: usize) -> Emit<()> using alloc: Alloc<'m> {
+    fn clean_exit(&mut self, mark: usize, alloc: Alloc<'m>) -> Emit<()> {
         let Some(budget) = self.exit_budget.take() else {
             return self.clean(mark);
         };
@@ -354,7 +355,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         result
     }
 
-    fn return_(&mut self, span: Span) -> Emit<()> using alloc: Alloc<'m> {
+    fn return_(&mut self, span: Span, alloc: Alloc<'m>) -> Emit<()> {
         self.clean_exit(0)?;
         if self.open {
             self.builder.ret(span);
@@ -409,7 +410,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             .is_some_and(|def| matches!(def, Def::Static(..)))
     }
 
-    fn base_place(&mut self, e: ExprId) -> Emit<Option<(Place, PTy)>> using alloc: Alloc<'m> {
+    fn base_place(&mut self, e: ExprId, alloc: Alloc<'m>) -> Emit<Option<(Place, PTy)>> {
         let ty = self.expr_ty(e)?;
         let expr = *self.body.exprs.get(e.ix()).ok_or(INVALID)?;
         let place = match expr {
@@ -477,7 +478,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         Ok(())
     }
 
-    fn place(&mut self, e: ExprId) -> Emit<Option<(Place, PTy)>> using alloc: Alloc<'m> {
+    fn place(&mut self, e: ExprId, alloc: Alloc<'m>) -> Emit<Option<(Place, PTy)>> {
         self.enter()?;
         let base = self.base_place(e);
         self.depth -= 1;
@@ -512,7 +513,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         Ok(Some((place, ty)))
     }
 
-    fn expr(&mut self, e: ExprId, dest: Place) -> Emit<()> using alloc: Alloc<'m> {
+    fn expr(&mut self, e: ExprId, dest: Place, alloc: Alloc<'m>) -> Emit<()> {
         if !self.open {
             return Ok(());
         }
@@ -538,7 +539,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         result
     }
 
-    fn discard(&mut self, e: ExprId) -> Emit<()> using alloc: Alloc<'m> {
+    fn discard(&mut self, e: ExprId, alloc: Alloc<'m>) -> Emit<()> {
         let mark = self.cleanup.len();
         let dest = self.temp(e, Role::Value)?;
         self.expr(e, dest)?;
@@ -547,7 +548,8 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
 
     fn inputs<'id>(
         &mut self, cx: &BrandedAlloc<'id, Alloc<'m>>, exprs: &[ExprId], ops: &mut BrandedVec<'id, Operand>,
-    ) -> Emit<()> using alloc: Alloc<'m> {
+        alloc: Alloc<'m>,
+    ) -> Emit<()> {
         for &e in exprs {
             if !self.open {
                 break;
@@ -561,7 +563,8 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
 
     fn using_inputs<'id>(
         &mut self, cx: &BrandedAlloc<'id, Alloc<'m>>, call: ExprId, ops: &mut BrandedVec<'id, Operand>, span: Span,
-    ) -> Emit<()> using alloc: Alloc<'m> {
+        alloc: Alloc<'m>,
+    ) -> Emit<()> {
         let ck = self.ck;
         for arg in ck.call_using_args_of(call) {
             if let UsingPassMode::CanonicalDefault { by_ref, .. } = arg.pass {
@@ -605,13 +608,14 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         Ok(())
     }
 
-    fn bind(&mut self, root: PatId, root_source: Option<(Place, PTy)>, guarded: bool) -> Emit<()> using alloc: Alloc<'m> {
+    fn bind(&mut self, root: PatId, root_source: Option<(Place, PTy)>, guarded: bool, alloc: Alloc<'m>) -> Emit<()> {
         BrandedAlloc::scope(alloc, |cx| self.bind_in(cx, root, root_source, guarded))
     }
 
     fn bind_in(
         &mut self, cx: &BrandedAlloc<'_, Alloc<'m>>, root: PatId, root_source: Option<(Place, PTy)>, guarded: bool,
-    ) -> Emit<()> using alloc: Alloc<'m> {
+        alloc: Alloc<'m>,
+    ) -> Emit<()> {
         enum Task {
             Bind(PatId, Option<Place>, PTy),
             Start(Block),
@@ -882,7 +886,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         Ok((source, 0))
     }
 
-    fn init_pattern(&mut self, p: PatId, init: Option<ExprId>, else_: Option<ExprId>) -> Emit<()> using alloc: Alloc<'m> {
+    fn init_pattern(&mut self, p: PatId, init: Option<ExprId>, else_: Option<ExprId>, alloc: Alloc<'m>) -> Emit<()> {
         let source = match init {
             Some(e) => self.place(e)?,
             None => None,
@@ -905,7 +909,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         self.bind(p, source, false)
     }
 
-    fn block(&mut self, stmts: List, tail: Option<ExprId>, dest: Place, span: Span) -> Emit<()> using alloc: Alloc<'m> {
+    fn block(&mut self, stmts: List, tail: Option<ExprId>, dest: Place, span: Span, alloc: Alloc<'m>) -> Emit<()> {
         let mark = self.cleanup.len();
         for &id in self.body.stmt_list(stmts).map_err(BorrowAirError::Column)? {
             if !self.open {
@@ -941,7 +945,8 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         other: Option<ExprId>,
         dest: Place,
         span: Span,
-    ) -> Emit<()> using alloc: Alloc<'m> {
+        alloc: Alloc<'m>,
+    ) -> Emit<()> {
         let mark = self.cleanup.len();
         let (on, binding) = if let Expr::Let { pat, init } = *self.body.exprs.get(cond.ix()).ok_or(INVALID)? {
             let Some((on, ty)) = self.place(init)? else { return self.leave(mark) };
@@ -978,7 +983,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         self.leave(mark)
     }
 
-    fn match_expr(&mut self, scrutinee: ExprId, arms: List, dest: Place, span: Span) -> Emit<()> using alloc: Alloc<'m> {
+    fn match_expr(&mut self, scrutinee: ExprId, arms: List, dest: Place, span: Span, alloc: Alloc<'m>) -> Emit<()> {
         let mark = self.cleanup.len();
         let Some((on, ty)) = self.place(scrutinee)? else { return self.leave(mark) };
         let arms = self.body.arm_list(arms).map_err(BorrowAirError::Column)?;
@@ -1015,7 +1020,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         self.leave(mark)
     }
 
-    fn loop_expr(&mut self, e: ExprId, body: ExprId, dest: Place, span: Span) -> Emit<()> using alloc: Alloc<'m> {
+    fn loop_expr(&mut self, e: ExprId, body: ExprId, dest: Place, span: Span, alloc: Alloc<'m>) -> Emit<()> {
         let head = self.builder.block();
         let exit = self.builder.block();
         let scope = self.cleanup.len();
@@ -1032,7 +1037,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         Ok(())
     }
 
-    fn captures(&mut self, e: ExprId, dest: Place, span: Span) -> Emit<()> using alloc: Alloc<'m> {
+    fn captures(&mut self, e: ExprId, dest: Place, span: Span, alloc: Alloc<'m>) -> Emit<()> {
         let ck = self.ck;
         with_operands(alloc, |cx, ops| {
             for capture in ck.env_fields_by::<Places>(e) {
@@ -1072,7 +1077,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         })
     }
 
-    fn raw_expr(&mut self, e: ExprId, dest: Place) -> Emit<()> using alloc: Alloc<'m> {
+    fn raw_expr(&mut self, e: ExprId, dest: Place, alloc: Alloc<'m>) -> Emit<()> {
         let span = self.expr_span(e);
         let expr = *self.body.exprs.get(e.ix()).ok_or(INVALID)?;
         match expr {
@@ -1260,7 +1265,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         Ok(())
     }
 
-    fn aggregate(&mut self, exprs: &[ExprId], dest: Place, span: Span) -> Emit<()> using alloc: Alloc<'m> {
+    fn aggregate(&mut self, exprs: &[ExprId], dest: Place, span: Span, alloc: Alloc<'m>) -> Emit<()> {
         with_operands(alloc, |cx, ops| {
             self.inputs(cx, exprs, ops)?;
             if self.open {

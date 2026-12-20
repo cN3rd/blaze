@@ -68,7 +68,7 @@ pub enum RequestId {
 impl RequestId {
     /// Consume and free any owned string buffer in `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         if let Self::Text(s) = self {
             s.free();
         }
@@ -147,7 +147,7 @@ pub enum Step<'a> {
 impl Step<'_> {
     /// Consume and free all owned buffers in `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::NoReply => {}
             Self::Reply(s) => s.free(),
@@ -226,7 +226,7 @@ impl McpCore {
     }
 
     /// Process one newline-delimited JSON-RPC 2.0 frame (optional LF or CRLF).
-    pub fn step<'a>(&mut self, line: &[u8]) -> Step<'a> using alloc: Alloc<'a> {
+    pub fn step<'a>(&mut self, line: &[u8], alloc: Alloc<'a>) -> Step<'a> {
         let frame = strip_line_ending(line);
 
         if frame.len() > MAX_MESSAGE_BYTES {
@@ -462,7 +462,8 @@ impl McpCore {
         &mut self,
         id: RequestId,
         params: Option<&Value<Alloc<'a>>>,
-    ) -> Step<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Step<'a> {
         let Some(Value::Map(pm)) = params else {
             let reply = encode_error_in(
                 &id,
@@ -525,7 +526,8 @@ fn decode_eval_tool_call<'a>(
     id: RequestId,
     args_val: &Value<Alloc<'a>>,
     flags: &mut u8,
-) -> Step<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Step<'a> {
     let cursor = Cursor::root(args_val, alloc);
     let parsed = cursor.fields(|f| {
         let code = f.cursor("code")?.text()?;
@@ -565,7 +567,8 @@ fn decode_eval_tool_call<'a>(
 fn decode_rpc_tool_call<'a>(
     id: RequestId,
     args_val: &Value<Alloc<'a>>,
-) -> Step<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Step<'a> {
     let Value::Map(args_map) = args_val else {
         let reply = encode_error_in(
             &id,
@@ -617,7 +620,8 @@ fn decode_rpc_tool_call<'a>(
 pub fn encode_result_in<A: Allocator>(
     id: &RequestId,
     result: &Value<A>,
-) -> String using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> String {
     encode_result_body(id, result, None)
 }
 
@@ -628,7 +632,8 @@ pub fn encode_tool_result_in<A: Allocator>(
     text: &str,
     structured: &Value<A>,
     is_error: bool,
-) -> String using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> String {
     encode_result_body(id, structured, Some((text, is_error)))
 }
 
@@ -638,7 +643,8 @@ fn encode_result_body<A: Allocator>(
     id: &RequestId,
     body: &Value<A>,
     tool: Option<(&str, bool)>,
-) -> String using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> String {
     let mut out = DataString::from_str_in(r#"{"id":"#, alloc);
     if let Err(err) = write_into(&id.to_value(alloc), &mut out, JsonWriteOptions::COMPACT) {
         let msg = blaze_own::text::format(alloc, core::format_args!("cannot encode request ID: {err}"));
@@ -669,7 +675,7 @@ fn encode_result_body<A: Allocator>(
 
 /// Encode a JSON-RPC 2.0 error response with `id: null` (linear-safe helper avoiding an
 /// unconsumed temporary [`RequestId::Null`]).
-pub fn encode_null_error_in(code: i64, message: &str) -> String using alloc: Alloc<'_> {
+pub fn encode_null_error_in(code: i64, message: &str, alloc: Alloc<'_>) -> String {
     encode_error_message(None, code, DataString::from_str_in(message, alloc))
 }
 
@@ -678,7 +684,8 @@ pub fn encode_error_in(
     id: &RequestId,
     code: i64,
     message: &str,
-) -> String using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> String {
     encode_error_message(Some(id), code, DataString::from_str_in(message, alloc))
 }
 
@@ -686,7 +693,8 @@ fn encode_error_message<'a>(
     id: Option<&RequestId>,
     code: i64,
     message: DataString<Alloc<'a>>,
-) -> String using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> String {
     let mut err_obj = Map::new_in(alloc);
     err_obj.insert(DataString::from_str_in("code", alloc), Value::Int(Int::from_i64(code)));
     err_obj.insert(DataString::from_str_in("message", alloc), Value::Text(message));
@@ -842,7 +850,7 @@ fn insert_str<A: Allocator + Clone>(map: &mut Map<A>, key: &str, value: &str, al
     );
 }
 
-fn encode_map_compact(map: Map<Alloc<'_>>) -> String using alloc: Alloc<'_> {
+fn encode_map_compact(map: Map<Alloc<'_>>, alloc: Alloc<'_>) -> String {
     let val = Value::Map(map);
     match to_string_in(&val, JsonWriteOptions::COMPACT, alloc) {
         Ok(text) => String::from_str(text.as_str()),
@@ -882,7 +890,7 @@ pub fn resolve_blaze_home_dir(blaze_home: &str) -> &str {
 /// Parse compiler/runtime diagnostic lines emitted by `blaze` (e.g. `src/cell_1.rs:10:5: error[E0308]: ...`
 /// or `error: ...`) into [`EvalDiagnostic`] records. Keep complete lines from at most
 /// [`MAX_MESSAGE_BYTES`] of output and report truncation as a final warning.
-pub fn parse_blaze_diagnostics(text: &str) -> CompactVec<EvalDiagnostic> using alloc: Alloc<'_> {
+pub fn parse_blaze_diagnostics(text: &str, alloc: Alloc<'_>) -> CompactVec<EvalDiagnostic> {
     // Match blaze-repl's MAX_SESSION_DIAGNOSTICS, including the truncation warning.
     const MAX_DIAGNOSTICS: usize = 16_384;
     let mut out = CompactVec::new();
@@ -927,7 +935,7 @@ pub fn parse_blaze_diagnostics(text: &str) -> CompactVec<EvalDiagnostic> using a
     out
 }
 
-fn parse_single_diag_line(line: &str) -> Option<EvalDiagnostic> using alloc: Alloc<'_> {
+fn parse_single_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic> {
     // Form 0: Blaze native format `<id>  <severity>[<code>]  <file>:<line>:<col>  <message>`
     // (or `<id>  <severity>[<code>]  <message>` when no source span is attached).
     if let Some(diag) = parse_blaze_native_diag_line(line) {
@@ -968,7 +976,7 @@ fn parse_single_diag_line(line: &str) -> Option<EvalDiagnostic> using alloc: All
     None
 }
 
-fn parse_blaze_native_diag_line(line: &str) -> Option<EvalDiagnostic> using alloc: Alloc<'_> {
+fn parse_blaze_native_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic> {
     // Blaze emits: `<short-id>  <severity>[<kind>]  <file>:<line>:<col>  <message>`
     let (id_tok, after_id) = line.split_once("  ")?;
     if id_tok.is_empty() || id_tok.contains(' ') || id_tok.contains(':') {
@@ -1074,7 +1082,8 @@ fn append_diagnostic(
     severity: DiagnosticSeverity,
     code: Option<&str>,
     message: &str,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if !out.is_empty() && !out.as_str().ends_with('\n') {
         out.push('\n');
     }
@@ -1089,7 +1098,7 @@ fn append_diagnostic(
 }
 
 /// Format concise human-readable MCP `content[0].text` for an [`EvalResponse`].
-pub fn format_eval_summary_in(resp: &EvalResponse) -> String using alloc: Alloc<'_> {
+pub fn format_eval_summary_in(resp: &EvalResponse, alloc: Alloc<'_>) -> String {
     let mut out = String::new();
     if !resp.stdout.is_empty() {
         out.push_str(resp.stdout.as_str());
@@ -1130,7 +1139,7 @@ pub fn format_eval_summary_in(resp: &EvalResponse) -> String using alloc: Alloc<
 }
 
 /// Format concise human-readable MCP `content[0].text` for a [`blaze_api::Response`].
-pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>) -> String using alloc: Alloc<'_> {
+pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>, alloc: Alloc<'_>) -> String {
     let mut out = String::new();
     let diagnostics = match resp {
         Response::Ok { exit_code, diagnostics, artifact, stdout, stderr, tab, .. } => {

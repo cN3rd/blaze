@@ -44,7 +44,7 @@ type Entries = Vec<(Vec<u8>, Vec<u8>)>;
 
 // Reserve before moving any linear element. Both vectors belong to nodes in
 // this traversal, so either owner can tear down its portion after an error.
-fn move_suffix<T>(from: &mut Vec<T>, at: usize, to: &mut Vec<T>) -> Result<(), DbError> using alloc: Alloc<'_> {
+fn move_suffix<T>(from: &mut Vec<T>, at: usize, to: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), DbError> {
     let len = from.len().checked_sub(at).ok_or(DbError::IntegerOverflow)?;
     let start = to.len();
     to.try_reserve_exact(len)?;
@@ -216,7 +216,7 @@ impl<'a> LeafNode<'a> {
 }
 
 impl<'a> InternalNode<'a> {
-    fn new(count: usize) -> Result<Self, DbError> using alloc: Alloc<'a> {
+    fn new(count: usize, alloc: Alloc<'a>) -> Result<Self, DbError> {
         let mut node = Self { alloc, keys: Vec::new(), children: Vec::new() };
         node.keys.try_reserve_exact(count)?;
         node.children.try_reserve_exact(count + 1)?;
@@ -230,7 +230,8 @@ impl<'a> InternalNode<'a> {
         middle: Option<PageRef>,
         #[blaze::consumes] sep_key: Vec<u8>,
         right: PageRef,
-    ) -> Result<(), DbError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), DbError> {
         let sep_key = LinearGuard::new(sep_key, |k: Vec<u8>| k.drop_with(alloc));
         let added = if middle.is_some() { 2 } else { 1 };
         self.keys.try_reserve(added)?;
@@ -272,7 +273,8 @@ pub fn get<D: BlockDriver, A: Allocator + Copy>(
     pager: &mut Pager<D, A>,
     root_pba: PageRef,
     key: &[u8],
-) -> Result<Option<Vec<u8>>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<Vec<u8>>, DbError> {
     if root_pba == PageRef::EMPTY {
         pager.require_readable()?;
         return Ok(None);
@@ -285,7 +287,8 @@ fn get_recursive<D: BlockDriver, A: Allocator + Copy>(
     node_pba: PageRef,
     key: &[u8],
     mut path: Path<'_>,
-) -> Result<Option<Vec<u8>>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<Vec<u8>>, DbError> {
     match read_node(pager, node_pba, &mut path)? {
         VerifiedPage::Leaf(VerifiedLeafPage(mut leaf)) => {
             let Ok(pos) = leaf.entries.as_slice().binary_search_by(|(k, _)| k.as_slice().cmp(key))
@@ -345,7 +348,8 @@ fn insert_active<D: BlockDriver, A: Allocator + Copy>(
     root_pba: PageRef,
     key: &[u8],
     value: &[u8],
-) -> Result<InsertOutcome, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<InsertOutcome, DbError> {
     if root_pba == PageRef::EMPTY {
         let mut leaf = LeafNode { alloc, entries: Vec::new() };
         leaf.insert(0, key, value)?;
@@ -378,7 +382,8 @@ fn insert_recursive<D: BlockDriver, A: Allocator + Copy>(
     key: &[u8],
     value: &[u8],
     mut path: Path<'_>,
-) -> Result<InsertStep, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<InsertStep, DbError> {
     match read_node(pager, node_pba, &mut path)? {
         VerifiedPage::Leaf(VerifiedLeafPage(mut leaf)) => {
             let (pos, replaced) = match leaf
@@ -508,7 +513,8 @@ fn delete_active<D: BlockDriver, A: Allocator + Copy>(
     pager: &mut Pager<D, A>,
     root_pba: PageRef,
     key: &[u8],
-) -> Result<DeleteOutcome, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DeleteOutcome, DbError> {
     match delete_recursive(pager, root_pba, key, Path::root(&Walk::new()))? {
         DeleteStep::NotFound => Ok(DeleteOutcome { root_pba, deleted: false }),
         DeleteStep::Empty => Ok(DeleteOutcome { root_pba: PageRef::EMPTY, deleted: true }),
@@ -537,7 +543,8 @@ fn delete_recursive<D: BlockDriver, A: Allocator + Copy>(
     node_pba: PageRef,
     key: &[u8],
     mut path: Path<'_>,
-) -> Result<DeleteStep, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DeleteStep, DbError> {
     match read_node(pager, node_pba, &mut path)? {
         VerifiedPage::Leaf(VerifiedLeafPage(mut leaf)) => {
             let Ok(pos) = leaf
@@ -618,7 +625,8 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
     internal: &mut InternalNode<'_>,
     child_idx: usize,
     path: Path<'_>,
-) -> Result<(), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DbError> {
     let (left_idx, right_idx) = if child_idx > 0 {
         (child_idx - 1, child_idx)
     } else {
@@ -797,7 +805,8 @@ pub fn count<D: BlockDriver, A: Allocator + Copy>(
 pub fn collect_pages<D: BlockDriver, A: Allocator + Copy>(
     pager: &mut Pager<D, A>,
     root_pba: PageRef,
-) -> Result<Vec<u64>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u64>, DbError> {
     if root_pba == PageRef::EMPTY {
         pager.require_readable()?;
         return Ok(Vec::new());
@@ -814,7 +823,8 @@ fn scan_range_recursive<D: BlockDriver, A: Allocator + Copy>(
     end: KeyBound<'_>,
     out: &mut Entries,
     mut path: Path<'_>,
-) -> Result<(), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DbError> {
     match read_node(pager, node_pba, &mut path)? {
         VerifiedPage::Leaf(VerifiedLeafPage(mut leaf)) => {
             let start_idx = match start {
@@ -868,7 +878,8 @@ fn count_recursive<D: BlockDriver, A: Allocator + Copy>(
     pager: &mut Pager<D, A>,
     node_pba: PageRef,
     mut path: Path<'_>,
-) -> Result<u64, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u64, DbError> {
     match read_node(pager, node_pba, &mut path)? {
         VerifiedPage::Leaf(VerifiedLeafPage(leaf)) => {
             Ok(u64::try_from(leaf.entries.len())?)
@@ -890,7 +901,8 @@ fn collect_pages_recursive<D: BlockDriver, A: Allocator + Copy>(
     node_pba: PageRef,
     out: &mut Vec<u64>,
     mut path: Path<'_>,
-) -> Result<(), DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DbError> {
     out.try_push(node_pba.pba)?;
     if let VerifiedPage::Internal(VerifiedInteriorPage(internal)) = read_node(pager, node_pba, &mut path)? {
         for (index, &child) in internal.children.as_slice().iter().enumerate() {
@@ -1110,7 +1122,8 @@ fn read_node<'a, D: BlockDriver, A: Allocator + Copy>(
     pager: &mut Pager<D, A>,
     expected: PageRef,
     path: &mut Path<'_>,
-) -> Result<VerifiedPage<'a>, DbError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<VerifiedPage<'a>, DbError> {
     let expected_pba = expected.pba;
     // Even a binary tree on this single-bitmap volume needs fewer than
     // 16 levels at full fanout. Bound recursion through malformed cycles.

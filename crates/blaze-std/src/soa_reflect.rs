@@ -166,7 +166,7 @@ impl SoaColumnPlan {
 
     /// Deallocates the column plan's backing buffer through `using alloc`.
     #[inline]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.columns.free();
     }
 
@@ -242,7 +242,8 @@ const fn type_tag_matches_layout(tag: TypeTag, size: usize, align: usize) -> boo
 #[blaze::max_complexity(O(N log N))]
 pub fn plan_soa_columns(
     fields: &[FieldDesc],
-) -> Result<SoaColumnPlan, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SoaColumnPlan, AllocFailure> {
     let mut columns = CapVec::try_with_capacity(fields.len())?;
     let mut dense_row_bytes = 0usize;
     let mut bit_columns = 0usize;

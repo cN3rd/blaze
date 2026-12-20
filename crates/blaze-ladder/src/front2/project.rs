@@ -1112,7 +1112,8 @@ fn check_diagnostics<'a, 'n, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>, body: &Body<'_>, owner: Ck,
     diags: &[(blaze_typeck::DiagCode, blaze_typeck::Range, std::boxed::Box<str>)],
     filed: &[super::expansion_origin::Filed], verdict: &mut BodyVerdict<'a>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let declaration = (owner != body.owner).then(|| super::check::item_shown(r, owner));
     let file_start = declaration.as_ref().and_then(|_| {
         let head = r.store.fns.get(&owner)?;
@@ -1177,7 +1178,7 @@ fn append_semantic_findings<'a>(
 }
 
 /// A typed lint's finding with its words, each item named by its path (rule 19).
-fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck::TypedFinding) -> BodyLintFinding<'a> using alloc: Alloc<'a> {
+fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck::TypedFinding, alloc: Alloc<'a>) -> BodyLintFinding<'a> {
     let at = f.at();
     let mut text = Covariant::new(String::new(), alloc);
     let show_item = |text: &mut Covariant<'a, String>, k: blaze_typeck::ItemKey| {
@@ -1495,7 +1496,7 @@ pub const SYNTAX_CODE: &str = "syntax";
 /// diagnostic after a parse error is the recovery's, not the program's). Without one, each
 /// diagnostic is its own error, with rustc's code where rustc has one and its words. Every
 /// kind is named here (no `_`), so a new kind of the lowering is decided, never swept in.
-fn lowering_errors<'a>(findings: &[super::body::BodyFinding], verdict: &mut BodyVerdict<'a>) using alloc: Alloc<'a> {
+fn lowering_errors<'a>(findings: &[super::body::BodyFinding], verdict: &mut BodyVerdict<'a>, alloc: Alloc<'a>) {
     use blaze_zir::body::form::DiagKind as K;
     use super::body::BodyFinding;
     let diags = || findings.iter().filter_map(|f| match f {
@@ -3547,7 +3548,8 @@ fn collect_closure_rows<'n, S: NamesSource<'n>>(
     body: &Body<'n>,
     done: &blaze_typeck::Checked<'_>,
     rows: &mut OrderMap<EffectInst, blaze_effects::ItemRow>,
-) -> Result<(), Why> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Why> {
     use blaze_zir::body::form::{Closure, Expr};
     if done.closures.is_empty() {
         return Ok(());
@@ -3578,7 +3580,8 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
     done: &blaze_typeck::Checked<'_>,
     diagnostics: &mut Vec<BodyDiagnostic<'a>>,
     witnesses: &mut Vec<EffectWitness<'a>>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let Some(owner_head) = r.store.fns.get(&body.owner) else {
         return;
     };

@@ -107,7 +107,7 @@ pub(super) struct DenseShardWorld<'a> {
 }
 
 impl<'a> DenseShardWorld<'a> {
-    pub(super) fn new(counts: &[u32]) -> WorldResult<Self> using alloc: Alloc<'_> {
+    pub(super) fn new(counts: &[u32], alloc: Alloc<'_>) -> WorldResult<Self> {
         if u32::try_from(counts.len()).is_err() {
             return Err(Overflow("dense crate count"));
         }
@@ -185,7 +185,8 @@ impl<'a> DenseShardWorld<'a> {
         phase: ShardPhase,
         bytes: &'a [u8],
         queue_full: bool,
-    ) -> Result<Option<DenseShardId>, InsertError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<DenseShardId>, InsertError> {
         let Slot { id, index, count, row } = self.slot(krate, item, phase).ok_or(InsertError::InvalidIndex)?;
         let Some(storage) = self.shards.get_mut_at(index) else {
             return Err(InsertError::InvalidIndex);
@@ -219,7 +220,8 @@ impl<'a> DenseShardWorld<'a> {
         &self,
         id: DenseShardId,
         bytes: &mut Vec<u8>,
-    ) -> WorldResult<ContentId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> WorldResult<ContentId> {
         let (index, count) = self.locate(id).ok_or(Invalid("dense shard id"))?;
         let Some(Storage::Hot { slots, remaining: 0 }) = self.shards.get(index) else {
             return Err(Invalid("unsealed dense shard"));
@@ -261,7 +263,8 @@ impl<'a> DenseShardWorld<'a> {
 
     pub(super) fn mount(
         &mut self, id: DenseShardId, expected: ContentId, bytes: &'a [u8],
-    ) -> WorldResult<()> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> WorldResult<()> {
         let (index, count) = self.locate(id).ok_or(Invalid("dense shard id"))?;
         let Some(storage) = self.shards.get_mut_at(index) else {
             return Err(Invalid("dense shard id"));

@@ -107,7 +107,7 @@ fn world(tape: &Tape, cycle: bool) -> World {
 }
 
 /// Whether some body's facts lead to the planted cycle.
-fn reaches_cycle(w: &World) -> bool using alloc: Alloc<'_> {
+fn reaches_cycle(w: &World, alloc: Alloc<'_>) -> bool {
     let mut seen = [false; MOST_FACTS];
     let mut work = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
     work.extend_from_iter(w.early.iter().flatten().chain(w.late.iter().flatten()).copied());
@@ -205,7 +205,7 @@ fn case(tape: &Tape, p: P) -> Result<(), Broke> {
     with alloc = heap() { run_case(tape, p) }
 }
 
-fn run_case(tape: &Tape, p: P) -> Result<(), Broke> using alloc: Alloc<'static> {
+fn run_case(tape: &Tape, p: P, alloc: Alloc<'static>) -> Result<(), Broke> {
     let w = world(tape, tape.coin("plant a cycle"));
     let bodies = w.early.len();
     let board = Board::new_in(64, u32::try_from(bodies).expect("at most three bodies") + 1, alloc).map_err(|e| {

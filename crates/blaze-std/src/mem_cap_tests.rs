@@ -3,7 +3,7 @@ use core::mem::size_of;
 use super::{Alloc, Frame, Provide, ScratchBuf, Tag, with_alloc};
 use crate::cap::{Box as CapBox, String as CapString, Vec as CapVec};
 
-fn build_packet_payload(count: u8) -> CapVec<u8> using alloc: Alloc<'_> {
+fn build_packet_payload(count: u8, alloc: Alloc<'_>) -> CapVec<u8> {
     let mut v = CapVec::with_capacity(usize::from(count));
     for i in 0..count {
         v.push(i);
@@ -11,21 +11,21 @@ fn build_packet_payload(count: u8) -> CapVec<u8> using alloc: Alloc<'_> {
     v
 }
 
-fn format_label(prefix: &str, suffix: &str) -> CapString using alloc: Alloc<'_> {
+fn format_label(prefix: &str, suffix: &str, alloc: Alloc<'_>) -> CapString {
     let mut s = CapString::with_capacity(prefix.len() + suffix.len());
     s.push_str(prefix);
     s.push_str(suffix);
     s
 }
 
-fn exercise_frame_vec(count: u8) -> (usize, u8, u8) using alloc: Alloc<'_> {
+fn exercise_frame_vec(count: u8, alloc: Alloc<'_>) -> (usize, u8, u8) {
     let v = build_packet_payload(count);
     let summary = (v.len(), v[0], v[v.len() - 1]);
     v.drop_in_bump();
     summary
 }
 
-fn exercise_frame_string() -> (usize, bool) using alloc: Alloc<'_> {
+fn exercise_frame_string(alloc: Alloc<'_>) -> (usize, bool) {
     let s = format_label("blaze-", "using-alloc");
     let out = (s.len(), s.as_str() == "blaze-using-alloc");
     s.drop_in_bump();

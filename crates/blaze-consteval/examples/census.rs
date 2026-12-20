@@ -102,8 +102,7 @@ fn def_at() -> DefAt {
     }
 }
 
-fn guarded<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T) -> LinearGuard<T, impl FnOnce(T)>
-using alloc: Alloc<'static>
+fn guarded<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T, alloc: Alloc<'static>) -> LinearGuard<T, impl FnOnce(T)>
 {
     LinearGuard::new(value, move |v: T| v.drop_with(alloc))
 }
@@ -117,14 +116,14 @@ impl core::fmt::Write for Writer<'_> {
     }
 }
 
-fn render(args: core::fmt::Arguments<'_>) -> String using alloc: Alloc<'static> {
+fn render(args: core::fmt::Arguments<'_>, alloc: Alloc<'static>) -> String {
     let mut text = guarded(String::new());
     core::fmt::write(&mut Writer(&mut text, alloc), args).expect("census formatting failed");
     LinearGuard::dismiss(text)
 }
 
 /// Each text's tokens (a text that does not lex has none): what the definitions borrow.
-fn streams(texts: &[String]) -> Vec<TokenStream<'static>> using alloc: Alloc<'static> {
+fn streams(texts: &[String], alloc: Alloc<'static>) -> Vec<TokenStream<'static>> {
     let mut streams = guarded(Vec::new());
     for text in texts {
         if let Ok(stream) = lex(text, Edition::E2024, alloc) {
@@ -135,7 +134,7 @@ fn streams(texts: &[String]) -> Vec<TokenStream<'static>> using alloc: Alloc<'st
 }
 
 /// Every `macro_rules!` and `macro` definition of `streams`, by the name it is called by.
-fn definitions<'s>(streams: &'s [TokenStream<'static>]) -> Vec<(&'s str, MacroDefinition<'static>)> using alloc: Alloc<'static> {
+fn definitions<'s>(streams: &'s [TokenStream<'static>], alloc: Alloc<'static>) -> Vec<(&'s str, MacroDefinition<'static>)> {
     let mut defs = guarded(Vec::new());
     for stream in streams {
         let Ok(found) = find_calls(stream, alloc) else { continue };
@@ -164,7 +163,7 @@ fn definitions<'s>(streams: &'s [TokenStream<'static>]) -> Vec<(&'s str, MacroDe
 }
 
 /// The definitions that prepare, by name: the rules `ByName` expands by.
-fn prepared<'d>(defs: &'d [(&'d str, MacroDefinition<'static>)]) -> Vec<(&'d str, Prepared<'d>)> using alloc: Alloc<'static> {
+fn prepared<'d>(defs: &'d [(&'d str, MacroDefinition<'static>)], alloc: Alloc<'static>) -> Vec<(&'d str, Prepared<'d>)> {
     let mut rules = guarded(Vec::new());
     rules.extend_from_iter(defs.iter().filter_map(|(name, def)| prepare(def).ok().map(|p| (*name, p))));
     LinearGuard::dismiss(rules)
@@ -222,8 +221,8 @@ fn cursor_index(zir: ZirView<'_>, range: Range) -> Option<usize> {
 
 /// Keep every source alive while the census borrows its ZIR bodies. Item expansions are
 /// bounded independently of body expansion and use the same by-name resolver and cfg set.
-fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>)
-    -> Result<Vec<ZirFile>, blaze_zir::ParseError> using alloc: Alloc<'static>
+fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc: Alloc<'static>)
+    -> Result<Vec<ZirFile>, blaze_zir::ParseError>
 {
     let mut files = LinearGuard::new(Vec::with_capacity(1), move |v: Vec<ZirFile>| v.drop_with_alloc_elems(alloc));
     let first = outline_auto_extensions(text, blaze_zir::Edition::CURRENT, Bodies::Parsed, alloc)?;
@@ -312,7 +311,8 @@ impl<'z> Keep<'z> {
         what: What,
         text: &str,
         view: Option<&ZirBodyView<'_>>,
-    ) -> usize using alloc: Alloc<'static> {
+        alloc: Alloc<'static>,
+    ) -> usize {
         self.recs.reserve(1);
         let text = guarded(String::from_str(text));
         let unhandled = view.and_then(|v| v.unhandled().next()).map(|u| render(format_args!("{:?} ({:?})", blaze_zir::syntax_kind(u.syntax), u.why)));
@@ -333,7 +333,7 @@ impl<'z> Keep<'z> {
         at
     }
 
-    fn collect(&mut self, source: usize, from_file: bool, zir: ZirView<'z>, expand: &mut dyn Expand) using alloc: Alloc<'static> {
+    fn collect(&mut self, source: usize, from_file: bool, zir: ZirView<'z>, expand: &mut dyn Expand, alloc: Alloc<'static>) {
         let mut past = 0;
         for (surface_index, item) in zir.outline().surface_items().enumerate() {
             if surface_index < past || matches!(item.detail, ItemDetail::Field { .. } | ItemDetail::Variant { .. }
@@ -381,7 +381,7 @@ impl<'z> Keep<'z> {
     }
 }
 
-fn queue_consts(view: &ZirBodyView<'_>, consts: &mut Vec<(Range, String)>) using alloc: Alloc<'static> {
+fn queue_consts(view: &ZirBodyView<'_>, consts: &mut Vec<(Range, String)>, alloc: Alloc<'static>) {
     let expanded = view.expanded_text().expect("ZIR expansion text is UTF-8");
     for range in view.consts() {
         consts.reserve(1);
@@ -399,7 +399,7 @@ type Why = (&'static str, String, &'static str);
 /// A site's outcome: `Ok` evaluated, or why not.
 type Verdict = Result<(), Why>;
 
-fn skip(s: &Skip) -> Why using alloc: Alloc<'static> {
+fn skip(s: &Skip, alloc: Alloc<'static>) -> Why {
     let said = |text: &str| String::from_str(text);
     match s {
         Skip::Open => ("lower", said("a malformed ZIR row or text range"), "expansion lane"),
@@ -414,7 +414,7 @@ fn skip(s: &Skip) -> Why using alloc: Alloc<'static> {
     }
 }
 
-fn refusal_name(r: &blaze_consteval::Refusal<'_>) -> String using alloc: Alloc<'static> {
+fn refusal_name(r: &blaze_consteval::Refusal<'_>, alloc: Alloc<'static>) -> String {
     let s = guarded(render(format_args!("{r:?}")));
     let end = s.find([' ', '{', '(']).unwrap_or(s.len());
     if let blaze_consteval::Refusal::Missing { what, .. } | blaze_consteval::Refusal::Unsupported { what } | blaze_consteval::Refusal::Malformed { what } = r {
@@ -437,7 +437,8 @@ fn walk(
     tree: Option<&Path>,
     at: usize,
     out: &mut Vec<(usize, String)>,
-) -> Result<(), Error> using alloc: Alloc<'static> {
+    alloc: Alloc<'static>,
+) -> Result<(), Error> {
     let below = match tree {
         Some(t) => t.join(&bstd::path!("src")),
         None => bstd::path!("src"),
@@ -478,7 +479,7 @@ fn line_of(text: &str, at: u32) -> usize {
 }
 
 /// `file` (of tree `tree`) as printed: the tree's last part, then the path within the tree.
-fn shown_path(tree: &str, file: &str) -> String using alloc: Alloc<'static> {
+fn shown_path(tree: &str, file: &str, alloc: Alloc<'static>) -> String {
     if tree == "." {
         return String::from_str(file);
     }
@@ -497,8 +498,8 @@ fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, src: Dir<ReadOn
     with alloc = heap.alloc() { census(cx, out, args, clock, src, env) }
 }
 
-fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: Env)
-    -> Result<(), Error> using alloc: Alloc<'static>
+fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: Env, alloc: Alloc<'static>)
+    -> Result<(), Error>
 {
     let mut trees = guarded(Vec::new());
     trees.extend_from_iter(args.each().skip(1));

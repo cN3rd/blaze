@@ -531,7 +531,7 @@ impl DeltaRecord {
     }
 
     /// Encodes this delta into canonical, BLAKE3-checksummed `BED8` wire bytes.
-    pub fn encode(&self) -> Result<CapVec<u8>, DeltaCodecError> using alloc: Alloc<'_> {
+    pub fn encode(&self, alloc: Alloc<'_>) -> Result<CapVec<u8>, DeltaCodecError> {
         let fields = self.fields();
         if fields.delta_depth == 0 || fields.delta_depth > MAX_DELTA_DEPTH {
             return Err(DeltaCodecError::InvalidDepth { depth: fields.delta_depth });
@@ -1722,7 +1722,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
         }
     }
 
-    fn readers(&self, cell: CellId) -> Result<CapVec<Name>, LastError> using alloc: Alloc<'_> {
+    fn readers(&self, cell: CellId, alloc: Alloc<'_>) -> Result<CapVec<Name>, LastError> {
         self.require_valid()?;
         let mut base_readers = guard_column(self.base.readers(cell)?, alloc);
         // Replaced rows are reinserted from the new read sets below.
@@ -1769,7 +1769,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
         }
     }
 
-    fn file_tasks(&self, file: Name) -> Result<CapVec<Name>, LastError> using alloc: Alloc<'_> {
+    fn file_tasks(&self, file: Name, alloc: Alloc<'_>) -> Result<CapVec<Name>, LastError> {
         self.require_valid()?;
         if self.index.rows.is_empty() {
             return self.base.file_tasks(file);
@@ -1789,7 +1789,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn owed(&self) -> Result<CapVec<Planned>, LastError> using alloc: Alloc<'_> {
+    fn owed(&self, alloc: Alloc<'_>) -> Result<CapVec<Planned>, LastError> {
         self.require_valid()?;
         if self.index.rows.is_empty() {
             return self.base.owed();
@@ -1806,7 +1806,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn owed_cells(&self) -> Result<CapVec<(CellId, Serial)>, LastError> using alloc: Alloc<'_> {
+    fn owed_cells(&self, alloc: Alloc<'_>) -> Result<CapVec<(CellId, Serial)>, LastError> {
         self.require_valid()?;
         if self.index.owed_cells.is_empty() && self.index.cells.is_empty() {
             return self.base.owed_cells();
@@ -1832,7 +1832,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn with_findings(&self) -> Result<CapVec<(Name, u32)>, LastError> using alloc: Alloc<'_> {
+    fn with_findings(&self, alloc: Alloc<'_>) -> Result<CapVec<(Name, u32)>, LastError> {
         self.require_valid()?;
         if self.index.rows.is_empty() {
             return self.base.with_findings();
@@ -2151,17 +2151,17 @@ fn estimate_encoded_bytes(record: &DeltaRecordFields) -> usize {
     bytes
 }
 
-fn put_name(out: &mut CapVec<u8>, name: Name) using alloc: Alloc<'_> {
+fn put_name(out: &mut CapVec<u8>, name: Name, alloc: Alloc<'_>) {
     out.push(name.kind.wire_byte());
     out.extend_from_slice(&name.subject.0);
 }
 
-fn put_cell_id(out: &mut CapVec<u8>, cell: &CellId) using alloc: Alloc<'_> {
+fn put_cell_id(out: &mut CapVec<u8>, cell: &CellId, alloc: Alloc<'_>) {
     put_name(out, cell.of);
     out.extend_from_slice(&cell.cell.0);
 }
 
-fn put_delta_row(out: &mut CapVec<u8>, row: &DeltaRow) -> Result<(), DeltaCodecError> using alloc: Alloc<'_> {
+fn put_delta_row(out: &mut CapVec<u8>, row: &DeltaRow, alloc: Alloc<'_>) -> Result<(), DeltaCodecError> {
     let (defines_len, reads_len) = row_counts(row.defines.len(), row.reads.len())?;
 
     put_name(out, row.name);

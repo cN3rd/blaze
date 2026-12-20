@@ -1347,7 +1347,7 @@ impl Outputs {
         Outputs { text: Vec::new(), rows: Vec::new() }
     }
 
-    pub(crate) fn push(&mut self, path: RelPath<'_>, digest: Digest, len: u64, most: u32) -> Result<(), Fault> using alloc: Alloc<'_> {
+    pub(crate) fn push(&mut self, path: RelPath<'_>, digest: Digest, len: u64, most: u32, alloc: Alloc<'_>) -> Result<(), Fault> {
         if self.rows.len() >= crate::int::idx(most) {
             return Err(Fault::OutputsOver { most });
         }
@@ -1618,7 +1618,7 @@ pub trait RootFiles {
     /// What `path` under `root` is now.
     fn seen(&self, root: RootId, path: RelPath<'_>) -> Result<Seen, Fault>;
     /// The bytes of `path` under the output root (a read report), at most `most`.
-    fn read_output(&self, path: RelPath<'_>, most: u32, into: &mut Vec<u8>) -> Result<(), Fault> using alloc: Alloc<'_>;
+    fn read_output(&self, path: RelPath<'_>, most: u32, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), Fault>;
     /// Every file under the output root, in any order, with its digest and length.
     fn list_output(&self, each: &mut dyn FnMut(RelPath<'_>, Digest, u64) -> Result<(), Fault>) -> Result<(), Fault>;
     /// Everything under the output root removed (a stopped or crashed run's partial output).

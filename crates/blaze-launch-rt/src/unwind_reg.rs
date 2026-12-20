@@ -148,7 +148,7 @@ impl core::error::Error for RegError {}
 /// Writes `record`'s unwind entry into `out` (cleared first) for the address `at` says, from the
 /// record's rows: blaze-code eh.rs's bytes, through `unwind::of_rows`, so every tier's record is
 /// unwound by the one entry writer. `out`'s bytes are then copied to `at.entry_at` by the placer.
-pub fn eh_bytes(record: &Emitted<'_>, at: Placed, out: &mut cap::Vec<u8>) -> Result<Made, RegError> using alloc: Alloc<'_> {
+pub fn eh_bytes(record: &Emitted<'_>, at: Placed, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<Made, RegError> {
     let len = record.code.len();
     let code_len = u32::try_from(len).map_err(|_| RegError::CodeTooLarge { len })?;
     let of_rows = if record.is_x86_64 { unwind::of_rows_x86_64 } else { unwind::of_rows };
@@ -168,7 +168,7 @@ pub fn find(spans: &[Span], pc: u64) -> Option<Span> {
 
 /// Puts `span` in `spans` at its place: refused when it is empty, overlaps a neighbour, or the
 /// array is at its capacity (it never grows: the reader's side must not move).
-pub fn insert(spans: &mut cap::Vec<Span>, span: Span) -> Result<(), RegError> using alloc: Alloc<'_> {
+pub fn insert(spans: &mut cap::Vec<Span>, span: Span, alloc: Alloc<'_>) -> Result<(), RegError> {
     let at = insertion_at(spans.as_slice(), spans.capacity(), span)?;
     if at == spans.len() {
         spans.push(span);

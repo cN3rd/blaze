@@ -724,8 +724,8 @@ fn analyze_in<'a, 'f, F>(
     demand: DemandMode,
     mut load_text: F,
     arena: Arena<'f>,
+    alloc: Alloc<'_>,
 ) -> Option<DemandPlan<'f>>
-using alloc: Alloc<'_>
 where
     F: FnMut(usize) -> Option<&'a str>,
 {
@@ -1363,7 +1363,7 @@ where
 }
 
 // Mark on insertion so even cyclic imports schedule each module once per queue.
-fn enqueue_module(idx: usize, seen: &mut [bool], queue: &mut cap::Vec<usize>) -> Option<()> using alloc: Alloc<'_> {
+fn enqueue_module(idx: usize, seen: &mut [bool], queue: &mut cap::Vec<usize>, alloc: Alloc<'_>) -> Option<()> {
     match enqueue_once(idx, seen, queue) {
         Ok(_) => Some(()),
         Err(ReachabilityError::Incomplete | ReachabilityError::Allocation(_)) => None,
@@ -1375,7 +1375,8 @@ fn push_module_edge(
     to: usize,
     kind: EdgeKind,
     edges: &mut cap::Vec<ModuleEdge>,
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     if u32::try_from(edges.len().checked_add(1)?).is_err() {
         return None;
     }
@@ -1406,7 +1407,8 @@ fn pull_glob_targets<'a, 'f>(
     queue: &mut cap::Vec<usize>,
     glob_queue: &mut cap::Vec<usize>,
     mod_edges: &mut cap::Vec<ModuleEdge>,
-) -> Option<bool> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<bool> {
     let mut hit = false;
     let leaf = path_ref.leaf;
 
@@ -2112,7 +2114,8 @@ fn enqueue_once(
     slot: usize,
     seen: &mut [bool],
     queue: &mut cap::Vec<usize>,
-) -> Result<bool, ReachabilityError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, ReachabilityError> {
     let flag = seen.get_mut(slot).ok_or(ReachabilityError::Incomplete)?;
     if *flag {
         return Ok(false);
@@ -2298,7 +2301,8 @@ fn is_builtin_safe_macro(name: &str) -> bool {
 fn tokenize_non_ws<'a>(
     slice: &'a str,
     tokens: &mut cap::Vec<(TokenKind, &'a str)>,
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     // The lexer represents each token's byte length in u32.
     if u32::try_from(slice.len()).is_err() {
         return None;
@@ -2792,7 +2796,8 @@ fn scan_idents_and_macros_in_slice<'a>(
     slice: &'a str,
     idents_out: &mut cap::Vec<&'a str>,
     macros_out: &mut cap::Vec<&'a str>,
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     use TokenKind::*;
     if u32::try_from(slice.len()).is_err() {
         return None;

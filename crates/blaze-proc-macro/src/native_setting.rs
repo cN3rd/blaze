@@ -296,7 +296,8 @@ fn resolved_as<'a, T>(
     path: &str,
     missing: impl FnOnce(&str, io::Error) -> NativeSettingError<'a>,
     own: impl FnOnce(&str, Alloc<'a>) -> T,
-) -> Result<T, NativeSettingError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<T, NativeSettingError<'a>> {
     let real = fs::canonicalize(path).map_err(|error| missing(path, error))?;
     let real = real.to_str().ok_or_else(|| NativeSettingError::NotUtf8 { path: GuardedString::from_str_in(path, alloc) })?;
     Ok(own(real, alloc))
@@ -309,7 +310,7 @@ fn resolved_sdk<'a>(path: &str, alloc: Alloc<'a>) -> Result<GuardedString<'a>, N
     }
 }
 
-fn resolved_probe<'a>(path: &str) -> Result<Guarded<'a, CapString>, NativeSettingError<'a>> using alloc: Alloc<'a> {
+fn resolved_probe<'a>(path: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, NativeSettingError<'a>> {
     resolved_as(path, |path, error| NativeSettingError::NoSdk { path: GuardedString::from_str_in(path, alloc), error }, |real, alloc| {
         with alloc = alloc { guard(CapString::from_str(real), alloc) }
     })
@@ -415,7 +416,7 @@ pub fn native_setting<'a>(
 /// in an ambient Nix rpath must hash cleanly without failing sysroot resolution).
 const MAX_SDK_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
-fn read_bounded<'a>(path: &str) -> io::Result<Scratch<'a, u8>> using alloc: Alloc<'a> {
+fn read_bounded<'a>(path: &str, alloc: Alloc<'a>) -> io::Result<Scratch<'a, u8>> {
     let (file, meta) = crate::include_reads::open_artifact(path.as_ref())?;
     let expected_len = meta.len();
     if expected_len > MAX_SDK_FILE_BYTES {
@@ -520,7 +521,7 @@ const FHS_GCC_LIBSTDCXX: &[&str] = &["libstdc++.so", "libstdc++.a"];
 /// non-PIE `crtbegin.o`/`crtend.o` and PIE `crtbeginS.o`/`crtendS.o`, `libgcc.a`, unwind/shared
 /// libgcc support, and C++ `libstdc++`), so an incomplete newer GCC directory never shadows a
 /// complete older install.
-fn has_complete_fhs_gcc_runtime(dir: &str) -> bool using alloc: Alloc<'_> {
+fn has_complete_fhs_gcc_runtime(dir: &str, alloc: Alloc<'_>) -> bool {
     let exists_file = |name: &str| with alloc = alloc {
         let p = text(&[dir, "/", name]);
         stat_meta(p.0.as_str()).map_or(false, |m| m.is_file())
@@ -541,8 +542,8 @@ enum SysrootEntryKind {
 /// Unfiltered, deterministic listing of every direct entry in a granted sysroot directory (no
 /// `target`/`.git`/`.blaze` exclusions and including subdirectories/empty directories), sorted by
 /// entry name.
-fn list_sysroot_dir_unfiltered<'a>(dir: &str, remaining: &mut usize) -> io::Result<Scratch<'a, (Guarded<'a, CapString>, SysrootEntryKind)>>
-using alloc: Alloc<'a> {
+fn list_sysroot_dir_unfiltered<'a>(dir: &str, remaining: &mut usize, alloc: Alloc<'a>) -> io::Result<Scratch<'a, (Guarded<'a, CapString>, SysrootEntryKind)>>
+{
     let mut out = Scratch::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -627,7 +628,7 @@ fn compare_gcc_version(a: &str, b: &str) -> core::cmp::Ordering {
 
 /// Locates the highest host-architecture GCC runtime directory (`<base>/lib{,64}/gcc/<triple>/<ver>`)
 /// holding C/C++ runtime objects (`crtbegin*.o`, `libgcc.a`, `libstdc++.so*`).
-fn find_fhs_gcc_dir<'a>(bases: &[&str], triples: &[&str]) -> Result<Option<Guarded<'a, CapString>>, NativeSettingError<'a>> using alloc: Alloc<'a> {
+fn find_fhs_gcc_dir<'a>(bases: &[&str], triples: &[&str], alloc: Alloc<'a>) -> Result<Option<Guarded<'a, CapString>>, NativeSettingError<'a>> {
     let mut remaining = MAX_SYSROOT_ENTRIES;
     let mut best_ver: Option<Guarded<'a, CapString>> = None;
     let mut best_dir = None;
@@ -680,7 +681,7 @@ fn is_under_dir(path: &str, dir: &str) -> bool {
     path == dir || path.strip_prefix(dir).map_or(false, |rest| rest.starts_with('/'))
 }
 
-fn push_unique_str<'a>(out: &mut Scratch<'a, Guarded<'a, CapString>>, value: &str) using alloc: Alloc<'a> {
+fn push_unique_str<'a>(out: &mut Scratch<'a, Guarded<'a, CapString>>, value: &str, alloc: Alloc<'a>) {
     if !value.is_empty() && !out.iter().any(|seen| seen.0.as_str() == value) {
         out.push(guard(CapString::from_str(value), alloc));
     }
@@ -733,7 +734,8 @@ fn resolve_linux_sysroot_inner<'a>(
     sdk: &str,
     link: LinuxLinkInputs<'_>,
     host: &str,
-) -> Result<ResolvedLinuxSysroot<'a>, NativeSettingError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ResolvedLinuxSysroot<'a>, NativeSettingError<'a>> {
     let sdk = resolved_sdk(sdk, alloc)?;
     let settings_path = text(&[sdk.as_str(), "/", toolchain::LINUX_HOST_SYSROOT_MARKER]);
     let _settings = read_bounded(settings_path.0.as_str()).map_err(|error| NativeSettingError::NoSdk {
@@ -1207,7 +1209,8 @@ fn hash_pinned_tree(
     depth: usize,
     exclude: Option<&str>,
     remaining: &mut usize,
-) -> io::Result<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> io::Result<()> {
     if depth > MAX_DIR_DEPTH {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "pinned sysroot exceeds directory depth limit"));
     }
@@ -1475,7 +1478,7 @@ fn validate_shelf_in<'a>(
     Ok((shelf, sysroot))
 }
 
-fn join_nul<'a>(items: &[GuardedString<'_>]) -> Guarded<'a, CapString> using alloc: Alloc<'a> {
+fn join_nul<'a>(items: &[GuardedString<'_>], alloc: Alloc<'a>) -> Guarded<'a, CapString> {
     let mut out = guard(CapString::new(), alloc);
     for (idx, item) in items.iter().enumerate() {
         if idx > 0 {
@@ -1499,7 +1502,8 @@ fn finish_native_setting<'a>(
     sysroot: Sysroot,
     input: NativeSdk<'a, '_>,
     work: &str,
-) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> {
     let (sdk, sdk_extra, sdk_lib, sdk_gcc_lib, sdk_dynamic_linker, sdk_rpaths, sdk_extra_reads, sdk_version) = match input {
         NativeSdk::Linux(linux) => (
             linux.sdk,

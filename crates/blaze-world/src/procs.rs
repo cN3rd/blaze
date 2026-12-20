@@ -328,7 +328,7 @@ struct Traversal<'a, T> {
 }
 
 impl<'a, T> Traversal<'a, T> {
-    fn new(units: usize) -> Self using alloc: Alloc<'a> {
+    fn new(units: usize, alloc: Alloc<'a>) -> Self {
         Self { seen: BitCol::from_elem(false, units), stack: cap::Vec::new(), alloc }
     }
 }
@@ -349,7 +349,7 @@ impl<T> Drop for Traversal<'_, T> {
 }
 
 /// Every `LockId` transitively depended on by `unit` in `graph` (normal deps and build scripts).
-fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_>) -> Option<UnitDependencies<'a>> using alloc: Alloc<'a> {
+fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_>, alloc: Alloc<'a>) -> Option<UnitDependencies<'a>> {
     let mut work = Traversal::new(graph.units.len());
     let Traversal { seen: seen_units, stack, .. } = &mut work;
     let mut enqueue = |unit: &Unit<'_>, stack: &mut cap::Vec<UnitId>| -> Option<()> {
@@ -559,7 +559,7 @@ pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
 /// Match the CLI's `unit_has_dep_build_scripts(..., true, ...)`: include the
 /// macro itself and only follow library and proc-macro edges.
 #[cfg(feature = "procs-run")]
-fn needs_dep_probes<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, root: &Unit<'_>) -> Option<bool> using alloc: Alloc<'a> {
+fn needs_dep_probes<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, root: &Unit<'_>, alloc: Alloc<'a>) -> Option<bool> {
     use blaze_unit_graph::UnitKind;
     let mut work = Traversal::new(graph.units.len());
     let Traversal { seen, stack, .. } = &mut work;

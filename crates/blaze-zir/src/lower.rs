@@ -261,8 +261,8 @@ impl<'a> OutlineScratch<'a> {
     }
 }
 
-pub(crate) fn parse(text: &str, edition: Edition, ext: Extensions, verification: parser::VerificationEnabled, outline: bool)
-    -> Result<ZirFile, ParseError> using alloc: Alloc<'_>
+pub(crate) fn parse(text: &str, edition: Edition, ext: Extensions, verification: parser::VerificationEnabled, outline: bool, alloc: Alloc<'_>)
+    -> Result<ZirFile, ParseError>
 {
     parse_entry_in::<SideBySide, ByTokens>(text, edition, ext, verification, TopEntryPoint::SourceFile,
         outline, outline, &mut OutlineScratch::new_in(alloc))
@@ -271,7 +271,8 @@ pub(crate) fn parse(text: &str, edition: Edition, ext: Extensions, verification:
 /// Return ownership only once every requested column has been filled.
 pub(crate) fn fill_file(
     #[blaze::consumes] file: ZirFile, fill: impl FnOnce(&mut ZirFile) -> Result<(), ParseError>,
-) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirFile, ParseError> {
     let mut file = crate::scratch::guard(file, alloc);
     fill(&mut file)?;
     Ok(file.into_inner())
@@ -281,7 +282,8 @@ pub(crate) fn parse_entry_in<C: Compress, F: Feed>(
     text: &str, edition: Edition, ext: Extensions, verification: parser::VerificationEnabled,
     entry: TopEntryPoint, outline: bool, recover: bool,
     scratch: &mut OutlineScratch<'_>,
-) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirFile, ParseError> {
     let source_len = offset(text.len())?;
     let lexed = LexedStr::new(edition, text);
     if !recover {
@@ -301,7 +303,8 @@ pub(crate) fn parse_entry_in<C: Compress, F: Feed>(
 
 pub(crate) fn append_lexed_tokens(
     file: &mut ZirFile, lexed: &LexedStr<'_>,
-) -> Result<(), ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParseError> {
     // Upper bound on non-trivia tokens (+ 4 EOF pad words for parsing): avoids interleaved
     // bump-arena doubling reallocations on `raw_tokens` and `token_ranges`.
     let est = lexed.len();
@@ -327,7 +330,8 @@ pub(crate) fn append_lexed_tokens(
 /// Lower a slab holding spellings and parser words, before any parser events are consumed.
 pub(crate) fn lower_tokens(
     #[blaze::consumes] file: ZirFile, entry: TopEntryPoint, in_comptime: bool,
-) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirFile, ParseError> {
     lower_tokens_in::<SideBySide, ByTokens>(
         file, entry, false, entry == TopEntryPoint::MacroItems, None, in_comptime, &mut OutlineScratch::new_in(alloc),
     )
@@ -338,7 +342,8 @@ pub(crate) fn lower_tokens_in<C: Compress, F: Feed>(
     lexed: Option<&LexedStr<'_>>,
     in_comptime: bool,
     scratch: &mut OutlineScratch<'_>,
-) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirFile, ParseError> {
     fill_file(file, |file| {
         lower_columns::<C, F>(file, entry, outline, recover, lexed, in_comptime, scratch)
     })
@@ -349,7 +354,8 @@ fn lower_columns<C: Compress, F: Feed>(
     lexed: Option<&LexedStr<'_>>,
     in_comptime: bool,
     scratch: &mut OutlineScratch<'_>,
-) -> Result<(), ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParseError> {
     let token_count = file.raw_tokens.len();
     let token_limit = offset(token_count)?;
     if token_count != file.token_ranges.len() {
@@ -699,7 +705,8 @@ pub(crate) fn token_text(file: &ZirFile, token: u32) -> &str {
 
 #[blaze::max_complexity(O(1))]
 fn push_inst(file: &mut ZirFile, spans: &mut Guarded<'_, Vec<ItemSpan>>, tag: ZirTag, flag: u8,
-    data: u64, tokens: RangeU32, item: u32) -> Result<u32, ParseError> using alloc: Alloc<'_> {
+    data: u64, tokens: RangeU32, item: u32,
+    alloc: Alloc<'_>) -> Result<u32, ParseError> {
     let inst = offset(file.tags.len())?;
     if inst == NONE { return Err(ParseError::TooLarge); }
     file.tags.try_push(tag.byte()).map_err(ParseError::refused)?;
@@ -715,7 +722,7 @@ fn push_inst(file: &mut ZirFile, spans: &mut Guarded<'_, Vec<ItemSpan>>, tag: Zi
     Ok(inst)
 }
 
-fn reserve_items(file: &mut ZirFile, count: usize) -> Result<(), ParseError> using alloc: Alloc<'_> {
+fn reserve_items(file: &mut ZirFile, count: usize, alloc: Alloc<'_>) -> Result<(), ParseError> {
     file.item_kind.try_reserve(count).map_err(ParseError::allocation)?;
     file.item_flags.try_reserve(count).map_err(ParseError::allocation)?;
     file.item_parent.try_reserve(count).map_err(ParseError::allocation)?;
@@ -732,7 +739,7 @@ fn reserve_items(file: &mut ZirFile, count: usize) -> Result<(), ParseError> usi
 }
 
 #[blaze::max_complexity(O(1))]
-fn add_item(file: &mut ZirFile, kind: ItemKind, parent: u32, token: u32) -> Result<u32, ParseError> using alloc: Alloc<'_> {
+fn add_item(file: &mut ZirFile, kind: ItemKind, parent: u32, token: u32, alloc: Alloc<'_>) -> Result<u32, ParseError> {
     let item = offset(file.item_kind.len())?;
     if item == NONE { return Err(ParseError::TooLarge); }
     let start = offset(file.tags.len())?;
@@ -780,7 +787,8 @@ fn finish_item(file: &mut ZirFile, item: u32, token: u32) -> Result<(), ParseErr
 }
 
 fn finish_node(file: &mut ZirFile, spans: &mut [ItemSpan], frame: &Frame,
-    parents: &[Frame], at: u32, opaque_events: &[u32]) -> Result<(), ParseError> using alloc: Alloc<'_> {
+    parents: &[Frame], at: u32, opaque_events: &[u32],
+    alloc: Alloc<'_>) -> Result<(), ParseError> {
     let i = wide(frame.inst);
     file.inst_tokens.get_mut(i).ok_or(INVALID_ROW)?.end = at;
     let span = spans.get_mut(i).ok_or(INVALID_ROW)?;
@@ -884,7 +892,7 @@ fn finish_node(file: &mut ZirFile, spans: &mut [ItemSpan], frame: &Frame,
 }
 
 #[blaze::max_complexity(O(N))]
-fn finish_spans(file: &mut ZirFile, spans: &[ItemSpan]) -> Result<(), ParseError> using alloc: Alloc<'_> {
+fn finish_spans(file: &mut ZirFile, spans: &[ItemSpan], alloc: Alloc<'_>) -> Result<(), ParseError> {
     let words = spans.len().checked_mul(2).ok_or(ParseError::TooLarge)?;
     file.inst_span_delta.try_reserve(words).map_err(ParseError::allocation)?;
     for (i, span) in spans.iter().enumerate() {

@@ -359,7 +359,8 @@ impl TypeBorrowCert {
         locals: &[LocalDecl],
         steps: &[CertStep],
         alias_edges: &[AliasEdge],
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let body_blake3 = blaze_blake3::hash(function_name.as_bytes());
         Self::seal_for_body(function_name, body_blake3, regions, locals, steps, alias_edges)
     }
@@ -373,7 +374,8 @@ impl TypeBorrowCert {
         locals: &[LocalDecl],
         steps: &[CertStep],
         alias_edges: &[AliasEdge],
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let mut cert = LinearGuard::new(
             Self {
                 magic: TYPE_BORROW_CERT_MAGIC,

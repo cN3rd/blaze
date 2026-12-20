@@ -198,7 +198,8 @@ impl<'a> AsyncInteriors<'a> {
 fn storage_tuple<'a>(
     w: &AsyncWitness<Alloc<'a>>, done: &tc::Checked<'_>, block: tc::ExprId,
     out: &mut tc::PortableTys<'a>, fields: &mut Covariant<'a, CapVec<(tc::ExprId, tc::PTy, Storage)>>,
-) -> Result<tc::PTy, tc::CheckError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<tc::PTy, tc::CheckError> {
     let invalid = tc::CheckError::Malformed(tc::Malformed::Expr(block));
     let saved = w.saved(alloc).map_err(|_| tc::CheckError::FutureWitness {
         reason: "saved-local analysis exceeded its bound", at: w.range(),
@@ -600,7 +601,8 @@ impl AsyncInteriors<'_> {
     /// there are several points, list the alternatives rather than guessing one.
     fn describe_storage(
         &self, block: tc::ExprId, field: tc::PTy, body: &tc::BodyView<'_>, item: &str, text: &mut CapString,
-    ) -> Result<(), tc::CheckError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), tc::CheckError> {
         let snippet = |at: Option<&tc::Range>, bad| {
             at.and_then(|r| item.get(u32_idx(r.start)..u32_idx(r.end))).ok_or(tc::CheckError::Malformed(bad))
         };

@@ -131,7 +131,7 @@ impl MerkleMergeOutcome<'_> {
 /// Splits a VFS relative path (`"a/b/c"`) into validated component slices.
 ///
 /// Rejects empty interior segments (`"a//b"`), `"."`, `".."`, NUL bytes, and excessive depth.
-fn split_path<'a, 'p>(path: &'p str) -> Result<Scratch<'a, &'p str>, VfsError> using alloc: Alloc<'a> {
+fn split_path<'a, 'p>(path: &'p str, alloc: Alloc<'a>) -> Result<Scratch<'a, &'p str>, VfsError> {
     let mut parts = Scratch::new();
     if path.is_empty() {
         return Ok(parts);
@@ -183,7 +183,8 @@ fn check_link<'a>(
     store: &impl DualObjectStore<'a>,
     id: B3Id,
     parent_depth: usize,
-) -> Result<(), VfsError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), VfsError> {
     if store.blob_len_b3(&id).ok_or_else(missing_object)? > crate::offset(crate::MAX_PATH_BYTES) {
         return Err(VfsError::NameTooLong);
     }
@@ -202,7 +203,8 @@ fn check_destination<'a>(
     depth: usize,
     prefix_len: usize,
     remaining: &mut usize,
-) -> Result<(), VfsError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), VfsError> {
     if tree == empty_tree_b3() {
         return Ok(());
     }
@@ -246,7 +248,8 @@ impl OwnedB3Entry<'_> {
 fn load_tree_entries<'a>(
     store: &impl DualObjectStore<'a>,
     tree_b3: B3Id,
-) -> Result<Scratch<'a, OwnedB3Entry<'a>>, VfsError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, OwnedB3Entry<'a>>, VfsError> {
     let mut out = Scratch::new();
     if tree_b3 == empty_tree_b3() {
         return Ok(out);
@@ -308,7 +311,8 @@ fn write_owned_tree_planted<'a, P: Planted<GitEnginePlant>>(
     entries: &[OwnedB3Entry<'a>],
     old_root_sha1: Option<Oid>,
     plant: P,
-) -> Result<DualId, VfsError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<DualId, VfsError> {
     if entries.len() > MAX_TREE_ENTRIES {
         return Err(VfsError::NoSpc);
     }
@@ -448,7 +452,8 @@ impl MerkleVfs {
         root: B3Id,
         path: &str,
         out: &mut CapVec<u8>,
-    ) -> Result<Option<MerkleVfsEntry<'a>>, VfsError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<MerkleVfsEntry<'a>>, VfsError> {
         out.clear();
         let Some(entry) = MerkleVfs::lookup(store, root, path, alloc)? else {
             return Ok(None);
@@ -466,7 +471,8 @@ impl MerkleVfs {
         root: B3Id,
         dir: &str,
         out: &mut CapVec<MerkleVfsEntry<'a>>,
-    ) -> Result<(), VfsError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), VfsError> {
         out.clear();
         let dir_b3 = if dir.is_empty() {
             root
@@ -751,7 +757,8 @@ impl MerkleVfs {
         old_root: B3Id,
         new_root: B3Id,
         out: &mut CapVec<MerkleDiffEntry<'a>>,
-    ) -> Result<(), VfsError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), VfsError> {
         Self::diff_trees_planted(store, old_root, new_root, out, NoPlant)
     }
 
@@ -762,7 +769,8 @@ impl MerkleVfs {
         new_root: B3Id,
         out: &mut CapVec<MerkleDiffEntry<'a>>,
         plant: P,
-    ) -> Result<(), VfsError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), VfsError> {
         out.clear();
         let mut remaining = MAX_TREE_ENTRIES;
         diff_trees_rec(store, Some(old_root), Some(new_root), "", 0, out, &mut remaining, plant)?;
@@ -822,7 +830,8 @@ impl MerkleVfs {
         store: &impl DualObjectStore<'a>,
         root: B3Id,
         out: &mut CapVec<u8>,
-    ) -> Result<u32, VfsError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<u32, VfsError> {
         out.clear();
         let mut count = 0u32;
         export_tar_rec(store, root, "", 0, out, &mut count)?;
@@ -1013,7 +1022,8 @@ impl<'a> VfsTx<'a> {
         &self,
         store: &impl DualObjectStore<'a>,
         out: &mut CapVec<MerkleDiffEntry<'a>>,
-    ) -> Result<(), VfsError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), VfsError> {
         MerkleVfs::diff_trees(store, self.base_tree.b3, self.staged_tree.b3, out)
     }
 
@@ -1089,7 +1099,8 @@ fn write_signed_or_unsigned_commit<'a>(
     committer: Signature<'_>,
     message: &str,
     signing_key: Option<&Ed25519SigningKey>,
-) -> Result<DualId, VfsError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<DualId, VfsError> {
     if tree != empty_tree_dual() && !already_stored(store, tree)? {
         return Err(missing_object());
     }
@@ -1367,8 +1378,7 @@ fn prune_empty_rec<'a>(
     Ok(Some(dual))
 }
 
-fn join_rel_path<'a>(prefix: &str, name: &[u8]) -> Result<Guarded<'a, CapString>, VfsError>
-    using alloc: Alloc<'a>
+fn join_rel_path<'a>(prefix: &str, name: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, VfsError>
 {
     let name_str = crate::vfs::component_str(name)?;
     let len = prefix.len() + usize::from(!prefix.is_empty()) + name_str.len();
@@ -1393,7 +1403,8 @@ fn diff_trees_rec<'a, P: Planted<GitEnginePlant>>(
     out: &mut CapVec<MerkleDiffEntry<'a>>,
     remaining: &mut usize,
     plant: P,
-) -> Result<(), VfsError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), VfsError> {
     if depth > MAX_VFS_DEPTH {
         return Err(VfsError::Io(GitError {
             file: GitFile::MerkleTree,
@@ -1492,7 +1503,8 @@ fn read_blob_into<'a>(
     store: &impl DualObjectStore<'a>,
     id: &B3Id,
     out: &mut CapVec<u8>,
-) -> Result<(), VfsError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), VfsError> {
     // A missing object may leave the previous file's bytes in the scratch buffer.
     out.clear();
     let kind = match store.read_canonical_into(id, out)? {
@@ -1516,7 +1528,8 @@ fn merge_trees_rec<'a>(
     subtrees_skipped: &mut u32,
     blobs_merged: &mut u32,
     remaining: &mut usize,
-) -> Result<Option<DualId>, VfsError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<DualId>, VfsError> {
     let most_depth = opts.limits.most_tree_depth.min(MAX_VFS_DEPTH);
     if depth > most_depth {
         return Err(VfsError::Io(GitError {
@@ -1720,7 +1733,7 @@ fn merge_trees_rec<'a>(
     Ok(Some(dual))
 }
 
-fn clone_owned_entry<'a>(e: &OwnedB3Entry<'a>) -> OwnedB3Entry<'a> using alloc: Alloc<'a> {
+fn clone_owned_entry<'a>(e: &OwnedB3Entry<'a>, alloc: Alloc<'a>) -> OwnedB3Entry<'a> {
     OwnedB3Entry {
         mode: e.mode,
         name: copy_bytes(&e.name),
@@ -1742,7 +1755,8 @@ fn export_tar_rec<'a>(
     depth: u16,
     out: &mut CapVec<u8>,
     count: &mut u32,
-) -> Result<(), VfsError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), VfsError> {
     if depth > MAX_VFS_DEPTH {
         return Err(VfsError::Io(GitError {
             file: GitFile::MerkleTree,
@@ -1810,7 +1824,7 @@ fn export_tar_rec<'a>(
     Ok(())
 }
 
-fn write_ustar_directory(path: &str, out: &mut CapVec<u8>) -> Result<(), VfsError> using alloc: Alloc<'_> {
+fn write_ustar_directory(path: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), VfsError> {
     let mut name = guard(CapString::with_capacity(path.len() + 1), alloc);
     name.0.push_str(path);
     name.0.push('/');
@@ -1825,7 +1839,8 @@ fn write_ustar_header(
     typeflag: u8,
     linkname: &[u8],
     out: &mut CapVec<u8>,
-) -> Result<(), VfsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), VfsError> {
     // Include the header, block padding and final two EOF blocks in the archive budget.
     if size >= 1u64 << 33 || crate::offset(out.len()) + 1536 + ((size + 511) & !511) > crate::offset(MAX_OBJECT_BYTES) {
         return Err(VfsError::NoSpc);

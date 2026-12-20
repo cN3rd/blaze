@@ -203,7 +203,7 @@ pub fn classify<'a, 's>(program: &str, args: &[&'s str], alloc: Alloc<'a>) -> Re
     }
 }
 
-fn classify_args<'a, 's>(program: &str, args: &[&'s str]) -> Result<MetadataAsk<'a, 's>, Refused> using alloc: Alloc<'a> {
+fn classify_args<'a, 's>(program: &str, args: &[&'s str], alloc: Alloc<'a>) -> Result<MetadataAsk<'a, 's>, Refused> {
     if !is_cargo_metadata(program, args) {
         return Err(Refused { at: 0, why: Why::NotMetadata });
     }

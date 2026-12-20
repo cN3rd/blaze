@@ -20,8 +20,7 @@ use crate::{
 
 /// Grow `lit_buf` (reused across blocks and calls) via a single `memset` into spare capacity.
 #[inline]
-fn grow_lit_buf(buf: &mut cap::Vec<u8>, target: usize) -> Result<(), ZstdError>
-using alloc: Alloc<'_>
+fn grow_lit_buf(buf: &mut cap::Vec<u8>, target: usize, alloc: Alloc<'_>) -> Result<(), ZstdError>
 {
     if buf.len() < target {
         buf.try_resize(target, 0)?;
@@ -355,7 +354,8 @@ fn decompress_into_core<O: Allocator>(
     out: &mut Vec<u8, O>,
     skip_checksum: bool,
     dict: &[u8],
-) -> Result<(), ZstdError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ZstdError> {
     if input.is_empty() {
         return Err(ZstdError::Truncated);
     }
@@ -504,7 +504,8 @@ fn decode_literals<'a>(
     state: &mut FrameState,
     lit_buf: &mut cap::Vec<u8>,
     budget: &BlockBudget,
-) -> Result<LiteralsRef<'a>, ZstdError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<LiteralsRef<'a>, ZstdError> {
     let b0 = cur.read_u8_or(ZstdError::CorruptLiterals)?;
     let lit_type = b0 & 0x03;
     let size_format = (b0 >> 2) & 0x03;
@@ -1292,7 +1293,8 @@ fn decode_compressed_block<O: Allocator>(
     lit_buf: &mut cap::Vec<u8>,
     writer: &mut ByteCursor<'_, O>,
     budget: &BlockBudget,
-) -> Result<(), ZstdError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ZstdError> {
     let mut cur = Cursor::new(block_bytes);
     let lit_ref = decode_literals(&mut cur, state, lit_buf, budget)?;
     let literals: &[u8] = match lit_ref {

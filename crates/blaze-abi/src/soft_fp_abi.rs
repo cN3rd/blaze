@@ -150,7 +150,7 @@ fn next_reg(ty: Ty, target: FpAbiTarget, gprs: &[u8], fp_limit: u8, gpr: &mut us
 
 /// Classify a fixed signature of scalar values. Aggregate and indirect
 /// parameters require the enclosing ABI classifier.
-pub fn classify_fp_sig(target: FpAbiTarget, params: &[Ty], returns: &[Ty]) -> Option<FpSignature> using alloc: Alloc<'_> {
+pub fn classify_fp_sig(target: FpAbiTarget, params: &[Ty], returns: &[Ty], alloc: Alloc<'_>) -> Option<FpSignature> {
     if returns.len() > 1 {
         return None;
     }
@@ -215,7 +215,7 @@ impl SoftFpHelper {
         }
     }
 
-    pub fn classify(self, target: FpAbiTarget) -> Option<FpSignature> using alloc: Alloc<'_> {
+    pub fn classify(self, target: FpAbiTarget, alloc: Alloc<'_>) -> Option<FpSignature> {
         let (params, ret) = self.signature(target);
         classify_fp_sig(target, params, &[ret])
     }
@@ -435,7 +435,7 @@ impl<'a> DropWith<Alloc<'a>> for SoftFpPlan {
 
 /// Describes the helpers required by this lowering strategy. The existing LIR
 /// legalizer owns rewriting SSA and recording the routines it actually emits.
-pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp16: bool) -> SoftFpPlan using alloc: Alloc<'_> {
+pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp16: bool, alloc: Alloc<'_>) -> SoftFpPlan {
     let sig = view.sig(SigId(view.head.sig));
     let carry = sig.is_blaze_result();
     let compatible = match Conv::from_byte(sig.conv) {

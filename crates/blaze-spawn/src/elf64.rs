@@ -319,7 +319,8 @@ pub fn load_elf64<'a>(
     bytes: &[u8],
     pie_base: u64,
     page_size: u64,
-) -> Result<LoadedElfImage<'a>, ElfError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<LoadedElfImage<'a>, ElfError> {
     let header = parse_elf64_header(bytes)?;
     let load_bias = if header.elf_type == ET_DYN { pie_base } else { 0 };
     let table = header.program_headers(bytes)?;
@@ -537,7 +538,8 @@ pub struct InitialStackParams<'p> {
 /// `start_sp + bytes.len() == params.stack_top`.
 pub fn build_initial_stack<'a>(
     params: &InitialStackParams<'_>,
-) -> Result<(u64, GuardedVec<'a, u8>), ElfError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(u64, GuardedVec<'a, u8>), ElfError> {
     if (params.stack_top & 0xF) != 0 || params.stack_top > LINUX_USER_END
         || !matches!(params.page_size, 4096 | 16384 | 65536)
     {
@@ -666,7 +668,8 @@ pub fn build_process_image<'a>(
     random_bytes: [u8; 16],
     uid: u64,
     gid: u64,
-) -> Result<ProcessImage<'a>, ElfError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ProcessImage<'a>, ElfError> {
     let mut main = load_elf64(main_elf, DEFAULT_PIE_BASE, LINUX_PAGE_SIZE)?;
     if main.interp_path.is_some() != interp_elf.is_some() {
         return Err(ElfError::BadPhdrTable);

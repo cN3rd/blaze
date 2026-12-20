@@ -340,7 +340,7 @@ pub(crate) fn select_from(
 /// the supplied allocation context; refused with nothing written past what a refusal names. The bytes
 /// written. Equal ids and universe give equal bytes. A caller with an iterator collects it
 /// into a slice first: the low bits are packed by index.
-pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -> Result<usize, BuildError> using alloc: Alloc<'_> {
+pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<usize, BuildError> {
     let n = ids.len();
     if n > MOST_IDS {
         return Err(BuildError::Enc(EncError::TooLong { what: "a sorted id list", len: n }));

@@ -494,7 +494,8 @@ fn block_ordinals<'a>(
     krate: CrateItemKey,
     body: ItemKey,
     nested: &blaze_zir::nested::Nested<'_>,
-) -> Guarded<'a, Vec<(ItemKey, u32)>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, Vec<(ItemKey, u32)>> {
     let keys = crate::blocks::block_modules(krate, body, nested, alloc);
     let mut ordinals = guard(Vec::with_capacity(keys.len()), alloc);
     for &key in keys.iter().flatten() {

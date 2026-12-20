@@ -182,7 +182,7 @@ impl From<tc::regions::NotKnown> for Unlaid {
 /// `lifetimes`); a lifetime bound by a fn pointer of the field's type, numbered within the
 /// field by first appearance of its `(binder, var)` (`late`), so two binders' variables are
 /// two existentials.
-fn take(col: &[Region], taken: &mut usize, lifetimes: u32, late: &mut Vec<(u32, u32)>, out: &mut impl FnMut(FieldRegion)) -> Result<(), Unlaid> using alloc: Alloc<'_> {
+fn take(col: &[Region], taken: &mut usize, lifetimes: u32, late: &mut Vec<(u32, u32)>, out: &mut impl FnMut(FieldRegion), alloc: Alloc<'_>) -> Result<(), Unlaid> {
     let &r = col.get(*taken).ok_or(Unlaid::Shape("a field's region column has fewer slots than its type has positions"))?;
     *taken += 1;
     out(match r {
@@ -210,7 +210,7 @@ fn take(col: &[Region], taken: &mut usize, lifetimes: u32, late: &mut Vec<(u32, 
 /// onto `out`. A trait object's one position is its own slot; its traits' slots and a fn
 /// item's arguments' are no position of the lowering's and are stepped over by the counter
 /// (`slots`). Every slot must be taken, none past the column.
-fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F, col: &[Region], lifetimes: u32, mut out: impl FnMut(FieldRegion)) -> Result<(), Unlaid> using alloc: Alloc<'a> {
+fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F, col: &[Region], lifetimes: u32, mut out: impl FnMut(FieldRegion), alloc: Alloc<'a>) -> Result<(), Unlaid> {
     let mut stack = Covariant::new(Vec::new(), alloc);
     let mut late = Covariant::new(Vec::new(), alloc);
     stack.push(root);
@@ -327,7 +327,8 @@ fn copy_requirements<'n, S: NamesSource<'n>>(
     adt: tc::ItemKey,
     copy_answered: Option<bool>,
     need: &mut Vec<bool>,
-) -> Result<bool, FactUnread> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, FactUnread> {
     if copy_answered != Some(true) {
         return Ok(false);
     }
@@ -349,7 +350,8 @@ fn read_copy_impl(
     adt: tc::ItemKey,
     imp: tc::ItemKey,
     need: &mut Vec<bool>,
-) -> Result<Option<()>, FactUnread> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<()>, FactUnread> {
     let Some(copy) = langs.copy else { return Ok(None) };
     let tys = store.tys.view();
     let table = |error| FactUnread::Table { item: Some(imp), what: "a `Copy` impl's header and clauses", error };
@@ -761,7 +763,8 @@ fn collect_strict_params(
     generics: u32,
     strict_params: &mut u64,
     scratch: &mut Vec<tc::PTy>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     scratch.clear();
     scratch.push(root);
     let mut steps = 0u32;
@@ -826,7 +829,7 @@ fn mark_region_params(slice: &[Region], lifetimes: u32, mask: &mut u64) {
 
 /// Counts total region slots occupied by `root` in pre-order (matching `RegionCol`), using
 /// `region_arity` per node. Returns `None` if any node cannot be counted or exceeds `MOST_DROP_NODES`.
-fn subtree_region_count(tys: tc::PTys<'_>, root: tc::PTy, arity: &impl Arity, scratch: &mut Vec<tc::PTy>) -> Option<usize> using alloc: Alloc<'_> {
+fn subtree_region_count(tys: tc::PTys<'_>, root: tc::PTy, arity: &impl Arity, scratch: &mut Vec<tc::PTy>, alloc: Alloc<'_>) -> Option<usize> {
     scratch.clear();
     scratch.push(root);
     let mut total = 0usize;
@@ -1510,7 +1513,7 @@ fn push_drop_mask(generics: u32, mask: u64, need: &mut Covariant<'_, Vec<bool>>)
     }
 }
 
-fn hash_pty_for_drop(tys: tc::PTys<'_>, root: tc::PTy, h: &mut tc::StableHasher, budget: &mut u32, stack: &mut Vec<tc::PTy>) using alloc: Alloc<'_> {
+fn hash_pty_for_drop(tys: tc::PTys<'_>, root: tc::PTy, h: &mut tc::StableHasher, budget: &mut u32, stack: &mut Vec<tc::PTy>, alloc: Alloc<'_>) {
     stack.clear();
     stack.push(root);
     while let Some(ty) = stack.pop() {
@@ -1624,7 +1627,7 @@ enum ImplMatch<'a> {
     Unknown,
 }
 
-fn push_slot_eq(obs: &mut Vec<blaze_typeck::borrow_air::CopyOutlives>, a: Option<u32>, b: Option<u32>) using alloc: Alloc<'_> {
+fn push_slot_eq(obs: &mut Vec<blaze_typeck::borrow_air::CopyOutlives>, a: Option<u32>, b: Option<u32>, alloc: Alloc<'_>) {
     match (a, b) {
         (None, None) => {}
         (None, Some(s)) | (Some(s), None) => {
@@ -1652,7 +1655,8 @@ fn bind_imp_lt_slot(
     obs: &mut Vec<blaze_typeck::borrow_air::CopyOutlives>,
     imp_p: u32,
     slot: Option<u32>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let Ok(pi) = usize::try_from(imp_p) else {
         return false;
     };
@@ -6377,7 +6381,7 @@ fn hash_shape(h: &mut tc::StableHasher, shape: tc::Shape) {
     }
 }
 
-fn hash_pty_structural(tys: tc::PTys<'_>, root: tc::PTy, h: &mut tc::StableHasher, budget: &mut u32, stack: &mut Vec<tc::PTy>) using alloc: Alloc<'_> {
+fn hash_pty_structural(tys: tc::PTys<'_>, root: tc::PTy, h: &mut tc::StableHasher, budget: &mut u32, stack: &mut Vec<tc::PTy>, alloc: Alloc<'_>) {
     stack.clear();
     stack.push(root);
     while let Some(ty) = stack.pop() {

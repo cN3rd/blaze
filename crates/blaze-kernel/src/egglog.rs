@@ -232,7 +232,8 @@ impl EGraph {
         &mut self,
         op: TermOp,
         args: &[u32],
-    ) -> Result<u32, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, EgglogError> {
         let arity = u8::try_from(args.len())?;
         if args.len() > MAX_ENODE_ARITY {
             return Err(EgglogError::InvalidArity(arity));
@@ -336,7 +337,8 @@ impl EGraph {
         lhs: u32,
         rhs: u32,
         rule_id: RuleId,
-    ) -> Result<DeclaredEqAxiom, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<DeclaredEqAxiom, EgglogError> {
         let l_hash = self.term_hash(lhs).ok_or(EgglogError::InvalidNode(lhs))?;
         let r_hash = self.term_hash(rhs).ok_or(EgglogError::InvalidNode(rhs))?;
         let axiom = DeclaredEqAxiom { rule_id, lhs_hash: l_hash, rhs_hash: r_hash };
@@ -349,7 +351,8 @@ impl EGraph {
         a: u32,
         b: u32,
         reason: ProofReason,
-    ) -> Result<bool, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, EgglogError> {
         let ra = self.find(a).0;
         let rb = self.find(b).0;
         if ra == rb {
@@ -431,7 +434,7 @@ impl EGraph {
 
     /// Restores the congruence-closure invariant across all affected parent e-nodes up to
     /// `max_merges`.
-    pub fn rebuild(&mut self, max_merges: u32) -> Result<u32, EgglogError> using alloc: Alloc<'_> {
+    pub fn rebuild(&mut self, max_merges: u32, alloc: Alloc<'_>) -> Result<u32, EgglogError> {
         let start_merges = self.merges;
         while let Some(&node_id) = self.rebuild_worklist.as_slice().last() {
             let idx = usize::try_from(node_id)?;
@@ -482,7 +485,8 @@ impl EGraph {
         &self,
         lhs: u32,
         rhs: u32,
-    ) -> Result<Option<EqualityProof>, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<EqualityProof>, EgglogError> {
         let total = self.nodes.len();
         self.term_hash(lhs).ok_or(EgglogError::InvalidNode(lhs))?;
         self.term_hash(rhs).ok_or(EgglogError::InvalidNode(rhs))?;
@@ -523,7 +527,8 @@ impl EGraph {
         depth: usize,
         steps: &mut LinearGuard<CompactVec<EqStep>, impl FnOnce(CompactVec<EqStep>)>,
         memo: &mut Map<(u32, u32), u32>,
-    ) -> Result<u32, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, EgglogError> {
         if depth > MAX_EXPLAIN_DEPTH {
             return Err(EgglogError::ExplanationDepthExceeded);
         }
@@ -617,7 +622,8 @@ impl EGraph {
         depth: usize,
         steps: &mut LinearGuard<CompactVec<EqStep>, impl FnOnce(CompactVec<EqStep>)>,
         memo: &mut Map<(u32, u32), u32>,
-    ) -> Result<u32, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, EgglogError> {
         match reason {
             ProofReason::Axiom { rule_id, lhs, rhs } => {
                 let ax_step = u32::try_from(steps.len())?;
@@ -680,7 +686,8 @@ impl EGraph {
         acc: Option<u32>,
         next: u32,
         steps: &mut LinearGuard<CompactVec<EqStep>, impl FnOnce(CompactVec<EqStep>)>,
-    ) -> Result<u32, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, EgglogError> {
         match acc {
             None => Ok(next),
             Some(prev) => {
@@ -695,7 +702,7 @@ impl EGraph {
 
     /// Frees all e-graph buffers back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.rebuild_worklist.free();
         self.use_next.free();
         self.use_node.free();
@@ -877,7 +884,7 @@ impl EgglogEngine {
     }
 
     /// Registers a Horn-clause inference rule.
-    pub fn add_rule(&mut self, rule: HornClause) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+    pub fn add_rule(&mut self, rule: HornClause, alloc: Alloc<'_>) -> Result<(), EgglogError> {
         let bound = Self::body_bindings(&rule.body, rule.body_len)?;
         if usize::from(rule.head.arity) > MAX_ARITY {
             return Err(EgglogError::InvalidArity(rule.head.arity));
@@ -905,7 +912,8 @@ impl EgglogEngine {
     pub fn add_eq_rule(
         &mut self,
         rule: EqUnionRule,
-    ) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), EgglogError> {
         let bound = Self::body_bindings(&rule.body, rule.body_len)?;
         if bound.get(usize::from(rule.lhs_var)).copied().flatten().is_none()
             || bound.get(usize::from(rule.rhs_var)).copied().flatten().is_none()
@@ -923,7 +931,8 @@ impl EgglogEngine {
         lhs: u32,
         rhs: u32,
         rule_id: RuleId,
-    ) -> Result<DeclaredEqAxiom, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<DeclaredEqAxiom, EgglogError> {
         self.axioms.try_reserve(1)?;
         let ax = self.egraph.union_axiom(lhs, rhs, rule_id)?;
         self.axioms
@@ -936,7 +945,8 @@ impl EgglogEngine {
     pub fn add_base_fact(
         &mut self,
         fact: Fact,
-    ) -> Result<bool, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, EgglogError> {
         self.insert_fact(fact, FactDeriv::Base)
     }
 
@@ -944,7 +954,8 @@ impl EgglogEngine {
         &mut self,
         fact: Fact,
         deriv: FactDeriv,
-    ) -> Result<bool, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, EgglogError> {
         if !fact.is_canonical() {
             return Err(EgglogError::InvalidArity(fact.arity));
         }
@@ -1015,7 +1026,8 @@ impl EgglogEngine {
     pub fn saturate(
         &mut self,
         budget: FuelBudget,
-    ) -> Result<SaturationStats, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SaturationStats, EgglogError> {
         let initial_facts = u32::try_from(self.facts.len()).unwrap_or(u32::MAX);
         let mut iterations = 0u32;
         let mut join_steps = 0u64;
@@ -1217,7 +1229,8 @@ impl EgglogEngine {
             CompactVec<(Fact, FactDeriv)>,
             impl FnOnce(CompactVec<(Fact, FactDeriv)>),
         >,
-    ) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), EgglogError> {
         let body_n = usize::from(clause.body_len).min(MAX_BODY_ATOMS);
         if atom_idx == body_n {
             // Check inequality guards `neq`.
@@ -1302,7 +1315,8 @@ impl EgglogEngine {
             CompactVec<(u32, u32, RuleId)>,
             impl FnOnce(CompactVec<(u32, u32, RuleId)>),
         >,
-    ) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), EgglogError> {
         let body_n = usize::from(rule.body_len).min(MAX_BODY_ATOMS);
         if atom_idx == body_n {
             let (Some(l), Some(r)) = (
@@ -1399,7 +1413,8 @@ impl EgglogEngine {
     pub fn extract_proof(
         &self,
         target: Fact,
-    ) -> Result<Option<ProofTree>, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<ProofTree>, EgglogError> {
         let Some(&root_fid) = self.fact_map.get(&target) else {
             return Ok(None);
         };
@@ -1464,7 +1479,7 @@ impl EgglogEngine {
 
     /// Frees all engine buffers back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.axioms.free();
         self.rule_ids.free();
         self.eq_rules.free();
@@ -1498,7 +1513,8 @@ impl ProofProducer for EgglogEngine {
     fn produce(
         &mut self,
         query: &Self::Query,
-    ) -> Result<KernelProof, Self::Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<KernelProof, Self::Error> {
         match *query {
             EgglogQuery::Fact(fact) => match self.extract_proof(fact)? {
                 Some(tree) => Ok(KernelProof::Derivation(tree)),

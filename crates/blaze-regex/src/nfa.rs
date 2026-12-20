@@ -789,7 +789,8 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
     mut limits: RegexLimits,
     storage: A,
     plant: RegexPlant,
-) -> Result<Nfa<A>, RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Nfa<A>, RegexError> {
     // Each list admits at most one thread per state. Bound the product
     // before expanding repeats, even for captures hidden inside {0}.
     let slots_per_thread = ast.num_groups.saturating_mul(2).max(1);
@@ -1159,7 +1160,8 @@ fn plan_nodes<A: Allocator>(
     ast: &mut Ast<A>,
     plan: &mut Vec<NodePlan>,
     plant: RegexPlant,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
     let invalid = RegexError::new(0, RegexErrorKind::InvalidQuantifier);
     plan.try_reserve_exact(ast.nodes.len().min(crate::INITIAL_ITEMS)).map_err(RegexError::alloc)?;
     for index in 0..ast.nodes.len() {
@@ -1248,7 +1250,8 @@ fn push_state(
     states: &mut Vec<Inst>,
     inst: Inst,
     limit: usize,
-) -> Result<StateId, RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<StateId, RegexError> {
     if states.len() >= limit {
         return Err(RegexError::new(0, RegexErrorKind::TooManyStates { limit }));
     }

@@ -135,7 +135,8 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
     pub fn set_workspace_catalog(
         &mut self,
         catalog: WorkspaceCatalog,
-    ) using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) {
         if let Some(old) = replace_linear(&mut self.workspace_catalog, Some(catalog)) {
             old.free();
         }
@@ -144,14 +145,15 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
     pub fn restore_pipeline_state(
         &mut self,
         restored: RestoredSession,
-    ) using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) {
         self.session.set_edition(restored.edition);
         self.pipeline_turns = restored.turn;
         let old = replace_linear(&mut self.pipeline_env, restored.env);
         old.free();
     }
 
-    pub fn reset_all(&mut self, cx: &Cx, fs: &Fs) using alloc: Alloc<'a> {
+    pub fn reset_all(&mut self, cx: &Cx, fs: &Fs, alloc: Alloc<'a>) {
         self.reset_state(cx, fs);
     }
 
@@ -225,7 +227,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         Ok(())
     }
 
-    fn reset_state(&mut self, cx: &Cx, fs: &Fs) using alloc: Alloc<'a> {
+    fn reset_state(&mut self, cx: &Cx, fs: &Fs, alloc: Alloc<'a>) {
         self.session.reset().drop_with_alloc_elems(alloc);
         self.pipeline_env.clear();
         self.pipeline_turns = 0;
@@ -236,7 +238,8 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         &mut self,
         cx: &Cx,
         fs: &Fs,
-    ) -> Result<Dir<ReadWrite>, Guarded<'a, String>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Dir<ReadWrite>, Guarded<'a, String>> {
         let root = fs.root();
         let base = self.session_rel.0.as_str();
         let session_path = Path::new(base)
@@ -320,8 +323,8 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         rng: &mut Rng,
         phases: &mut Phases,
         heap: &'static Heap,
+        alloc: Alloc<'static>,
     ) -> EvalResponse
-    using alloc: Alloc<'static>
     where
         'a: 'static,
     {
@@ -407,7 +410,8 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         phases: &mut Phases,
         nonce: u64,
         run: impl FnOnce(&str, &mut Phases) -> Result<(i32, S, S), S>,
-    ) -> EvalResponse using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> EvalResponse {
         let started = phases.now();
         let units = LinearGuard::new(split_snippet_units(code), |units: CompactVec<CompactString>| {
             units.drop_with_alloc_elems(alloc);
@@ -802,7 +806,8 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         fs: &Fs,
         phases: &Phases,
         started: Instant,
-    ) -> EvalResponse using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> EvalResponse {
         // ReplSession stages meta-commands without advancing the turn counter.
         let staged = match self.session.stage(cmd_text, RenderOpts::default()) {
             Ok(s) => s,
@@ -910,7 +915,8 @@ fn append_retained<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] committed: &mut Vec<T>,
     #[blaze::consumes] pending: &mut Vec<T>,
     retained: &[bool],
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     pending.as_mut_slice().reverse();
     while let Some(cell) = pending.pop() {
         committed.push(cell);
@@ -944,7 +950,8 @@ fn ensure_dirs<'a>(
     cx: &Cx,
     root: &Dir<ReadWrite>,
     rel: &str,
-) -> Result<(), Guarded<'a, String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), Guarded<'a, String>> {
     let mut prefix = guard(String::new(), alloc);
     for seg in rel.split('/') {
         if seg.is_empty() {
@@ -981,7 +988,8 @@ fn write_file<'a>(
     stage: &FileLock,
     rel: &str,
     content: &str,
-) -> Result<(), Guarded<'a, String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), Guarded<'a, String>> {
     let path = Path::new(rel)
         .map_err(|err| crate::guarded::format_scratch(alloc, format_args!("invalid REPL session file path: {err}")))?;
     if let Err(error) = stage.publish_unsynced(cx, &path, content.as_bytes()) {
@@ -1033,7 +1041,8 @@ fn error_eval_response(
     stdout: &str,
     stderr: &str,
     wall_ms: u64,
-) -> EvalResponse using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> EvalResponse {
     let mut diagnostics = CompactVec::with_capacity(1);
     diagnostics.push(
         EvalDiagnostic {

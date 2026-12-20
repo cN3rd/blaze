@@ -85,8 +85,8 @@ pub const ALL_REFS: &[RefEntry] = &[
     RefEntry { key: "nl2postcond", href: "https://arxiv.org/abs/2310.01831", label: "nl2postcond: natural language intent to postconditions", note: "Endres et al.: can LLMs turn intent in comments into checkable postconditions?" },
 ];
 
-pub(crate) fn populate_refs<'a>(w: &mut World<'a>) -> Result<Entity, SiteGenError>
-using alloc: Alloc<'a> {
+pub(crate) fn populate_refs<'a>(w: &mut World<'a>, alloc: Alloc<'a>) -> Result<Entity, SiteGenError>
+{
     let refs_root = w.spawn_named("refs")?;
     for &entry in ALL_REFS {
         let e = w.spawn()?;
@@ -103,8 +103,9 @@ fn add_chapter<'a>(
     texts: &[(&'static str, &'static str)],
     nums: &[(&'static str, f64)],
     beats: &[FilmBeat],
+    alloc: Alloc<'a>,
 ) -> Result<(), SiteGenError>
-using alloc: Alloc<'a> {
+{
     let e = w.spawn()?;
     w.set_parent(e, film_root)?;
     w.set(e, ch)?;
@@ -126,8 +127,8 @@ using alloc: Alloc<'a> {
     Ok(())
 }
 
-pub(crate) fn populate_film<'a>(w: &mut World<'a>) -> Result<Entity, SiteGenError>
-using alloc: Alloc<'a> {
+pub(crate) fn populate_film<'a>(w: &mut World<'a>, alloc: Alloc<'a>) -> Result<Entity, SiteGenError>
+{
     let film_root = w.spawn_named("film")?;
 
     add_chapter(

@@ -390,7 +390,7 @@ struct Parser<'a, 's, A: Allocator + Copy> {
 }
 
 impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
-    fn parse(&mut self) -> Result<Value<A>, YamlError> using alloc: Alloc<'_> {
+    fn parse(&mut self, alloc: Alloc<'_>) -> Result<Value<A>, YamlError> {
         let mut doc_started = false;
 
         loop {
@@ -572,7 +572,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         Ok(())
     }
 
-    fn push_frame(&mut self, frame: Frame<A>) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn push_frame(&mut self, frame: Frame<A>, alloc: Alloc<'_>) -> Result<(), YamlError> {
         if self.stack.len() >= self.limits.most_depth {
             return Err(self.cur.err(YamlWhy::TooDeep { limit: self.limits.most_depth }));
         }
@@ -719,7 +719,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         }
     }
 
-    fn parse_new_block_value(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn parse_new_block_value(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         if self.cur.at_seq_entry() {
             let start_indent = self.cur.indent();
             self.push_frame(Frame::BlockSeq {
@@ -734,7 +734,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         self.parse_non_seq_block_value()
     }
 
-    fn parse_after_dash(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn parse_after_dash(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         loop {
             match self.cur.peek() {
                 None | Some(b'\n' | b'\r' | b'#') => {
@@ -757,7 +757,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         }
     }
 
-    fn parse_non_seq_block_value(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn parse_non_seq_block_value(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         let start_indent = self.cur.indent();
         match self.cur.peek() {
             Some(b'[') => {
@@ -829,7 +829,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         }
     }
 
-    fn parse_inline_value(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn parse_inline_value(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         match self.cur.peek() {
             None | Some(b'\n' | b'\r' | b'#') => self.finish_inline_tail(),
             Some(b'[') => {
@@ -998,7 +998,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         }
     }
 
-    fn step_flow(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn step_flow(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         self.skip_flow_ws_and_comments();
         if self.cur.is_eof() {
             return Err(self.cur.err(YamlWhy::UnclosedFlow));
@@ -1094,7 +1094,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         }
     }
 
-    fn parse_flow_value(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn parse_flow_value(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         match self.cur.peek() {
             Some(b'[') => {
                 self.cur.bump_byte();
@@ -1764,7 +1764,8 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
     value: &Value<A>,
     out: &mut W,
     plant_skip_keyword_quote: bool,
-) -> Result<(), YamlWriteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), YamlWriteError> {
     let mut stack = LinearGuard::new(cap::Vec::<WriteTask<'_, A>>::new(), move |v| v.drop_with(alloc));
 
     match value {

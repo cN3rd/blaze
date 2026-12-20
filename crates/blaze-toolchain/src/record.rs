@@ -199,7 +199,7 @@ fn u32_of(n: usize) -> Result<u32, RecordRefused> {
 struct Strings(Vec<u8>);
 
 impl Strings {
-    fn text(&mut self, s: &str) -> Result<[u8; 8], RecordRefused> using alloc: Alloc<'_> {
+    fn text(&mut self, s: &str, alloc: Alloc<'_>) -> Result<[u8; 8], RecordRefused> {
         let at = u32_of(self.0.len())?;
         let len = u32_of(s.len())?;
         at.checked_add(len).ok_or(RecordRefused::TooLarge)?;

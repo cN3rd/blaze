@@ -2117,7 +2117,8 @@ fn eval_block_terminator<A: Allocator + Copy>(
     b: u32,
     global_vals: &[EvalVal],
     local_buf: &mut blaze_own::cap::Vec<EvalVal>,
-) -> Option<u32> using alloc: blaze_own::Alloc<'_>
+    alloc: blaze_own::Alloc<'_>,
+) -> Option<u32>
 {
     let range = view.block(Block(b));
     let params = view.params(Block(b));
@@ -2474,7 +2475,8 @@ fn eval_block_for_edge<A: Allocator + Copy>(
     edge: InEdge,
     global_vals: &[EvalVal],
     local_buf: &mut blaze_own::cap::Vec<EvalVal>,
-) -> Option<TargetSlice> using alloc: blaze_own::Alloc<'_>
+    alloc: blaze_own::Alloc<'_>,
+) -> Option<TargetSlice>
 {
     let range = view.block(Block(m_block));
     let params = view.params(Block(m_block));
@@ -2873,7 +2875,8 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
     local_buf: &mut blaze_own::cap::Vec<EvalVal>,
     post_scratch: &mut PostScratch<'_>,
     cfg_alloc: A,
-) -> Option<BlockPlan<'a>> using alloc: blaze_own::Alloc<'a>
+    alloc: blaze_own::Alloc<'a>,
+) -> Option<BlockPlan<'a>>
 {
     let (view, cfg, cross, global_vals) = (analysis.view, analysis.cfg, analysis.cross, analysis.global_vals);
     if m_block == 0 || !cfg.reachable(m_block) || view.block_kind(Block(m_block)).is_landing() {

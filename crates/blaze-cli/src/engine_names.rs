@@ -4027,7 +4027,8 @@ impl<'a> ShadowedItemsMap<'a> {
         file_path: &[u8],
         shadowed: &ShadowedNames<'_>,
         out: &mut blaze_own::cap::Vec<blaze_surface::ItemIndex>,
-    ) -> Option<bool> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Option<bool> {
         out.clear();
         let path_str = core::str::from_utf8(file_path).ok()?;
         let path_str = path_str.strip_prefix("/0/").or_else(|| path_str.strip_prefix('/')).unwrap_or(path_str);
@@ -5410,7 +5411,7 @@ mod proc_macro_reads_tests {
     };
     use blaze_world::crate_list::{HEADER_LEN, NONE, ROW, VERSION};
 
-    fn encode_test_list<'a>() -> crate::guarded::Scratch<'a, u8> using alloc: blaze_own::Alloc<'a> {
+    fn encode_test_list<'a>(alloc: blaze_own::Alloc<'a>) -> crate::guarded::Scratch<'a, u8> {
         let mut str_heap = crate::guarded::Scratch::new();
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap();

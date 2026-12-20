@@ -153,7 +153,7 @@ pub fn wrap_words(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: 
     }
 }
 
-fn wrap_in(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -> String using alloc: blaze_own::Alloc<'_> {
+fn wrap_in(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str, alloc: blaze_own::Alloc<'_>) -> String {
     use crate::frame::text::{columns, styled_rows};
 
     if max_cols == 0 {

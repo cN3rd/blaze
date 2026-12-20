@@ -484,7 +484,8 @@ fn extract_constraints(
     int_lit: &impl Fn(ExprId) -> Option<i64>,
     out: &mut Vec<(ExprId, OctConstraint)>,
     start_depth: usize,
-) -> Result<(), ContractViolation> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ContractViolation> {
     let mut stack = [(expr, start_depth); MAX_WORKLIST_ITEMS];
     let mut top: usize = 1;
     let mut budget = MAX_WORKLIST_ITEMS;

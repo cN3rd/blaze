@@ -683,7 +683,8 @@ fn record_suffix<T: Copy>(
     saved: &mut Vec<T>,
     live: &[T],
     rule: &'static str,
-) -> core::result::Result<(), &'static str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> core::result::Result<(), &'static str> {
     let suffix = live.get(saved.len()..).ok_or(rule)?;
     saved.extend_from_slice(suffix);
     Ok(())

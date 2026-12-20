@@ -1919,31 +1919,31 @@ mod tests {
 
     use super::*;
 
-    fn push_u16(out: &mut Vec<u8>, v: u16) using alloc: Alloc<'_> {
+    fn push_u16(out: &mut Vec<u8>, v: u16, alloc: Alloc<'_>) {
         out.extend_from_slice(&v.to_le_bytes());
     }
 
-    fn push_u32(out: &mut Vec<u8>, v: u32) using alloc: Alloc<'_> {
+    fn push_u32(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) {
         out.extend_from_slice(&v.to_le_bytes());
     }
 
-    fn push_i16(out: &mut Vec<u8>, v: i16) using alloc: Alloc<'_> {
+    fn push_i16(out: &mut Vec<u8>, v: i16, alloc: Alloc<'_>) {
         out.extend_from_slice(&v.to_le_bytes());
     }
 
-    fn push_name8(out: &mut Vec<u8>, s: &[u8]) using alloc: Alloc<'_> {
+    fn push_name8(out: &mut Vec<u8>, s: &[u8], alloc: Alloc<'_>) {
         let mut buf = [0u8; 8];
         let n = if s.len() < 8 { s.len() } else { 8 };
         buf[..n].copy_from_slice(&s[..n]);
         out.extend_from_slice(&buf);
     }
 
-    fn push_strtab_name(out: &mut Vec<u8>, offset: u32) using alloc: Alloc<'_> {
+    fn push_strtab_name(out: &mut Vec<u8>, offset: u32, alloc: Alloc<'_>) {
         push_u32(out, 0);
         push_u32(out, offset);
     }
 
-    fn write_ar_member(out: &mut Vec<u8>, name: &[u8], payload: &[u8]) -> Result<(), &'static str> using alloc: Alloc<'_> {
+    fn write_ar_member(out: &mut Vec<u8>, name: &[u8], payload: &[u8], alloc: Alloc<'_>) -> Result<(), &'static str> {
         let mut hdr = [b' '; 60];
         let n = if name.len() < 16 { name.len() } else { 16 };
         hdr[..n].copy_from_slice(&name[..n]);
@@ -1976,7 +1976,7 @@ mod tests {
         Ok(())
     }
 
-    fn build_amd64_coff<'a>() -> Result<LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>) + 'a>, &'static str> using alloc: Alloc<'a> {
+    fn build_amd64_coff<'a>(alloc: Alloc<'a>) -> Result<LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>) + 'a>, &'static str> {
         // Section 0: long name "/4" -> ".text$very_long_section_name", 64 bytes of code, 10 relocs.
         // Section 1: ".rdata", 16 bytes, 0 relocs.
         // Symbols:
@@ -2120,7 +2120,7 @@ mod tests {
         Ok(out)
     }
 
-    fn build_arm64_coff<'a>() -> Result<LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>) + 'a>, &'static str> using alloc: Alloc<'a> {
+    fn build_arm64_coff<'a>(alloc: Alloc<'a>) -> Result<LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>) + 'a>, &'static str> {
         // Section 0: ".text", 48 bytes with AArch64 instructions + data slots.
         //   0: BL #0        (0x9400_0000) -> BRANCH26
         //   4: ADRP x0, #0  (0x9000_0000) -> PAGEBASE_REL21

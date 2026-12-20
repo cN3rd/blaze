@@ -259,7 +259,8 @@ fn valid_tree_child(mode: u32, name: &[u8], b3: B3Id, sha1: Oid) -> bool {
 pub fn encode_b3_tree(
     entries: &[B3TreeBuildEntry<'_>],
     out: &mut CapVec<u8>,
-) -> Result<DualId, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DualId, GitError> {
     encode_b3_tree_into_planted(entries, out, NoPlant)
 }
 
@@ -268,7 +269,8 @@ pub fn encode_b3_tree_into_planted<P: Planted<GitEnginePlant>>(
     entries: &[B3TreeBuildEntry<'_>],
     out: &mut CapVec<u8>,
     plant: P,
-) -> Result<DualId, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DualId, GitError> {
     if entries.len() > MAX_TREE_ENTRIES {
         return Err(GitError { file: GitFile::MerkleTree, at: 0, kind: ErrorKind::BudgetExceeded });
     }
@@ -576,7 +578,7 @@ impl<'b> B3TreeView<'b> {
     /// Reconstructs the exact canonical Git tree body (`<octal-mode> <name>\0<20-byte-sha1>`) into
     /// `out` (cleared first) directly from this `B3TreeView`'s sorted entries — zero sorting and
     /// zero child reads!
-    pub fn encode_git_tree(&self, out: &mut CapVec<u8>) -> Result<(), GitError> using alloc: Alloc<'_> {
+    pub fn encode_git_tree(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), GitError> {
         encode_git_tree_from_b3(self, out)
     }
 
@@ -635,7 +637,8 @@ impl<'b> B3TreeView<'b> {
 pub fn encode_git_tree_from_b3(
     view: &B3TreeView<'_>,
     out: &mut CapVec<u8>,
-) -> Result<(), GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GitError> {
     out.clear();
     let mut octal_buf = [0u8; 11];
     for i in 0..view.len() {
@@ -683,7 +686,7 @@ fn commit_metadata_suffix(raw_git_commit: &[u8]) -> &[u8] {
 
 /// Strips non-standard commit headers (only invoked when `GitEnginePlant::DropCommitExtraHeaders`
 /// is active in a DST planted-bug control!).
-fn strip_extra_commit_headers<'a>(raw: &[u8]) -> Scratch<'a, u8> using alloc: Alloc<'a> {
+fn strip_extra_commit_headers<'a>(raw: &[u8], alloc: Alloc<'a>) -> Scratch<'a, u8> {
     let mut out = Scratch::with_capacity(raw.len());
     let mut skipping_continuation = false;
     let mut body = false;
@@ -708,7 +711,8 @@ fn strip_extra_commit_headers<'a>(raw: &[u8]) -> Scratch<'a, u8> using alloc: Al
 pub fn encode_b3_commit(
     input: &B3CommitInput<'_>,
     out: &mut CapVec<u8>,
-) -> Result<DualId, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DualId, GitError> {
     encode_b3_commit_planted(input, out, NoPlant)
 }
 
@@ -717,7 +721,8 @@ pub fn encode_b3_commit_planted<P: Planted<GitEnginePlant>>(
     input: &B3CommitInput<'_>,
     out: &mut CapVec<u8>,
     plant: P,
-) -> Result<DualId, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DualId, GitError> {
     let parent_count: u16 = crate::narrow(input.parent_b3s.len(), GitError {
         file: GitFile::CommitObject(ZERO_OID),
         at: 0,
@@ -782,7 +787,8 @@ pub fn build_b3_commit(
     committer: Signature<'_>,
     message: &str,
     out: &mut CapVec<u8>,
-) -> Result<DualId, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DualId, GitError> {
     check_commit_size(parents.len(), author, committer, message)?;
     let mut parent_sha1s = Scratch::with_capacity(parents.len());
     let mut parent_b3s = Scratch::with_capacity(parents.len());
@@ -873,8 +879,8 @@ pub struct B3TagInput<'b> {
 }
 
 /// Encodes a canonical `B3Tag` record into `out` (cleared first) and returns its [`DualId`].
-pub fn encode_b3_tag(input: &B3TagInput<'_>, out: &mut CapVec<u8>) -> Result<DualId, GitError>
-using alloc: Alloc<'_> {
+pub fn encode_b3_tag(input: &B3TagInput<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<DualId, GitError>
+{
     out.clear();
     let file = GitFile::TagObject(ZERO_OID);
     if input.raw_git_tag.len() > MAX_OBJECT_BYTES - B3_TAG_PREFIX_LEN {
@@ -990,14 +996,16 @@ pub trait DualObjectStore<'a> {
         &'s self,
         id: &B3Id,
         out: &mut CapVec<u8>,
-    ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError> using alloc: Alloc<'a>;
+        alloc: Alloc<'a>,
+    ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError>;
 
     /// Reads a canonical tree view using a capability-backed scratch buffer.
     fn read_tree_b3_into<'s>(
         &'s self,
         id: &B3Id,
         out: &'s mut CapVec<u8>,
-    ) -> Result<Option<B3TreeView<'s>>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<B3TreeView<'s>>, GitError> {
         let Some((kind, payload)) = read_verified_b3(self, id, out)? else {
             return Ok(None);
         };
@@ -1013,7 +1021,8 @@ pub trait DualObjectStore<'a> {
         &self,
         id: &B3Id,
         out: &mut CapVec<u8>,
-    ) -> Result<Option<ObjectKind>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<ObjectKind>, GitError> {
         let Some((kind, payload)) = read_verified_b3(self, id, out)? else {
             return Ok(None);
         };
@@ -1029,7 +1038,8 @@ pub trait DualObjectStore<'a> {
         &self,
         id: &B3Id,
         out: &mut CapVec<u8>,
-    ) -> Result<Option<ObjectKind>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<ObjectKind>, GitError> {
         out.clear();
         let mut scratch = Scratch::new();
         let Some((kind, payload)) = read_verified_b3(self, id, &mut scratch)? else {
@@ -1147,7 +1157,7 @@ pub trait DualObjectStore<'a> {
     }
 
     /// Appends all stored [`DualId`]s into `out` in deterministic order.
-    fn list_dual_ids(&self, out: &mut CapVec<DualId>) -> Result<(), GitError> using alloc: Alloc<'a>;
+    fn list_dual_ids(&self, out: &mut CapVec<DualId>, alloc: Alloc<'a>) -> Result<(), GitError>;
 }
 
 /// Bind the borrowed or decompressed payload to the requested key before exposing it.
@@ -1155,7 +1165,8 @@ pub(crate) fn read_verified_b3<'s, 'a, S: DualObjectStore<'a> + ?Sized>(
     store: &'s S,
     id: &B3Id,
     out: &mut CapVec<u8>,
-) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError> {
     out.clear();
     let (kind, payload) = match store.read_b3_cap(id, out) {
         Ok(Some(record)) => record,
@@ -1226,8 +1237,8 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> ObjectStore<'a> for DualAsGitStore<'_,
         self.store.has_sha1(oid)
     }
 
-    fn read_object_into(&self, oid: &Oid, out: &mut CapVec<u8>) -> Result<Option<ObjectKind>, GitError>
-    using alloc: Alloc<'a> {
+    fn read_object_into(&self, oid: &Oid, out: &mut CapVec<u8>, alloc: Alloc<'a>) -> Result<Option<ObjectKind>, GitError>
+{
         let Some(b3) = self.store.sha1_to_b3(oid) else {
             out.clear();
             return Ok(None);
@@ -1246,7 +1257,7 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> ObjectStore<'a> for DualAsGitStore<'_,
         Err(GitError { file: GitFile::Slab, at: 0, kind: ErrorKind::UnexpectedReply })
     }
 
-    fn list_oids_into(&self, out: &mut CapVec<Oid>) -> Result<(), GitError> using alloc: Alloc<'a> {
+    fn list_oids_into(&self, out: &mut CapVec<Oid>, alloc: Alloc<'a>) -> Result<(), GitError> {
         let mut duals = Scratch::new();
         self.store.list_dual_ids(&mut duals)?;
         let start = out.len();
@@ -1322,7 +1333,8 @@ impl<'a> DualObjectStore<'a> for SimDualStore<'a> {
         &'s self,
         id: &B3Id,
         _out: &mut CapVec<u8>,
-    ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError> {
         let _ = alloc;
         Ok(self.by_b3.0.get(id).map(|obj| (obj.kind, SlabPayload::Borrowed(obj.body.as_slice()))))
     }
@@ -1359,7 +1371,7 @@ impl<'a> DualObjectStore<'a> for SimDualStore<'a> {
         Ok(())
     }
 
-    fn list_dual_ids(&self, out: &mut CapVec<DualId>) -> Result<(), GitError> using alloc: Alloc<'a> {
+    fn list_dual_ids(&self, out: &mut CapVec<DualId>, alloc: Alloc<'a>) -> Result<(), GitError> {
         let start = out.len();
         for (&b3, obj) in self.by_b3.0.iter() {
             out.push(DualId { b3, sha1: obj.sha1 });

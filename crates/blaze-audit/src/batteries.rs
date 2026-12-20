@@ -138,7 +138,8 @@ fn reachable_from(
     skip_root_targets: Option<&[bool]>,
     visited: &mut [bool],
     queue: &mut VecDeque<usize>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     visited.fill(false);
 
     for &root in roots {
@@ -182,7 +183,7 @@ fn reachable_from(
 ///
 /// `members` names the workspace root packages to audit from; when empty, every
 /// [`LockSource::Path`] package in `lock` is treated as a root (matching [`crate::audit`]).
-pub fn audit_batteries(lock: &Lock<'_>, members: &[&str]) -> BatteryAuditReport using alloc: Alloc<'_> {
+pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> BatteryAuditReport {
     let pkg_count = lock.packages.len();
 
     let mut is_root_mask = crate::scratch(alloc);

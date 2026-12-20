@@ -304,7 +304,8 @@ impl<'a> HiddenTable<'a> {
     /// flow was refused: exact_interior.rs's module doc).
     fn file_row(
         &mut self, body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>, done: &Checked<'_>, exacts: Option<&Exacts<'_>>,
-    ) -> Result<(), HiddenFail> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), HiddenFail> {
         #[derive(Clone, Copy)]
         enum InteriorRoots<'r> {
             Checked,
@@ -399,7 +400,7 @@ impl<'a> HiddenTable<'a> {
 
     /// The exact interior is a set for structural auto traits. Two callers file that
     /// set in the same order even when their tables interned its elements differently.
-    fn exact_tuple(&mut self, owner: ItemKey, parts: &[InteriorPart], tys: &[PTy]) -> Result<PTy, HiddenFail> using alloc: Alloc<'_> {
+    fn exact_tuple(&mut self, owner: ItemKey, parts: &[InteriorPart], tys: &[PTy], alloc: Alloc<'_>) -> Result<PTy, HiddenFail> {
         let full = || HiddenFail::Copy { owner, why: "the hidden types' table is full" };
         let mut elems = guard(CapVec::with_capacity(parts.len()), alloc);
         let elems = &mut elems.0;
@@ -711,7 +712,7 @@ fn definer_of<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, opaque: ItemKey, a
     Ok((filed, owner))
 }
 
-fn run<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, stack: &mut CapVec<ItemKey>, allow_alias: bool) -> Result<(), MakeFail> using alloc: Alloc<'_> {
+fn run<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, stack: &mut CapVec<ItemKey>, allow_alias: bool, alloc: Alloc<'_>) -> Result<(), MakeFail> {
     for _ in 0..MOST_DEFINES {
         let Some(&opaque) = stack.last() else { return Ok(()) };
         let (filed, owner) = definer_of(r, opaque, allow_alias).map_err(MakeFail::Hidden)?;
@@ -837,7 +838,8 @@ fn check_defining<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: It
 fn copy_reached<'a>(
     from: PTys<'_>, roots: &[PTy], out: &mut PortableTys<'a>,
     body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>,
-) -> Result<Covariant<'a, CapVec<PTy>>, &'static str> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Covariant<'a, CapVec<PTy>>, &'static str> {
     const PAST: &str = "a type past its record's table";
     const FULL: &str = "the hidden types' table is full";
     let n = from.len();

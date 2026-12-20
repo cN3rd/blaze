@@ -3158,11 +3158,11 @@ mod dst_tests {
         closed: bool,
     }
 
-    fn encode_handshake(bin_id: u32, owner: Option<(u32, u32)>, out: &mut Vec<u8>) using alloc: Alloc<'_> {
+    fn encode_handshake(bin_id: u32, owner: Option<(u32, u32)>, out: &mut Vec<u8>, alloc: Alloc<'_>) {
         encode_handshake_with_image(bin_id, owner, 0, out);
     }
 
-    fn encode_handshake_with_image(bin_id: u32, owner: Option<(u32, u32)>, image_gen: u32, out: &mut Vec<u8>) using alloc: Alloc<'_> {
+    fn encode_handshake_with_image(bin_id: u32, owner: Option<(u32, u32)>, image_gen: u32, out: &mut Vec<u8>, alloc: Alloc<'_>) {
         out.extend_from_slice(&bin_id.to_le_bytes());
         let (s, r) = owner.unwrap_or((u32::MAX, u32::MAX));
         out.extend_from_slice(&s.to_le_bytes());

@@ -1337,11 +1337,12 @@ impl From<crate::Bound> for CandidateError {
 fn build_candidate_witness<'a, F: Allocator>(
     flow: &Flow<F>,
     linear_locals: &[Local],
+    alloc: Alloc<'a>,
 ) -> Result<
     LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>,
     CandidateError,
 >
-using alloc: Alloc<'a> {
+{
     let (witness, _) = build_candidate_witness_counted(flow, linear_locals, 4)?;
     Ok(witness)
 }
@@ -1350,11 +1351,12 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
     flow: &Flow<F>,
     linear_locals: &[Local],
     min_subset_edges: usize,
+    alloc: Alloc<'a>,
 ) -> Result<
     (LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>, usize),
     CandidateError,
 >
-using alloc: Alloc<'a> {
+{
     let mut subset_closures = 0usize;
     let num_points = flow.stmts.len();
     let num_places = flow.places.len();
@@ -1978,11 +1980,12 @@ using alloc: Alloc<'a> {
 /// Untrusted witness emitter for a [`Flow`] with no linear locals.
 pub fn emit_safety_witness<'a, F: Allocator>(
     flow: &Flow<F>,
+    alloc: Alloc<'a>,
 ) -> Result<
     LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>,
     EmitWitnessError,
 >
-using alloc: Alloc<'a> {
+{
     emit_safety_witness_with_linear(flow, &[])
 }
 
@@ -1990,11 +1993,12 @@ using alloc: Alloc<'a> {
 pub fn emit_safety_witness_with_linear<'a, F: Allocator>(
     flow: &Flow<F>,
     linear_locals: &[Local],
+    alloc: Alloc<'a>,
 ) -> Result<
     LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>,
     EmitWitnessError,
 >
-using alloc: Alloc<'a> {
+{
     let witness = build_candidate_witness(flow, linear_locals).map_err(|error| match error {
         CandidateError::Emit(cause) => cause,
         CandidateError::Overwrite { .. } => EmitWitnessError::UnsafeFlow,
@@ -2372,11 +2376,12 @@ pub(crate) fn try_certify_linear_flow<F: Allocator>(flow: &Flow<F>) -> Option<Fl
 /// Emits a witness for `flow` and certifies it with the TCB verifier.
 pub fn certify_flow<'a, F: Allocator>(
     flow: &Flow<F>,
+    alloc: Alloc<'a>,
 ) -> Result<
     (LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>, FlowSafetyProof),
     FlowCertError,
 >
-using alloc: Alloc<'a> {
+{
     certify_flow_with_linear(flow, &[])
 }
 
@@ -2384,11 +2389,12 @@ using alloc: Alloc<'a> {
 pub fn certify_flow_with_linear<'a, F: Allocator>(
     flow: &Flow<F>,
     linear_locals: &[Local],
+    alloc: Alloc<'a>,
 ) -> Result<
     (LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>, FlowSafetyProof),
     FlowCertError,
 >
-using alloc: Alloc<'a> {
+{
     let witness = build_candidate_witness(flow, linear_locals).map_err(|error| match error {
         CandidateError::Emit(_) => FlowCertError::DimensionMismatch,
         CandidateError::Overwrite { point, local } => FlowCertError::LinearLeakAtExit { point, local },

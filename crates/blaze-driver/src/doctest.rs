@@ -168,7 +168,7 @@ pub fn is_closing_fence(line: &str, fence_char: u8, min_len: usize) -> bool {
 }
 
 /// Unhides `# ` (and bare `#`) lines and unescapes `##` -> `#`, while preserving `#![...]` and `#[...]`.
-pub fn preprocess_hidden_lines<'a>(raw: &str) -> Guarded<'a, String> using alloc: Alloc<'a> {
+pub fn preprocess_hidden_lines<'a>(raw: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
     let mut out = guard(String::new(), alloc);
     for (idx, line) in raw.split('\n').enumerate() {
         if idx > 0 {
@@ -343,7 +343,7 @@ pub fn contains_no_std_attr(code: &str) -> bool {
 }
 
 /// Splits leading crate-level inner attributes (`#![...]`) from the remainder of `code`.
-pub fn split_crate_attrs<'a>(code: &str) -> (Guarded<'a, String>, Guarded<'a, String>) using alloc: Alloc<'a> {
+pub fn split_crate_attrs<'a>(code: &str, alloc: Alloc<'a>) -> (Guarded<'a, String>, Guarded<'a, String>) {
     let mut attrs = guard(String::new(), alloc);
     let mut body = guard(String::new(), alloc);
     let mut tokens = significant_tokens(code);

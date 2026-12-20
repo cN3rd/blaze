@@ -384,7 +384,7 @@ impl Counts {
 }
 
 /// `input` drawn for `caps` at the end of `out`; scratch space from `alloc`.
-pub fn render(out: &mut String, input: &Input<'_>, caps: Caps) -> Result<(), FrameError> using alloc: Alloc<'_> {
+pub fn render(out: &mut String, input: &Input<'_>, caps: Caps, alloc: Alloc<'_>) -> Result<(), FrameError> {
     render_into(&mut Sink(out, alloc), input, caps, alloc)
 }
 
@@ -394,7 +394,7 @@ pub fn render_into(out: &mut dyn Output<'_>, input: &Input<'_>, caps: Caps, allo
 }
 
 /// Append the evidence beneath a frame, in the order supplied by its producer.
-pub fn render_witness(out: &mut String, steps: &[WitnessStepRef<'_>], caps: Caps) using alloc: Alloc<'_> {
+pub fn render_witness(out: &mut String, steps: &[WitnessStepRef<'_>], caps: Caps, alloc: Alloc<'_>) {
     render_witness_into(&mut Sink(out, alloc), steps, caps);
 }
 
@@ -487,7 +487,7 @@ pub(crate) fn render_planted(
     Ok(())
 }
 
-fn render_checked(out: &mut dyn Output<'_>, input: &Input<'_>, caps: Caps, plant: Plant) using alloc: Alloc<'_> {
+fn render_checked(out: &mut dyn Output<'_>, input: &Input<'_>, caps: Caps, plant: Plant, alloc: Alloc<'_>) {
     // Source order: by file, then where the primary span starts, then as given.
     let mut order = Vec::with_capacity(input.findings.len().min(256));
     order.extend_from_iter(input.findings.iter().enumerate());
@@ -650,7 +650,7 @@ pub enum Fixes {
 /// `· 1 fixable: blaze check --fix` when a fix is offered and the command applies it. Parts that do not fit the width are
 /// left off from the right. No escapes in the [`Form::Lines`] form. A `run` whose program ran
 /// prints none: the program's output is the output.
-pub fn closing(out: &mut String, closing: &Closing<'_>, caps: Caps) using alloc: Alloc<'_> {
+pub fn closing(out: &mut String, closing: &Closing<'_>, caps: Caps, alloc: Alloc<'_>) {
     closing_into(&mut Sink(out, alloc), closing, caps)
 }
 
@@ -764,7 +764,7 @@ pub fn closing_into(out: &mut dyn Output<'_>, closing: &Closing<'_>, caps: Caps)
 }
 
 /// One inline code span, with no newline or trailing style.
-pub fn code(out: &mut String, word: &str, caps: Caps) using alloc: Alloc<'_> {
+pub fn code(out: &mut String, word: &str, caps: Caps, alloc: Alloc<'_>) {
     code_into(&mut Sink(out, alloc), word, caps)
 }
 
@@ -798,7 +798,7 @@ fn command_label(pen: &mut Pen<'_, '_>, mut label: &str, ink: Ink, punctuation: 
 /// A note about the command, not about a place in a file (an old home rebuilt, what this build
 /// runs): one quiet line, `note: words`, the words dim. Drawn after the findings and before the
 /// closing line. No escapes in the [`Form::Lines`] form.
-pub fn note(out: &mut String, words: &str, caps: Caps) using alloc: Alloc<'_> {
+pub fn note(out: &mut String, words: &str, caps: Caps, alloc: Alloc<'_>) {
     note_into(&mut Sink(out, alloc), words, caps)
 }
 
@@ -821,7 +821,7 @@ pub(crate) fn note_into(out: &mut dyn Output<'_>, words: &str, caps: Caps) {
 /// error: no attested prebuilt of `ripgrep`
 ///   Run without `--require-attested` to build from source.
 /// ```
-pub fn message(out: &mut String, severity: Severity, headline: &str, details: &[&str], caps: Caps) using alloc: Alloc<'_> {
+pub fn message(out: &mut String, severity: Severity, headline: &str, details: &[&str], caps: Caps, alloc: Alloc<'_>) {
     message_into(&mut Sink(out, alloc), severity, headline, details, caps)
 }
 
@@ -858,7 +858,7 @@ pub enum HelpError {
 /// 1 - fn add(a: u32, b: u32) -> u32 { a + c }
 /// 1 + fn add(a: u32, b: u32) -> u32 { a + b }
 /// ```
-pub fn help(out: &mut String, words: &str, text: &[u8], fix: Option<Edit<'_>>, caps: Caps) -> Result<(), HelpError> using alloc: Alloc<'_> {
+pub fn help(out: &mut String, words: &str, text: &[u8], fix: Option<Edit<'_>>, caps: Caps, alloc: Alloc<'_>) -> Result<(), HelpError> {
     help_into(&mut Sink(out, alloc), words, text, fix, caps)
 }
 
@@ -1250,7 +1250,7 @@ const fn edition_fix_box(rule: &str) -> Option<FixBox<'static>> {
 /// Draws a prominent rounded green/teal-accented `fix` callout box (`╭─ fix ───...─╮`) in
 /// `Form::Frames` (with crisp ASCII fallback when `!caps.unicode`), or clean escape-free plain
 /// `fix:` lines in `Form::Lines`.
-pub fn fix_box(out: &mut String, fix: &FixBox<'_>, caps: Caps) using alloc: Alloc<'_> {
+pub fn fix_box(out: &mut String, fix: &FixBox<'_>, caps: Caps, alloc: Alloc<'_>) {
     fix_box_into(&mut Sink(out, alloc), fix, caps)
 }
 

@@ -80,8 +80,8 @@ fn valid_record(name: &str, path: &str, branch: &str, track: &str) -> bool {
 }
 
 /// Encode `records` into `BGWT` v1 binary format protected by a trailing CRC-32 checksum.
-pub fn encode_worktrees<'a>(records: &[WorktreeRecord<'_>]) -> Result<Scratch<'a, u8>, GitError>
-using alloc: Alloc<'a> {
+pub fn encode_worktrees<'a>(records: &[WorktreeRecord<'_>], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, GitError>
+{
     let budget = GitError { file: GitFile::Worktree, at: 8, kind: ErrorKind::BudgetExceeded };
     if records.len() > MAX_WORKTREES {
         return Err(budget);
@@ -129,7 +129,8 @@ using alloc: Alloc<'a> {
 pub fn decode_worktrees<'a>(
     bytes: &[u8],
     most_records: usize,
-) -> Result<Scratch<'a, WorktreeRecord<'a>>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, WorktreeRecord<'a>>, GitError> {
     let mal = |at: usize| GitError {
         file: GitFile::Worktree,
         at: crate::offset(at),
@@ -465,7 +466,8 @@ fn diff_trees_for_fs<'a, F>(
     read_disk: &mut F,
     opts: MergeOpts<'_>,
     plan: &mut Projection<'a>,
-) -> Result<(), GitError> using alloc: Alloc<'a>
+    alloc: Alloc<'a>,
+) -> Result<(), GitError>
 where
     F: FnMut(&str) -> Option<DiskFile<'a>>,
 {
@@ -573,7 +575,8 @@ fn handle_base_only<'a, F>(
     read_disk: &mut F,
     opts: MergeOpts<'_>,
     plan: &mut Projection<'a>,
-) -> Result<(), GitError> using alloc: Alloc<'a>
+    alloc: Alloc<'a>,
+) -> Result<(), GitError>
 where
     F: FnMut(&str) -> Option<DiskFile<'a>>,
 {
@@ -614,7 +617,8 @@ fn handle_target_only<'a, F>(
     read_disk: &mut F,
     opts: MergeOpts<'_>,
     plan: &mut Projection<'a>,
-) -> Result<(), GitError> using alloc: Alloc<'a>
+    alloc: Alloc<'a>,
+) -> Result<(), GitError>
 where
     F: FnMut(&str) -> Option<DiskFile<'a>>,
 {
@@ -656,7 +660,8 @@ fn reconcile_modified_file<'a, F>(
     read_disk: &mut F,
     opts: MergeOpts<'_>,
     plan: &mut Projection<'a>,
-) -> Result<(), GitError> using alloc: Alloc<'a>
+    alloc: Alloc<'a>,
+) -> Result<(), GitError>
 where
     F: FnMut(&str) -> Option<DiskFile<'a>>,
 {
@@ -729,7 +734,8 @@ fn read_target<'a>(
     store: &impl ObjectStore<'a>,
     path: &str,
     entry: TreeEntry<'_>,
-) -> Result<Scratch<'a, u8>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, u8>, GitError> {
     let bytes = read_blob(store, entry.oid)?;
     if entry.mode == 0o120000 && !crate::valid_symlink_target(&bytes, path.matches('/').count()) {
         return Err(GitError { file: GitFile::Worktree, at: 0, kind: ErrorKind::Malformed });
@@ -753,8 +759,8 @@ fn normalize_mode(mode: u32) -> u32 {
     }
 }
 
-fn join_rel<'a>(prefix: &str, entry: TreeEntry<'_>) -> Result<Text<'a>, GitError>
-using alloc: Alloc<'a> {
+fn join_rel<'a>(prefix: &str, entry: TreeEntry<'_>, alloc: Alloc<'a>) -> Result<Text<'a>, GitError>
+{
     let name = entry.name;
     if !crate::valid_git_entry(name, entry.mode)
         || prefix.len() + usize::from(!prefix.is_empty()) + name.len() > crate::MAX_PATH_BYTES

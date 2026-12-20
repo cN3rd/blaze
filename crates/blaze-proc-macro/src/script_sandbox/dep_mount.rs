@@ -548,7 +548,7 @@ pub(crate) struct Resolved<'p, 'a> {
 /// producer's `OUT_DIR` tree or its served tree) and its place in it, written where a run of
 /// `sight` sees that tree. Used by the wasm sandbox ([`view`]) and the native run
 /// ([`native::lay`]) alike; a value under neither tree of any candidate is refused by name.
-pub(crate) fn resolve<'p, 'a>(sight: Sight<'_>, producers: &[(&'p str, &'p DepProducer)], deps: &[DepMetadata<'p>]) -> Result<Resolved<'p, 'a>, DepViewError> using alloc: Alloc<'a> {
+pub(crate) fn resolve<'p, 'a>(sight: Sight<'_>, producers: &[(&'p str, &'p DepProducer)], deps: &[DepMetadata<'p>], alloc: Alloc<'a>) -> Result<Resolved<'p, 'a>, DepViewError> {
     let mut values = GuardedVec::with_capacity(deps.len().min(4096));
     let mut serve = Scratch::new();
     for dep in deps {
@@ -591,7 +591,7 @@ pub(crate) fn resolve<'p, 'a>(sight: Sight<'_>, producers: &[(&'p str, &'p DepPr
 /// `dir` (workspace root), refuses any symlink escaping `root/dir`, skips `.git`/`target`,
 /// bounds total files/bytes (Rule 18), and returns paths sorted under `"{dir}/{rel}"` so every
 /// file read is covered by `DepViews::key` (Rule 21, Rule 25).
-fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str) -> Result<Served, DepViewError> using alloc: Alloc<'_> {
+fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>) -> Result<Served, DepViewError> {
     let other = || DepViewError::OtherWorkspace { links: links.to_owned() };
     if crate::include_reads::validate(dir).is_err() {
         return Err(other());
@@ -672,7 +672,7 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str) -> Result<Served
 }
 
 /// The mount `mount` of a plan made against `producer`, as `reader`'s sandbox serves it.
-fn mounted(mount: DepMount<'_>, producer: &DepProducer, reader: &Tree, allow_stored: bool) -> Result<Mounted, DepViewError> using alloc: Alloc<'_> {
+fn mounted(mount: DepMount<'_>, producer: &DepProducer, reader: &Tree, allow_stored: bool, alloc: Alloc<'_>) -> Result<Mounted, DepViewError> {
     let (links, at, served) = match mount {
         DepMount::Out { links, at } => {
             let at = at.trim_end_matches('/');

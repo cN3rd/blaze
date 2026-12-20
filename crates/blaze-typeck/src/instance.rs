@@ -137,7 +137,8 @@ fn copy_substitution(
     cx: &InferCtxIn<'_, '_>,
     args: crate::ty::TyList,
     subst: &mut blaze_own::cap::Vec<Ty>,
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     let n = cx.list_len(args);
     subst.try_reserve_exact(idx(n).min(INITIAL_CAPACITY_LIMIT)).map_err(crate::error::table_alloc)?;
     for i in 0..n {

@@ -292,7 +292,7 @@ impl SpirvModule {
 
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.words.free();
     }
 }
@@ -568,7 +568,7 @@ impl<'a> SpvCtx<'a> {
         Ok(id)
     }
 
-    fn intern_type(&mut self, key: SpvTyKey) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+    fn intern_type(&mut self, key: SpvTyKey, alloc: Alloc<'_>) -> Result<u32, LowerGpuError> {
         if let Some(&id) = self.type_cache.get(&key) {
             return Ok(id);
         }
@@ -610,22 +610,22 @@ impl<'a> SpvCtx<'a> {
     }
 
     #[inline]
-    fn ty_void(&mut self) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+    fn ty_void(&mut self, alloc: Alloc<'_>) -> Result<u32, LowerGpuError> {
         self.intern_type(SpvTyKey::Void)
     }
 
     #[inline]
-    fn ty_bool(&mut self) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+    fn ty_bool(&mut self, alloc: Alloc<'_>) -> Result<u32, LowerGpuError> {
         self.intern_type(SpvTyKey::Bool)
     }
 
     #[inline]
-    fn ty_u32(&mut self) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+    fn ty_u32(&mut self, alloc: Alloc<'_>) -> Result<u32, LowerGpuError> {
         self.intern_type(SpvTyKey::Int { width: 32, signed: 0 })
     }
 
     #[inline]
-    fn ty_scalar(&mut self, s: ScalarTy) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+    fn ty_scalar(&mut self, s: ScalarTy, alloc: Alloc<'_>) -> Result<u32, LowerGpuError> {
         Ok(match s {
             ScalarTy::Bool => self.ty_bool()?,
             ScalarTy::I32 => self.intern_type(SpvTyKey::Int { width: 32, signed: 1 })?,
@@ -647,11 +647,11 @@ impl<'a> SpvCtx<'a> {
     }
 
     #[inline]
-    fn ty_ptr(&mut self, storage: u32, pointee: u32) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+    fn ty_ptr(&mut self, storage: u32, pointee: u32, alloc: Alloc<'_>) -> Result<u32, LowerGpuError> {
         self.intern_type(SpvTyKey::Ptr { storage, pointee })
     }
 
-    fn intern_const(&mut self, key: SpvConstKey) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+    fn intern_const(&mut self, key: SpvConstKey, alloc: Alloc<'_>) -> Result<u32, LowerGpuError> {
         if let Some(&id) = self.const_cache.get(&key) {
             return Ok(id);
         }
@@ -721,7 +721,7 @@ impl<'a> SpvCtx<'a> {
         Ok(id)
     }
 
-    fn alloc_fn_var(&mut self, ty_id: u32) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+    fn alloc_fn_var(&mut self, ty_id: u32, alloc: Alloc<'_>) -> Result<u32, LowerGpuError> {
         let ptr_ty = self.ty_ptr(STORAGE_FUNCTION, ty_id)?;
         let vid = self.fresh_id()?;
         emit_inst(self.sec_func_vars, OP_VARIABLE, &[ptr_ty, vid, STORAGE_FUNCTION])?;
@@ -736,7 +736,7 @@ impl<'a> SpvCtx<'a> {
         )
     }
 
-    fn load_val(&mut self, v: ValId) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+    fn load_val(&mut self, v: ValId, alloc: Alloc<'_>) -> Result<u32, LowerGpuError> {
         let scalar = self.module.val_ty(v).and_then(AirGpuTy::scalar).ok_or(LowerGpuError::ProofMismatch)?;
         let ty_id = self.ty_scalar(scalar)?;
         let var = self.scalar_var(v)?;
@@ -745,7 +745,7 @@ impl<'a> SpvCtx<'a> {
         Ok(tmp)
     }
 
-    fn store_val(&mut self, v: ValId, ssa: u32) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    fn store_val(&mut self, v: ValId, ssa: u32, alloc: Alloc<'_>) -> Result<(), LowerGpuError> {
         let var = self.scalar_var(v)?;
         emit_inst(self.sec_body, OP_STORE, &[var, ssa])?;
         Ok(())
@@ -755,7 +755,8 @@ impl<'a> SpvCtx<'a> {
         &mut self,
         dsts: &[ValId],
         srcs: &[ValId],
-    ) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LowerGpuError> {
         if dsts.len() != srcs.len() {
             return Err(LowerGpuError::ProofMismatch);
         }
@@ -774,7 +775,7 @@ impl<'a> SpvCtx<'a> {
         Ok(())
     }
 
-    fn emit_fuel_guard(&mut self, merge_lbl: u32) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    fn emit_fuel_guard(&mut self, merge_lbl: u32, alloc: Alloc<'_>) -> Result<(), LowerGpuError> {
         if self.fuel_var == 0 {
             return Ok(());
         }
@@ -800,7 +801,8 @@ impl<'a> SpvCtx<'a> {
         &mut self,
         buf: ValId,
         idx_ssa: u32,
-    ) -> Result<(u32, u32), LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(u32, u32), LowerGpuError> {
         let info = self.buf_infos.get(buf.index()).copied().flatten().ok_or(LowerGpuError::UnsupportedOperation {
             what: "SPIR-V: buffer access has no statically bound pointer",
         })?;
@@ -829,7 +831,8 @@ impl<'a> SpvCtx<'a> {
         kind: NodeKind,
         outs: &[ValId],
         contract_fma: bool,
-    ) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LowerGpuError> {
         let output = outs.first().copied().ok_or(LowerGpuError::ProofMismatch);
         match kind {
             NodeKind::ConstI32(v) => {
@@ -993,7 +996,8 @@ impl<'a> SpvCtx<'a> {
         kind: GpuBuiltinKind,
         axis: u8,
         out_val: ValId,
-    ) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LowerGpuError> {
         let var = self.builtin_vars.get(gpu_builtin_slot(kind)).copied()
             .filter(|&id| id != 0).ok_or(LowerGpuError::ProofMismatch)?;
         if axis >= 3 {
@@ -1019,7 +1023,8 @@ impl<'a> SpvCtx<'a> {
         dst_s: ScalarTy,
         dst_ty: u32,
         a: u32,
-    ) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, LowerGpuError> {
         if src_s == ScalarTy::F64 && matches!(op, UnaryOp::Exp | UnaryOp::Sin | UnaryOp::Cos) {
             return Err(LowerGpuError::UnsupportedOperation {
                 what: "SPIR-V: GLSL.std.450 Exp, Sin and Cos do not accept f64",
@@ -1070,7 +1075,7 @@ impl<'a> SpvCtx<'a> {
         })
     }
 
-    fn emit_glsl_unary(&mut self, ext_op: u32, dst_ty: u32, a: u32) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+    fn emit_glsl_unary(&mut self, ext_op: u32, dst_ty: u32, a: u32, alloc: Alloc<'_>) -> Result<u32, LowerGpuError> {
         let res = self.fresh_id()?;
         emit_inst(self.sec_body, OP_EXT_INST, &[dst_ty, res, self.glsl_ext_id, ext_op, a])?;
         Ok(res)
@@ -1082,7 +1087,8 @@ impl<'a> SpvCtx<'a> {
         dst_s: ScalarTy,
         dst_ty: u32,
         a: u32,
-    ) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, LowerGpuError> {
         if src_s == dst_s {
             return Ok(a);
         }
@@ -1252,7 +1258,8 @@ impl<'a> SpvCtx<'a> {
         l: u32,
         r: u32,
         contract_fma: bool,
-    ) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, LowerGpuError> {
         let res = self.fresh_id()?;
         if lhs_s == ScalarTy::Bool {
             let opcode = match op {
@@ -1446,7 +1453,8 @@ impl<'a> SpvCtx<'a> {
         dst_ty: u32,
         acc: u32,
         val: u32,
-    ) -> Result<u32, LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, LowerGpuError> {
         let bin = match op {
             MonoidOp::Add => BinaryOp::Add,
             MonoidOp::Mul => BinaryOp::Mul,
@@ -1476,7 +1484,8 @@ impl<'a> SpvCtx<'a> {
     fn emit_pure_region(
         &mut self,
         region: RegionId,
-    ) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LowerGpuError> {
         for &nid in self.module.region_nodes(region) {
             let &kind = self.module.node_kinds().get(nid.index())
                 .ok_or(LowerGpuError::ProofMismatch)?;
@@ -1497,7 +1506,8 @@ impl<'a> SpvCtx<'a> {
         stages: RangeU32,
         sink: FusedSink,
         outs: &[ValId],
-    ) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LowerGpuError> {
         match sink {
             FusedSink::Scan { out_buf, .. } | FusedSink::Store { out_buf } => {
                 check_spirv_store(self.module, out_buf)?;
@@ -1653,7 +1663,8 @@ pub fn emit_spirv(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     opts: GpuEmitOpts<'_>,
-) -> Result<SpirvModule, LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SpirvModule, LowerGpuError> {
     if !verified.matches_module(module) {
         return Err(LowerGpuError::ProofMismatch);
     }
@@ -2506,7 +2517,8 @@ fn emit_inst<const N: usize>(
     out: &mut CompactVec<u32>,
     opcode: u16,
     operands: &[u32; N],
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     const { assert!(N <= 8) };
     let wc = usize_to_u32_sat(1 + N);
     out.try_reserve(1 + N).map_err(LowerGpuError::Allocation)?;
@@ -2529,7 +2541,8 @@ fn emit_inst_str(
     prefix: &[u32],
     text: &str,
     suffix: &[u32],
-) -> Result<(), LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LowerGpuError> {
     let bytes = text.as_bytes();
     // The terminating NUL always occupies the final (possibly padded) word.
     let str_words = bytes.len() / 4 + 1;
@@ -2704,7 +2717,8 @@ enum PendingMerge {
 /// SSA dominance across every function CFG.
 pub fn validate_spirv(
     words: &[u32],
-) -> Result<SpirvStats, SpirvValidationError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SpirvStats, SpirvValidationError> {
     let &[magic, version, _, bound, reserved, ..] = words else {
         return Err(SpirvValidationError::TooShort { words: words.len() });
     };

@@ -159,8 +159,8 @@ impl ExprScratch {
 }
 
 impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
-    pub(super) fn lower_into(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    pub(super) fn lower_into(&mut self, expr: ExprId, dest: PlaceId, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let expr = self.unadjusted_parens(expr)?;
         if self.depth == 256 {
             return Err(self.unsupported(expr, "AIR expression nesting exceeds 256 levels"));
@@ -214,7 +214,7 @@ using alloc: Alloc<'a> {
         adjustments(self.checked, expr)
     }
 
-    pub(super) fn adjusted_type(&mut self, expr: ExprId) -> Result<AirTy, BuildError> using alloc: Alloc<'a>
+    pub(super) fn adjusted_type(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<AirTy, BuildError>
     {
         let ty =
             self.adjustments(expr).last().map_or_else(|| self.raw_ty(expr), |(_, ty)| Ok(ty))?;
@@ -230,8 +230,8 @@ using alloc: Alloc<'a> {
         Ok(if copy { Operand::Copy(place) } else { Operand::Move(place) })
     }
 
-    fn to_place(&mut self, operand: Operand, expr: ExprId) -> Result<PlaceId, BuildError>
-using alloc: Alloc<'a> {
+    fn to_place(&mut self, operand: Operand, expr: ExprId, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
+{
         match operand {
             Operand::Copy(place) | Operand::Move(place) => Ok(place),
             Operand::Const(_) => {
@@ -251,7 +251,8 @@ using alloc: Alloc<'a> {
         record_expr: ExprId,
         base_expr: ExprId,
         mutbl: Mutbl,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         let raw = self.check_type(self.raw_ty(base_expr)?)?;
         let pointee = self.ground_row(raw)?;
         let reference = self.new_type(PNode::Ref(mutbl, pointee))?;
@@ -264,8 +265,9 @@ using alloc: Alloc<'a> {
         &mut self,
         expr: ExprId,
         adjusted: Adjustments<'_>,
+        alloc: Alloc<'a>,
     ) -> Result<Operand, BuildError>
-using alloc: Alloc<'a> {
+{
         let deref_prefix = adjusted
             .iter()
             .take_while(|(kind, _)| matches!(kind, AdjustKind::Deref { .. }))
@@ -307,7 +309,8 @@ using alloc: Alloc<'a> {
         expr: ExprId,
         mut current: Operand,
         adjusted: Adjustments<'_>,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let static_expr =
             matches!(self.classify_place_expr(expr)?, Some(PlaceKind::Static { .. }));
         for (step, (kind, ty)) in adjusted.iter().enumerate() {
@@ -400,7 +403,8 @@ using alloc: Alloc<'a> {
         payload: Operand,
         target: AirTy,
         variant: u32,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         if !matches!(self.node(target)?, PNode::Union(members) if variant < members.len) {
             return Err(malformed("union injection without a valid destination member"));
         }
@@ -420,7 +424,8 @@ using alloc: Alloc<'a> {
         operand: Operand,
         ty: AirTy,
         kind: CastKind,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let dest = self.temp(ty, expr)?;
         self.assign(dest, Value::Cast { kind, operand, ty }, self.span(expr))?;
         self.consume(dest)
@@ -432,7 +437,8 @@ using alloc: Alloc<'a> {
         current: Operand,
         target: AirTy,
         span: Span,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         if self.operand_type(current)? == target {
             return Ok(current);
         }
@@ -451,7 +457,8 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         transfer: UnionTransfer,
         span: Span,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let src_ty = self.place_row(src_place)?.ty;
         let target = self.place_row(dest)?.ty;
         let PNode::Union(src_list) = self.node(src_ty)? else {
@@ -553,7 +560,7 @@ using alloc: Alloc<'a> {
         Ok(())
     }
 
-    pub(super) fn operand(&mut self, expr: ExprId) -> Result<Operand, BuildError> using alloc: Alloc<'a>
+    pub(super) fn operand(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<Operand, BuildError>
     {
         let expr = self.unadjusted_parens(expr)?;
         let adjusts = self.adjustments(expr);
@@ -564,7 +571,7 @@ using alloc: Alloc<'a> {
         }
     }
 
-    fn raw_operand(&mut self, expr: ExprId) -> Result<Operand, BuildError> using alloc: Alloc<'a>
+    fn raw_operand(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<Operand, BuildError>
     {
         let ty = self.check_type(self.raw_ty(expr)?)?;
         if self.node(ty)? == PNode::Never {
@@ -601,7 +608,7 @@ using alloc: Alloc<'a> {
         self.consume(dest)
     }
 
-    fn lower_never(&mut self, expr: ExprId) -> Result<(), BuildError> using alloc: Alloc<'a> {
+    fn lower_never(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<(), BuildError> {
         if self.classify_place_expr(expr)?.is_some() {
             self.place(expr)?;
         } else {
@@ -615,7 +622,7 @@ using alloc: Alloc<'a> {
         Ok(())
     }
 
-    pub(super) fn discard(&mut self, expr: ExprId) -> Result<(), BuildError> using alloc: Alloc<'a>
+    pub(super) fn discard(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<(), BuildError>
     {
         let ty =
             self.adjustments(expr).last().map_or_else(|| self.raw_ty(expr), |(_, ty)| Ok(ty))?;
@@ -624,7 +631,7 @@ using alloc: Alloc<'a> {
         self.lower_into(expr, place)
     }
 
-    pub(super) fn place(&mut self, expr: ExprId) -> Result<PlaceId, BuildError> using alloc: Alloc<'a>
+    pub(super) fn place(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
     {
         let mut expr = self.unadjusted_parens(expr)?;
         let form = loop {
@@ -837,7 +844,8 @@ using alloc: Alloc<'a> {
         method: ItemKey,
         type_args: List,
         index: Option<ExprId>,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         let span = self.span(expr);
         let self_ty = self.ground_row(self.place_row(place)?.ty)?;
         let receiver_ty = self.new_type(PNode::Ref(mutbl, self_ty))?;
@@ -857,8 +865,8 @@ using alloc: Alloc<'a> {
         self.project(output, Proj::Deref, result)
     }
 
-    pub(super) fn place_base(&mut self, expr: ExprId) -> Result<PlaceId, BuildError>
-using alloc: Alloc<'a> {
+    pub(super) fn place_base(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
+{
         let expr = self.unadjusted_parens(expr)?;
         if self.adjustments(expr).is_empty() && self.classify_place_expr(expr)?.is_some() {
             self.place(expr)
@@ -873,7 +881,8 @@ using alloc: Alloc<'a> {
         expr: ExprId,
         mutbl: Mutbl,
         kind: BorrowKind,
-    ) -> Result<(Operand, u32), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(Operand, u32), BuildError> {
         let place = self.place_base(expr)?;
         let pointee = self.ground_row(self.place_row(place)?.ty)?;
         let ty = self.new_type(PNode::Ref(mutbl, pointee))?;
@@ -885,7 +894,8 @@ using alloc: Alloc<'a> {
     /// Fold only a direct usize constant, using the same ground arguments as Stage B.
     fn fixed_index(
         &mut self, operand: Operand, len: u128,
-    ) -> Result<Option<Proj>, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<Proj>, BuildError> {
         let Operand::Const(id) = operand else { return Ok(None) };
         let width = self.adts.target_layout().ptr_bytes;
         let kind = self.air.0.consts.get(id.index())
@@ -939,8 +949,8 @@ using alloc: Alloc<'a> {
         }))
     }
 
-    fn literal(&mut self, expr: ExprId, lit: Lit) -> Result<Operand, BuildError>
-using alloc: Alloc<'a> {
+    fn literal(&mut self, expr: ExprId, lit: Lit, alloc: Alloc<'a>) -> Result<Operand, BuildError>
+{
         let ty = self.check_type(self.raw_ty(expr)?)?;
         let owner = self.body.owner;
         // Literal payloads are stored by source id even after projection compacts AIR inputs.
@@ -1004,7 +1014,7 @@ using alloc: Alloc<'a> {
         Ok(Some((item, args)))
     }
 
-    pub(super) fn ground_args(&mut self, args: List) -> Result<List, BuildError> using alloc: Alloc<'a> {
+    pub(super) fn ground_args(&mut self, args: List, alloc: Alloc<'a>) -> Result<List, BuildError> {
         let types = self.checked.types.view();
         let args = types.list(args).map_err(BuildError::Erasure)?;
         let mark = self.expr_scratch.0.ground.len();
@@ -1026,7 +1036,8 @@ using alloc: Alloc<'a> {
         key: ItemKey,
         args: List,
         method: bool,
-    ) -> Result<CalleeId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<CalleeId, BuildError> {
         let air_args = self.type_list(args, 0)?;
         let row = if self.adts.intrinsic(key).is_some() {
             let item = self.item(key, ref_kind::INTRINSIC)?;
@@ -1048,14 +1059,15 @@ using alloc: Alloc<'a> {
         using_args: &[Operand],
         dest: Option<PlaceId>,
         expr: ExprId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let args = self.ops(args)?;
         let using_args = self.ops(using_args)?;
         self.emit_call_ranges(callee, args, using_args, dest, expr, false)
     }
 
-    pub(super) fn commit_operands(&mut self, mark: usize) -> Result<Range, BuildError>
-    using alloc: Alloc<'a> {
+    pub(super) fn commit_operands(&mut self, mark: usize, alloc: Alloc<'a>) -> Result<Range, BuildError>
+{
         let start = ix(self.air.0.operands.len())?;
         let operands = self.expr_scratch.0.operands.get(mark..)
             .ok_or(malformed("an invalid call operand mark"))?;
@@ -1132,7 +1144,8 @@ using alloc: Alloc<'a> {
         dest: Option<PlaceId>,
         expr: ExprId,
         closure_dispatch: bool,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let span = self.span(expr);
         let next = if let Some(dest) = dest {
             let ty = self.place_row(dest)?.ty;
@@ -1174,7 +1187,8 @@ using alloc: Alloc<'a> {
         args: List,
         slot: usize,
         sig: Option<blaze_typeck::FnSig<'_>>,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let default = self.adts.fn_param_default(item, slot).ok_or_else(|| {
             self.unsupported(expr, "missing Adts::fn_param_default for an omitted argument")
         })?;
@@ -1276,7 +1290,8 @@ using alloc: Alloc<'a> {
         callee: Option<ExprId>,
         receiver: Option<ExprId>,
         args: List,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let expressions = self
             .body
             .expr_lists
@@ -1638,7 +1653,8 @@ using alloc: Alloc<'a> {
         target: AirTy,
         witness_adt: ItemKey,
         by_ref: bool,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let span = self.span(expr);
         if !by_ref {
             let tmp = self.synthesize_zst_using(expr, target)?;
@@ -1681,8 +1697,7 @@ using alloc: Alloc<'a> {
         }
     }
 
-    fn synthesize_zst_using(&mut self, expr: ExprId, ty: AirTy) -> Result<PlaceId, BuildError>
-    using alloc: Alloc<'a>
+    fn synthesize_zst_using(&mut self, expr: ExprId, ty: AirTy, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
     {
         let kind = if matches!(self.node(ty)?, PNode::Tuple(_)) {
             AggregateKind::Tuple
@@ -1698,7 +1713,7 @@ using alloc: Alloc<'a> {
         Ok(tmp)
     }
 
-    fn lower_become(&mut self, value: ExprId) -> Result<(), BuildError> using alloc: Alloc<'a> {
+    fn lower_become(&mut self, value: ExprId, alloc: Alloc<'a>) -> Result<(), BuildError> {
         let refuse = |expr, why| BuildError::Become { expr, why };
         if self.ready.is_some() {
             return Err(refuse(value, BecomeRefusal::Coroutine));
@@ -1725,8 +1740,8 @@ using alloc: Alloc<'a> {
         }
     }
 
-    fn emit_tail_call(&mut self, callee: CalleeId, args: Range, expr: ExprId) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    fn emit_tail_call(&mut self, callee: CalleeId, args: Range, expr: ExprId, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let pointer = match self.callee_row(callee)? {
             Callee::Value(value) => {
                 if matches!(self.node(self.operand_type(value)?)?, PNode::FnPtr(_, header) if header.c_variadic) {
@@ -1782,7 +1797,8 @@ using alloc: Alloc<'a> {
         &mut self,
         operand: Operand,
         expr: ExprId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let ty = self.operand_type(operand)?;
         let PNode::Tuple(fields) = self.node(ty)? else {
             return Err(malformed("a call argument to unpack that is not a tuple"));
@@ -1809,7 +1825,8 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         receiver: Option<ExprId>,
         expressions: &[ExprId],
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let (None, &[tuple, const_fn, runtime_fn]) = (receiver, expressions) else {
             return Err(malformed("a const_eval_select call without three arguments"));
         };
@@ -1833,7 +1850,8 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         item: ItemKey,
         args: List,
-    ) -> Result<Option<Value>, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<Value>, BuildError> {
         let intrinsic = self.adts.intrinsic(item);
         let wrapper = self.adts.witness_builtin(item);
         let size = matches!(intrinsic, Some(Intrinsic::Table(Which::SizeOf)))
@@ -1866,8 +1884,9 @@ using alloc: Alloc<'a> {
     fn call_argument(
         &mut self,
         expr: ExprId,
+        alloc: Alloc<'a>,
     ) -> Result<Operand, BuildError>
-using alloc: Alloc<'a> {
+{
         let first = self.air.0.loans.len();
         let value = self.operand(expr)?;
         let adjusted = self.adjustments(expr);
@@ -1898,7 +1917,8 @@ using alloc: Alloc<'a> {
     // Const generic parameters here are scalars, never shuffle vectors.
     fn constant_operand(
         &mut self, expr: ExprId, index_ty: Option<AirTy>,
-    ) -> Result<Option<Operand>, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<Operand>, BuildError> {
         let expr = self.unadjusted_parens(expr)?;
         if !self.adjustments(expr).is_empty() {
             return Ok(None);
@@ -1930,7 +1950,8 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         fields: &[ExprId],
         kind: AggregateKind,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let mark = self.expr_scratch.0.operands.len();
         let ty = self.place_row(dest)?.ty;
         for (index, &field) in fields.iter().enumerate() {
@@ -1966,7 +1987,8 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         fields: List,
         base: StructBase,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let dest_ty = self.place_row(dest)?.ty;
         let ty = if matches!(self.node(dest_ty)?, PNode::Adt(..) | PNode::Record(..)) {
             dest_ty
@@ -2212,7 +2234,8 @@ using alloc: Alloc<'a> {
         ty: AirTy,
         variant: u32,
         field: u32,
-    ) -> Result<AirTy, BuildError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<AirTy, BuildError>
     {
         let ty = self.field_ground_type(self.ground_row(ty)?, variant, field)?;
         self.air_type(ty)
@@ -2223,7 +2246,8 @@ using alloc: Alloc<'a> {
         ty: PTy,
         variant: u32,
         field: u32,
-    ) -> Result<PTy, BuildError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<PTy, BuildError>
     {
         let node = self.subst.ground.view().node(ty).map_err(BuildError::Erasure)?;
         if let PNode::Tuple(fields) | PNode::Record(_, fields) = node {
@@ -2290,7 +2314,8 @@ using alloc: Alloc<'a> {
         types: blaze_typeck::PTys<'_>,
         ty: PTy,
         args: List,
-    ) -> Result<PTy, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PTy, BuildError> {
         let view = self.subst.ground.view();
         let mark = self.expr_scratch.0.ground.len();
         self.expr_scratch.0.ground.extend_from_slice(
@@ -2312,8 +2337,9 @@ using alloc: Alloc<'a> {
         &mut self,
         base: PlaceId,
         variant: u32,
+        alloc: Alloc<'a>,
     ) -> Result<PlaceId, BuildError>
-using alloc: Alloc<'a> {
+{
         let ty = self.place_row(base)?.ty;
         let node = self.node(ty)?;
         if let PNode::Adt(item, _) = node {
@@ -2334,7 +2360,8 @@ using alloc: Alloc<'a> {
         site: blaze_typeck::const_try::DesugaredTryMatch,
         kind: AdjustKind,
         target: PTy,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let expr = site.residual_call;
         let span = self.span(expr);
         let arg = site.residual_operand(self.body).ok_or(malformed("missing residual operand"))?;
@@ -2371,7 +2398,7 @@ using alloc: Alloc<'a> {
         self.return_now(span)
     }
 
-    fn unadjusted(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError> using alloc: Alloc<'a>
+    fn unadjusted(&mut self, expr: ExprId, dest: PlaceId, alloc: Alloc<'a>) -> Result<(), BuildError>
     {
         if let Some(region) = self.outlined_cold_expr(expr) {
             return self.emit_outline(region, None, expr);
@@ -2918,7 +2945,8 @@ using alloc: Alloc<'a> {
         written: PTy,
         fields: List,
         dest: PlaceId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let adts = self.adts;
         let ground = ground(
             self.body.types, written, self.subst.args, self.subst.ground,
@@ -2991,8 +3019,9 @@ using alloc: Alloc<'a> {
 
     fn capture_env_tuple(
         &mut self, expr: ExprId, closure_dest: Option<PlaceId>,
+        alloc: Alloc<'a>,
     ) -> Result<(PlaceId, Option<super::AllocRegionId>, OriginRegion), BuildError>
-using alloc: Alloc<'a> {
+{
         let provider = self.captured_alloc_region(expr)?;
         let captured_alloc = provider.map(|(_, region)| region);
         let mut closure_region = captured_alloc;
@@ -3092,8 +3121,8 @@ using alloc: Alloc<'a> {
         Ok((tuple, closure_region, origin))
     }
 
-    fn closure_value(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    fn closure_value(&mut self, expr: ExprId, dest: PlaceId, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let ty = self.place_row(dest)?.ty;
         let PNode::Closure { .. } = self.node(ty)? else {
             return Err(malformed("a closure expression's AIR type"));
@@ -3112,8 +3141,8 @@ using alloc: Alloc<'a> {
         Ok(())
     }
 
-    fn coroutine_value(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    fn coroutine_value(&mut self, expr: ExprId, dest: PlaceId, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let ty = self.place_row(dest)?.ty;
         let PNode::Coroutine { .. } = self.node(ty)? else {
             return Err(malformed("a coroutine expression's AIR type"));
@@ -3170,7 +3199,8 @@ using alloc: Alloc<'a> {
         expr: ExprId,
         operand: ExprId,
         dest: PlaceId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let coro = self
             .coro
             .ok_or(malformed("an AIR `.await` outside a coroutine body"))?;
@@ -3444,8 +3474,8 @@ using alloc: Alloc<'a> {
         Ok(())
     }
 
-    fn capture_source(&mut self, field: blaze_typeck::EnvField) -> Result<(PlaceId, u32), BuildError>
-using alloc: Alloc<'a> {
+    fn capture_source(&mut self, field: blaze_typeck::EnvField, alloc: Alloc<'a>) -> Result<(PlaceId, u32), BuildError>
+{
         if let Some(place) = self.work.0.bindings.get(field.base.ix()).copied().flatten() {
             return Ok((place, 0));
         }
@@ -3474,8 +3504,8 @@ using alloc: Alloc<'a> {
         Ok((place, outer.len))
     }
 
-    fn path(&mut self, expr: ExprId, dest: PlaceId, span: Span) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    fn path(&mut self, expr: ExprId, dest: PlaceId, span: Span, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let ty = self.place_row(dest)?.ty;
         let kind = if let PNode::FnDef(key, args) = self.node(ty)? {
             ConstKind::FnItem {
@@ -3511,8 +3541,8 @@ using alloc: Alloc<'a> {
         self.assign(dest, Value::Use(value), span)
     }
 
-    pub(super) fn const_path_kind(&mut self, expr: ExprId) -> Result<ConstKind, BuildError>
-    using alloc: Alloc<'a> {
+    pub(super) fn const_path_kind(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<ConstKind, BuildError>
+{
         match self.expr_def(expr) {
             Some(Def::Const(key)) => {
                 let args = self.ground_args(self.checked.const_args_of(expr).unwrap_or(List::EMPTY))?;
@@ -3549,8 +3579,9 @@ using alloc: Alloc<'a> {
         expr: ExprId,
         source: PlaceId,
         item: ItemKey,
+        alloc: Alloc<'a>,
     ) -> Result<Operand, BuildError>
-    using alloc: Alloc<'a> {
+{
         let (ty, variants) = self.enum_discriminant_info(expr, item)?;
         let constant = if variants == 1 {
             let value = self.adts.facts().discriminant(item, 0).map_err(missing_record)?.unwrap_or(0);
@@ -3567,8 +3598,8 @@ using alloc: Alloc<'a> {
         Ok(Operand::Copy(tag))
     }
 
-    pub(super) fn freeze(&mut self, operand: Operand, expr: ExprId) -> Result<Operand, BuildError>
-using alloc: Alloc<'a> {
+    pub(super) fn freeze(&mut self, operand: Operand, expr: ExprId, alloc: Alloc<'a>) -> Result<Operand, BuildError>
+{
         if matches!(operand, Operand::Const(_)) {
             return Ok(operand);
         }
@@ -3576,8 +3607,8 @@ using alloc: Alloc<'a> {
         self.consume(tmp)
     }
 
-    fn materialize(&mut self, operand: Operand, expr: ExprId) -> Result<PlaceId, BuildError>
-    using alloc: Alloc<'a> {
+    fn materialize(&mut self, operand: Operand, expr: ExprId, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
+{
         let tmp = self.temp(self.operand_type(operand)?, expr)?;
         self.assign(tmp, Value::Use(operand), self.span(expr))?;
         Ok(tmp)
@@ -3606,7 +3637,8 @@ using alloc: Alloc<'a> {
         value: Operand,
         dst_ty: AirTy,
         expr: ExprId,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let src = self.operand_type(value)?;
         if src != dst_ty && self.is_integer(dst_ty)? && self.is_integer(src)? {
             self.cast_value(expr, value, dst_ty, CastKind::IntToInt)
@@ -3619,8 +3651,9 @@ using alloc: Alloc<'a> {
         &mut self,
         expr: ExprId,
         operand: Operand,
+        alloc: Alloc<'a>,
     ) -> Result<Operand, BuildError>
-using alloc: Alloc<'a> {
+{
         let ty = self.operand_type(operand)?;
         let PNode::Pat(mut base, _) = self.node(ty)? else {
             return Ok(operand);
@@ -3687,7 +3720,8 @@ using alloc: Alloc<'a> {
         op: BinOp,
         lhs: Operand,
         rhs: Operand,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let lhs = self.scalar_base_operand(expr, lhs)?;
         let rhs = self.scalar_base_operand(expr, rhs)?;
         let ty = self.new_type(PNode::Bool)?;
@@ -3701,7 +3735,8 @@ using alloc: Alloc<'a> {
         op: BinOp,
         lhs: Operand,
         rhs: Operand,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let place = self.temp(ty, expr)?;
         self.assign(place, Value::Binary { op, lhs, rhs }, self.span(expr))?;
         Ok(Operand::Copy(place))
@@ -3714,7 +3749,8 @@ using alloc: Alloc<'a> {
         expected: bool,
         kind: AssertKind,
         msg: &[Operand],
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let span = self.span(expr);
         let next = self.block(BlockKind::Normal)?;
         let unwind = self.unwind(self.work.0.live.len(), span)?;
@@ -3730,7 +3766,8 @@ using alloc: Alloc<'a> {
         op: RustBin,
         lhs: Operand,
         rhs: Operand,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         if let Some((item, args)) = self.callee_of(expr)? {
             let args = self.ground_args(args)?;
             let callee = self.direct_callee(item, args, true)?;
@@ -3876,7 +3913,8 @@ using alloc: Alloc<'a> {
         lhs: Operand,
         rhs: Operand,
         result: Operand,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let span = self.span(expr);
         let join = self.block(BlockKind::Normal)?;
         let zero = self.constant(ty, ConstKind::Scalar { bits: 0 })?;
@@ -3912,7 +3950,8 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         operand: Operand,
         ty: AirTy,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let span = self.span(expr);
         let mut operand = self.scalar_base_operand(expr, operand)?;
         let mut from = self.node(self.operand_type(operand)?)?;
@@ -3987,8 +4026,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
 
     /// Pure type-only check (emits zero AIR) verifying `scrutinee` peels through `<= 256`
     /// references to `PNode::Str`, preventing double evaluation of `scrutinee` on fast-path bailout.
-    fn scrutinee_peels_to_str(&mut self, scrutinee: ExprId) -> Result<bool, BuildError>
-    using alloc: Alloc<'a> {
+    fn scrutinee_peels_to_str(&mut self, scrutinee: ExprId, alloc: Alloc<'a>) -> Result<bool, BuildError>
+{
         let mut ty = self.adjusted_type(scrutinee)?;
         for _ in 0..256 {
             if matches!(self.node(ty)?, PNode::Str) {
@@ -4002,8 +4041,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         Ok(false)
     }
 
-    fn regex_str_place(&mut self, mut source: PlaceId) -> Result<Option<PlaceId>, BuildError>
-    using alloc: Alloc<'a> {
+    fn regex_str_place(&mut self, mut source: PlaceId, alloc: Alloc<'a>) -> Result<Option<PlaceId>, BuildError>
+{
         for _ in 0..256 {
             let ty = self.place_row(source)?.ty;
             if matches!(self.node(ty)?, PNode::Str) {
@@ -4028,7 +4067,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         source: PlaceId,
         fail: Block,
         expr: ExprId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let Some(str_place) = self.regex_str_place(source)? else {
             return Err(BuildError::UnsupportedPat {
                 pat,
@@ -4075,7 +4115,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         scrutinee: ExprId,
         arms_list: List,
         dest: PlaceId,
-    ) -> Result<bool, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<bool, BuildError> {
         let arms = self
             .body
             .arms
@@ -4267,7 +4308,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         fallback: Block,
         expr: ExprId,
         span: Span,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         if let Some(trie) = compiled.suffix_fast_path() {
             self.emit_reverse_suffix_trie(trie, str_place, arm_blocks, fallback, expr, span)
         } else {
@@ -4293,7 +4335,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         fallback: Block,
         expr: ExprId,
         span: Span,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let n_nodes = trie.node_count();
         if n_nodes == 0 {
             return self.emit(StmtKind::Goto(fallback), span);
@@ -4369,7 +4412,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         fallback: Block,
         expr: ExprId,
         span: Span,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let num_states = dfa.state_count();
         let num_classes = dfa.class_count();
         if num_states == 0 || num_classes == 0 {
@@ -4727,7 +4771,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         mask_3f: Operand,
         expr: ExprId,
         span: Span,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         self.assign(
             tmp_idx,
             Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: off },

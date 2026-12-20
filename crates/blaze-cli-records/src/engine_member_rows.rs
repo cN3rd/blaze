@@ -611,7 +611,7 @@ mod tests {
 
     /// A row with every part: uncovered bodies named, written bodies with and without a key, and
     /// bodies of blocks.
-    fn full<'a>() -> MemberRow<'static, 'a> using alloc: Alloc<'a> {
+    fn full<'a>(alloc: Alloc<'a>) -> MemberRow<'static, 'a> {
         let mut named = Covariant::new(Vec::new(), alloc);
         named.push("{the expansion of `m!`}::a");
         named.push("{the expansion of `m!`}::b");

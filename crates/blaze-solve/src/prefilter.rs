@@ -92,7 +92,7 @@ pub fn columns_of(fps: &[Fingerprint], out: &mut Vec<u8, Alloc<'_>>) -> u32 {
 }
 
 #[cfg(any(test, feature = "testing"))]
-pub(crate) fn columns_into(fps: &[Fingerprint], out: &mut cap::Vec<u8>) -> u32 using alloc: Alloc<'_> {
+pub(crate) fn columns_into(fps: &[Fingerprint], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> u32 {
     build_columns(fps, move |size| {
         out.clear();
         out.resize(size, 0);
@@ -410,7 +410,8 @@ pub fn header_may_match<T: Tys>(
     p: Portable<'_>,
     header: List,
     work: &mut cap::Vec<(Ty, Ty)>,
-) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, SolveError> {
     if goal.len != header.len {
         return Ok(false);
     }

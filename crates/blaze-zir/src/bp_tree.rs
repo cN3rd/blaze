@@ -218,7 +218,7 @@ pub struct BpTreeBuilder<'a> {
 
 impl<'a> BpTreeBuilder<'a> {
     /// Start an empty forest in the caller's allocator.
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         let bytes = guard(Vec::from_slice(EMPTY_FOREST), alloc);
         Self { bytes, bits: 0, nodes: 0, depth: 0 }
     }
@@ -289,7 +289,7 @@ impl<'a> BpTree<'a> {
     /// Encode the topology of a preorder item slice whose subtree ends are exclusive.
     /// Malformed or unrepresentable directories yield an empty forest, so a
     /// nonempty directory cannot pass the topology length check.
-    pub fn from_items(items: &[Item]) -> Self using alloc: Alloc<'a> {
+    pub fn from_items(items: &[Item], alloc: Alloc<'a>) -> Self {
         match Self::try_from_items(items) {
             Ok(tree) => tree,
             Err(BpTreeError::Unbalanced | BpTreeError::TooManyNodes | BpTreeError::InvalidEncoding) => {
@@ -298,7 +298,7 @@ impl<'a> BpTree<'a> {
         }
     }
 
-    fn try_from_items(items: &[Item]) -> Result<Self, BpTreeError> using alloc: Alloc<'a> {
+    fn try_from_items(items: &[Item], alloc: Alloc<'a>) -> Result<Self, BpTreeError> {
         let Ok(nodes) = u32::try_from(items.len()) else {
             return Err(BpTreeError::TooManyNodes);
         };
@@ -331,7 +331,7 @@ impl<'a> BpTree<'a> {
     }
 
     /// Copy the encoded forest into the caller's allocator.
-    pub fn copy_in<'b>(&self) -> BpTree<'b> using alloc: Alloc<'b> {
+    pub fn copy_in<'b>(&self, alloc: Alloc<'b>) -> BpTree<'b> {
         let bytes = guard(Vec::from_slice(&self.bytes), alloc);
         BpTree { bytes, layout: self.layout }
     }
@@ -731,7 +731,7 @@ mod tests {
         with alloc = blaze_own::testing::heap().alloc() { verify_tree(nodes, shape, seed) }
     }
 
-    fn verify_tree<'a>(nodes: u32, shape: Shape, mut seed: u64) -> Result<BpTree<'a>, BpTreeError> using alloc: Alloc<'a> {
+    fn verify_tree<'a>(nodes: u32, shape: Shape, mut seed: u64, alloc: Alloc<'a>) -> Result<BpTree<'a>, BpTreeError> {
         // Generate a pointer-style tree in insertion order, then number it in DFS preorder.
         // The extra adjacency list is a virtual root for the forest.
         let mut children = guard(Vec::<Guarded<'_, Vec<u32>>>::with_capacity(wide(nodes) + 1), alloc);

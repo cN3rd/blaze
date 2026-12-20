@@ -26,7 +26,8 @@ pub trait Executor {
         &self,
         request: &SpawnRequest,
         files: &dyn Files,
-    ) -> Result<SpawnAnswer, SpawnRefused> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<SpawnAnswer, SpawnRefused>;
 }
 
 /// Why no sandbox runs on this machine.
@@ -132,7 +133,8 @@ impl Executor for Off {
         &self,
         request: &SpawnRequest,
         _files: &dyn Files,
-    ) -> Result<SpawnAnswer, SpawnRefused> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SpawnAnswer, SpawnRefused> {
         Err(SpawnRefused::NoSandbox { program: String::from_str(&request.program.name), why: self.why })
     }
 }

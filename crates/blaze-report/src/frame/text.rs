@@ -232,7 +232,8 @@ pub(crate) fn push_cells<'t>(
     diff: Diff,
     unicode: bool,
     plant: Plant,
-) -> u32 using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> u32 {
     let at_byte = |offset: usize| base.saturating_add(frame_size(offset));
     let push = |cells: &mut Vec<Cell<'t>>, col: &mut u32, byte: u32, show: Show<'t>, width: u32, class: Class| {
         cells.push(Cell { byte, col: *col, width, show, class, diff, ink: Ink::None });
@@ -560,7 +561,7 @@ impl<'o, 'a> Pen<'o, 'a> {
         }
     }
 
-    fn wrap_prose(&mut self, text: &str, plain: Style, code: Style, padding: u32) using alloc: Alloc<'_> {
+    fn wrap_prose(&mut self, text: &str, plain: Style, code: Style, padding: u32, alloc: Alloc<'_>) {
         let mut rendered = Buffer::new(alloc);
         Pen::new(&mut rendered, self.caps).inline_rich(text, plain, code);
         let width = usize::from(self.caps.width.max(1));
@@ -687,12 +688,12 @@ pub(crate) fn is_sgr(part: &str) -> bool {
 
 /// Visible columns of rendered text. Strip controls before clustering, even when an SGR
 /// change occurs between two code points of one emoji.
-pub(crate) fn columns(text: &str) -> usize using alloc: Alloc<'_> {
+pub(crate) fn columns(text: &str, alloc: Alloc<'_>) -> usize {
     measure(text, blaze_unicode::str_width)
 }
 
 /// Borrow columns from decorative margins only when a word needs them.
-pub(crate) fn word_room(text: &str, preferred: usize, limit: usize) -> usize using alloc: Alloc<'_> {
+pub(crate) fn word_room(text: &str, preferred: usize, limit: usize, alloc: Alloc<'_>) -> usize {
     if preferred == limit {
         return preferred;
     }
@@ -701,7 +702,7 @@ pub(crate) fn word_room(text: &str, preferred: usize, limit: usize) -> usize usi
     })
 }
 
-fn measure(text: &str, width: impl FnOnce(&str) -> usize) -> usize using alloc: Alloc<'_> {
+fn measure(text: &str, width: impl FnOnce(&str) -> usize, alloc: Alloc<'_>) -> usize {
     if !text.contains('\x1b') {
         return width(text);
     }
@@ -754,7 +755,8 @@ pub(crate) fn styled_rows(
     first: usize,
     rest: usize,
     emit: impl FnMut(&str, usize),
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     layout_rows(text, first, rest, Wrap::Words, emit);
 }
 
@@ -763,7 +765,8 @@ pub(crate) fn wrap_preserving_spaces(
     text: &str,
     room: usize,
     emit: impl FnMut(&str, usize),
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     layout_rows(text, room, room, Wrap::Verbatim, emit);
 }
 
@@ -773,7 +776,8 @@ fn layout_rows(
     rest: usize,
     wrap: Wrap,
     mut emit: impl FnMut(&str, usize),
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut plain = String::new();
     let mut controls = Vec::new();
     for part in chunks(text) {

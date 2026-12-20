@@ -19,7 +19,7 @@ use crate::opt::sme2::{
 };
 
 #[track_caller]
-fn map_kernel(#[blaze::consumes] code: cap::Vec<u8>, name: &str) -> Executable using alloc: Alloc<'_> {
+fn map_kernel(#[blaze::consumes] code: cap::Vec<u8>, name: &str, alloc: Alloc<'_>) -> Executable {
     let code = LinearGuard::new(code, |bytes| bytes.drop_with(alloc));
     assert!(!code.is_empty(), "SME2 {name} branch encoding failed");
     Executable::new(code.as_slice(), 0)

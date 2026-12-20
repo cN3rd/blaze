@@ -138,7 +138,7 @@ const fn encode(value: u64, len: usize, signed: bool) -> [u8; MAX_LEN] {
 /// Appends the first `len` of `bytes`: one 8-byte store when the vector has room for 8, so a
 /// vector sized exactly never grows for it.
 #[inline]
-fn append(out: &mut Vec<u8>, bytes: &[u8; MAX_LEN], len: usize) using alloc: Alloc<'_> {
+fn append(out: &mut Vec<u8>, bytes: &[u8; MAX_LEN], len: usize, alloc: Alloc<'_>) {
     if len <= 8 && out.capacity() - out.len() >= 8 {
         let start = out.len();
         let [a, b, c, d, e, f, g, h, ..] = *bytes;
@@ -151,7 +151,7 @@ fn append(out: &mut Vec<u8>, bytes: &[u8; MAX_LEN], len: usize) using alloc: All
 
 /// Appends a u64 value in LEB128 form.
 #[inline]
-pub fn write_u64_in(out: &mut Vec<u8>, value: u64) using alloc: Alloc<'_> {
+pub fn write_u64_in(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
     if value < 0x80 {
         let [low, ..] = value.to_le_bytes();
         out.push(low);
@@ -163,7 +163,7 @@ pub fn write_u64_in(out: &mut Vec<u8>, value: u64) using alloc: Alloc<'_> {
 
 /// Appends an i64 value in LEB128 form.
 #[inline]
-pub fn write_i64_in(out: &mut Vec<u8>, value: i64) using alloc: Alloc<'_> {
+pub fn write_i64_in(out: &mut Vec<u8>, value: i64, alloc: Alloc<'_>) {
     if (-64..64).contains(&value) {
         let [low, ..] = value.to_le_bytes();
         out.push(low & 0x7f);

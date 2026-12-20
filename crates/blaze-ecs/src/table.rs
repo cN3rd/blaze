@@ -27,7 +27,7 @@ use super::reflect::ReflectError;
 pub(crate) struct ArchetypeKey(pub(crate) cap::Vec<Id>);
 
 impl ArchetypeKey {
-    pub(crate) fn from_slice(ids: &[Id]) -> Result<Self, EcsError> using alloc: Alloc<'_> {
+    pub(crate) fn from_slice(ids: &[Id], alloc: Alloc<'_>) -> Result<Self, EcsError> {
         Ok(Self(cap::Vec::try_from_slice(ids)?))
     }
 }
@@ -94,8 +94,9 @@ impl<'a> Table<'a> {
         id: TableId,
         #[blaze::consumes] archetype: cap::Vec<Id>,
         components: &[ComponentMeta],
+        alloc: Alloc<'a>,
     ) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+{
         let arch = guard(archetype, alloc);
         if arch.0.as_slice().windows(2).any(|pair| matches!(pair, [a, b] if a >= b)) {
             return Err(EcsError::InvalidTable(id));
@@ -519,8 +520,9 @@ impl<'a> Table<'a> {
         cid: ComponentId,
         value: T,
         tick: u64,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         let entry = self.entry_mut(cid).ok_or(EcsError::MissingComponent(cid))?;
         let typed = downcast_typed_mut::<T>(entry.col.as_mut(), cid)?;
         typed.push_tick(value, tick)
@@ -592,7 +594,7 @@ impl<'a> Table<'a> {
     }
 
     /// A decoded destination-only component may already have been staged at the new row.
-    pub(crate) fn reserve_row(&mut self) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    pub(crate) fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
         self.entities.try_reserve(1)?;
         let row = self.len();
         for entry in self.columns.as_mut_slice() {
@@ -638,8 +640,9 @@ pub(crate) fn move_row_between_tables<'a>(
     src: &mut Table<'a>,
     src_row: usize,
     dst: &mut Table<'a>,
+    alloc: Alloc<'_>,
 ) -> Result<(usize, Option<Entity>), EcsError>
-using alloc: Alloc<'_> {
+{
     let src_len = src.entities.len();
     let entity = *src.entities.as_slice().get(src_row).ok_or(EcsError::RowOutOfBounds {
         table: src.id,

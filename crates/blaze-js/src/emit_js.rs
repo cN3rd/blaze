@@ -77,7 +77,7 @@ struct FnCtx<'a, 'src> {
 }
 
 impl<'a, 'src> FnCtx<'a, 'src> {
-    fn next_temp(&mut self, prefix: &str) -> Result<String, JsEmitError> using alloc: Alloc<'_> {
+    fn next_temp(&mut self, prefix: &str, alloc: Alloc<'_>) -> Result<String, JsEmitError> {
         let id = self.temp_counter;
         self.temp_counter = self.temp_counter.saturating_add(1);
         let mut s = scoped(String::new());
@@ -99,7 +99,8 @@ pub(crate) fn emit_js<'src>(
     cst: &Cst<'src>,
     module: &ModuleInfo<'src>,
     limits: JsCompileLimits,
-) -> Result<String, JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String, JsEmitError> {
     let mut helpers = HelperFlags::default();
     let mut body = scoped(String::new());
 
@@ -242,7 +243,8 @@ fn emit_fn_decl<'src>(
     ctx: &mut FnCtx<'_, 'src>,
     f: &FnInfo<'src>,
     out: &mut String,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     if f.is_pub {
         out.try_push_str("export ")?;
     }
@@ -289,7 +291,8 @@ fn emit_worker_fetch<'src>(
     ctx: &mut FnCtx<'_, 'src>,
     f: &FnInfo<'src>,
     out: &mut String,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let req_name = f.params.first().map(|p| p.name).unwrap_or("req");
     out.try_push_str("export default {\n  ")?;
     if f.is_async {
@@ -315,7 +318,8 @@ fn emit_using_destructure<'src>(
     f: &FnInfo<'src>,
     out: &mut String,
     indent: usize,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     if f.using_params.is_empty() {
         return Ok(());
     }
@@ -340,7 +344,8 @@ fn emit_block_contents<'src>(
     indent: usize,
     target: Target<'_>,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     if depth > ctx.limits.max_depth {
         return Err(JsEmitError::DepthExceeded {
             depth,
@@ -427,7 +432,8 @@ fn emit_let_stmt<'src>(
     out: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let mut pat = None;
     let mut init = None;
     let mut let_else = None;
@@ -550,7 +556,8 @@ fn emit_expr_into_target<'src>(
     indent: usize,
     target: Target<'_>,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     if depth > ctx.limits.max_depth {
         return Err(JsEmitError::DepthExceeded {
             depth,
@@ -647,7 +654,8 @@ fn emit_if_stmt<'src>(
     indent: usize,
     target: Target<'_>,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let mut cond_node = None;
     let mut then_blk = None;
     let mut else_branch = None;
@@ -802,7 +810,8 @@ fn emit_match_stmt<'src>(
     indent: usize,
     target: Target<'_>,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let mut scrutinee = None;
     let mut arm_list = None;
     for child in ctx.cst.children(match_node) {
@@ -1153,7 +1162,8 @@ fn emit_variant_bindings<'src>(
     scrut: &str,
     out: &mut String,
     indent: usize,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let kind = ctx.cst.kind(pat);
     if kind == SyntaxKind::TUPLE_STRUCT_PAT {
         let tag = extract_variant_tag(ctx, pat).unwrap_or("");
@@ -1235,7 +1245,8 @@ fn emit_pattern_match_check<'src>(
     cond_out: &mut String,
     binds_out: &mut String,
     indent: usize,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let kind = ctx.cst.kind(pat);
     if kind == SyntaxKind::WILDCARD_PAT {
         cond_out.try_push_str("true")?;
@@ -1346,7 +1357,8 @@ fn emit_for_stmt<'src>(
     out: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let mut pat = None;
     let mut iter_expr = None;
     let mut body = None;
@@ -1452,7 +1464,8 @@ fn emit_while_stmt<'src>(
     out: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let mut cond = None;
     let mut body = None;
     for child in ctx.cst.children(while_node) {
@@ -1501,7 +1514,8 @@ fn emit_expr<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     if depth > ctx.limits.max_depth {
         return Err(JsEmitError::DepthExceeded {
             depth,
@@ -1819,7 +1833,8 @@ fn try_emit_simple_ternary_if<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<bool, JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, JsEmitError> {
     if if_is_let(ctx.cst, if_node) {
         return Ok(false);
     }
@@ -1909,7 +1924,8 @@ fn emit_array_expr<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let mut is_repeat = false;
     let mut elems = scoped(Vec::new());
     for c in ctx.cst.children(expr) {
@@ -1950,7 +1966,8 @@ fn emit_record_expr<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     // Check if this is an enum record variant constructor (e.g., `Route::Resolve { name }`).
     let mut variant_tag: Option<&'src str> = None;
     if let Some(path) = ctx.cst.child_of_kind(expr, SyntaxKind::PATH) {
@@ -2058,7 +2075,8 @@ fn emit_path_expr<'src>(
     ctx: &FnCtx<'_, 'src>,
     expr: NodeId,
     out: &mut String,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let text = ctx.cst.trimmed_text(expr);
     if text == "None" || text == "Option::None" {
         out.try_push_str("{ tag: \"None\" }")?;
@@ -2096,8 +2114,8 @@ fn emit_path_expr<'src>(
 }
 
 /// Every item is a linear string. Keep the partially lowered list guarded through all exits.
-fn argument_buffers<'a>() -> LinearGuard<Vec<String>, impl FnOnce(Vec<String>)>
-using alloc: Alloc<'a> {
+fn argument_buffers<'a>(alloc: Alloc<'a>) -> LinearGuard<Vec<String>, impl FnOnce(Vec<String>)>
+{
     LinearGuard::new(Vec::<String>::new(), move |args| args.drop_with_alloc_elems(alloc))
 }
 
@@ -2108,7 +2126,8 @@ fn emit_call_expr<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let mut callee = None;
     let mut arg_list = None;
     for c in ctx.cst.children(expr) {
@@ -2383,7 +2402,8 @@ fn emit_expr_raw_edge_call<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     if ctx.cst.kind(expr) == SyntaxKind::METHOD_CALL_EXPR {
         return emit_method_call_expr(ctx, expr, out, prelude, indent, depth + 1, true);
     }
@@ -2398,7 +2418,8 @@ fn emit_method_call_expr<'src>(
     indent: usize,
     depth: u32,
     inside_await: bool,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let mut recv = None;
     let mut name_ref = None;
     let mut arg_list = None;
@@ -2663,7 +2684,8 @@ fn emit_bin_expr<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let mut lhs = None;
     let mut op = None;
     let mut rhs = None;
@@ -2735,7 +2757,8 @@ fn emit_closure_expr<'src>(
     out: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let is_async = ctx.cst.has_child_kind(expr, SyntaxKind::ASYNC_KW)
         || crate::analysis::subtree_contains_suspension(ctx.cst, expr)?;
     if is_async {
@@ -2798,7 +2821,8 @@ fn emit_macro_expr<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let Some(call) = ctx.cst.child_of_kind(expr, SyntaxKind::MACRO_CALL) else {
         return Err(JsEmitError::UnsupportedSyntax {
             kind: SyntaxKind::MACRO_EXPR,
@@ -2853,7 +2877,8 @@ fn emit_format_template_literal<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let raw = strip_outer_delims(ctx.cst.trimmed_text(tt_node)).trim();
     let mut parts = scoped(Vec::new());
     split_top_level_commas(raw, &mut parts, ctx.cst.start_byte(tt_node))?;
@@ -2948,7 +2973,8 @@ fn emit_comma_separated_raw_exprs<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     let mut parts = scoped(Vec::new());
     let raw = strip_outer_delims(ctx.cst.trimmed_text(tt));
     split_top_level_commas(raw, &mut parts, ctx.cst.start_byte(tt))?;
@@ -2976,7 +3002,8 @@ fn lower_inline_expr_fragment<'src>(
     prelude: &mut String,
     indent: usize,
     depth: u32,
-) -> Result<String, JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String, JsEmitError> {
     let mut wrapped = scoped(String::new());
     wrapped.try_push_str("fn __frag() { ")?;
     wrapped.try_push_str(frag)?;
@@ -3016,7 +3043,8 @@ fn split_top_level_commas<'a>(
     raw: &'a str,
     out: &mut Vec<&'a str>,
     byte_offset: u32,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     // A comma inside a comment, character or raw string is part of one lexer token.
     let lexed = LexedStr::new(Edition::Edition2024, raw);
     let mut depth = 0usize;
@@ -3070,7 +3098,7 @@ fn unquote_rust_string(s: &str) -> Option<&str> {
     rest.strip_suffix(hashes)?.strip_suffix('"')
 }
 
-fn decode_string(raw: &str, byte_offset: u32) -> Result<String, JsEmitError> using alloc: Alloc<'_> {
+fn decode_string(raw: &str, byte_offset: u32, alloc: Alloc<'_>) -> Result<String, JsEmitError> {
     let inner = unquote_rust_string(raw).ok_or(JsEmitError::ParseError { byte_offset })?;
     if raw.starts_with('r') {
         return Ok(String::try_from_str(inner)?);
@@ -3093,8 +3121,8 @@ fn decode_string(raw: &str, byte_offset: u32) -> Result<String, JsEmitError> usi
     Ok(LinearGuard::dismiss(decoded))
 }
 
-fn emit_literal_pat(cst: &Cst<'_>, pat: NodeId, out: &mut String) -> Result<(), JsEmitError>
-using alloc: Alloc<'_> {
+fn emit_literal_pat(cst: &Cst<'_>, pat: NodeId, out: &mut String, alloc: Alloc<'_>) -> Result<(), JsEmitError>
+{
     let lit = cst.child_of_kind(pat, SyntaxKind::LITERAL).ok_or(JsEmitError::ParseError {
         byte_offset: cst.start_byte(pat),
     })?;
@@ -3104,8 +3132,8 @@ using alloc: Alloc<'_> {
     emit_literal(cst, lit, out)
 }
 
-fn emit_literal(cst: &Cst<'_>, lit: NodeId, out: &mut String) -> Result<(), JsEmitError>
-using alloc: Alloc<'_> {
+fn emit_literal(cst: &Cst<'_>, lit: NodeId, out: &mut String, alloc: Alloc<'_>) -> Result<(), JsEmitError>
+{
     let byte_offset = cst.start_byte(lit);
     let token = cst.children(lit).next().ok_or(JsEmitError::ParseError { byte_offset })?;
     let raw = cst.text(token);
@@ -3134,7 +3162,8 @@ fn emit_number(
     kind: SyntaxKind,
     byte_offset: u32,
     out: &mut String,
-) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), JsEmitError> {
     const SUFFIXES: [&str; 14] = [
         "usize", "isize", "u128", "i128", "u64", "i64", "u32", "i32", "u16", "i16", "u8", "i8",
         "f64", "f32",
@@ -3206,7 +3235,7 @@ fn emit_number(
     Ok(())
 }
 
-fn emit_binding_pattern(cst: &Cst<'_>, pat: NodeId, out: &mut String) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+fn emit_binding_pattern(cst: &Cst<'_>, pat: NodeId, out: &mut String, alloc: Alloc<'_>) -> Result<(), JsEmitError> {
     let kind = cst.kind(pat);
     if kind == SyntaxKind::IDENT_PAT {
         if let Some(name) = ident_pat_name(cst, pat) {
@@ -3285,7 +3314,7 @@ fn arg_or<'a>(args: &'a [String], idx: usize, default: &'a str) -> &'a str {
     }
 }
 
-fn push_indent(out: &mut String, level: usize) -> Result<(), JsEmitError> using alloc: Alloc<'_> {
+fn push_indent(out: &mut String, level: usize, alloc: Alloc<'_>) -> Result<(), JsEmitError> {
     let mut i = 0usize;
     while i < level {
         out.try_push_str("  ")?;

@@ -254,7 +254,7 @@ impl SegmentEnds {
     }
 }
 
-fn name16(out: &mut Vec<u8>, name: &str, what: &'static str) -> Result<(), CommandsError> using alloc: Alloc<'_> {
+fn name16(out: &mut Vec<u8>, name: &str, what: &'static str, alloc: Alloc<'_>) -> Result<(), CommandsError> {
     if name.len() > 16 || name.as_bytes().contains(&0) {
         return Err(CommandsError::Field { what, value: usize_to_u64(name.len()) });
     }
@@ -267,7 +267,7 @@ fn name16(out: &mut Vec<u8>, name: &str, what: &'static str) -> Result<(), Comma
 }
 
 /// `name` then zeros to `len` bytes (a command's size makes `len` at least one past the name).
-fn padded(out: &mut Vec<u8>, name: &str, len: u64) -> Result<(), CommandsError> using alloc: Alloc<'_> {
+fn padded(out: &mut Vec<u8>, name: &str, len: u64, alloc: Alloc<'_>) -> Result<(), CommandsError> {
     let width = usize::try_from(len).map_err(|cause| CommandsError::Integer { what: "command name width", value: len, cause })?;
     // Both command prefixes end on a four-byte boundary. The NUL plus
     // alignment padding take between one and eight bytes.
@@ -286,20 +286,20 @@ impl<'n> Commands<'n> {
     }
 
     #[blaze::consumes]
-    pub(crate) fn free(self) using alloc: Alloc<'_> {
+    pub(crate) fn free(self, alloc: Alloc<'_>) {
         let Self { items, sections } = self;
         items.free();
         sections.free();
     }
 
     /// `segment` with `sections`, its `nsects` their count.
-    pub(crate) fn segment(&mut self, segment: Segment<'n>, sections: impl IntoIterator<Item = Section<'n>>) using alloc: Alloc<'_> {
+    pub(crate) fn segment(&mut self, segment: Segment<'n>, sections: impl IntoIterator<Item = Section<'n>>, alloc: Alloc<'_>) {
         let first = self.sections.len();
         self.sections.extend_from_iter(sections);
         self.items.push(Item::Segment { segment, first, count: self.sections.len() - first });
     }
 
-    pub(crate) fn push(&mut self, command: Command<'n>) using alloc: Alloc<'_> {
+    pub(crate) fn push(&mut self, command: Command<'n>, alloc: Alloc<'_>) {
         self.items.push(Item::Other(command));
     }
 
@@ -322,7 +322,7 @@ impl<'n> Commands<'n> {
     /// Appends the header and every command to `out`, which is empty (the header starts the
     /// file). Refuses first, in every build, a list whose header and commands pass `room`; and a
     /// list with no `LC_UUID`, whose bytes the writer fills.
-    pub(crate) fn write(&self, out: &mut Vec<u8>, header: Header, room: u64) -> Result<Written, CommandsError> using alloc: Alloc<'_> {
+    pub(crate) fn write(&self, out: &mut Vec<u8>, header: Header, room: u64, alloc: Alloc<'_>) -> Result<Written, CommandsError> {
         let size = self.size();
         let need = HEADER.saturating_add(size);
         if need > room {
@@ -482,7 +482,7 @@ mod tests {
         assert_eq!(super::table_span(&command[..72]), None);
     }
 
-    fn list<'n>(install: &'n str) -> Commands<'n> using alloc: Alloc<'_> {
+    fn list<'n>(install: &'n str, alloc: Alloc<'_>) -> Commands<'n> {
         let mut cmds = Commands::new();
         let text = Segment { name: "__TEXT", vmaddr: 0, vm_size: 0x8000, file: 0, file_size: 0x8000, prot: 5, flags: 0 };
         let section = Section { name: "__text", seg: "__TEXT", addr: 0x4000, size: 4, offset: 0x4000, align: 2, flags: 0, reserved1: 0 };

@@ -894,7 +894,8 @@ fn split_next_segment(rest: &str) -> (&str, PathTail<'_>) {
 fn parse_pattern<'a>(
     pattern: &'a str,
     out: &mut cap::Vec<PatternSeg<'a>>,
-) -> Result<(), RouterError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RouterError> {
     let Some(rest) = pattern.strip_prefix('/') else {
         return Err(RouterError::MissingLeadingSlash);
     };

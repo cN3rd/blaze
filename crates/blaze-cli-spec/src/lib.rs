@@ -99,7 +99,7 @@ impl FlagSpec {
         self.long.as_deref().or(self.short.as_deref()).unwrap_or("")
     }
 
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
             long: self.long.as_deref().map(|s| String::from_str(s)),
             short: self.short.as_deref().map(|s| String::from_str(s)),
@@ -140,7 +140,7 @@ pub struct SubcommandSpec {
 const _: () = assert!(core::mem::size_of::<SubcommandSpec>() == 48);
 
 impl SubcommandSpec {
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
             name: String::from_str(&self.name),
             description: String::from_str(&self.description),

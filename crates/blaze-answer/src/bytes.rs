@@ -37,15 +37,15 @@ pub(crate) fn arr<const N: usize>(b: &[u8], at: usize) -> [u8; N] {
     out
 }
 
-pub(crate) fn put_u16(out: &mut cap::Vec<u8>, v: u16) using alloc: Alloc<'_> {
+pub(crate) fn put_u16(out: &mut cap::Vec<u8>, v: u16, alloc: Alloc<'_>) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-pub(crate) fn put_u32(out: &mut cap::Vec<u8>, v: u32) using alloc: Alloc<'_> {
+pub(crate) fn put_u32(out: &mut cap::Vec<u8>, v: u32, alloc: Alloc<'_>) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-pub(crate) fn put_u64(out: &mut cap::Vec<u8>, v: u64) using alloc: Alloc<'_> {
+pub(crate) fn put_u64(out: &mut cap::Vec<u8>, v: u64, alloc: Alloc<'_>) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
@@ -62,7 +62,7 @@ pub(crate) fn packed_bytes(count: usize, width: u32) -> usize {
 
 /// Appends `values`, each minus `base`, `width` bits apiece, low bits first: exactly
 /// [`packed_bytes`] bytes. Every value is at least `base` and below `base + 2^width`.
-pub(crate) fn pack(out: &mut cap::Vec<u8>, values: impl Iterator<Item = u32>, base: u32, width: u32) using alloc: Alloc<'_> {
+pub(crate) fn pack(out: &mut cap::Vec<u8>, values: impl Iterator<Item = u32>, base: u32, width: u32, alloc: Alloc<'_>) {
     if width == 0 {
         return;
     }

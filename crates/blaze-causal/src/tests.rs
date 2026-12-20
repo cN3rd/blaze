@@ -387,7 +387,7 @@ fn overbroad_cells_ranks_script_rg_hashing_235_files_first() {
     with alloc = heap() { check_overbroad_cells() }
 }
 
-fn check_overbroad_cells() using alloc: Alloc<'_> {
+fn check_overbroad_cells(alloc: Alloc<'_>) {
     let mut labels = LinearGuard::new(Vec::with_capacity(255), |v| v.drop_with(alloc));
     labels.push(label(format_args!("Script(rg)")));
     for i in 0..235u32 {
@@ -563,7 +563,7 @@ fn parquet_round_trip_preserves_all_25_columns_and_metadata() {
     with alloc = heap() { check_parquet_round_trip() }
 }
 
-fn check_parquet_round_trip() using alloc: Alloc<'_> {
+fn check_parquet_round_trip(alloc: Alloc<'_>) {
     use crate::parquet::encode_causal_parquet;
     let defaults = blaze_parquet::Options::DEFAULT;
     let mut inputs = LinearGuard::new(Vec::with_capacity(9), |v| v.drop_with(alloc));
@@ -758,7 +758,8 @@ blaze_sim::plants! {
 fn check_causal_forest(
     tape: &Tape,
     plant: impl Planted<CausalPlant>,
-) -> Result<(), Broken<CausalBroken>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Broken<CausalBroken>> {
     let n = tape.range(0..65, "task_count").narrow_or_stop::<usize>();
 
     let mut labels = LinearGuard::new(Vec::with_capacity(n), |v| v.drop_with(alloc));

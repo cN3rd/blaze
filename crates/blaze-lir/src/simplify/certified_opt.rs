@@ -829,7 +829,8 @@ fn push_width_rewrite_rules<'a>(
 pub fn verify_optimizer_rewrite_suite_for_width<'a>(
     ty: Ty,
     width_tag: &str,
-) -> Vec<RewriteRuleReport<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Vec<RewriteRuleReport<'a>> {
     let opts = BvOpts::default_fast();
     let mut reports = crate::guard_vec(Vec::with_capacity(27), alloc);
     push_width_rewrite_rules(ty, width_tag, opts, alloc, |r| {
@@ -844,7 +845,7 @@ pub fn verify_optimizer_rewrite_suite_for_width<'a>(
 /// certified rules, each backed by the zero-TCB LRAT checker + `BLAZE-PCC-V1`
 /// [`VerifiedArtifact`]), PLUS 4 planted subtle 2's-complement miscompilation controls at every
 /// width (`16` total planted controls that MUST be refuted with concrete counterexamples).
-pub fn verify_optimizer_rewrite_suite<'a>() -> Vec<RewriteRuleReport<'a>> using alloc: Alloc<'a> {
+pub fn verify_optimizer_rewrite_suite<'a>(alloc: Alloc<'a>) -> Vec<RewriteRuleReport<'a>> {
     let opts = BvOpts::default_fast();
     let mut reports = crate::guard_vec(Vec::with_capacity(109), alloc);
 

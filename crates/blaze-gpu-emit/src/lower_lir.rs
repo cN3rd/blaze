@@ -176,7 +176,8 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     lir_alloc: B,
-) -> Result<Func<B>, LowerLirError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Func<B>, LowerLirError> {
     if !verified.matches_module(module) {
         return Err(LowerLirError::ProofMismatch);
     }

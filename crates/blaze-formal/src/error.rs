@@ -6,7 +6,7 @@ use blaze_own::{Alloc, cap::CompactVec};
 use blaze_text::{Put, Show, Writes};
 
 /// Reserves a compact scratch buffer, translating allocator errors for the solver.
-pub(crate) fn alloc_vec<T>(cap: usize) -> Result<CompactVec<T>, FormalError> using alloc: Alloc<'_> {
+pub(crate) fn alloc_vec<T>(cap: usize, alloc: Alloc<'_>) -> Result<CompactVec<T>, FormalError> {
     // Reserve at most one maximum-size octagon matrix. Larger worklists grow fallibly.
     CompactVec::try_with_capacity(cap.min(1 << 20)).map_err(|_| FormalError::AllocFailure)
 }

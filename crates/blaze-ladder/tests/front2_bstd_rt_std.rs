@@ -69,7 +69,7 @@ fn bstd_rt_names_std_over_records_as_over_names() {
     }
 }
 
-fn check_rt(arena: Arena<'_>) using alloc: Alloc<'static> {
+fn check_rt(arena: Arena<'_>, alloc: Alloc<'static>) {
     let home = must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -224,7 +224,7 @@ fn the_shelfs_crates_read_with_every_module_file() {
     }
 }
 
-fn check_shelf() using alloc: Alloc<'_> {
+fn check_shelf(alloc: Alloc<'_>) {
     let home = must_ok(std::env::var("HOME"), "HOME is set");
     let shelf_dir = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let mut shelf = DirShelf::new(shelf_dir.clone());

@@ -1720,7 +1720,7 @@ impl TableRecords<'_, '_, '_> {
     }
 }
 
-fn encode_rows<'b>(rows: &mut [CellRow]) -> Result<GuardedVec<'b, u8>, CellsError> using alloc: Alloc<'b> {
+fn encode_rows<'b>(rows: &mut [CellRow], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, CellsError> {
     let directory = CellDirectory::build_from_mut_rows(rows, alloc)?;
     directory.write_flat_rows(directory.current_root(), alloc)
 }
@@ -2711,7 +2711,7 @@ pub fn mod_impl_rows_all<'b>(
     }
 }
 
-fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> using alloc: Alloc<'b> {
+fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>, alloc: Alloc<'b>) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> {
     let n = items.impls();
     if n == 0 {
         return Ok(GuardedVec::new_in(alloc));
@@ -2831,7 +2831,8 @@ fn interface_table_inner<'a, 'b>(
     record: &NamesRecord<'_>,
     items: Option<(&ItemsRecord<'a>, Option<ReadText<'_, 'a>>)>,
     cell_table: Option<&[u8]>,
-) -> Result<GuardedVec<'b, u8>, CellsError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<GuardedVec<'b, u8>, CellsError> {
     let krate = record.key().prefix();
     let est = record.modules().len().saturating_mul(3).saturating_add(1).min(MAX_ROWS);
     let mut rows = GuardedVec::with_capacity_in(est, alloc);

@@ -344,7 +344,8 @@ fn finish_patch<A: Allocator + Copy>(
     root: &mut Value<A>,
     edits: &mut [PatchEdits<A>],
     storage: A,
-) -> Result<(), ValuePatchError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ValuePatchError> {
     let mut pending = LinearGuard::new(cap::Vec::<(&mut Value<A>, usize)>::new(), move |v| v.drop_with(alloc));
     pending.try_push((root, 0usize)).map_err(|r| ValuePatchError::Alloc(r.why))?;
     while let Some((value, id)) = pending.pop() {

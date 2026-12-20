@@ -137,7 +137,7 @@ fn normalize_call(
 
 /// Stable order for equal-depth leaves. Bound the tiny-tree insertion sort,
 /// then use one counting pass per key byte, reusing the DFS stack as scratch.
-fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64) -> Option<()> using alloc: Alloc<'_> {
+fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64, alloc: Alloc<'_>) -> Option<()> {
     if leaves.len() <= 16 {
         for i in 1..leaves.len() {
             let mut j = i;
@@ -193,7 +193,8 @@ fn can_alias(nodes: &mut [Node], root: usize, mut target: u32) -> Option<Option<
 fn plan(
     view: &View<'_>, laws: AlgebraicLawTable<'_>, rpo: &[u32],
     nodes: &mut [Node], leaves: &mut Vec<u32>, leaf_starts: &mut [usize],
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     let mut stack = scratch_vec(0, alloc);
     let mut inner = scratch_vec(0, alloc);
     let mut carried: crate::GuardedVec<'_, (u32, u32)> = scratch_vec(0, alloc);

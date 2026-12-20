@@ -293,7 +293,7 @@ impl<'s> LastAnswer for &'s ScaleLast {
         None
     }
 
-    fn readers(&self, cell: u32) -> Result<cap::Vec<u32>, LastError> using alloc: Alloc<'_> {
+    fn readers(&self, cell: u32, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {
         let mut out = guarded_column(0, alloc);
         match cell < self.shape.owed_cells {
             true => out.extend_from_iter((0..self.shape.readers_of_owed()).map(|i| cell % self.shape.classes + self.shape.classes * i)),
@@ -306,15 +306,15 @@ impl<'s> LastAnswer for &'s ScaleLast {
         Ok(LinearGuard::dismiss(out))
     }
 
-    fn file_tasks(&self, _file: u32) -> Result<cap::Vec<u32>, LastError> using alloc: Alloc<'_> {
+    fn file_tasks(&self, _file: u32, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {
         Ok(cap::Vec::new())
     }
 
-    fn owed(&self) -> Result<cap::Vec<Planned>, LastError> using alloc: Alloc<'_> {
+    fn owed(&self, alloc: Alloc<'_>) -> Result<cap::Vec<Planned>, LastError> {
         Ok(cap::Vec::new())
     }
 
-    fn owed_cells(&self) -> Result<cap::Vec<(u32, Serial)>, LastError> using alloc: Alloc<'_> {
+    fn owed_cells(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(u32, Serial)>, LastError> {
         let mut out = cap::Vec::with_capacity(sat_usize(self.shape.owed_cells));
         for cell in 0..self.shape.owed_cells {
             out.push((cell, Serial(2)));
@@ -322,7 +322,7 @@ impl<'s> LastAnswer for &'s ScaleLast {
         Ok(out)
     }
 
-    fn with_findings(&self) -> Result<cap::Vec<(u32, u32)>, LastError> using alloc: Alloc<'_> {
+    fn with_findings(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(u32, u32)>, LastError> {
         Ok(cap::Vec::new())
     }
 

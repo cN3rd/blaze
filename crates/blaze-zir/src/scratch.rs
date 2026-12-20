@@ -57,7 +57,7 @@ pub(crate) fn string(alloc: Alloc<'_>) -> Guarded<'_, String> {
 
 impl<'a> Guarded<'a, String, false> {
     /// Copy text and release its buffer through the same capability on drop.
-    pub fn from_str(text: &str) -> Self using alloc: Alloc<'a> {
+    pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
         guard(String::from_str(text), alloc).freeze()
     }
 }

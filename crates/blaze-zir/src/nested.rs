@@ -699,7 +699,8 @@ fn visit_cfg_gates(
         base: usize,
         preds: &mut Vec<Range>,
         visit: &mut impl FnMut(&[Range], usize, Range),
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         #[derive(Clone, Copy)]
         enum Part {
             Name,
@@ -1447,7 +1448,8 @@ fn feed_cfg_attrs(
     text: &str,
     range: Range,
     feed: &mut impl FnMut(&[u8]),
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let mut emitted = false;
     visit_cfg_gates(text, range, alloc, |preds, shared, leaf| {
         let Some(suffix) = preds.get(shared..) else { return };
@@ -1465,7 +1467,7 @@ fn feed_cfg_attrs(
 }
 
 /// Feeds a terminated `#[cfg]` / `#[cfg_attr]` slot into `feed`.
-fn feed_cfg_slot(text: &str, range: Range, feed: &mut impl FnMut(&[u8])) using alloc: Alloc<'_> {
+fn feed_cfg_slot(text: &str, range: Range, feed: &mut impl FnMut(&[u8]), alloc: Alloc<'_>) {
     feed_cfg_attrs(text, range, feed);
     feed(&[0]);
 }
@@ -1491,7 +1493,7 @@ fn feed_cfg_slot(text: &str, range: Range, feed: &mut impl FnMut(&[u8])) using a
 ///      containing item keywords / `#` / nested non-std macros) hashes its exact source slice,
 ///   4. Every unbraced [`Nested::head_calls`] invocation with its gating `#[cfg]` attributes and
 ///      exact source slice.
-pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool using alloc: Alloc<'_> {
+pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc<'_>) -> bool {
     let nested = scan(text);
     if nested.end != NestedEnd::Whole {
         return true;
@@ -2042,13 +2044,13 @@ pub fn may_declare_through<'t>(text: &'t str, callee: &mut dyn FnMut(&[&'t str])
 }
 
 /// The blocks of `text` (one item's whole text) and the item statements in them.
-pub fn scan<'a>(text: &str) -> Nested<'a> using alloc: Alloc<'a> {
+pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> Nested<'a> {
     scan_at(text, 0)
 }
 
 /// [`scan`] of a text `depth` item bodies deep: then each `fn`, `const` and `static` found is
 /// scanned in turn for [`NestedItem::body_writes`] (its own text is a body-like text too).
-fn scan_at<'a>(text: &str, depth: u16) -> Nested<'a> using alloc: Alloc<'a> {
+fn scan_at<'a>(text: &str, depth: u16, alloc: Alloc<'a>) -> Nested<'a> {
     struct Frame<'t, 'a> {
         text: &'t str,
         out: Nested<'a>,
@@ -2456,7 +2458,7 @@ struct ScanScratch<'a> {
 }
 
 /// One text's scan, its items' own bodies not read ([`NestedItem::body_writes`] all `false`).
-fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>) -> Nested<'a> using alloc: Alloc<'a> {
+fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> Nested<'a> {
     let mut out = Nested {
         blocks: vector::<Block>(alloc).freeze(),
         items: vector::<NestedItem>(alloc).freeze(),

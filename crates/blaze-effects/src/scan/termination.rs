@@ -270,7 +270,8 @@ pub(super) fn bounded<F: EffectFacts>(
     body: AirBodyView<'_>, facts: &F, header: usize, members: &[usize],
     inside: &[bool], graph: &Graph, incoming: &mut [[bool; 2]], safe: &mut [bool],
     summary: &[LocalSummary],
-) -> Step<bool, F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<bool, F> {
     if iterator::bounded(body, facts, header, members, inside, summary) {
         return Ok(true);
     }

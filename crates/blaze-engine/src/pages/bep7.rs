@@ -117,7 +117,7 @@ pub fn digest_prefix16(digest: &ContentId) -> [u8; CELL_PREFIX_LEN] {
 
 /// Encodes unsigned `v` as LEB128 into `out` (1 byte for `0..128`, 2 bytes for `128..16384`).
 #[inline(always)]
-pub(super) fn put_varint(out: &mut Vec<u8>, mut v: u32) using alloc: Alloc<'_> {
+pub(super) fn put_varint(out: &mut Vec<u8>, mut v: u32, alloc: Alloc<'_>) {
     loop {
         let [low, ..] = v.to_le_bytes();
         if v < 0x80 {
@@ -209,7 +209,7 @@ fn decode_varint_slow(bytes: &mut &[u8]) -> Option<u32> {
 /// Encodes a strictly ascending slice of `u32` IDs as LEB128 delta-1 varints into `out`.
 /// Returns `(start, end)` range inside `out`.
 #[inline]
-fn encode_delta_u32(ids: impl Iterator<Item = u32>, out: &mut Vec<u8>) -> Result<(usize, usize), &'static str> using alloc: Alloc<'_> {
+fn encode_delta_u32(ids: impl Iterator<Item = u32>, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(usize, usize), &'static str> {
     let start = out.len();
     let mut iter = ids;
     if let Some(mut prev) = iter.next() {
@@ -269,7 +269,7 @@ impl<'r, 't, 's> DictBuilder<'r, 't, 's> {
     }
 
     #[inline]
-    pub(super) fn add_name(&mut self, name: Name) using alloc: Alloc<'_> {
+    pub(super) fn add_name(&mut self, name: Name, alloc: Alloc<'_>) {
         if self.tasks.is_some() {
             return;
         }
@@ -281,7 +281,7 @@ impl<'r, 't, 's> DictBuilder<'r, 't, 's> {
     }
 
     #[inline]
-    pub(super) fn add_cell(&mut self, cell: CellId) using alloc: Alloc<'_> {
+    pub(super) fn add_cell(&mut self, cell: CellId, alloc: Alloc<'_>) {
         if self.tasks.is_some() {
             return;
         }
@@ -293,7 +293,7 @@ impl<'r, 't, 's> DictBuilder<'r, 't, 's> {
     }
 
     #[inline]
-    pub(super) fn add_id(&mut self, id: ContentId) using alloc: Alloc<'_> {
+    pub(super) fn add_id(&mut self, id: ContentId, alloc: Alloc<'_>) {
         let key = IdKey(id);
         if self.id_map.get(&key).is_none() {
             self.id_map.insert(key, 0);
@@ -667,7 +667,8 @@ fn pre_encode_compact_row(
     bloom_arena: &mut Vec<u8>,
     u32_buf: &mut Vec<u32>,
     pair_buf: &mut Vec<(u32, Option<ModBloom>)>,
-) -> Result<(usize, PreEncoded), EntryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(usize, PreEncoded), EntryError> {
     let reader_slice = match blooms {
         RowBlooms::ByReader(_) => blooms.slice_for_reader(name),
         RowBlooms::None | RowBlooms::Delta(_) => None,
@@ -777,7 +778,8 @@ fn pre_encode_compact_readers_names(
     bloom_arena: &mut Vec<u8>,
     u32_buf: &mut Vec<u32>,
     pair_buf: &mut Vec<(u32, Option<ModBloom>)>,
-) -> Result<(usize, PreEncoded), EntryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(usize, PreEncoded), EntryError> {
     let count = names.len();
     let (v_start, v_end, rflags, b_start, b_end) = match blooms {
         None => {
@@ -863,7 +865,8 @@ fn pre_encode_compact_readers_ids(
     blooms: Option<&[ModBloom]>,
     varint_arena: &mut Vec<u8>,
     bloom_arena: &mut Vec<u8>,
-) -> Result<(usize, PreEncoded), EntryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(usize, PreEncoded), EntryError> {
     let count = ids.len();
     let (vs, ve) = encode_delta_u32(ids.iter().map(|id| id.0), varint_arena)?;
     let (rflags, b_start, b_end) = match blooms {
@@ -915,7 +918,8 @@ fn collect_entry_v8(
     bloom_arena: &mut Vec<u8>,
     u32_buf: &mut Vec<u32>,
     pair_buf: &mut Vec<(u32, Option<ModBloom>)>,
-) -> Result<(usize, PreEncoded), EntryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(usize, PreEncoded), EntryError> {
     let global_delta = (page_flags & PAGE_FLAG_GLOBAL_CELLS_DELTA) != 0;
     let gen_reads = (page_flags & PAGE_FLAG_GEN_READS) != 0;
     let cell_prefix16 = (page_flags & PAGE_FLAG_CELL_PREFIX16) != 0;
@@ -1090,7 +1094,8 @@ fn write_entry_v8(
     varint_arena: &[u8],
     bloom_arena: &[u8],
     out: &mut SVec<'_, u8>,
-) -> Result<Option<(Name, Key)>, EntryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<(Name, Key)>, EntryError> {
     let global_delta = (page_flags & PAGE_FLAG_GLOBAL_CELLS_DELTA) != 0;
     let gen_reads = (page_flags & PAGE_FLAG_GEN_READS) != 0;
     let cell_prefix16 = (page_flags & PAGE_FLAG_CELL_PREFIX16) != 0;
@@ -1329,7 +1334,8 @@ fn collect_existing_entry(
     b: &[u8],
     new_flags: u8,
     dicts: &mut DictBuilder<'_, '_, '_>,
-) -> Option<usize> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<usize> {
     let old_global = (old_flags & PAGE_FLAG_GLOBAL_CELLS_DELTA) != 0;
     let new_global = (new_flags & PAGE_FLAG_GLOBAL_CELLS_DELTA) != 0;
     let old_gen_reads = (old_flags & PAGE_FLAG_GEN_READS) != 0;
@@ -1716,7 +1722,8 @@ pub(super) fn write_flat_file_member_from_v7(
     tasks: Option<&TaskTable<'_>>,
     m: &[u8],
     out: &mut Vec<u8>,
-) -> Result<bool, u32> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, u32> {
     let raw_id = view::word(m);
     let member_name = match tasks {
         Some(t) => t.name_of(TaskId(raw_id)).ok_or(raw_id)?,
@@ -1764,7 +1771,8 @@ pub(super) fn encode_page_from_sources<'a>(
     tasks: Option<&TaskTable<'_>>,
     sections: [&[EntrySource<'_, '_>]; SECTIONS],
     out_alloc: SharedAlloc<'a>,
-) -> Result<(SVec<'a, u8>, PageMetadata<'a>), PagesError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(SVec<'a, u8>, PageMetadata<'a>), PagesError> {
     let invalid = |field: &'static str| PagesError::Total { page: index, field };
     if page_flags != (if tasks.is_some() { PAGE_FLAG_COMPACT } else { 0 }) {
         return Err(PagesError::Magic { page: index });

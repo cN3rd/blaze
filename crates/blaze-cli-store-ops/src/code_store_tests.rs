@@ -344,7 +344,7 @@ fn dst_lease_rearm_manifest_adoption_and_gc_protocol() {
     }
 }
 
-fn run_lease_rearm_manifest_adoption_and_gc_dst() using alloc: blaze_own::Alloc<'static> {
+fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>) {
     use core::time::Duration;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, ROOT_LIFE_NS};
     use blaze_ladder::code_records::entry_of;

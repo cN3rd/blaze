@@ -96,7 +96,7 @@ pub(crate) fn expand(
 /// or `#[derive_const(..)]`, each path's token range in `attr` in order. `None` for another
 /// attribute, or a derive list that is not paths between commas (the attribute's own checker
 /// names that).
-pub fn derive_attr<'a>(attr: &TokenStream<'_>) -> Option<(Constness, GuardedVec<'a, Range<u32>>)> using alloc: Alloc<'a> {
+pub fn derive_attr<'a>(attr: &TokenStream<'_>, alloc: Alloc<'a>) -> Option<(Constness, GuardedVec<'a, Range<u32>>)> {
     let tokens = attr.tokens();
     let is_hash = matches!(tokens.first().map(|t| t.kind), Some(TokenKind::Punct { char: '#', .. }));
     let is_bracket = matches!(tokens.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Bracket)));
@@ -115,7 +115,8 @@ pub fn derive_attr<'a>(attr: &TokenStream<'_>) -> Option<(Constness, GuardedVec<
 pub fn derive_meta<'a>(
     attr: &TokenStream<'_>,
     meta: Range<u32>,
-) -> Option<(Constness, GuardedVec<'a, Range<u32>>)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<(Constness, GuardedVec<'a, Range<u32>>)> {
     let tokens = attr.tokens();
     let punct = |at: usize, want: char| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char, .. }) if char == want);
     let open = |at: usize, want: Delim| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Open(d)) if d == want);

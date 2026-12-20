@@ -733,7 +733,8 @@ impl Stalled {
 fn unsize_storage<W: World>(
     row: &Stalled, goal: Goal, body: &BodyView<'_>, types: PTys<'_>, exact: LocalWitnesses<'_, '_>,
     cx: &mut InferCtx<'_>, reads: &mut Reads<'_, '_, W>,
-) -> Result<Option<(ExprId, PTy)>, StalledError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<(ExprId, PTy)>, StalledError> {
     let Goal::Trait { trait_, args } = goal else { return Ok(None) };
     let unsize = reads.lang_item(crate::LangItem::Unsize)?;
     let coerce = reads.lang_item(crate::LangItem::CoerceUnsized)?;
@@ -855,7 +856,8 @@ fn projection_found<W: World>(
     trait_: ItemKey,
     args: TyList,
     name: Name,
-) -> Result<Option<Ty>, Stop> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<Ty>, Stop> {
     let snapshot = cx.snapshot();
     let mut probe = DropGuard::new((cx, snapshot), |(cx, snap)| cx.rollback_to(snap));
     let mark = probe.0.var_mark();

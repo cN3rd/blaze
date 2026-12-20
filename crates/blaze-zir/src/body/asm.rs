@@ -512,7 +512,7 @@ fn placeholder(
     Ok((index, modifier))
 }
 
-fn push_text(pieces: &mut Vec<(Node, Range)>, from: u32, to: u32, cooked: bool) using alloc: Alloc<'_> {
+fn push_text(pieces: &mut Vec<(Node, Range)>, from: u32, to: u32, cooked: bool, alloc: Alloc<'_>) {
     if to > from {
         let r = Range::new(from, to);
         pieces.push((AsmPiece::Text { text: BodyRange::building(r), cooked }.encode(), r));
@@ -534,7 +534,8 @@ fn template_pieces(
     next: &mut u32,
     used: &mut [bool],
     pieces: &mut Vec<(Node, Range)>,
-) -> Result<(), Refusal> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Refusal> {
     let malformed = Refusal::Rule(AsmRule::Malformed, Range::new(at, at));
     let offset = |i: usize| {
         let Ok(delta) = u32::try_from(i) else { return Err(malformed) };
@@ -617,7 +618,7 @@ impl Machine<'_, '_, '_, '_> {
         with alloc = self.scratch_allocator() { self.asm_part_in(f, r, part) }
     }
 
-    fn asm_part_in(&mut self, f: &Frame, r: Range, part: AsmPart) using alloc: Alloc<'_> {
+    fn asm_part_in(&mut self, f: &Frame, r: Range, part: AsmPart, alloc: Alloc<'_>) {
         let base = usize::try_from(f.base).unwrap_or(usize::MAX);
         let Some(values) = self.vals.0.get(base..) else {
             self.close_asm_part(Node::of(ROW_ASM_OPERAND), Some(AsmRule::Malformed), r);
@@ -801,7 +802,7 @@ impl Machine<'_, '_, '_, '_> {
         with alloc = self.scratch_allocator() { self.asm_expr_in(f, r) }
     }
 
-    fn asm_expr_in(&mut self, f: &Frame, r: Range) -> Expr using alloc: Alloc<'_> {
+    fn asm_expr_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) -> Expr {
         let base = usize::try_from(f.base).unwrap_or(usize::MAX);
         let mut keyword = None;
         let mut templates = crate::scratch::vector::<(ExprId, Range)>(alloc);
@@ -898,7 +899,8 @@ impl Machine<'_, '_, '_, '_> {
         arch: Option<crate::body::asm::AsmArch>,
         naked: bool,
         r: Range,
-    ) -> Result<RowIdx, Refusal> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<RowIdx, Refusal> {
         if templates.is_empty() {
             return Err(Refusal::Rule(AsmRule::NoTemplate, r));
         }

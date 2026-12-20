@@ -249,16 +249,16 @@ impl<T> Drop for Scratch<'_, T> {
     }
 }
 
-fn encode_bytes(policy: &CapabilityPolicy<'_>) -> Result<Vec<u8>, ManifestError>
-using alloc: Alloc<'_> {
+fn encode_bytes(policy: &CapabilityPolicy<'_>, alloc: Alloc<'_>) -> Result<Vec<u8>, ManifestError>
+{
     validate_export_rules(policy)?;
     let mut out = Scratch(Vec::new(), alloc);
     write_manifest(policy, &mut out.0)?;
     Ok(blaze_own::replace_linear(&mut out.0, Vec::new()))
 }
 
-fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>) -> Result<(), ManifestError>
-using alloc: Alloc<'_> {
+fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ManifestError>
+{
     let mut flags: u16 = 0;
     if policy.allow_all {
         flags |= FLAG_ALLOW_ALL;
@@ -456,7 +456,8 @@ fn canonical_section<T: Ord>(rules: &[T], count: usize) -> bool {
 fn write_section<T: Copy + Ord>(
     slice: &[T],
     write: &mut impl FnMut(&T) -> Result<(), ManifestError>,
-) -> Result<u16, ManifestError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u16, ManifestError> {
     if slice.len() > MAX_RULES_PER_SECTION {
         return Err(ManifestError::TooManyRules);
     }

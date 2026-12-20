@@ -3420,7 +3420,7 @@ mod tests {
     const R: u128 = 0xC001;
 
     /// The name of `r` at depth `depth` (symbols.rs' form, written by hand).
-    fn r_name(depth: u32, out: &mut CapVec<u8>) using alloc: Alloc<'_> {
+    fn r_name(depth: u32, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
         out.extend_from_slice(&R.to_le_bytes());
         out.extend_from_slice(&1u32.to_le_bytes());
         out.extend_from_slice(&(depth + 1).to_le_bytes());

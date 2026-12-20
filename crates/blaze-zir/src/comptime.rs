@@ -53,7 +53,8 @@ pub fn synthesize_struct_slab(
     arena: &ComptimeTypeArena,
     edition: Edition,
     extensions: Extensions,
-) -> Result<ZirSlab, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirSlab, ParseError> {
     let empty = ZirFile::empty(edition, extensions, parser::VerificationEnabled::Disabled);
     let file = crate::lower::fill_file(empty, |file| {
         file.line_starts.try_push(0).map_err(ParseError::refused)?;
@@ -140,7 +141,8 @@ pub fn expand_impl_for_to_slab(
     expanded: &ExpandedAssocList,
     edition: Edition,
     extensions: Extensions,
-) -> Result<ZirSlab, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirSlab, ParseError> {
     // Each block stores its snippets once in order, then reuses their spans for every field.
     let mut verification = parser::VerificationEnabled::Disabled;
     let mut scanned_end = 0;
@@ -165,7 +167,8 @@ pub fn expand_impl_for_to_slab_with_verification(
     edition: Edition,
     extensions: Extensions,
     verification: parser::VerificationEnabled,
-) -> Result<ZirSlab, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirSlab, ParseError> {
     let file = crate::lower::fill_file(ZirFile::empty(edition, extensions, verification), |file| {
         file.line_starts.try_push(0).map_err(ParseError::refused)?;
 
@@ -429,7 +432,8 @@ pub struct ZirComptimeForBlock<'a> {
 pub fn extract_comptime_for_blocks<'a>(
     view: ZirView<'a>,
     impl_item: ItemIdx,
-) -> CapVec<ZirComptimeForBlock<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ZirComptimeForBlock<'a>> {
     if view.extensions.is_none() {
         return CapVec::new();
     }
@@ -575,7 +579,8 @@ fn assoc_kind(byte: u8) -> Option<AssocItemKind> {
 pub fn extract_comptime_for_template_items<'a>(
     view: ZirView<'a>,
     block: ZirComptimeForBlock<'a>,
-) -> CapVec<ZirComptimeForTemplateItem<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ZirComptimeForTemplateItem<'a>> {
     // The loop's preorder instruction range indexes only its own declarations.
     // Jump over each child subtree, including any items nested in its body.
     let Ok(root) = usize::try_from(block.for_inst.0) else { return CapVec::new() };
@@ -714,7 +719,8 @@ pub fn extract_explicit_impl_items<'a>(
     view: ZirView<'a>,
     impl_item: ItemIdx,
     for_blocks: &[ZirComptimeForBlock<'_>],
-) -> CapVec<ExistingAssocItem<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ExistingAssocItem<'a>> {
     let Ok(idx) = usize::try_from(impl_item.0) else { return CapVec::new() };
     if view.item_kind.get(idx).copied() != Some(ItemKind::Impl.byte()) {
         return CapVec::new();
@@ -775,7 +781,8 @@ fn push_zir_name_with_detail(
     file: &mut ZirFile,
     name: &str,
     detail: &str,
-) -> Result<u32, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, ParseError> {
     let name_start = u32::try_from(file.strings.len()).map_err(ParseError::size_limit)?;
     let name_len = u32::try_from(name.len()).map_err(ParseError::size_limit)?;
     let detail_start = name_start.checked_add(name_len).ok_or(ParseError::TooLarge)?;
@@ -790,8 +797,7 @@ fn push_zir_name_with_detail(
     Ok(ptr)
 }
 
-fn push_synth_inst(file: &mut ZirFile, tag: ZirTag, flag: u8, data: u64, item: u32) -> Result<(), ParseError>
-using alloc: Alloc<'_>
+fn push_synth_inst(file: &mut ZirFile, tag: ZirTag, flag: u8, data: u64, item: u32, alloc: Alloc<'_>) -> Result<(), ParseError>
 {
     file.tags.try_push(tag.byte()).map_err(ParseError::refused)?;
     file.flags.try_push(flag).map_err(ParseError::refused)?;
@@ -813,7 +819,8 @@ fn push_synth_item(
     name_ptr: u32,
     insts: RangeU32,
     hash: [u8; 32],
-) -> Result<(), ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParseError> {
     file.item_kind.try_push(kind.byte()).map_err(ParseError::refused)?;
     file.item_flags.try_push(0).map_err(ParseError::refused)?;
     file.item_metadata.try_push(metadata).map_err(ParseError::refused)?;

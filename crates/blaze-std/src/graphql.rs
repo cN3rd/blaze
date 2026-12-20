@@ -1367,7 +1367,8 @@ fn parse_type_ref<'a>(
     lex: &mut Lexer<'a>,
     pool: &mut CapVec<GqlTypeNode<'a>>,
     depth: usize,
-) -> Result<GqlTypeRefId, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<GqlTypeRefId, GqlError> {
     let tok = lex.next()?;
     if depth >= MAX_NESTING_DEPTH {
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: tok.line });
@@ -1405,7 +1406,8 @@ fn parse_type_ref<'a>(
 fn push_type_node<'a>(
     pool: &mut CapVec<GqlTypeNode<'a>>,
     node: GqlTypeNode<'a>,
-) -> Result<GqlTypeRefId, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<GqlTypeRefId, GqlError> {
     let id = pool.len().try_u32().ok_or(GqlError::PoolOverflow)?;
     pool.try_push(node)?;
     Ok(GqlTypeRefId(id))
@@ -1416,7 +1418,7 @@ fn push_type_node<'a>(
 // ---------------------------------------------------------------------------
 
 /// Parses and validates a GraphQL SDL schema (`type`, `input`, `enum`, `scalar`, `schema`).
-pub fn parse_schema<'a>(sdl: &'a str) -> Result<GqlSchema<'a>, GqlError> using alloc: Alloc<'_> {
+pub fn parse_schema<'a>(sdl: &'a str, alloc: Alloc<'_>) -> Result<GqlSchema<'a>, GqlError> {
     let mut lex = Lexer::new(sdl)?;
     let mut schema = LinearGuard::new(GqlSchema::empty(), move |s: GqlSchema<'a>| {
         s.drop_with(alloc);
@@ -1512,7 +1514,8 @@ fn ensure_unique_type(schema: &GqlSchema<'_>, name: &str, line: u32) -> Result<(
 fn push_type_def<'a>(
     schema: &mut GqlSchema<'a>,
     def: GqlTypeDef<'a>,
-) -> Result<(), GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GqlError> {
     schema.types.try_push(def)?;
     Ok(())
 }
@@ -1520,7 +1523,8 @@ fn push_type_def<'a>(
 fn parse_object_type<'a>(
     lex: &mut Lexer<'a>,
     schema: &mut GqlSchema<'a>,
-) -> Result<(), GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GqlError> {
     let (name, name_line) = lex.expect_name("object type name")?;
     ensure_unique_type(schema, name, name_line)?;
 
@@ -1603,7 +1607,8 @@ fn parse_field_args<'a>(
     lex: &mut Lexer<'a>,
     schema: &mut GqlSchema<'a>,
     field_name: &'a str,
-) -> Result<SpanU32, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SpanU32, GqlError> {
     lex.expect_punct(TokKind::LParen, "`(`")?;
     let start = schema.args.len().try_u32().ok_or(GqlError::PoolOverflow)?;
     let mut len = 0u32;
@@ -1654,7 +1659,8 @@ fn parse_field_args<'a>(
 fn parse_input_type<'a>(
     lex: &mut Lexer<'a>,
     schema: &mut GqlSchema<'a>,
-) -> Result<(), GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GqlError> {
     let (name, name_line) = lex.expect_name("input type name")?;
     ensure_unique_type(schema, name, name_line)?;
     lex.skip_sdl_directives()?;
@@ -1730,7 +1736,8 @@ fn parse_input_type<'a>(
 fn parse_enum_type<'a>(
     lex: &mut Lexer<'a>,
     schema: &mut GqlSchema<'a>,
-) -> Result<(), GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GqlError> {
     let (name, name_line) = lex.expect_name("enum type name")?;
     ensure_unique_type(schema, name, name_line)?;
     lex.skip_sdl_directives()?;
@@ -1855,7 +1862,7 @@ fn validate_schema(schema: &GqlSchema<'_>) -> Result<(), GqlError> {
 // ---------------------------------------------------------------------------
 
 /// Parses a GraphQL operation (`query`, `mutation`, `subscription`, or shorthand `{ ... }`).
-pub fn parse_query<'a>(src: &'a str) -> Result<GqlQuery<'a>, GqlError> using alloc: Alloc<'_> {
+pub fn parse_query<'a>(src: &'a str, alloc: Alloc<'_>) -> Result<GqlQuery<'a>, GqlError> {
     let mut lex = Lexer::new(src)?;
     let mut query = LinearGuard::new(GqlQuery::empty(), move |q: GqlQuery<'a>| {
         q.drop_with(alloc);
@@ -1930,7 +1937,8 @@ pub fn parse_query<'a>(src: &'a str) -> Result<GqlQuery<'a>, GqlError> using all
 fn parse_variable_defs<'a>(
     lex: &mut Lexer<'a>,
     query: &mut GqlQuery<'a>,
-) -> Result<(), GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GqlError> {
     lex.expect_punct(TokKind::LParen, "`(`")?;
     while lex.peek()?.kind != TokKind::RParen {
         lex.expect_punct(TokKind::Dollar, "`$`")?;
@@ -1982,7 +1990,8 @@ fn parse_selection_set<'a>(
     query: &mut GqlQuery<'a>,
     total_selections: &mut usize,
     depth: usize,
-) -> Result<SpanU32, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SpanU32, GqlError> {
     let open_line = lex.expect_punct(TokKind::LBrace, "`{`")?;
     if depth >= MAX_NESTING_DEPTH {
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: open_line });
@@ -2052,7 +2061,8 @@ fn parse_selection_set<'a>(
 fn parse_selection_directives<'a>(
     lex: &mut Lexer<'a>,
     query: &mut GqlQuery<'a>,
-) -> Result<SpanU32, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SpanU32, GqlError> {
     let mut local = LinearGuard::new(
         CapVec::<GqlSelectionDirective>::new(),
         move |v: CapVec<GqlSelectionDirective>| with alloc = alloc { v.free() },
@@ -2116,7 +2126,8 @@ fn parse_call_args<'a>(
     lex: &mut Lexer<'a>,
     query: &mut GqlQuery<'a>,
     field_name: &'a str,
-) -> Result<SpanU32, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SpanU32, GqlError> {
     lex.expect_punct(TokKind::LParen, "`(`")?;
     let mut local = LinearGuard::new(
         CapVec::<GqlCallArg<'a>>::new(),
@@ -2150,7 +2161,8 @@ fn parse_value<'a>(
     query: &mut GqlQuery<'a>,
     depth: usize,
     const_only: bool,
-) -> Result<u32, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, GqlError> {
     let val = parse_value_inner(lex, query, depth, const_only)?;
     let idx = query.values.len().try_u32().ok_or(GqlError::PoolOverflow)?;
     query.values.try_push(val)?;
@@ -2162,7 +2174,8 @@ fn parse_value_inner<'a>(
     query: &mut GqlQuery<'a>,
     depth: usize,
     const_only: bool,
-) -> Result<GqlValue<'a>, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<GqlValue<'a>, GqlError> {
     let tok = lex.next()?;
     if depth >= MAX_NESTING_DEPTH {
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: tok.line });
@@ -2256,7 +2269,8 @@ fn parse_value_inner<'a>(
 pub fn validate_query<'s>(
     schema: &GqlSchema<'s>,
     query: &GqlQuery<'_>,
-) -> Result<(), GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GqlError> {
     let root_def = resolve_root_def(schema, query)?;
 
     // 1. Validate every variable's type, default value, and non-cyclic input structure.
@@ -2312,7 +2326,8 @@ pub fn synthesize_query_types(
     arena: &mut ComptimeTypeArena,
     schema: &GqlSchema<'_>,
     query: &GqlQuery<'_>,
-) -> Result<SynthesizedQueryTypes, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<SynthesizedQueryTypes, GqlError> {
     validate_query(schema, query)?;
     let root_def = resolve_root_def(schema, query)?;
 
@@ -2359,7 +2374,8 @@ fn check_input_type_acyclic<'s>(
     name: &str,
     active: &mut CapVec<&'s str>,
     depth: usize,
-) -> Result<(), GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GqlError> {
     if depth >= MAX_NESTING_DEPTH {
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: 0 });
     }
@@ -2392,7 +2408,8 @@ fn validate_selection_set<'s, 'q>(
     selections_span: SpanU32,
     open_line: u32,
     depth: usize,
-) -> Result<(), GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GqlError> {
     if depth >= MAX_NESTING_DEPTH {
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: open_line });
     }
@@ -2542,7 +2559,8 @@ fn synthesize_vars_struct<'s, 'q>(
     arena: &mut ComptimeTypeArena,
     schema: &GqlSchema<'s>,
     query: &GqlQuery<'q>,
-) -> Result<ComptimeType, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, GqlError> {
     let vars = query.variables();
     let mut field_tys = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
@@ -2588,7 +2606,8 @@ fn synthesize_selection_struct<'s, 'q>(
     open_line: u32,
     fn_key: TypeKey,
     depth: usize,
-) -> Result<ComptimeType, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, GqlError> {
     if depth >= MAX_NESTING_DEPTH {
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: open_line });
     }
@@ -3015,7 +3034,8 @@ fn are_types_compatible(
 fn lower_builtin_scalar(
     arena: &mut ComptimeTypeArena,
     scalar: GqlScalar,
-) -> Result<ComptimeType, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, GqlError> {
     let ty = match scalar {
         GqlScalar::Int => arena.prim(PrimType::I32)?,
         GqlScalar::Float => arena.prim(PrimType::F64)?,
@@ -3031,7 +3051,8 @@ fn wrap_output_type(
     id: GqlTypeRefId,
     base: ComptimeType,
     depth: usize,
-) -> Result<ComptimeType, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, GqlError> {
     if depth >= MAX_NESTING_DEPTH {
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: 0 });
     }
@@ -3051,7 +3072,8 @@ fn wrap_output_non_null(
     id: GqlTypeRefId,
     base: ComptimeType,
     depth: usize,
-) -> Result<ComptimeType, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, GqlError> {
     if depth >= MAX_NESTING_DEPTH {
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: 0 });
     }
@@ -3073,7 +3095,8 @@ fn lower_input_type_ref<'s, 'p>(
     id: GqlTypeRefId,
     active_inputs: &mut CapVec<&'s str>,
     depth: usize,
-) -> Result<ComptimeType, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, GqlError> {
     if depth >= MAX_NESTING_DEPTH {
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: 0 });
     }
@@ -3096,7 +3119,8 @@ fn lower_input_non_null<'s, 'p>(
     id: GqlTypeRefId,
     active_inputs: &mut CapVec<&'s str>,
     depth: usize,
-) -> Result<ComptimeType, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, GqlError> {
     if depth >= MAX_NESTING_DEPTH {
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: 0 });
     }
@@ -3149,7 +3173,8 @@ fn synthesize_input_object<'s>(
     def: &GqlTypeDef<'s>,
     active_inputs: &mut CapVec<&'s str>,
     depth: usize,
-) -> Result<ComptimeType, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, GqlError> {
     let fields = schema.fields_of(def);
     let mut field_names = LinearGuard::new(
         CapVec::<&'s str>::new(),
@@ -3189,7 +3214,8 @@ fn build_struct_from_fields(
     arg_types: &[ComptimeType],
     names: &[&str],
     tys: &[ComptimeType],
-) -> Result<ComptimeType, GqlError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ComptimeType, GqlError> {
     let mut escaped_buf = LinearGuard::new(
         CapVec::<u8>::new(),
         move |v: CapVec<u8>| with alloc = alloc { v.free() },
@@ -3252,7 +3278,8 @@ pub fn format_synthesized_type(
     arena: &ComptimeTypeArena,
     ty: ComptimeType,
     out: &mut CapVec<u8>,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     format_synthesized_bounded(arena, ty, out, 0)
 }
 
@@ -3261,7 +3288,8 @@ fn format_synthesized_bounded(
     ty: ComptimeType,
     out: &mut CapVec<u8>,
     depth: usize,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     if depth >= MAX_NESTING_DEPTH {
         return out.try_extend_from_slice(b"...");
     }
@@ -3481,7 +3509,8 @@ mod tests {
         arena: &ComptimeTypeArena,
         ty: ComptimeType,
         buf: &'a mut CapVec<u8>,
-    ) -> &'a str using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> &'a str {
         buf.clear();
         format_synthesized_type(arena, ty, buf).expect("format_synthesized_type");
         core::str::from_utf8(buf.as_slice()).expect("utf8")

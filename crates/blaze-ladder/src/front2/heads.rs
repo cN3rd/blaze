@@ -3756,8 +3756,7 @@ fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, sig: &FnSig<'_>, alloc
 /// The own lifetimes (by index in `own`) that a bound or where clause of `v` names: a
 /// lifetime's own bounds (`'a: 'b` names both), a where clause `'a: 'b`, and a type
 /// parameter's bound or a type's where clause whose text writes `'a`.
-fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)]) -> Result<Guarded<'a, CapVec<bool>>, Why>
-using alloc: Alloc<'a>
+fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc<'a>) -> Result<Guarded<'a, CapVec<bool>>, Why>
 {
     let mut out = guard(CapVec::with_capacity(own.len()), alloc);
     out.0.resize(own.len(), false);
@@ -4894,8 +4893,7 @@ impl Member<'_> {
 
 /// The members of trait or impl `key` from `Names::members`: those written in its body and
 /// those a macro call there expands to (core's `impl u32 { uint_impl! { .. } }`), one list.
-fn members<'a, 'n, S: super::source::NamesSource<'n>>(names: S, key: LibKey) -> Result<Guarded<'a, CapVec<Member<'n>>>, HeadError>
-using alloc: Alloc<'a>
+fn members<'a, 'n, S: super::source::NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> Result<Guarded<'a, CapVec<Member<'n>>>, HeadError>
 {
     names.crate_of(key).ok_or(HeadError::NoText(key))?;
     if !names.has_text(key) {
@@ -8158,7 +8156,8 @@ impl<'n> Store<'n> {
     fn check_covariance<S: NamesSource<'n>>(
         &self, names: S, keys: &Keys, key: LibKey, v: &ZirBodyView<'_>,
         root: &AdtRow, parents: &[HeadFrame<'n>],
-    ) -> Result<Option<LibKey>, Why> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<LibKey>, Why> {
         use super::adt_facts::{AdtFactsInput, MOST_ADTS};
         use super::adt_variance::{AdtLang, Solving};
 

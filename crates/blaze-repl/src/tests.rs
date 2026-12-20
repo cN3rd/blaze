@@ -47,7 +47,7 @@ fn require_err<E>(result: Result<(), E>, context: &str) -> E {
     }
 }
 
-fn unexpected(#[blaze::consumes] message: CompactString, context: &str) -> ! using alloc: Alloc<'_> {
+fn unexpected(#[blaze::consumes] message: CompactString, context: &str, alloc: Alloc<'_>) -> ! {
     let message = LinearGuard::new(message, |s| s.drop_with(alloc));
     panic!("{context}: {}", message.as_str());
 }
@@ -55,7 +55,8 @@ fn unexpected(#[blaze::consumes] message: CompactString, context: &str) -> ! usi
 fn stage_ok(
     session: &ReplSession,
     snippet: &str,
-) -> StagedCell using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> StagedCell {
     match session.stage(snippet, RenderOpts::default()) {
         Ok(staged) => staged,
         Err(err) => {
@@ -68,7 +69,8 @@ fn stage_ok(
 fn stage_err(
     session: &ReplSession,
     snippet: &str,
-) -> ReplError using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> ReplError {
     match session.stage(snippet, RenderOpts::default()) {
         Ok(staged) => {
             staged.free();
@@ -1055,7 +1057,7 @@ impl RecordingHost {
     }
 
     #[blaze::consumes]
-    fn free(self) using alloc: Alloc<'_> {
+    fn free(self, alloc: Alloc<'_>) {
         self.changed.drop_with_alloc_elems(alloc);
         self.last_build_packages.drop_with_alloc_elems(alloc);
         self.last_test_packages.drop_with_alloc_elems(alloc);
@@ -1071,7 +1073,8 @@ impl crate::PipelineHost for RecordingHost {
     fn changed_files(
         &mut self,
         _git_ref: Option<&str>,
-    ) -> Result<CompactVec<CompactString>, CompactString> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CompactVec<CompactString>, CompactString> {
         let mut out = CompactVec::with_capacity(self.changed.len());
         for f in self.changed.iter() {
             out.push(CompactString::from_str(f.as_str()));
@@ -1082,7 +1085,8 @@ impl crate::PipelineHost for RecordingHost {
     fn execute_check(
         &mut self,
         spec: &blaze_api::CheckSpec<blaze_own::Alloc<'_>>,
-    ) -> crate::ActionExecution using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> crate::ActionExecution {
         self.check_calls += 1;
         self.last_check_certify = Some(spec.certify);
         self.last_check_matrix = Some(spec.matrix);
@@ -1092,7 +1096,8 @@ impl crate::PipelineHost for RecordingHost {
     fn execute_build(
         &mut self,
         spec: &blaze_api::BuildSpec<blaze_own::Alloc<'_>>,
-    ) -> crate::ActionExecution using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> crate::ActionExecution {
         self.build_calls += 1;
         while let Some(s) = self.last_build_packages.pop() {
             s.free();
@@ -1112,7 +1117,8 @@ impl crate::PipelineHost for RecordingHost {
     fn execute_test(
         &mut self,
         spec: &blaze_api::TestSpec<blaze_own::Alloc<'_>>,
-    ) -> crate::ActionExecution using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> crate::ActionExecution {
         self.test_calls += 1;
         while let Some(s) = self.last_test_packages.pop() {
             s.free();
@@ -1132,7 +1138,8 @@ impl crate::PipelineHost for RecordingHost {
         &mut self,
         query: &crate::StoreUsageQuery,
         format: crate::OutputFormat,
-    ) -> Result<crate::TableValue, CompactString> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<crate::TableValue, CompactString> {
         self.store_usage_calls += 1;
         self.last_store_query = Some(*query);
 
@@ -1172,7 +1179,8 @@ impl crate::PipelineHost for RecordingHost {
 
     fn load_run_telemetry(
         &mut self,
-    ) -> Result<crate::RunTelemetry, CompactString> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<crate::RunTelemetry, CompactString> {
         self.telemetry_calls += 1;
         Ok(crate::RunTelemetry {
             profile_txt: self.profile_txt.as_ref().map(|s| CompactString::from_str(s.as_str())),
@@ -1183,7 +1191,8 @@ impl crate::PipelineHost for RecordingHost {
 
     fn load_kpi_ledger(
         &mut self,
-    ) -> Result<crate::KpiLedger, CompactString> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<crate::KpiLedger, CompactString> {
         self.kpi_calls += 1;
         Ok(crate::KpiLedger {
             repo_tab: self.kpis_tab.as_ref().map(|s| CompactString::from_str(s.as_str())),
@@ -1194,7 +1203,8 @@ impl crate::PipelineHost for RecordingHost {
     fn run_ab(
         &mut self,
         _req: &crate::AbRequest,
-    ) -> Result<CompactVec<crate::AbPairObs>, CompactString> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CompactVec<crate::AbPairObs>, CompactString> {
         self.ab_calls += 1;
         let mut out = CompactVec::with_capacity(self.ab_obs.len());
         for &o in self.ab_obs.iter() {
@@ -1204,7 +1214,7 @@ impl crate::PipelineHost for RecordingHost {
     }
 }
 
-fn sample_workspace() -> crate::WorkspaceCatalog using alloc: Alloc<'_> {
+fn sample_workspace(alloc: Alloc<'_>) -> crate::WorkspaceCatalog {
     // Dependency DAG:
     //   blaze-anchor  (leaf, lib, blaze-2026.11)
     //     <- blaze-lir       (lib, blaze-2026.11)

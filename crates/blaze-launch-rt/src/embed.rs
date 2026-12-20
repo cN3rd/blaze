@@ -388,7 +388,7 @@ impl core::error::Error for StoreReadError {}
 pub trait RecordStore {
     /// Appends the raw bytes for `id` into `out` and returns `Ok(true)`, or returns `Ok(false)`
     /// if `id` is absent.
-    fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreReadError> using alloc: blaze_own::Alloc<'_>;
+    fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>, alloc: blaze_own::Alloc<'_>) -> Result<bool, StoreReadError>;
 }
 
 /// Stable handle to an exported function slot inside an [`EmbeddedRuntime`].
@@ -1932,7 +1932,7 @@ mod tests {
     }
 
     impl RecordStore for MemStore<'_> {
-        fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreReadError> using alloc: blaze_own::Alloc<'_> {
+        fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>, alloc: blaze_own::Alloc<'_>) -> Result<bool, StoreReadError> {
             match self.entries.get(&id.0) {
                 Some(bytes) => {
                     out.extend_from_slice(bytes);

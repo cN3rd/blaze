@@ -97,8 +97,7 @@ use blaze_own::{Alloc, AllocFailure, Arena, LinearGuard, cap::CompactVec, replac
 // A later call may supply another live arena. Never grow the old block through
 // that arena's allocator. Copy only on overflow, retaining geometric growth.
 #[inline]
-fn reserve<T: Copy>(column: &mut CompactVec<T>, additional: usize) -> Result<(), AllocFailure>
-using alloc: Alloc<'_>
+fn reserve<T: Copy>(column: &mut CompactVec<T>, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     let capacity = column.capacity();
     let len = column.len();
@@ -122,8 +121,7 @@ using alloc: Alloc<'_>
 }
 
 #[inline]
-fn append<T: Copy>(column: &mut CompactVec<T>, values: &[T]) -> Result<(), AllocFailure>
-using alloc: Alloc<'_>
+fn append<T: Copy>(column: &mut CompactVec<T>, values: &[T], alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     reserve(column, values.len())?;
     column.try_extend_from_slice(values)

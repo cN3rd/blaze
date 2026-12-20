@@ -858,12 +858,12 @@ fn row_is_indexed(row: &Row<'_>) -> bool {
     row.by_cell.iter().enumerate().any(|(i, &at)| i != usize::try_from(at).unwrap_or(usize::MAX))
 }
 
-fn put_flat_name(out: &mut CapVec<u8>, name: Name) using alloc: Alloc<'_> {
+fn put_flat_name(out: &mut CapVec<u8>, name: Name, alloc: Alloc<'_>) {
     out.push(name.kind.wire_byte());
     out.extend_from_slice(&name.subject.0);
 }
 
-fn put_row(out: &mut CapVec<u8>, name: Name, row: &Row<'_>, header: &Header) using alloc: Alloc<'_> {
+fn put_row(out: &mut CapVec<u8>, name: Name, row: &Row<'_>, header: &Header, alloc: Alloc<'_>) {
     let indexed = row_is_indexed(row);
     put_flat_name(out, name);
     out.extend_from_slice(&row.key.0.0);
@@ -943,7 +943,8 @@ impl<'p, 'm, 'a> PageBuf<'p, 'm, 'a> {
         bits: u8,
         index: u32,
         out_alloc: SharedAlloc<'out>,
-    ) -> Result<Option<(SVec<'out, u8>, PageMetadata<'out>)>, PagesError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<(SVec<'out, u8>, PageMetadata<'out>)>, PagesError> {
         if self.merged_readers.is_empty() && self.entries.iter().all(|section| section.is_empty()) {
             return Ok(None);
         }
@@ -1161,7 +1162,8 @@ fn append_file_plan(
     names: &[Name],
     page: u32,
     bytes: &mut CapVec<u8>,
-) -> Result<Option<ContentId>, PagesError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<ContentId>, PagesError> {
     let count = PagesError::wire_u32(page, "file members", names.len())?;
     let size = PagesError::Total { page, field: "file members" };
     let additional = names.len().checked_mul(FILE_MEMBER).and_then(|n| n.checked_add(NAME + 4)).ok_or(size)?;
@@ -1184,7 +1186,8 @@ impl PageEncodeJob<'_, '_, '_> {
         &self,
         out_alloc: SharedAlloc<'a>,
         crc_fn: Option<C>,
-    ) -> Result<PageBuiltOut<'a>, PagesError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<PageBuiltOut<'a>, PagesError> {
         let is_compact = (self.page_flags & bep7::PAGE_FLAG_TASK_TABLE) != 0;
         let serial = self.answer.serial;
         if self.rows.iter().any(|&(_, row)| row.serial > serial)

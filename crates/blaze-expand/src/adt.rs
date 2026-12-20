@@ -180,7 +180,7 @@ pub(crate) fn read<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt
     }
 }
 
-fn read_in<'a>(stream: &TokenStream<'_>) -> Result<Adt<'a>, NotAnAdt> using alloc: Alloc<'a> {
+fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, NotAnAdt> {
     let tree = crate::extent::item(stream, alloc).map_err(NotAnAdt::Syntax)?;
     let r = Reader { stream, tree: &tree };
     let root = 0;
@@ -305,7 +305,8 @@ impl Reader<'_, '_> {
         fields: &mut Vec<Field>,
         params: &[Param],
         assoc: &mut Vec<Range<usize>>,
-    ) -> Result<FieldsKind, NotAnAdt> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<FieldsKind, NotAnAdt> {
         let t = self.tree;
         let (list, kind) = match (t.child(owner, SyntaxKind::RECORD_FIELD_LIST), t.child(owner, SyntaxKind::TUPLE_FIELD_LIST)) {
             (Some(list), _) => (list, FieldsKind::Record),
@@ -410,7 +411,7 @@ impl Reader<'_, '_> {
     /// Each path type of the fields' types that rustc's `find_type_parameters` bounds (its
     /// `visit_ty`): two segments or more, the first a type parameter's name written alone (not
     /// `::T`, not `<T as Tr>`), not a trait of a bound and not the trait of a qualified path.
-    fn assoc_types(&self, ty: usize, params: &[Param], assoc: &mut Vec<Range<usize>>) using alloc: Alloc<'_> {
+    fn assoc_types(&self, ty: usize, params: &[Param], assoc: &mut Vec<Range<usize>>, alloc: Alloc<'_>) {
         let t = self.tree;
         let is_type_param = |at: usize| {
             params.iter().any(|p| {

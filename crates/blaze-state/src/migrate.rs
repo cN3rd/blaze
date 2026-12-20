@@ -425,7 +425,8 @@ pub fn build_migration_prompt_tab<A: Allocator + Copy>(
     live_sample: &Value<A>,
     max_sample_rows: usize,
     data_alloc: A,
-) -> Result<cap::String, StateError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::String, StateError> {
     let mut doc = Map::new_in(data_alloc);
 
     let _ = doc.insert(

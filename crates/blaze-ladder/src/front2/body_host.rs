@@ -348,7 +348,7 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
         self.files.supplied.set(None);
     }
 
-    fn expand_body<'out>(&mut self, call: BodyCall<'_>, cfg: &mut dyn blaze_zir::body::Cfg, out: &mut BodyOut<'out>) -> Expansion using alloc: Alloc<'out> {
+    fn expand_body<'out>(&mut self, call: BodyCall<'_>, cfg: &mut dyn blaze_zir::body::Cfg, out: &mut BodyOut<'out>, alloc: Alloc<'out>) -> Expansion {
         let parent = match call.input {
             CallInput::Text(_) => None,
             CallInput::Expanded { expansion, .. } => self.origins.binary_search_by_key(&expansion, |row| row.0).ok()

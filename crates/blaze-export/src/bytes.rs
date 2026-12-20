@@ -4,23 +4,23 @@
 
 use blaze_own::{Alloc, cap::Vec};
 
-pub fn u8(out: &mut Vec<u8>, value: u8) using alloc: Alloc<'_> {
+pub fn u8(out: &mut Vec<u8>, value: u8, alloc: Alloc<'_>) {
     out.push(value);
 }
 
-pub fn u16(out: &mut Vec<u8>, value: u16) using alloc: Alloc<'_> {
+pub fn u16(out: &mut Vec<u8>, value: u16, alloc: Alloc<'_>) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-pub fn u32(out: &mut Vec<u8>, value: u32) using alloc: Alloc<'_> {
+pub fn u32(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-pub fn u64(out: &mut Vec<u8>, value: u64) using alloc: Alloc<'_> {
+pub fn u64(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-pub fn uleb(out: &mut Vec<u8>, value: u64) using alloc: Alloc<'_> {
+pub fn uleb(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
     if let Ok(byte) = u8::try_from(value) {
         if byte < 0x80 {
             out.push(byte);
@@ -31,7 +31,7 @@ pub fn uleb(out: &mut Vec<u8>, value: u64) using alloc: Alloc<'_> {
     out.extend_from_iter(bytes.iter().copied().take(len));
 }
 
-pub fn sleb(out: &mut Vec<u8>, value: i64) using alloc: Alloc<'_> {
+pub fn sleb(out: &mut Vec<u8>, value: i64, alloc: Alloc<'_>) {
     if let Ok(byte) = i8::try_from(value) {
         if (-64..64).contains(&byte) {
             let [bits] = byte.to_le_bytes();
@@ -49,7 +49,8 @@ pub(crate) fn pad<E>(
     align: usize,
     invalid: E,
     allocation: impl FnOnce(blaze_own::AllocFailure) -> E,
-) -> Result<(), E> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), E> {
     if !align.is_power_of_two() {
         return Err(invalid);
     }

@@ -246,7 +246,8 @@ pub fn materialize_record_bytes<'a, E>(
     bytes: &'a [u8],
     source: impl FnMut(u128, u32) -> Result<(u32, u32), E>,
     out: &mut Vec<u8>,
-) -> Result<MaterializedRecord<'a>, MaterializeRecordError<E>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<MaterializedRecord<'a>, MaterializeRecordError<E>> {
     let view = read_record(bytes).map_err(MaterializeRecordError::Decode)?;
     if view.position_slots() == 0 {
         return Ok(MaterializedRecord::Borrowed(view));
@@ -263,7 +264,8 @@ pub fn materialize_record_bytes<'a, E>(
 fn with_export_output<T>(
     out: &mut Vec<u8>,
     emit: impl FnOnce(&mut Vec<u8>) -> Result<T, ExportError>,
-) -> Result<T, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<T, ExportError> {
     let mut bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
     let result = emit(&mut bytes)?;
     blaze_own::swap_linear(out, &mut bytes);
@@ -283,7 +285,8 @@ fn panics_of(panic: Panic, functions: u32) -> Panics {
 fn count_macho_custom_sections(
     data: &[Data<'_>],
     sections: &[SectionStatic<'_>],
-) -> Result<(usize, usize), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(usize, usize), ExportError> {
     if sections.is_empty() {
         return Ok((0, 0));
     }
@@ -356,7 +359,7 @@ fn count_bound_imports(
 
 /// Exports `program` (`bzcode10` [`RecordView`] records) for `platform`: the file's bytes replace
 /// `out`'s contents.
-pub fn export_records(program: &RecordsProgramIn<'_>, platform: Platform, out: &mut Vec<u8>) -> Result<Exported, ExportError> using alloc: Alloc<'_> {
+pub fn export_records(program: &RecordsProgramIn<'_>, platform: Platform, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<Exported, ExportError> {
     export_records_par(program, platform, out, &SequentialExportRunner).map(|(exported, _)| exported)
 }
 
@@ -366,7 +369,8 @@ pub fn export_records_with_debug_lines(
     debug_lines: Option<&DebugLineInfo<'_>>,
     platform: Platform,
     out: &mut Vec<u8>,
-) -> Result<Exported, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Exported, ExportError> {
     export_records_par_with_debug_lines(program, debug_lines, platform, out, &SequentialExportRunner)
         .map(|(exported, _)| exported)
 }
@@ -378,7 +382,8 @@ pub fn export_records_with_link_mode(
     platform: Platform,
     link_mode: ElfLinkMode,
     out: &mut Vec<u8>,
-) -> Result<Exported, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Exported, ExportError> {
     export_records_par_with_link_mode(program, &[], platform, link_mode, out, &SequentialExportRunner)
         .map(|(exported, _)| exported)
 }
@@ -389,7 +394,8 @@ pub fn export_records_with_sections(
     sections: &[SectionStatic<'_>],
     platform: Platform,
     out: &mut Vec<u8>,
-) -> Result<Exported, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Exported, ExportError> {
     export_records_par_with_sections(program, sections, platform, out, &SequentialExportRunner).map(|(exported, _)| exported)
 }
 
@@ -399,7 +405,8 @@ pub fn export_records_with_slots<'a>(
     program: &RecordsProgramIn<'_>,
     platform: Platform,
     out: &mut Vec<u8>,
-) -> Result<(Exported, Option<SlotTable<'a>>), ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Exported, Option<SlotTable<'a>>), ExportError> {
     export_records_par_with_slots(program, platform, out, &SequentialExportRunner)
         .map(|(exported, _, slots)| (exported, slots))
 }
@@ -412,7 +419,8 @@ pub fn export_records_with_padding<'a>(
     link_mode: ElfLinkMode,
     padding: SlotPadding,
     out: &mut Vec<u8>,
-) -> Result<(Exported, SlotTable<'a>), ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Exported, SlotTable<'a>), ExportError> {
     export_records_par_with_padding(program, platform, link_mode, padding, out, &SequentialExportRunner)
         .map(|(exported, _, slots)| (exported, slots))
 }
@@ -425,7 +433,8 @@ pub fn export_records_dylib(
     exported_symbols: &[(&str, Symbol)],
     install_name: &str,
     out: &mut Vec<u8>,
-) -> Result<Exported, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Exported, ExportError> {
     export_records_dylib_par(program, platform, exported_symbols, install_name, out, &SequentialExportRunner)
         .map(|(exported, _)| exported)
 }
@@ -438,7 +447,8 @@ pub fn export_records_dylib_with_sections(
     exported_symbols: &[(&str, Symbol)],
     install_name: &str,
     out: &mut Vec<u8>,
-) -> Result<Exported, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Exported, ExportError> {
     export_records_dylib_par_with_sections(program, sections, platform, exported_symbols, install_name, out, &SequentialExportRunner)
         .map(|(exported, _)| exported)
 }
@@ -452,7 +462,8 @@ pub fn export_records_par<R: ExportRunner>(
     platform: Platform,
     out: &mut Vec<u8>,
     runner: &R,
-) -> Result<(Exported, ExportLinkTimes), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Exported, ExportLinkTimes), ExportError> {
     export_records_par_with_debug_lines(program, None, platform, out, runner)
 }
 
@@ -463,7 +474,8 @@ pub fn export_records_par_with_debug_lines<R: ExportRunner>(
     platform: Platform,
     out: &mut Vec<u8>,
     runner: &R,
-) -> Result<(Exported, ExportLinkTimes), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Exported, ExportLinkTimes), ExportError> {
     with_export_output(out, |out| {
         export_records_par_vec(program, &[], debug_lines, platform, ElfLinkMode::DynamicGlibc, out, None, runner)
             .map(|(exported, times, _)| (exported, times))
@@ -478,7 +490,8 @@ pub fn export_records_par_with_link_mode<R: ExportRunner>(
     link_mode: ElfLinkMode,
     out: &mut Vec<u8>,
     runner: &R,
-) -> Result<(Exported, ExportLinkTimes), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Exported, ExportLinkTimes), ExportError> {
     with_export_output(out, |out| {
         export_records_par_vec(program, sections, None, platform, link_mode, out, None, runner)
             .map(|(exported, times, _)| (exported, times))
@@ -492,7 +505,8 @@ pub fn export_records_par_with_sections<R: ExportRunner>(
     platform: Platform,
     out: &mut Vec<u8>,
     runner: &R,
-) -> Result<(Exported, ExportLinkTimes), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Exported, ExportLinkTimes), ExportError> {
     export_records_par_with_link_mode(program, sections, platform, ElfLinkMode::DynamicGlibc, out, runner)
 }
 
@@ -503,7 +517,8 @@ pub fn export_records_par_with_slots<'a, R: ExportRunner>(
     platform: Platform,
     out: &mut Vec<u8>,
     runner: &R,
-) -> Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), ExportError> {
     with_export_output(out, |out| {
         export_records_par_vec(
             program, &[], None, platform, ElfLinkMode::DynamicGlibc, out,
@@ -520,7 +535,8 @@ pub fn export_records_par_with_padding<'a, R: ExportRunner>(
     padding: SlotPadding,
     out: &mut Vec<u8>,
     runner: &R,
-) -> Result<(Exported, ExportLinkTimes, SlotTable<'a>), ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Exported, ExportLinkTimes, SlotTable<'a>), ExportError> {
     if platform.is_windows() {
         return Err(ExportError::UnsupportedPlatform);
     }
@@ -622,7 +638,8 @@ pub fn export_records_par_vec<'a, R: ExportRunner>(
     out: &mut Vec<u8>,
     slots: Option<IncrementalLayoutConfig>,
     runner: &R,
-) -> Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), ExportError> {
     export_vec_with_plant(program, sections, debug_lines, platform, link_mode, out, slots, runner, NoPlant)
 }
 
@@ -632,7 +649,8 @@ pub(crate) fn export_with_plant(
     platform: Platform,
     out: &mut Vec<u8>,
     plant: impl Planted<Plant>,
-) -> Result<Exported, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Exported, ExportError> {
     with_export_output(out, |out| {
         export_vec_with_plant(
             program, &[], None, platform, ElfLinkMode::DynamicGlibc, out, None, &SequentialExportRunner, plant,
@@ -650,7 +668,8 @@ fn export_vec_with_plant<'a, R: ExportRunner>(
     slots: Option<IncrementalLayoutConfig>,
     runner: &R,
     plant: impl Planted<Plant>,
-) -> Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), ExportError> {
     let mut sink = ContiguousSink(VecImageSink::new(out, alloc));
     match export_records_par_inner(
         program, sections, debug_lines, platform, link_mode,
@@ -696,7 +715,8 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
     capture_slots: bool,
     runner: &R,
     plant: impl Planted<Plant>,
-) -> Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), EmitError<S::Error>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), EmitError<S::Error>> {
     let mut times = ExportLinkTimes::default();
     let capture_slots = capture_slots && !platform.is_windows();
     let incremental = if platform.is_windows() { IncrementalLayoutConfig::COMPACT } else { incremental };
@@ -1043,7 +1063,8 @@ pub fn export_records_dylib_par<R: ExportRunner>(
     install_name: &str,
     out: &mut Vec<u8>,
     runner: &R,
-) -> Result<(Exported, ExportLinkTimes), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Exported, ExportLinkTimes), ExportError> {
     export_records_dylib_par_with_sections(program, &[], platform, exported_symbols, install_name, out, runner)
 }
 
@@ -1056,7 +1077,8 @@ pub fn export_records_dylib_par_with_sections<R: ExportRunner>(
     install_name: &str,
     out: &mut Vec<u8>,
     runner: &R,
-) -> Result<(Exported, ExportLinkTimes), ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Exported, ExportLinkTimes), ExportError> {
     with_export_output(out, |out| {
         export_records_dylib_inner(program, sections, platform, exported_symbols, install_name, out, runner)
     })
@@ -1070,7 +1092,8 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
     install_name: &str,
     out: &mut Vec<u8>,
     runner: &R,
-) -> Result<(Exported, ExportLinkTimes), ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Exported, ExportLinkTimes), ExportError> {
     let mut times = ExportLinkTimes::default();
     if install_name.is_empty() || install_name.as_bytes().contains(&0) {
         return Err(ExportError::InvalidExportName { what: "dylib install_name" });
@@ -1436,7 +1459,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
     })
 }
 
-fn combined_vec<T>(a: usize, b: usize, what: &'static str) -> Result<Vec<T>, ExportError> using alloc: Alloc<'_> {
+fn combined_vec<T>(a: usize, b: usize, what: &'static str, alloc: Alloc<'_>) -> Result<Vec<T>, ExportError> {
     let count = a.checked_add(b).ok_or(ExportError::TooLarge { what, len: u64::MAX })?;
     Vec::try_with_capacity(count).map_err(|cause| ExportError::Allocation { what, cause })
 }
@@ -1463,7 +1486,8 @@ fn combined_vec_rejects_count_and_allocation_overflow() {
 fn sorted_export_symbols(
     exports: &[CExport<'_>],
     exported_symbols: &[(&str, Symbol)],
-) -> Result<Vec<Symbol>, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<Symbol>, ExportError> {
     let mut symbols = combined_vec::<Symbol>(exports.len(), exported_symbols.len(), "export symbols")?;
     for export in exports {
         symbols.push(export.symbol);
@@ -1715,7 +1739,7 @@ pub fn records_delta_inputs_digest(program: &RecordsProgramIn<'_>, alloc: Alloc<
     with alloc = alloc { records_delta_inputs_digest_using(program) }
 }
 
-fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32] using alloc: Alloc<'_> {
+fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>, alloc: Alloc<'_>) -> [u8; 32] {
     let mut h = Hasher::new(DELTA_INPUTS_DOMAIN);
     let producer = program.producer.unwrap_or(DEFAULT_PRODUCER);
     h.update(&u64::try_from(program.name.len()).unwrap_or(u64::MAX).to_le_bytes());
@@ -2174,7 +2198,8 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
     prev_slots: &SlotTable<'_>,
     changed: &[(Symbol, RecordView<'_>)],
     runner: &R,
-) -> Result<DeltaResult<'a>, ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<DeltaResult<'a>, ExportError> {
     if prev_slots.commit_state() == crate::layout::PatchCommitState::InProgress {
         return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::PatchInProgress));
     }
@@ -2484,7 +2509,8 @@ pub fn export_records_macho_delta<'a>(
     prev_binary: &[u8],
     prev_slots: &SlotTable<'_>,
     changed: &[(Symbol, RecordView<'_>)],
-) -> Result<DeltaResult<'a>, ExportError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<DeltaResult<'a>, ExportError> {
     export_records_par_macho_delta(prev_binary, prev_slots, changed, &SequentialExportRunner)
 }
 

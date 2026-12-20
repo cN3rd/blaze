@@ -551,8 +551,8 @@ const MAX_LRAT_ID_GAP: u32 = 1_048_576;
 pub fn verify_lrat_text<'a>(
     cnf_text: &str,
     lrat_text: &str,
+    alloc: Alloc<'a>,
 ) -> Result<u32, Guarded<'a, String>>
-using alloc: Alloc<'a>
 {
     let mut num_vars: Option<u32> = None;
     let mut declared_clauses: u32 = 0;
@@ -647,8 +647,8 @@ fn verify_lrat_unsat<'a>(
     mut lit_pool: Guarded<'a, Vec<i32>>,
     mut clauses: Guarded<'a, Vec<Option<(u32, u32)>>>,
     lrat_text: &str,
+    alloc: Alloc<'a>,
 ) -> Result<u32, Guarded<'a, String>>
-using alloc: Alloc<'a>
 {
     if num_vars > MAX_LRAT_VARS {
         return Err(format_scratch(alloc, format_args!("LRAT variable limit exceeded: {num_vars}")));
@@ -867,7 +867,7 @@ fn tcb_lit_val(vals: &[i8], lit: i32) -> Option<i8> {
 }
 
 #[inline]
-fn tcb_assign(vals: &mut [i8], trail: &mut Vec<u32>, lit: i32) -> Option<()> using alloc: Alloc<'_> {
+fn tcb_assign(vals: &mut [i8], trail: &mut Vec<u32>, lit: i32, alloc: Alloc<'_>) -> Option<()> {
     let var = lit.unsigned_abs();
     *vals.get_mut(idx(var))? = if lit > 0 { 1 } else { -1 };
     trail.push(var);
@@ -883,8 +883,7 @@ fn tcb_undo(vals: &mut [i8], trail: &mut Vec<u32>) -> Option<()> {
     Some(())
 }
 
-fn parse_dimacs_header<'a>(line: &str) -> Result<(u32, u32), Guarded<'a, String>>
-using alloc: Alloc<'a>
+fn parse_dimacs_header<'a>(line: &str, alloc: Alloc<'a>) -> Result<(u32, u32), Guarded<'a, String>>
 {
     let mut it = line.split_ascii_whitespace();
     let (p_tok, cnf_tok, v_tok, c_tok) = (it.next(), it.next(), it.next(), it.next());
@@ -896,8 +895,7 @@ using alloc: Alloc<'a>
     Ok((nv, nc))
 }
 
-fn parse_u32_tok<'a>(tok: Option<&str>) -> Result<u32, Guarded<'a, String>>
-using alloc: Alloc<'a>
+fn parse_u32_tok<'a>(tok: Option<&str>, alloc: Alloc<'a>) -> Result<u32, Guarded<'a, String>>
 {
     match tok {
         Some(s) => s.parse::<u32>().map_err(|err| format_scratch(alloc, format_args!("invalid u32 `{s}`: {err}"))),
@@ -905,8 +903,7 @@ using alloc: Alloc<'a>
     }
 }
 
-fn parse_i32_tok<'a>(tok: Option<&str>) -> Result<i32, Guarded<'a, String>>
-using alloc: Alloc<'a>
+fn parse_i32_tok<'a>(tok: Option<&str>, alloc: Alloc<'a>) -> Result<i32, Guarded<'a, String>>
 {
     match tok {
         Some(s) => s.parse::<i32>().map_err(|err| format_scratch(alloc, format_args!("invalid i32 `{s}`: {err}"))),
@@ -932,8 +929,7 @@ struct ParsedLratStep {
 }
 
 /// Parses `num_orig_clauses` from a DIMACS CNF header (`p cnf <num_vars> <num_clauses>`).
-fn parse_dimacs_clause_count<'a>(cnf_text: &str) -> Result<u32, Guarded<'a, String>>
-using alloc: Alloc<'a>
+fn parse_dimacs_clause_count<'a>(cnf_text: &str, alloc: Alloc<'a>) -> Result<u32, Guarded<'a, String>>
 {
     for raw_line in cnf_text.lines() {
         let line = raw_line.trim();
@@ -963,8 +959,8 @@ pub fn trim_lrat_proof<'a>(
     num_orig_clauses: u32,
     lrat_text: &str,
     mut push: impl FnMut(char),
+    alloc: Alloc<'a>,
 ) -> Result<LratTrimStats, Guarded<'a, String>>
-using alloc: Alloc<'a>
 {
     let mut lit_pool: Guarded<'a, Vec<i32>> = guard(Vec::new(), alloc);
     let mut hint_pool: Guarded<'a, Vec<u32>> = guard(Vec::new(), alloc);
@@ -1188,8 +1184,8 @@ pub fn trim_lrat_for_cnf<'a>(
     cnf_text: &str,
     lrat_text: &str,
     push: impl FnMut(char),
+    alloc: Alloc<'a>,
 ) -> Result<LratTrimStats, Guarded<'a, String>>
-using alloc: Alloc<'a>
 {
     let num_orig_clauses = parse_dimacs_clause_count(cnf_text)?;
     trim_lrat_proof(num_orig_clauses, lrat_text, push)
@@ -2247,7 +2243,7 @@ impl<'a> VarHeap<'a> {
         }
     }
 
-    fn insert(&mut self, v: u32, act: &[f64]) -> Option<()> using alloc: Alloc<'_> {
+    fn insert(&mut self, v: u32, act: &[f64], alloc: Alloc<'_>) -> Option<()> {
         let pos = self.pos.get_mut().get_mut_at(idx(v))?;
         if *pos != NOT_IN_HEAP {
             return Some(());

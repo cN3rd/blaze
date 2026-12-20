@@ -993,7 +993,8 @@ fn splice_relocs_shifted(
     hi: usize,
     src: &[(u64, AllocId)],
     base: u64,
-) -> Result<(), Refusal<'static>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Refusal<'static>> {
     let old = r.get(lo..hi).ok_or(BAD_RELOC)?.len();
     let new = src.len();
     if old == 0 && new == 0 {

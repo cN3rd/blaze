@@ -78,13 +78,15 @@ pub fn to_string_of_in<T: ToValue<B> + ?Sized, B: Allocator + Clone>(
 /// Compact JSON with sorted keys. Release the result with the same capability.
 pub fn to_string<'a, T: ToValue<Alloc<'a>> + ?Sized>(
     value: &T,
-) -> Result<cap::String, WriteError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<cap::String, WriteError<Alloc<'a>>> {
     to_string_planted(&value.to_value(alloc), WriteOptions::COMPACT, NoPlant)
 }
 
 /// Sorted keys and a two-space indent. Release the result with the same capability.
 pub fn to_string_pretty<'a, T: ToValue<Alloc<'a>> + ?Sized>(
     value: &T,
-) -> Result<cap::String, WriteError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<cap::String, WriteError<Alloc<'a>>> {
     to_string_planted(&value.to_value(alloc), WriteOptions::PRETTY, NoPlant)
 }

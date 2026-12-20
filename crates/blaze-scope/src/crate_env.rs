@@ -312,7 +312,8 @@ impl<'a> CrateEnv<'a> {
         facts: EnvFacts<'f>,
         seen: SeenRoot<'a>,
         #[cfg(feature = "build-script")] script: Option<OutputsRef<'a>>,
-    ) -> CrateEnv<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> CrateEnv<'a> {
         // (name, value, the order it was given in): a later pair of one name wins.
         let mut given = guard(Vec::new(), alloc);
         let put_owned = |given: &mut Vec<Given<'a>>, name: GuardedString<'a>, value: GuardedString<'a>| {
@@ -739,8 +740,8 @@ impl<'a> PackageBins<'a> {
 
 type Given<'a> = (GuardedString<'a>, GuardedString<'a>, usize);
 
-fn collect_vars<'a>(given: &mut Vec<Given<'a>>) -> GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>
-using alloc: Alloc<'a> {
+fn collect_vars<'a>(given: &mut Vec<Given<'a>>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>
+{
     // Pop in ascending (name, order) order, moving each string out of the scratch table.
     given.sort_unstable_by(|a, b| b.0.as_str().cmp(a.0.as_str()).then(b.2.cmp(&a.2)));
     let mut vars: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> = GuardedVec::with_capacity_in(given.len(), alloc);

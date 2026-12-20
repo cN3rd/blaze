@@ -318,8 +318,8 @@ mod tests {
     }
 
     /// Builds a packfile AND its matching version-2 `.idx` file for `objects`.
-    fn git_pack_and_idx(objects: &[(GitKind, &[u8])]) -> (TestVec<u8>, TestVec<u8>)
-    using alloc: Alloc<'static> {
+    fn git_pack_and_idx(objects: &[(GitKind, &[u8])], alloc: Alloc<'static>) -> (TestVec<u8>, TestVec<u8>)
+{
         let mut pack = test_bytes(b"PACK");
         pack.extend_from_slice(&2u32.to_be_bytes());
         pack.extend_from_slice(&u32::try_from(objects.len()).expect("count").to_be_bytes());
@@ -399,7 +399,7 @@ mod tests {
         }
     }
 
-    fn git_tree_of(entries: &mut [(&str, u32, Oid)]) -> TestVec<u8> using alloc: Alloc<'static> {
+    fn git_tree_of(entries: &mut [(&str, u32, Oid)], alloc: Alloc<'static>) -> TestVec<u8> {
         entries.sort_by(|a, b| a.0.cmp(b.0));
         let mut out = test_vec();
         for (name, mode, oid) in entries.iter() {
@@ -410,13 +410,13 @@ mod tests {
         out
     }
 
-    fn git_pkt(payload: &[u8], out: &mut TestVec<u8>) using alloc: Alloc<'static> {
+    fn git_pkt(payload: &[u8], out: &mut TestVec<u8>, alloc: Alloc<'static>) {
         let len = alloc::format!("{:04x}", payload.len() + 4);
         out.extend_from_slice(len.as_bytes());
         out.extend_from_slice(payload);
     }
 
-    fn git_answer_of(commit: Oid, pack: &[u8]) -> TestVec<u8> using alloc: Alloc<'static> {
+    fn git_answer_of(commit: Oid, pack: &[u8], alloc: Alloc<'static>) -> TestVec<u8> {
         let mut out = test_vec();
         git_pkt(b"shallow-info\n", &mut out);
         let shallow = alloc::format!("shallow {commit}\n");
@@ -531,7 +531,7 @@ mod tests {
         with alloc = blaze_own::testing::heap().alloc() { check_git_adoption(); }
     }
 
-    fn check_git_adoption() using alloc: Alloc<'static> {
+    fn check_git_adoption(alloc: Alloc<'static>) {
         let lib = b"pub fn g() -> u32 { 7 }\n";
         let manifest = b"[package]\nname = \"g\"\nversion = \"0.1.0\"\n";
         let mut big_unreachable = test_vec();

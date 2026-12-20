@@ -115,7 +115,8 @@ pub fn glob_dir<P: Rights, A: Allocator + Copy>(
     dir: &Dir<P>,
     pattern: &Pattern<'_, A>,
     max_entries: usize,
-) -> Result<cap::Vec<Path>, GlobDirError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<Path>, GlobDirError> {
     let mut matches = LinearGuard::new(cap::Vec::<Path>::new(), move |v| v.drop_with(alloc));
     let mut pending_dirs = LinearGuard::new(cap::Vec::<Option<Path>>::new(), move |v| v.drop_with(alloc));
     pending_dirs.try_push(None).map_err(|r| GlobDirError::Alloc(r.why))?;

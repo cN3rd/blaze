@@ -24,7 +24,7 @@ const KIND_IDS: u8 = 3;
 
 /// Appends `rows` as a column of ids and returns the bytes written.
 /// Supply the allocator of `out` for both growth and scratch.
-pub fn encode_ids<const W: usize>(rows: &[[u8; W]], #[blaze::consumes] out: &mut Vec<u8>) -> Result<usize, EncError> using alloc: Alloc<'_> {
+pub fn encode_ids<const W: usize>(rows: &[[u8; W]], #[blaze::consumes] out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let start = out.len();
     let Ok(width) = u8::try_from(W) else {
         return Err(EncError::TooLong { what: "an id's width", len: W });

@@ -236,8 +236,8 @@ fn binding_name(pattern: &[u8]) -> Option<(usize, &[u8])> {
 /// Edit distance with adjacent transposition (optimal string alignment), over bytes.
 /// Three rows of the shorter operand suffice. Charging the full grid first bounds
 /// both work and scratch space, including the empty-string case.
-fn distance(a: &[u8], b: &[u8], row: &mut blaze_own::cap::Vec<u32>, cells: &mut usize) -> Result<u32, Limit>
-using alloc: Alloc<'_> {
+fn distance(a: &[u8], b: &[u8], row: &mut blaze_own::cap::Vec<u32>, cells: &mut usize, alloc: Alloc<'_>) -> Result<u32, Limit>
+{
     let (a, b) = if a.len() < b.len() { (b, a) } else { (a, b) };
     let w = b.len().checked_add(1).ok_or(Limit::Steps)?;
     let cost = a.len().checked_add(1).and_then(|n| n.checked_mul(w)).ok_or(Limit::Steps)?;

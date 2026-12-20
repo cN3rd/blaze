@@ -143,7 +143,7 @@ pub fn plan_seen<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[D
     with alloc = alloc { plan_with_alloc(sight, producers, deps) }
 }
 
-fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>]) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> using alloc: Alloc<'a> {
+fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {
     let mut values = GuardedVec::with_capacity(deps.len());
     let mut mounts = GuardedVec::new();
     for dep in deps {

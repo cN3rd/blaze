@@ -83,7 +83,8 @@ impl<'c, 'f> View<'c, 'f> {
 
     fn new(
         call: &Call<'c>,
-    ) -> Result<View<'c, 'f>, ExpandError> using alloc: Alloc<'f> {
+        alloc: Alloc<'f>,
+    ) -> Result<View<'c, 'f>, ExpandError> {
         let input = call.input();
         let args = call.attr_args();
         // Each stream fits separately. A combined attribute view must fit as well.

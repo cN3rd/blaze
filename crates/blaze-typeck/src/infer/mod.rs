@@ -590,7 +590,8 @@ fn fill_const_holds<'a, 'f, W: World>(
 pub(super) fn hidden_body_nodes<'w, W: World>(
     question: crate::world::Question, hidden: crate::world::Hidden<'w>, reads: &mut Reads<'w, '_, W>,
     ordered: &mut blaze_own::cap::Vec<(crate::world::Question, crate::world::Hidden<'w>)>,
-) -> Result<(), Stop> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Stop> {
     use crate::error::{Limit, Malformed, table_alloc};
     use crate::portable::{PNode, PTy};
     use crate::world::{Hidden, Question};

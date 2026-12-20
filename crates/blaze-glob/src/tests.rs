@@ -253,7 +253,7 @@ impl Tree for Mem {
         path == "/" || self.entries.iter().any(|entry| entry.strip_suffix('/') == Some(path))
     }
 
-    fn list(&self, path: &str) -> Result<cap::Vec<DirEntry>, Self::Error> using alloc: Alloc<'_> {
+    fn list(&self, path: &str, alloc: Alloc<'_>) -> Result<cap::Vec<DirEntry>, Self::Error> {
         if self.denied == Some(path) {
             return Err(MemError::PermissionDenied);
         }

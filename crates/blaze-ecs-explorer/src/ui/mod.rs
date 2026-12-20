@@ -138,7 +138,7 @@ pub struct ExplorerApp<'a> {
 
 impl<'a> ExplorerApp<'a> {
     /// Construct a fresh Explorer app backed by `using alloc: Alloc<'a>` and a client [`World`].
-    pub fn new() -> Result<Self, EcsError> using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Result<Self, EcsError> {
         let mut world = guard_in(World::new()?, alloc);
         let _ = world.0.register_copy::<RemoteSlot>()?;
         let _ = world.0.register_copy::<GraphNode>()?;
@@ -175,7 +175,7 @@ impl<'a> ExplorerApp<'a> {
     /// Free all Explorer buffers and its client-side [`World`] via `using alloc: Alloc<'a>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'a> {
+    pub fn free(self, alloc: Alloc<'a>) {
         self.drop_with(alloc);
     }
 
@@ -205,7 +205,7 @@ impl<'a> ExplorerApp<'a> {
     }
 
     /// Load a `/api/world` JSON snapshot into the client-side relational [`World`].
-    pub fn load_world_json(&mut self, bytes: &[u8]) -> bool using alloc: Alloc<'a> {
+    pub fn load_world_json(&mut self, bytes: &[u8], alloc: Alloc<'a>) -> bool {
         let Ok(val) = blaze_json::read_in(bytes, JsonLimits::SHIPPED, alloc) else {
             return false;
         };
@@ -272,7 +272,7 @@ impl<'a> ExplorerApp<'a> {
     }
 
     /// Apply a JSON UI action from the thin JS host shim.
-    pub fn apply_action_json(&mut self, bytes: &[u8]) -> bool using alloc: Alloc<'a> {
+    pub fn apply_action_json(&mut self, bytes: &[u8], alloc: Alloc<'a>) -> bool {
         let Ok(val) = blaze_json::read_in(bytes, JsonLimits::SHIPPED, alloc) else {
             return false;
         };
@@ -511,7 +511,7 @@ impl<'a> ExplorerApp<'a> {
 
     /// Sync the parsed remote JSON snapshot into our real client-side relational [`World`],
     /// preserving existing force-graph positions so live refreshes stay rock-steady.
-    fn sync_client_world(&mut self) -> Result<(), EcsError> using alloc: Alloc<'a> {
+    fn sync_client_world(&mut self, alloc: Alloc<'a>) -> Result<(), EcsError> {
         let mut prev_pos = guard(CapVec::<((u32, Option<u32>), GraphNode)>::new(), alloc);
         for e in self.entries.as_slice() {
             if let Some(gb) = self.world.get::<GraphNode>(e.entity)? {
@@ -642,7 +642,7 @@ impl<'a> ExplorerApp<'a> {
     }
 
     /// Advance client-side relational ECS physics & pack WebGPU buffers.
-    pub fn step_graph(&mut self, dt: f32) using alloc: Alloc<'a> {
+    pub fn step_graph(&mut self, dt: f32, alloc: Alloc<'a>) {
         let mut hit_slots = guard(CapVec::<u32>::new(), alloc);
         let mut cur_slot = None;
         if self.find_open {
@@ -722,7 +722,7 @@ impl<'a> ExplorerApp<'a> {
     }
 
     /// Return JSON `[cx, cy, span_w, span_h]` to fit all active WebGPU nodes cleanly.
-    pub fn fit_graph_json(&mut self) -> &str using alloc: Alloc<'_> {
+    pub fn fit_graph_json(&mut self, alloc: Alloc<'_>) -> &str {
         let (cx, cy, w, h) =
             graph::fit_bounds(&self.world, self.entries.as_slice(), self.graph_mode);
         self.out_buf.clear();
@@ -737,7 +737,7 @@ impl<'a> ExplorerApp<'a> {
     }
 
     /// Return JSON status for the `.page-find` bar and topbar counts.
-    pub fn render_status_json(&mut self) -> &str using alloc: Alloc<'_> {
+    pub fn render_status_json(&mut self, alloc: Alloc<'_>) -> &str {
         let arch_cnt = self.snapshot_stat("archetypes");
         let comp_cnt = self.snapshot_stat("components");
         let ent_cnt = self.snapshot_stat("entities");
@@ -774,7 +774,7 @@ impl<'a> ExplorerApp<'a> {
     }
 
     /// Render the complete compact left sidebar HTML (Hierarchy + Prefabs + icon-labeled footer).
-    pub fn render_sidebar(&mut self) -> &str using alloc: Alloc<'_> {
+    pub fn render_sidebar(&mut self, alloc: Alloc<'_>) -> &str {
         let mut out_buf = guard(CapString::new(), alloc);
         let mut out = CapStringWriter::new(&mut out_buf.0, alloc);
         let result = self.write_sidebar(&mut out);
@@ -786,7 +786,7 @@ impl<'a> ExplorerApp<'a> {
         self.out_buf.as_str()
     }
 
-    fn write_sidebar(&self, out: &mut CapStringWriter<'_, '_>) -> Result<(), RenderError> using alloc: Alloc<'_> {
+    fn write_sidebar(&self, out: &mut CapStringWriter<'_, '_>, alloc: Alloc<'_>) -> Result<(), RenderError> {
         out.write_str(r##"<div class="sidetop"><a class="brand" href="#" data-act="home" title="Blaze ECS Explorer">"##)?;
         out.write_str(BLAZE_LOGO_SVG)?;
         out.write_str(r#"<span>blaze</span><span class="sub">ecs</span></a><button class="iconbtn" id="btnSpawn" type="button" title="Spawn entity">"#)?;
@@ -867,7 +867,7 @@ impl<'a> ExplorerApp<'a> {
     }
 
     /// Iterative (zero-recursion) hierarchy tree renderer using an explicit stack.
-    fn write_hierarchy_tree(&self, out: &mut CapStringWriter<'_, '_>) -> Result<(), RenderError> using alloc: Alloc<'_> {
+    fn write_hierarchy_tree(&self, out: &mut CapStringWriter<'_, '_>, alloc: Alloc<'_>) -> Result<(), RenderError> {
         let Some(ents) = self.snapshot_list("entities") else {
             out.write_str(r#"<div class="empty-sm">Loading…</div>"#)?;
             return Ok(());
@@ -1024,7 +1024,7 @@ impl<'a> ExplorerApp<'a> {
     }
 
     /// Render the active main view HTML (`Inspector` / `Graph` / `Archetypes` / `Query` / `Schemas`).
-    pub fn render_main(&mut self) -> &str using alloc: Alloc<'_> {
+    pub fn render_main(&mut self, alloc: Alloc<'_>) -> &str {
         let mut out_buf = guard(CapString::new(), alloc);
         let mut out = CapStringWriter::new(&mut out_buf.0, alloc);
         let result = match self.active_view {
@@ -1042,7 +1042,7 @@ impl<'a> ExplorerApp<'a> {
         self.out_buf.as_str()
     }
 
-    fn write_inspector(&self, out: &mut CapStringWriter<'_, '_>) -> Result<(), RenderError> using alloc: Alloc<'_> {
+    fn write_inspector(&self, out: &mut CapStringWriter<'_, '_>, alloc: Alloc<'_>) -> Result<(), RenderError> {
         let Some(slot) = self.selected_slot else {
             out.write_str(r#"<div class="empty">Select an entity from the hierarchy to inspect and live-edit its components.</div>"#)?;
             return Ok(());
@@ -1335,7 +1335,8 @@ impl<'a> ExplorerApp<'a> {
         schema: Option<&Map<Alloc<'a>>>,
         cur_match: Option<&FindMatch>,
         is_comp_cur: bool,
-    ) -> Result<(), RenderError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), RenderError> {
         if cval.as_str() == Some("<opaque>") {
             out.write_str(r#"<div class="well"><span class="well-k">value</span><span class="mono" style="margin-left:auto;font-size:11px;color:var(--ink-4)">opaque</span></div>"#)?;
             return Ok(());
@@ -1760,7 +1761,7 @@ impl<'a> ExplorerApp<'a> {
     }
 
     // Once the world update commits, close search on failure to avoid showing stale hits.
-    fn refresh_open_find(&mut self) using alloc: Alloc<'_> {
+    fn refresh_open_find(&mut self, alloc: Alloc<'_>) {
         if self.find_open && self.recompute_find(true).is_err() {
             self.find_open = false;
             self.find_cur = None;
@@ -1769,7 +1770,7 @@ impl<'a> ExplorerApp<'a> {
         }
     }
 
-    fn recompute_find(&mut self, keep_current: bool) -> Result<(), RenderError> using alloc: Alloc<'_> {
+    fn recompute_find(&mut self, keep_current: bool, alloc: Alloc<'_>) -> Result<(), RenderError> {
         let prev = if keep_current {
             self.find_cur
                 .and_then(|i| self.find_matches.as_slice().get(i))
@@ -1885,7 +1886,7 @@ impl<'a> ExplorerApp<'a> {
         Ok(())
     }
 
-    fn step_find(&mut self, delta: i64) using alloc: Alloc<'_> {
+    fn step_find(&mut self, delta: i64, alloc: Alloc<'_>) {
         let n = self.find_matches.len();
         if n == 0 {
             return;
@@ -1900,7 +1901,7 @@ impl<'a> ExplorerApp<'a> {
         self.reveal_current_match();
     }
 
-    fn reveal_current_match(&mut self) using alloc: Alloc<'_> {
+    fn reveal_current_match(&mut self, alloc: Alloc<'_>) {
         let Some(idx) = self.find_cur else { return };
         let Some(&m) = self.find_matches.as_slice().get(idx) else { return };
         let slot = m.slot;
@@ -1943,7 +1944,7 @@ impl<'a> ExplorerApp<'a> {
         }
     }
 
-    fn toggle_all_selected_comps(&mut self) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn toggle_all_selected_comps(&mut self, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         let Some(slot) = self.selected_slot else { return Ok(()) };
         let mut names = guard_vec_linear(CapVec::<CapString>::new(), alloc);
         if let Some(cm) = self

@@ -232,8 +232,8 @@ pub fn sign_unsafe_approval(
     def_hash: [u8; 32],
     auditor_id: &str,
     signing_key: &Ed25519SigningKey,
+    alloc: Alloc<'_>,
 ) -> SignedUnsafeApproval
-using alloc: Alloc<'_>
 {
     let signature = signing_key.sign_parts(&[
         UNSAFE_AUDIT_DOMAIN,
@@ -265,8 +265,8 @@ pub fn verify_unsafe_audit_trail(
     blocks: &[UnsafeBlockRecord],
     approvals: &[SignedUnsafeApproval],
     trusted_auditors: &[TrustedAuditor],
+    alloc: Alloc<'_>,
 ) -> Result<UnsafeAuditProof, Vec<UnsafeAuditFailure>>
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let mut failures = LinearGuard::new(Vec::<UnsafeAuditFailure>::new(), |v| {

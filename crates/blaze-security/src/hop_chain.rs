@@ -254,15 +254,13 @@ impl BootstrapChain {
     }
 
     /// Encodes this bootstrap chain into canonical `BZHC01` wire bytes.
-    pub fn encode(&self) -> Result<Vec<u8>, HopChainCodecError>
-    using alloc: Alloc<'_>
+    pub fn encode(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, HopChainCodecError>
     {
         encode_hop_chain(self.hops.as_slice())
     }
 
     /// Decodes a canonical `BZHC01` wire buffer into a [`BootstrapChain`].
-    pub fn decode(bytes: &[u8]) -> Result<Self, HopChainCodecError>
-    using alloc: Alloc<'_>
+    pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<Self, HopChainCodecError>
     {
         decode_hop_chain(bytes)
     }
@@ -454,8 +452,8 @@ impl core::error::Error for HopChainCodecError {
 pub fn sign_bootstrap_hop(
     hop: BootstrapHop,
     signing_keys: &[&Ed25519SigningKey],
+    alloc: Alloc<'_>,
 ) -> SignedBootstrapHop
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let body = hop.canonical_body();
@@ -630,8 +628,7 @@ pub fn verify_latest_hop_with_tlog(
 
 /// Encodes `hops` into canonical `BZHC01` wire bytes matching `tools/mblaze/src/hop_chain.c`
 /// bit-for-bit.
-pub fn encode_hop_chain(hops: &[SignedBootstrapHop]) -> Result<Vec<u8>, HopChainCodecError>
-using alloc: Alloc<'_>
+pub fn encode_hop_chain(hops: &[SignedBootstrapHop], alloc: Alloc<'_>) -> Result<Vec<u8>, HopChainCodecError>
 {
     let cap = alloc;
     if hops.is_empty() {
@@ -712,8 +709,7 @@ using alloc: Alloc<'_>
 /// Rejects oversized inputs, invalid magic/version, non-zero reserved bytes, empty or oversized
 /// chains, excessive per-hop signature counts, invalid `version_tag` UTF-8 or padding, truncated
 /// payloads, and trailing bytes.
-pub fn decode_hop_chain(bytes: &[u8]) -> Result<BootstrapChain, HopChainCodecError>
-using alloc: Alloc<'_>
+pub fn decode_hop_chain(bytes: &[u8], alloc: Alloc<'_>) -> Result<BootstrapChain, HopChainCodecError>
 {
     let cap = alloc;
     if bytes.len() > MAX_HOP_CHAIN_BYTES {

@@ -32,7 +32,8 @@ pub fn entered<'a>(
     ids: &[CodeId],
     inlined: impl Fn(SlotId) -> &'a [CodeId],
     out: &mut Vec<CodeId>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let first = out.len();
     // Expand each inlining list once, even when all threads entered the same slot.
     let mut seen = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
@@ -88,7 +89,7 @@ pub struct Tests<'a> {
 }
 
 impl<'a> Tests<'a> {
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Tests {
             unrecorded: OrderSet::new(OrderSetOpts { hasher: FixedState, alloc, capacity: None }),
             recorded: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
@@ -145,7 +146,8 @@ impl<'a> Tests<'a> {
         &self,
         changed: &[CodeId],
         out: &mut Vec<UnifiedDispatch>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let mut ids = guard(Vec::new(), alloc);
         self.affected(changed, &mut ids.0);
         for &test in ids.0.as_slice() {
@@ -212,7 +214,7 @@ impl<'a> Tests<'a> {
 
     /// The tests an edit that changed the bodies `changed` must run again, sorted: each that
     /// entered one of them, and each that has no record yet.
-    pub fn affected(&self, changed: &[CodeId], out: &mut Vec<TestId>) using alloc: Alloc<'_> {
+    pub fn affected(&self, changed: &[CodeId], out: &mut Vec<TestId>, alloc: Alloc<'_>) {
         let first = out.len();
         let mut seen = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
         for id in changed {

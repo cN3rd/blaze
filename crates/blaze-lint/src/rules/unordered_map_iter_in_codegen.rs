@@ -153,7 +153,8 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
 
 fn scan<'u>(
     v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, maps: &mut Set<&'u str>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Restore only names whose membership changes. Each binding pushes at
     // most one undo record, independent of the number of loops in the block.
     let mut undo: Vec<(usize, &'u str, bool)> = Vec::new();

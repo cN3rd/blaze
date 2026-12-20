@@ -289,7 +289,8 @@ impl DataOutput<'_, '_> {
         tables: &blaze_lir::LirTablesView<'_>,
         row: DataId,
         start: u32,
-    ) -> Result<(), DataError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DataError> {
         let (bytes, positions, direct) = match self {
             Self::Emitted(o) => (&mut o.relro, &mut o.position_slots, false),
             Self::Selected(o, _) => (&mut o.relro.0, &mut o.position_slots.0, false),
@@ -323,7 +324,7 @@ impl DataOutput<'_, '_> {
         Ok(())
     }
 
-    fn push_word(&mut self, word: Word) using alloc: Alloc<'_> {
+    fn push_word(&mut self, word: Word, alloc: Alloc<'_>) {
         match self {
             Self::Emitted(out) => out.words.push(word),
             Self::Selected(out, _) | Self::Direct(out, _) => out.words.0.push(word),

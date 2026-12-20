@@ -695,7 +695,7 @@ impl<'a, const WIDTH: u32> SpillSlotPool<'a, WIDTH> {
 impl SpillTree<'_> {
     /// Preorder makes every partially filled tree a contiguous prefix. The
     /// left half occupies span - 1 nodes, including its internal minima.
-    fn claim_leaf(&mut self, mut span: usize, start: usize, end: usize) -> usize using alloc: Alloc<'_> {
+    fn claim_leaf(&mut self, mut span: usize, start: usize, end: usize, alloc: Alloc<'_>) -> usize {
         // One level per bit of the u32 spill-slot address space.
         let mut path: [(usize, usize, usize); 32] = [(0, 0, 0); 32];
         let mut depth: usize = 0;
@@ -1722,7 +1722,8 @@ pub(crate) fn resolve_x64_func(
 pub(crate) fn emit_symbol_addr<'a>(
     code: &mut cap::Vec<u8>, out: &mut Emitted<'a>, view: &View<'_>, names: &dyn Names,
     inst: usize, rd: XReg, rows: &mut cap::Vec<Option<u32>>,
-) -> Result<(), TierError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), TierError> {
     let rec = view.reference(RefId(at_u32(view.data, inst)));
     let (of, space, allow_c) = match RefKind::from_word(rec.kind) {
         Some(RefKind::Func) => (Outside::Func(rec.place), Space::Func, true),
@@ -1754,7 +1755,8 @@ fn queue_x64_pair(
     moves: &mut cap::Vec<(X64Loc, X64Loc)>,
     dst: X64Loc,
     src: X64Loc,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let xmm = matches!(dst, X64Loc::XmmPair(..)) || matches!(src, X64Loc::XmmPair(..));
     let halves = |loc: X64Loc| {
         if let X64Loc::PairSpill(a, b) = loc {
@@ -1825,7 +1827,8 @@ fn emit_parallel_x64(
     buf: &mut cap::Vec<u8>,
     moves: &mut cap::Vec<(X64Loc, X64Loc)>,
     mut emit_one: impl FnMut(&mut cap::Vec<u8>, X64Loc, X64Loc) -> Result<(), TierError>,
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     let invalid = || TierError::Refused { tier: TIER, inst: None, what: "invalid x64 copy location" };
     // A scalar spill is eight raw bytes in either bank. Use the destination's
     // transfer class even when a source has the other spelling.
@@ -2000,7 +2003,8 @@ fn emit_x64_copies(
     frame_reg: XReg,
     spill_base: i32,
     move_width: VecW,
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     let emit_rr = |buf: &mut cap::Vec<u8>, d: XReg, s: XReg| {
         match move_width {
             VecW::W128 => x64::movdqa_rr(buf, d, s),
@@ -2115,7 +2119,7 @@ pub(crate) struct X64EmitCtx<'b, 'a> {
 }
 
 impl<'b, 'a> X64EmitCtx<'b, 'a> {
-    fn emit_prologue(&self, buf: &mut cap::Vec<u8>) -> Result<(), TierError> using alloc: Alloc<'_> {
+    fn emit_prologue(&self, buf: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), TierError> {
         x64::push_r64(&mut (&mut *buf, alloc), RBP);
         x64::mov_rr(&mut (&mut *buf, alloc), true, RBP, RSP);
         for &r in self.saved_cs {
@@ -2154,7 +2158,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         Ok(())
     }
 
-    fn emit_epilogue(&self, buf: &mut cap::Vec<u8>) using alloc: Alloc<'_> {
+    fn emit_epilogue(&self, buf: &mut cap::Vec<u8>, alloc: Alloc<'_>) {
         if self.move_width != VecW::W128 {
             x64::vzeroupper(buf);
         }
@@ -2187,7 +2191,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         gpr_m: &mut cap::Vec<(X64Loc, X64Loc)>,
         name: &str,
         args: [u32; 3],
-    ) -> Result<(), TierError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TierError> {
         let arg_regs = self.func_abi.c_routine_arg_gprs();
         gpr_m.clear();
         for (dst_reg, arg_v) in arg_regs.into_iter().zip(args) {
@@ -2210,7 +2215,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
 
     fn emit_relocated_call(
         &self, buf: &mut cap::Vec<u8>, out: &mut Emitted<'a>, target: u32, record_unwind: bool,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let start = u32_of(buf.len());
         let (disp, kind) = match self.call_mode {
             CallMode::DirectBl => (x64::call_rel32(&mut (&mut *buf, alloc)), RelocKind::Pc32),
@@ -2235,7 +2241,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         out: &mut Emitted<'a>,
         name: &str,
         record_unwind: bool,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let target = resolve_x64_c_routine(name, out, &mut self.c_routines);
         self.emit_relocated_call(buf, out, target, record_unwind);
     }
@@ -2245,7 +2252,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         buf: &mut cap::Vec<u8>,
         moves: &mut cap::Vec<(X64Loc, X64Loc)>,
         args: &[(u32, XReg, XReg)],
-    ) -> Result<(), TierError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TierError> {
         moves.clear();
         for &(v, r_lo, r_hi) in args {
             let src = at_loc(self.loc_of, to_idx(v));
@@ -2261,7 +2269,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         buf: &mut cap::Vec<u8>,
         moves: &mut cap::Vec<(X64Loc, X64Loc)>,
         dst: X64Loc,
-    ) -> Result<(), TierError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TierError> {
         if let X64Loc::GprPair(lo, hi) = dst {
             moves.clear();
             moves.push((X64Loc::Gpr(lo), X64Loc::Gpr(RAX)));
@@ -2281,7 +2290,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         lhs: u32,
         rhs: u32,
         is_sub: bool,
-    ) -> Result<(), TierError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TierError> {
         let ra_lo = self.load_pair_half(buf, lhs, false, R10, 0)?;
         copy_gpr(buf, true, R10, ra_lo);
         let rb_lo = self.load_pair_half(buf, rhs, false, R11, 0)?;
@@ -2324,7 +2334,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         hi: bool,
         scratch: XReg,
         sp_adj: i32,
-    ) -> Result<XReg, TierError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<XReg, TierError> {
         match at_loc(self.loc_of, to_idx(v)) {
             X64Loc::GprPair(r_lo, r_hi) => Ok(if hi { r_hi } else { r_lo }),
             X64Loc::PairSpill(s0, s1) => {
@@ -2339,7 +2350,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         }
     }
 
-    fn pair_mem_disp(buf: &mut cap::Vec<u8>, base: XReg, low: i32) -> (XReg, i32, i32) using alloc: Alloc<'_> {
+    fn pair_mem_disp(buf: &mut cap::Vec<u8>, base: XReg, low: i32, alloc: Alloc<'_>) -> (XReg, i32, i32) {
         if let Some(high) = low.checked_add(8) {
             (base, low, high)
         } else {
@@ -2348,7 +2359,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         }
     }
 
-    fn store_pair_from_scratch(&self, buf: &mut cap::Vec<u8>, dst_loc: X64Loc, lo_r: XReg, hi_r: XReg) using alloc: Alloc<'_> {
+    fn store_pair_from_scratch(&self, buf: &mut cap::Vec<u8>, dst_loc: X64Loc, lo_r: XReg, hi_r: XReg, alloc: Alloc<'_>) {
         if let X64Loc::GprPair(d_lo, d_hi) = dst_loc {
             copy_gpr(buf, true, d_lo, lo_r);
             copy_gpr(buf, true, d_hi, hi_r);
@@ -2360,7 +2371,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
 
     /// Copies `size` bytes from `[src_reg]` into `[rsp + dst_rsp_off]` for `ParamKind::Byval`.
     /// Clobbers only `R10`/`R11` (and preserves `RAX`/`RCX` when emitting a loop for `size > 64`).
-    fn emit_byval_copy(buf: &mut cap::Vec<u8>, dst_rsp_off: i32, src_reg: XReg, size: u32) -> Result<(), TierError> using alloc: Alloc<'_> {
+    fn emit_byval_copy(buf: &mut cap::Vec<u8>, dst_rsp_off: i32, src_reg: XReg, size: u32, alloc: Alloc<'_>) -> Result<(), TierError> {
         if size == 0 {
             return Ok(());
         }
@@ -2426,7 +2437,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         Ok(())
     }
 
-    fn load_gpr(&self, buf: &mut cap::Vec<u8>, v: u32, scratch: XReg) -> Result<XReg, TierError> using alloc: Alloc<'_> {
+    fn load_gpr(&self, buf: &mut cap::Vec<u8>, v: u32, scratch: XReg, alloc: Alloc<'_>) -> Result<XReg, TierError> {
         self.load_gpr_adjusted(buf, v, scratch, 0)
     }
 
@@ -2437,7 +2448,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         v: u32,
         scratch: XReg,
         sp_adj: i32,
-    ) -> Result<XReg, TierError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<XReg, TierError> {
         let adj = if self.frame_reg == RBP { 0 } else { sp_adj };
         let loc = at_loc(self.loc_of, to_idx(v));
         if let X64Loc::Gpr(r) = loc {
@@ -2456,7 +2468,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
 
     /// Writes `v`, which has no location, into `dst`: a constant, or a stack slot's address (a
     /// `slot_addr` folded into its memory uses).
-    fn remat_gpr(&self, buf: &mut cap::Vec<u8>, v: u32, dst: XReg) -> Result<(), TierError> using alloc: Alloc<'_> {
+    fn remat_gpr(&self, buf: &mut cap::Vec<u8>, v: u32, dst: XReg, alloc: Alloc<'_>) -> Result<(), TierError> {
         self.remat_gpr_adjusted(buf, v, dst, 0)
     }
 
@@ -2466,7 +2478,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         v: u32,
         dst: XReg,
         frame_adj: i32,
-    ) -> Result<(), TierError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TierError> {
         let vi = to_idx(v);
         if let Some(c) = at_opt(self.const_u64, vi) {
             x64::mov_imm64(buf, dst, c);
@@ -2496,7 +2509,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         })
     }
 
-    fn load_xmm(&self, buf: &mut cap::Vec<u8>, v: u32, double: bool, scratch: XReg) -> Result<XReg, TierError> using alloc: Alloc<'_> {
+    fn load_xmm(&self, buf: &mut cap::Vec<u8>, v: u32, double: bool, scratch: XReg, alloc: Alloc<'_>) -> Result<XReg, TierError> {
         match at_loc(self.loc_of, to_idx(v)) {
             X64Loc::Xmm(r) => Ok(r),
             X64Loc::XmmSpill(s) => {
@@ -2554,7 +2567,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
     // handle it before this common displacement path.
     fn mem_base_disp(
         &self, buf: &mut cap::Vec<u8>, inst: usize, op: Op,
-    ) -> Result<(XReg, i32), TierError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(XReg, i32), TierError> {
         match at_fusion(self.fusion, inst) {
             X64Fusion::MemRspOff { off } => Ok((RSP, off)),
             X64Fusion::MemBaseOff { base, off, .. } => Ok((self.load_gpr(buf, base, R11)?, off)),
@@ -2569,7 +2583,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         }
     }
 
-    fn load_vec(&self, buf: &mut cap::Vec<u8>, v: u32, scratch: XReg) -> Result<XReg, TierError> using alloc: Alloc<'_> {
+    fn load_vec(&self, buf: &mut cap::Vec<u8>, v: u32, scratch: XReg, alloc: Alloc<'_>) -> Result<XReg, TierError> {
         let loc = at_loc(self.loc_of, to_idx(v));
         if let X64Loc::Xmm(r) = loc {
             return Ok(r);
@@ -2593,25 +2607,25 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         Err(TierError::Refused { tier: TIER, inst: Some(u32_of(inst)), what: "expected x64 Vec dst" })
     }
 
-    fn store_vec_spill(&self, buf: &mut cap::Vec<u8>, r: XReg, sp: Option<(u32, VecW)>) using alloc: Alloc<'_> {
+    fn store_vec_spill(&self, buf: &mut cap::Vec<u8>, r: XReg, sp: Option<(u32, VecW)>, alloc: Alloc<'_>) {
         if let Some((s, vw)) = sp {
             vw.store(buf, false, r, self.frame_reg, spill_off(self.spill_base, s));
         }
     }
 
-    fn store_gpr_spill(&self, buf: &mut cap::Vec<u8>, reg: XReg, spill: Option<u32>) using alloc: Alloc<'_> {
+    fn store_gpr_spill(&self, buf: &mut cap::Vec<u8>, reg: XReg, spill: Option<u32>, alloc: Alloc<'_>) {
         if let Some(slot) = spill {
             x64::store_disp(&mut (&mut *buf, alloc), 8, reg, self.frame_reg, spill_off(self.spill_base, slot));
         }
     }
 
-    fn store_fp_spill(&self, buf: &mut cap::Vec<u8>, double: bool, reg: XReg, spill: Option<u32>) using alloc: Alloc<'_> {
+    fn store_fp_spill(&self, buf: &mut cap::Vec<u8>, double: bool, reg: XReg, spill: Option<u32>, alloc: Alloc<'_>) {
         if let Some(slot) = spill {
             x64::store_fp_disp(buf, double, reg, self.frame_reg, spill_off(self.spill_base, slot));
         }
     }
 
-    pub(crate) fn narrow_x64(buf: &mut cap::Vec<u8>, r: XReg, bits: u32) using alloc: Alloc<'_> {
+    pub(crate) fn narrow_x64(buf: &mut cap::Vec<u8>, r: XReg, bits: u32, alloc: Alloc<'_>) {
         match bits {
             1 => x64::alu_ri(&mut (&mut *buf, alloc), false, 4, r, 1), // and r32, 1
             8 => x64::movzx_b(buf, r, r),
@@ -2621,7 +2635,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         }
     }
 
-    pub(crate) fn extend_x64(buf: &mut cap::Vec<u8>, rd: XReg, rs: XReg, bits: u32, signed: bool) using alloc: Alloc<'_> {
+    pub(crate) fn extend_x64(buf: &mut cap::Vec<u8>, rd: XReg, rs: XReg, bits: u32, signed: bool, alloc: Alloc<'_>) {
         match (bits, signed) {
             (8, true) => x64::movsx_b(buf, rd, rs),
             (8, false) => x64::movzx_b(buf, rd, rs),
@@ -2636,7 +2650,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         }
     }
 
-    fn emit_cmp_x64(&self, buf: &mut cap::Vec<u8>, cond: IntCond, a: u32, bv: u32, op_ty: Ty) -> Result<(), TierError> using alloc: Alloc<'_> {
+    fn emit_cmp_x64(&self, buf: &mut cap::Vec<u8>, cond: IntCond, a: u32, bv: u32, op_ty: Ty, alloc: Alloc<'_>) -> Result<(), TierError> {
         let bits = op_ty.bits(64);
         let ra = self.load_gpr(buf, a, R10)?;
         let signed = crate::pass::is_signed(cond);
@@ -2667,7 +2681,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         tb: u32,
         astart: usize,
         alen: usize,
-    ) -> Result<(), TierError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TierError> {
         let tp = self.view.params(Block(tb));
         moves.clear();
         cw.clear();
@@ -4279,7 +4294,8 @@ fn emit_x64_body<'a>(
     is_loop_header: &[bool],
     block_byte_off: &mut [usize],
     stack_protector: StackProtectorMode,
-) -> Result<Emitted<'a>, TierError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Emitted<'a>, TierError> {
     let mut code = scratch_vec(cap::Vec::with_capacity(len * 6 + 32));
     let mut patches =
         scratch_vec(cap::Vec::with_capacity(block_order.len().saturating_mul(2)));
@@ -4752,7 +4768,7 @@ impl VecW {
     }
 
     // Shuffle and insert use legacy 128-bit moves even on AVX2 targets.
-    fn load(self, buf: &mut cap::Vec<u8>, vex128: bool, dst: XReg, base: XReg, off: i32) using alloc: Alloc<'_> {
+    fn load(self, buf: &mut cap::Vec<u8>, vex128: bool, dst: XReg, base: XReg, off: i32, alloc: Alloc<'_>) {
         match self {
             Self::W128 if !vex128 => x64::movdqu_load(&mut (&mut *buf, alloc), dst, base, off),
             Self::W128 | Self::W256 => x64::vmovdqu_load(buf, self == Self::W256, dst, base, off),
@@ -4760,7 +4776,7 @@ impl VecW {
         }
     }
 
-    fn store(self, buf: &mut cap::Vec<u8>, vex128: bool, src: XReg, base: XReg, off: i32) using alloc: Alloc<'_> {
+    fn store(self, buf: &mut cap::Vec<u8>, vex128: bool, src: XReg, base: XReg, off: i32, alloc: Alloc<'_>) {
         match self {
             Self::W128 if !vex128 => x64::movdqu_store(&mut (&mut *buf, alloc), src, base, off),
             Self::W128 | Self::W256 => x64::vmovdqu_store(buf, self == Self::W256, src, base, off),
@@ -4771,19 +4787,19 @@ impl VecW {
 
 // Only elide moves at sites where a self-copy was already optional. In
 // particular, an unconditional 32-bit move may clear the upper half.
-fn copy_gpr(buf: &mut cap::Vec<u8>, wide: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+fn copy_gpr(buf: &mut cap::Vec<u8>, wide: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     if dst != src {
         x64::mov_rr(&mut (&mut *buf, alloc), wide, dst, src);
     }
 }
 
-fn copy_fp(buf: &mut cap::Vec<u8>, double: bool, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+fn copy_fp(buf: &mut cap::Vec<u8>, double: bool, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     if dst != src {
         x64::movfp_rr(buf, double, dst, src);
     }
 }
 
-fn copy_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_> {
+fn copy_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg, alloc: Alloc<'_>) {
     if dst != src {
         x64::movdqa_rr(buf, dst, src);
     }
@@ -4791,7 +4807,7 @@ fn copy_xmm(buf: &mut cap::Vec<u8>, dst: XReg, src: XReg) using alloc: Alloc<'_>
 
 /// Prepare a destructive SSE operation. Preserve the RHS before replacing an aliased
 /// destination, including the original self-move when the RHS is already XMM15.
-fn sse_rhs(buf: &mut cap::Vec<u8>, dst: XReg, lhs: XReg, rhs: XReg) -> XReg using alloc: Alloc<'_> {
+fn sse_rhs(buf: &mut cap::Vec<u8>, dst: XReg, lhs: XReg, rhs: XReg, alloc: Alloc<'_>) -> XReg {
     let operand = if dst == rhs && dst != lhs {
         x64::movdqa_rr(buf, XMM15, rhs);
         XMM15
@@ -4805,7 +4821,8 @@ fn sse_rhs(buf: &mut cap::Vec<u8>, dst: XReg, lhs: XReg, rhs: XReg) -> XReg usin
 /// SSE2 mandatory prefix before REX, ModRM.reg for the destination.
 fn emit_packed_conversion(
     code: &mut cap::Vec<u8>, kind: X64VecConvKind, vd: XReg, vs: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     match kind {
         X64VecConvKind::DqToPs => x64::vec_fp_bin(code, false, 0x5b, vd, vs),
         X64VecConvKind::PsToDq => x64::fp_bin(code, false, 0x5b, vd, vs),
@@ -4821,7 +4838,8 @@ fn emit_packed_conversion(
 fn emit_conversion_lanes(
     code: &mut cap::Vec<u8>, op: Op, src: Ty, dst: Ty, in_range: bool,
     vs: XReg, vd: XReg, sw: VecW, dw: VecW,
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     let from = src.lane().bits(64);
     let to = dst.lane().bits(64);
     let input = u8_of(from / 8);
@@ -4869,7 +4887,8 @@ fn emit_x64_vec_inst<'a>(
     op: Op,
     vec_ty: Option<(u32, bool, VecW)>,
     mask_ty: Option<u32>,
-) -> Result<(ScratchVecGuard<'a, u8>, bool), TierError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(ScratchVecGuard<'a, u8>, bool), TierError> {
     let view = ctx.view;
     let has_avx2 = ctx.has_avx2;
     let has_avx512 = ctx.has_avx512;
@@ -5876,7 +5895,8 @@ fn emit_x64_vec_inst<'a>(
 
 pub(crate) fn emit_x64_intrinsic_trap<'a>(
     buf: &mut cap::Vec<u8>, out: &mut Emitted<'a>, ordinal: Option<u32>,
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     let Ok(at) = u32::try_from(buf.len()) else {
         return Err(TierError::TooLarge { tier: TIER, what: "x86-64 trap offset exceeds u32" });
     };
@@ -5903,7 +5923,8 @@ fn load_saved_x64_half<'a>(
     scratch: XReg,
     sp_adj: i32,
     saved_offset: impl FnOnce(XReg) -> Option<i32>,
-) -> Result<XReg, TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<XReg, TierError> {
     let loc = at_loc(ctx.loc_of, to_idx(v));
     if let X64Loc::GprPair(lo_reg, hi_reg) = loc {
         let reg = if hi { hi_reg } else { lo_reg };
@@ -5935,7 +5956,8 @@ fn emit_x64_i128_inst<'a>(
     op: Op,
     ty: Ty,
     bits: u32,
-) -> Result<(ScratchVecGuard<'a, u8>, bool), TierError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(ScratchVecGuard<'a, u8>, bool), TierError> {
     let view = ctx.view;
     let spill_base = ctx.spill_base;
     let frame_reg = ctx.frame_reg;
@@ -6659,7 +6681,8 @@ impl X64ScalarAddr {
         buf: &mut cap::Vec<u8>,
         inst: usize,
         op: Op,
-    ) -> Result<Self, TierError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, TierError> {
         if let X64Fusion::MemSib { base, idx, scale_log2, .. } = at_fusion(ctx.fusion, inst) {
             let rb = ctx.load_gpr(buf, base, R10)?;
             let ri = ctx.load_gpr(buf, idx, R11)?;
@@ -6670,7 +6693,7 @@ impl X64ScalarAddr {
     }
 
     // Scalar FP and spilled stores need a free scratch register or a base+disp operand.
-    fn base_disp(self, buf: &mut cap::Vec<u8>) -> (XReg, i32) using alloc: Alloc<'_> {
+    fn base_disp(self, buf: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> (XReg, i32) {
         match self {
             Self::Disp(base, off) => (base, off),
             Self::Sib(base, idx, scale) => {
@@ -6683,7 +6706,7 @@ impl X64ScalarAddr {
 
 // For len >= 16, overlap the last chunk with its predecessor when necessary.
 // A fill arrives with XMM14 already set, a copy reloads it for each chunk.
-fn emit_x64_bulk_chunks(buf: &mut cap::Vec<u8>, len: usize, dst: XReg, src: Option<XReg>) using alloc: Alloc<'_> {
+fn emit_x64_bulk_chunks(buf: &mut cap::Vec<u8>, len: usize, dst: XReg, src: Option<XReg>, alloc: Alloc<'_>) {
     let last = len - 16;
     let mut off = 0usize;
     loop {
@@ -6704,7 +6727,8 @@ fn store_x64_flag_pair<'a>(
     buf: &mut cap::Vec<u8>,
     inst: usize,
     what: &'static str,
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     match at_loc(ctx.loc_of, inst) {
         X64Loc::GprPair(value, flag) => {
             x64::mov_rr(&mut (&mut *buf, alloc), true, value, R10);
@@ -6762,7 +6786,7 @@ enum X64IntBin {
 }
 
 impl X64IntBin {
-    fn emit_imm(self, buf: &mut cap::Vec<u8>, w64: bool, rd: XReg, src: XReg, imm: i32) using alloc: Alloc<'_> {
+    fn emit_imm(self, buf: &mut cap::Vec<u8>, w64: bool, rd: XReg, src: XReg, imm: i32, alloc: Alloc<'_>) {
         match self {
             Self::Mul => match imm {
                 3 => x64::lea_sib(buf, w64, rd, src, src, 1, 0),
@@ -6788,7 +6812,7 @@ impl X64IntBin {
         }
     }
 
-    fn emit_regs(self, buf: &mut cap::Vec<u8>, w64: bool, rd: XReg, lhs: XReg, rhs: XReg) using alloc: Alloc<'_> {
+    fn emit_regs(self, buf: &mut cap::Vec<u8>, w64: bool, rd: XReg, lhs: XReg, rhs: XReg, alloc: Alloc<'_>) {
         if matches!(self, Self::Group1(0)) && rd != lhs && rd != rhs {
             x64::lea_sib(buf, w64, rd, lhs, rhs, 0, 0);
             return;
@@ -6823,7 +6847,8 @@ fn emit_x64_alu_mem_inst<'a>(
     op: Op,
     fp_ty: Option<bool>,
     bits: u32,
-) -> Result<(ScratchVecGuard<'a, u8>, bool), TierError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(ScratchVecGuard<'a, u8>, bool), TierError> {
     let view = ctx.view;
     let ty = ty_at(view.tys, inst);
     let names = ctx.names;
@@ -8058,7 +8083,8 @@ fn emit_x64_alu_mem_inst<'a>(
 /// selectors reserve R10 and R11, and may supply R10 as source or destination.
 pub(crate) fn emit_scalar_count(
     code: &mut cap::Vec<u8>, op: Op, bits: u32, rd: XReg, rs: XReg, v3: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let wide = bits == 64;
     let src = if bits < 32 {
         X64EmitCtx::extend_x64(code, R10, rs, bits, false);
@@ -8143,7 +8169,8 @@ pub(crate) fn emit_scalar_div<'a>(
     out: &mut Emitted<'a>,
     op: Op,
     bits: u32,
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     let signed = matches!(op, Op::Sdiv | Op::Srem);
     if bits < 64 {
         for reg in [RAX, R11] {
@@ -8183,7 +8210,8 @@ pub(crate) fn emit_scalar_div<'a>(
 /// The result is a zero-extended boolean. R11 is reserved for parity.
 pub(crate) fn emit_scalar_fcmp(
     code: &mut cap::Vec<u8>, double: bool, cond: FloatCond, rd: XReg, a: XReg, b: XReg,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // UCOMIS sets ZF=PF=CF on unordered inputs. Swap operands to
     // implement ordered less-than and unordered greater-than directly.
     let comparison = match cond {
@@ -8217,7 +8245,7 @@ pub(crate) fn emit_scalar_fcmp(
 }
 
 // SSE writes its left operand. Save a distinct right operand before overwriting its register.
-fn emit_scalar_fp_bin(code: &mut cap::Vec<u8>, double: bool, opcode: u8, vd: XReg, va: XReg, vb: XReg) using alloc: Alloc<'_> {
+fn emit_scalar_fp_bin(code: &mut cap::Vec<u8>, double: bool, opcode: u8, vd: XReg, va: XReg, vb: XReg, alloc: Alloc<'_>) {
     let rhs = if vd == vb && vd != va {
         x64::movfp_rr(code, double, XMM15, vb);
         XMM15
@@ -8232,7 +8260,8 @@ fn emit_scalar_fp_bin(code: &mut cap::Vec<u8>, double: bool, opcode: u8, vd: XRe
 /// The streaming and optimizing selectors share the exceptional cases.
 pub(crate) fn emit_scalar_minmax(
     code: &mut cap::Vec<u8>, op: Op, double: bool, vd: XReg, va: XReg, vb: XReg,
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     let min = matches!(op, Op::FminNum | Op::Fminimum);
     let opcode = if min { 0x5d } else { 0x5f };
     x64::ucomis(code, double, va, vb);
@@ -8277,7 +8306,8 @@ pub(crate) fn patch_here(code: &mut [u8], disp_at: usize) -> Result<(), TierErro
 pub(crate) fn emit_scalar_round(
     code: &mut cap::Vec<u8>, op: Op, double: bool, has_sse41: bool,
     vd: XReg, vs: XReg, scratch: [XReg; 2],
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     let [input, integral] = scratch;
     if has_sse41 && op != Op::Fround {
         let mode = if op == Op::Nearest {
@@ -8382,7 +8412,8 @@ pub(crate) fn emit_scalar_round(
 /// R10 may hold the input. R10 and R11 are scratch.
 pub(crate) fn emit_int_to_fp(
     code: &mut cap::Vec<u8>, double: bool, signed: bool, src_bits: u32, vd: XReg, rs: XReg,
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     if signed {
         let input = if src_bits < 32 {
             X64EmitCtx::extend_x64(code, R10, rs, src_bits, true);
@@ -8421,7 +8452,8 @@ pub(crate) fn emit_int_to_fp(
 pub(crate) fn emit_fp_to_integer(
     code: &mut cap::Vec<u8>, double: bool, signed: bool, bits: u32, rd: XReg, vs: XReg,
     in_range: bool, scratch: [XReg; 2],
-) -> Result<(), TierError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), TierError> {
     let [work, limit_reg] = scratch;
     let load_limit = |code: &mut cap::Vec<u8>, exponent: u32| {
         let limit = if double {
@@ -8503,7 +8535,8 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
     fp_ty: Option<bool>,
     bits: u32,
     next_block: Option<usize>,
-) -> Result<(ScratchVecGuard<'a, u8>, usize), TierError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(ScratchVecGuard<'a, u8>, usize), TierError> {
     let view = ctx.view;
     let ty = ty_at(view.tys, inst);
     let names = ctx.names;

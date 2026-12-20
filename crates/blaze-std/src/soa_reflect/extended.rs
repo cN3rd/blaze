@@ -48,7 +48,7 @@ pub fn verify_soa_row_schema<T: SoaRow>() -> bool {
 
 /// Collects deterministic [`FieldDesc`] metadata for any plain `struct T` into a zero-stored-allocator
 /// [`CapVec<FieldDesc>`] via `using alloc: Alloc<'_>` and `inline for` (no `#[repr(soa)]` needed).
-pub fn reflect_fields<T>() -> Result<CapVec<FieldDesc>, AllocFailure> using alloc: Alloc<'_> {
+pub fn reflect_fields<T>(alloc: Alloc<'_>) -> Result<CapVec<FieldDesc>, AllocFailure> {
     let mut count = 0usize;
     inline for _ in fields_of::<T>() {
         count += 1;
@@ -73,7 +73,7 @@ pub fn reflect_fields<T>() -> Result<CapVec<FieldDesc>, AllocFailure> using allo
 
 /// Computes the alignment-sorted single-slab [`SoaColumnPlan`] for **any plain `struct T`**
 /// directly from comptime `fields_of::<T>()` reflection — no `#[repr(soa)]` required on `T`.
-pub fn soa_column_plan<T>() -> Result<SoaColumnPlan, AllocFailure> using alloc: Alloc<'_> {
+pub fn soa_column_plan<T>(alloc: Alloc<'_>) -> Result<SoaColumnPlan, AllocFailure> {
     let fields = reflect_fields::<T>()?;
     let plan = plan_soa_columns(fields.as_slice());
     fields.free();

@@ -12,7 +12,7 @@ fn test_alloc() -> Alloc<'static> {
     blaze_own::testing::heap().alloc()
 }
 
-fn keys(start: u32, count: u32, salt: u32) -> cap::Vec<Digest> using alloc: Alloc<'_> {
+fn keys(start: u32, count: u32, salt: u32, alloc: Alloc<'_>) -> cap::Vec<Digest> {
     let mut keys = cap::Vec::with_capacity(blaze_int::idx(count));
     for i in start..start + count {
         let word = (u64::from(salt) << 32) | u64::from(i);

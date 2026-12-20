@@ -67,7 +67,7 @@ fn id(i: usize) -> TestId {
     TestId(bytes)
 }
 
-fn put32(out: &mut blaze_own::cap::Vec<u8>, n: u32) using alloc: Alloc<'_> {
+fn put32(out: &mut blaze_own::cap::Vec<u8>, n: u32, alloc: Alloc<'_>) {
     out.extend_from_slice(&n.to_le_bytes());
 }
 
@@ -456,7 +456,8 @@ impl Answers for SimAnswers {
         _entered: &[FnName],
         reads: &[ReadName],
         digests: &mut blaze_own::cap::Vec<(ReadName, ReadDigest)>,
-    ) -> Result<(Address, AtAddress<'s>), RunError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(Address, AtAddress<'s>), RunError> {
         for read in reads {
             digests.push((*read, ReadDigest([7; 32])));
         }

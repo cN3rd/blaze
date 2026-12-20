@@ -96,7 +96,7 @@ impl<'a> Served<'a> {
     /// `TREE` extension whose root is [`TREE`]; the SHA-1 of all before it. The size is the
     /// worktree file's, as `git add` records it; the inode is `at + 1`, and the worktree serves
     /// `at + 101`, so every stat differs (a copy).
-    fn new(nodes: [Node; 3]) -> Self using alloc: Alloc<'a> {
+    fn new(nodes: [Node; 3], alloc: Alloc<'a>) -> Self {
         let mut index = Scratch::new();
         index.extend_from_slice(b"DIRC");
         index.extend_from_slice(&2u32.to_be_bytes());
@@ -138,7 +138,7 @@ fn is_loose_of(rel: &str, blob: &[u8]) -> bool {
 
 /// A loose object file: zlib (RFC 1950) of `blob <len>\0<body>` in one stored deflate block
 /// (RFC 1951 BTYPE 00: `01 LEN NLEN bytes`), then the Adler-32, big-endian.
-fn put_loose(body: &[u8], into: &mut Vec<u8>) using alloc: Alloc<'_> {
+fn put_loose(body: &[u8], into: &mut Vec<u8>, alloc: Alloc<'_>) {
     let mut whole = std::format!("blob {}\0", body.len()).into_bytes();
     whole.extend_from_slice(body);
     into.extend_from_slice(&[0x78, 0x01, 0x01]);
@@ -155,7 +155,7 @@ fn put_loose(body: &[u8], into: &mut Vec<u8>) using alloc: Alloc<'_> {
 }
 
 impl GitFiles for Served<'_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         if rel == ".git/index" {
             into.extend_from_slice(&self.index);
             return true;
@@ -169,7 +169,7 @@ impl GitFiles for Served<'_> {
         true
     }
 
-    fn read_range(&mut self, _rel: &str, _at: u64, _len: u64, _into: &mut Vec<u8>) -> bool using alloc: Alloc<'_> {
+    fn read_range(&mut self, _rel: &str, _at: u64, _len: u64, _into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         false
     }
 
@@ -182,7 +182,7 @@ impl GitFiles for Served<'_> {
         Some(stat(crate::wire_len(self.nodes[at].work.len()), NODE_TIME, crate::wire_len(at) + 101))
     }
 
-    fn list<'b>(&mut self, _rel: &str, _into: &mut Vec<GuardedString<'b>>) using alloc: Alloc<'b> {}
+    fn list<'b>(&mut self, _rel: &str, _into: &mut Vec<GuardedString<'b>>, alloc: Alloc<'b>) {}
 
     fn within<'p>(&self, _path: &'p str) -> Option<&'p str> {
         None

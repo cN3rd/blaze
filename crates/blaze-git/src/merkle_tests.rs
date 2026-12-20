@@ -474,7 +474,8 @@ fn naive_flatten_b3_tree<'a>(
     root: B3Id,
     prefix: &str,
     out: &mut CapVec<FlatRow<'a>>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     if root == empty_tree_b3() {
         return;
     }
@@ -970,7 +971,8 @@ impl<'a, P: Planted<GitEnginePlant>> DualObjectStore<'a> for RecoveredCrashStore
         &'s self,
         id: &B3Id,
         out: &mut CapVec<u8>,
-    ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, crate::GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, crate::GitError> {
         if let Some(e) = self.wal_by_b3.0.get(id) {
             let wal = WalReader::parse(&self.disk.live_wal, self.wal_valid_len)?;
             let rec = wal.read_at_planted(e.offset, 16 << 20, alloc, out, self.plant)?;
@@ -1000,7 +1002,7 @@ impl<'a, P: Planted<GitEnginePlant>> DualObjectStore<'a> for RecoveredCrashStore
         Err(crate::GitError { file: crate::GitFile::Wal, at: 0, kind: ErrorKind::UnexpectedReply })
     }
 
-    fn list_dual_ids(&self, out: &mut CapVec<DualId>) -> Result<(), crate::GitError> using alloc: Alloc<'a> {
+    fn list_dual_ids(&self, out: &mut CapVec<DualId>, alloc: Alloc<'a>) -> Result<(), crate::GitError> {
         let start = out.len();
         if let Some(index) = self.index {
             for i in 0..index.len() {

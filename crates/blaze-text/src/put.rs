@@ -200,7 +200,8 @@ impl Put for TextSink<'_, '_> {
 #[track_caller]
 pub fn frame_text_in(
     write: impl for<'o, 's, 'a> FnOnce(&'o mut TextSink<'s, 'a>) -> &'o mut TextSink<'s, 'a>,
-) -> cap::String using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> cap::String {
     write_cap(0, write)
 }
 
@@ -209,7 +210,8 @@ pub fn frame_text_in(
 fn write_cap(
     capacity: usize,
     write: impl for<'o, 's, 'a> FnOnce(&'o mut TextSink<'s, 'a>) -> &'o mut TextSink<'s, 'a>,
-) -> cap::String using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> cap::String {
     let mut text = LinearGuard::new(cap::String::with_capacity(capacity), |s: cap::String| s.drop_with(alloc));
     write(&mut TextSink(&mut *text, alloc));
     LinearGuard::dismiss(text)

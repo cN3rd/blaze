@@ -727,7 +727,8 @@ fn create_private_cfg_dir_in<'a>(
     candidates: &[(&str, bool)],
     tag: &str,
     expected_uid: u32,
-) -> Result<(Guarded<'a, CapString>, Guarded<'a, CapString>), Guarded<'a, CapString>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Guarded<'a, CapString>, Guarded<'a, CapString>), Guarded<'a, CapString>> {
     #[cfg(not(unix))]
     let _ = expected_uid;
     let mut last_error = None;
@@ -829,7 +830,8 @@ fn stage_linux_clang_cfg<'a>(
     shelf: Shelf<'_>,
     embed_runtime_paths: bool,
     work_guard: &mut RunWorkGuard<'_, 'a>,
-) -> Result<Guarded<'a, CapString>, NativeUnitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, CapString>, NativeUnitError> {
     let default_rel = join_parts(&["cfg/", run_key]);
     let default_dir = join_parts(&[native.work, "/", default_rel.0.as_str()]);
     let (stage_base, stage_rel, cfg_dir) = if default_dir.0.as_str().bytes().any(|b| b.is_ascii_whitespace()) {
@@ -1189,7 +1191,8 @@ pub(crate) fn native_outputs_in<'a>(
     root: crate::script_sandbox::ScriptRoot,
     deps: &[DepMetadata<'_>],
     producers: &[(&str, &DepProducer)],
-) -> Result<ScriptRun<'a>, NativeUnitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ScriptRun<'a>, NativeUnitError> {
     let NativePlacement { script, serves, because, target_cfg } = placement;
     let unit = graph_unit(graph, script)?;
     let (name, version) = (unit.name.as_str(), unit.version.as_str());
@@ -1711,7 +1714,7 @@ fn strip_dir_prefix<'p>(path: &'p str, dir: &str) -> Option<&'p str> {
     }
 }
 
-fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str) -> RerunTarget<'a> using alloc: Alloc<'a> {
+fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>) -> RerunTarget<'a> {
     let mut segs = Scratch::new();
     if !base_rel.is_empty() {
         for seg in base_rel.split('/') {
@@ -1747,7 +1750,7 @@ fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str) -> RerunTarget<'
 /// Resolves a `cargo:rerun-if-changed=<raw>` path to a normalized workspace-relative path.
 /// Returns `WorkspaceRoot` or `Escape` when the path cannot be safely narrowed below the full
 /// workspace root, causing certification to fall back to the coarse workspace read list.
-fn resolve_rerun_path<'a>(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str) -> RerunTarget<'a> using alloc: Alloc<'a> {
+fn resolve_rerun_path<'a>(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str, alloc: Alloc<'a>) -> RerunTarget<'a> {
     if raw.is_empty() {
         return RerunTarget::Escape;
     }
@@ -1776,7 +1779,7 @@ fn covers_package(rel: &str, pkg_rel: &str) -> bool {
     rel == pkg_rel || strip_dir_prefix(rel, pkg_rel).is_some()
 }
 
-fn join_rel<'a>(base: &str, sub: &str) -> GuardedString<'a> using alloc: Alloc<'a> {
+fn join_rel<'a>(base: &str, sub: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
     if base.is_empty() {
         GuardedString::from_str(sub)
     } else if sub.is_empty() {
@@ -1856,7 +1859,7 @@ fn certification_observation<T, E>(result: Result<T, E>) -> Option<T> {
     }
 }
 
-fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec<'a, ReadSpec<'a>>> using alloc: Alloc<'a> {
+fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) -> Option<GuardedVec<'a, ReadSpec<'a>>> {
     if input.ran.headers_read != 0 || !input.run.host_tools.is_empty() || !input.ran.outputs.errors.is_empty() {
         return None;
     }

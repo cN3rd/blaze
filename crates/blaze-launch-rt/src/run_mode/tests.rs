@@ -142,7 +142,7 @@ fn patch_cancels_queued_osr_before_copy_and_blocks_requests_for_retired_layout()
     assert!(memory.log.as_slice().is_empty());
 }
 
-pub(super) fn encoded_record<'a>(sealed: &Sealed<'_>) -> Guarded<'a, cap::Vec<u8>> using alloc: Alloc<'a> {
+pub(super) fn encoded_record<'a>(sealed: &Sealed<'_>, alloc: Alloc<'a>) -> Guarded<'a, cap::Vec<u8>> {
     guard(encoded(sealed, alloc).into_vec(), alloc)
 }
 

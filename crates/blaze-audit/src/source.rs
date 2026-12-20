@@ -188,8 +188,8 @@ pub(crate) fn package_order<'a>(a: &LockPackage<'a>, b: &LockPackage<'a>) -> cor
         .then_with(|| a.source_text.as_str().cmp(b.source_text.as_str()))
 }
 
-pub(crate) fn ordered_packages<'s, 'a>(lock: &'s Lock<'a>) -> Vec<(usize, &'s LockPackage<'a>)>
-using alloc: Alloc<'_> {
+pub(crate) fn ordered_packages<'s, 'a>(lock: &'s Lock<'a>, alloc: Alloc<'_>) -> Vec<(usize, &'s LockPackage<'a>)>
+{
     let mut packages = crate::scratch(alloc);
     packages.extend_from_iter(lock.packages.iter().enumerate());
     packages.sort_by(|(_, a), (_, b)| package_order(a, b));
@@ -204,7 +204,8 @@ pub fn check(
     pins: &SourcePins,
     settings: &Settings,
     trees: &mut dyn Trees,
-) -> (Vec<PinRefused>, Vec<Pinned>) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (Vec<PinRefused>, Vec<Pinned>) {
     let packages = LinearGuard::new(ordered_packages(lock), |v: Vec<_>| v.drop_with(alloc));
     check_packages(&packages, outside, pins, settings, trees)
 }
@@ -215,7 +216,8 @@ pub(crate) fn check_packages(
     pins: &SourcePins,
     settings: &Settings,
     trees: &mut dyn Trees,
-) -> (Vec<PinRefused>, Vec<Pinned>) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (Vec<PinRefused>, Vec<Pinned>) {
     let mut refused = crate::scratch(alloc);
     let mut passed = crate::scratch(alloc);
     for &(_, package) in packages {

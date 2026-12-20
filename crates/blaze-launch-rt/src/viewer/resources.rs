@@ -219,7 +219,7 @@ impl<'a> Resources<'a> {
     }
 
     /// The answer, appended to `out`.
-    pub fn write_json(&self, out: &mut String) using alloc: Alloc<'_> {
+    pub fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
         write_fmt(out, format_args!(r#"{{"pid":{},"fd_count":{},"sockets":["#, self.pid, self.fd_count));
         for (at, socket) in self.sockets.as_slice().iter().enumerate() {
             if at > 0 {
@@ -273,7 +273,7 @@ impl<'a> Resources<'a> {
 
 /// `addr:port` as lsof writes it: `*` for a wildcard address or a zero port, a v6 address in
 /// brackets.
-fn write_end(out: &mut String, end: End) using alloc: Alloc<'_> {
+fn write_end(out: &mut String, end: End, alloc: Alloc<'_>) {
     if end.ip.is_unspecified() {
         out.push('*');
     } else {
@@ -294,14 +294,14 @@ fn write_end(out: &mut String, end: End) using alloc: Alloc<'_> {
     }
 }
 
-fn write_v4(out: &mut String, [a, b, c, d]: [u8; 4]) using alloc: Alloc<'_> {
+fn write_v4(out: &mut String, [a, b, c, d]: [u8; 4], alloc: Alloc<'_>) {
     write_fmt(out, format_args!("{a}.{b}.{c}.{d}"));
 }
 
 /// A v6 address as BSD's `inet_ntop` writes it (RFC 5952): lowercase hex words, the longest
 /// run of two or more zero words (the first of equals) as `::`, and a v4-mapped
 /// (`::ffff:a.b.c.d`) or v4-compatible (`::a.b.c.d`) address with its last four bytes dotted.
-fn write_v6(out: &mut String, bytes: [u8; 16]) using alloc: Alloc<'_> {
+fn write_v6(out: &mut String, bytes: [u8; 16], alloc: Alloc<'_>) {
     let mut words = [0u16; 8];
     for (word, pair) in words.iter_mut().zip(bytes.chunks_exact(2)) {
         if let [high, low] = *pair {
@@ -346,7 +346,7 @@ fn write_v6(out: &mut String, bytes: [u8; 16]) using alloc: Alloc<'_> {
 
 /// `text` as the inside of a JSON string: `"`, `\` and the control characters escaped as the
 /// viewer has always written them.
-pub fn push_json_text(out: &mut String, text: &str) using alloc: Alloc<'_> {
+pub fn push_json_text(out: &mut String, text: &str, alloc: Alloc<'_>) {
     for ch in text.chars() {
         match ch {
             '"' => out.push_str(r#"\""#),
@@ -364,7 +364,7 @@ pub fn push_json_text(out: &mut String, text: &str) using alloc: Alloc<'_> {
 
 /// `bytes` as the inside of a JSON string, read as UTF-8 with each invalid sequence one
 /// U+FFFD (what `String::from_utf8_lossy` makes).
-pub fn push_json_bytes(out: &mut String, bytes: &[u8]) using alloc: Alloc<'_> {
+pub fn push_json_bytes(out: &mut String, bytes: &[u8], alloc: Alloc<'_>) {
     for chunk in bytes.utf8_chunks() {
         push_json_text(out, chunk.valid());
         if !chunk.invalid().is_empty() {
@@ -410,7 +410,7 @@ impl ResourcesError {
     }
 
     /// `{"error":{"call":"..","pid":P,"errno":E,"name":".."}}`, appended to `out`.
-    pub fn write_json(&self, out: &mut String) using alloc: Alloc<'_> {
+    pub fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
         out.push_str(r#"{"error":{"call":""#);
         push_json_text(out, self.call);
         write_fmt(out, format_args!(r#"","pid":{},"errno":{},"name":""#, self.pid, self.errno));
@@ -486,7 +486,8 @@ pub fn proc_net_sockets(
     v6: bool,
     wanted: &[u64],
     into: &mut Vec<(u64, Socket)>,
-) -> Result<(), ProcNetError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ProcNetError> {
     for (at, line) in table.split(|&byte| byte == b'\n').enumerate().skip(1) {
         let line_no = at + 1;
         let mut columns = line.split(|byte| byte.is_ascii_whitespace()).filter(|column| !column.is_empty());

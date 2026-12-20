@@ -13,7 +13,7 @@ use blaze_spawn::{Input, SpawnRequest, Tool, fixed_env};
 
 use crate::c_request::{CContext, CRequestError, to_spawn};
 
-fn tool(name: &str, byte: u8, guest_path: &str) -> Tool using alloc: Alloc<'_> {
+fn tool(name: &str, byte: u8, guest_path: &str, alloc: Alloc<'_>) -> Tool {
     Tool { name: String::from_str(name), digest: [byte; 32], guest_path: String::from_str(guest_path) }
 }
 

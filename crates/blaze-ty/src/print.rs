@@ -95,19 +95,19 @@ struct Printer<'t, 'a> {
 }
 
 impl Printer<'_, '_> {
-    fn push(&mut self, i: Item) using alloc: Alloc<'_> {
+    fn push(&mut self, i: Item, alloc: Alloc<'_>) {
         self.stack.push(i);
     }
 
     /// Pushes, to come out in this order, `items` (pushed in reverse).
-    fn seq(&mut self, items: &[Item]) using alloc: Alloc<'_> {
+    fn seq(&mut self, items: &[Item], alloc: Alloc<'_>) {
         for &i in items.iter().rev() {
             self.stack.push(i);
         }
     }
 
     /// Pushes a list's elements `from..to` with `sep` between them.
-    fn list(&mut self, l: List, from: u32, to: u32, sep: &'static str) using alloc: Alloc<'_> {
+    fn list(&mut self, l: List, from: u32, to: u32, sep: &'static str, alloc: Alloc<'_>) {
         let mut i = to;
         while i > from {
             i -= 1;
@@ -121,7 +121,7 @@ impl Printer<'_, '_> {
     }
 
     /// `<args>` if there are any.
-    fn args(&mut self, l: List, from: u32) using alloc: Alloc<'_> {
+    fn args(&mut self, l: List, from: u32, alloc: Alloc<'_>) {
         let len = self.tys.list_len(l);
         if len > from {
             self.push(Item::Text(">"));
@@ -131,12 +131,12 @@ impl Printer<'_, '_> {
     }
 
     /// `name<args>`, pushed so it comes out next.
-    fn path(&mut self, d: Def, l: List, from: u32) using alloc: Alloc<'_> {
+    fn path(&mut self, d: Def, l: List, from: u32, alloc: Alloc<'_>) {
         self.args(l, from);
         self.push(Item::Def(d));
     }
 
-    fn ty(&mut self, n: Node) using alloc: Alloc<'_> {
+    fn ty(&mut self, n: Node, alloc: Alloc<'_>) {
         let t = n.ty();
         use Item::{Node as N, Num, Text};
         match self.tys.ty_kind(t) {
@@ -238,13 +238,13 @@ impl Printer<'_, '_> {
         }
     }
 
-    fn wrapped(&mut self, open: &'static str, d: Def, l: List) using alloc: Alloc<'_> {
+    fn wrapped(&mut self, open: &'static str, d: Def, l: List, alloc: Alloc<'_>) {
         self.push(Item::Text("}"));
         self.path(d, l, 0);
         self.push(Item::Text(open));
     }
 
-    fn pred(&mut self, t: crate::ids::Ty) using alloc: Alloc<'_> {
+    fn pred(&mut self, t: crate::ids::Ty, alloc: Alloc<'_>) {
         use Item::{Node as N, Text};
         let Some(p) = self.tys.as_pred(t) else { return };
         let a = |x: Arg| N(x.node());
@@ -293,7 +293,7 @@ impl Printer<'_, '_> {
         }
     }
 
-    fn region(&mut self, n: Node) using alloc: Alloc<'_> {
+    fn region(&mut self, n: Node, alloc: Alloc<'_>) {
         use Item::{Num, Text};
         match self.tys.region_kind(n.region()) {
             RegionKind::EarlyParam(i) => self.seq(&[Text("'"), Item::RegionParam(i)]),
@@ -310,7 +310,7 @@ impl Printer<'_, '_> {
         }
     }
 
-    fn konst(&mut self, n: Node) using alloc: Alloc<'_> {
+    fn konst(&mut self, n: Node, alloc: Alloc<'_>) {
         use Item::{Num, Text};
         match self.tys.const_kind(n.konst()) {
             ConstKind::Param(i) => self.push(Item::ConstParam(i)),

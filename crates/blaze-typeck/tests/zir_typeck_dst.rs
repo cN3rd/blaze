@@ -177,7 +177,8 @@ impl Expand for Expander<'_> {
 
     fn expand_body<'out>(
         &mut self, mut call: BodyCall<'_>, cfg: &mut dyn Cfg, out: &mut BodyOut<'out>,
-    ) -> Expansion using alloc: Alloc<'out> {
+        alloc: Alloc<'out>,
+    ) -> Expansion {
         if self.wrong_arm && call.path == "value" {
             call.input = CallInput::Text("(wrong)");
         }

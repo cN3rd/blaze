@@ -93,7 +93,7 @@ pub struct HeatInfo {
 impl PgoHints {
     /// Builds a sorted, deduplicated [`PgoHints`] table from raw observations.
     /// Duplicate `symbol_hash` entries keep the larger `(share_ppm, weight)`.
-    pub fn from_sites(raw: &[HotSite]) -> PgoHints using alloc: Alloc<'_> {
+    pub fn from_sites(raw: &[HotSite], alloc: Alloc<'_>) -> PgoHints {
         let mut sites = Vec::from_slice(raw);
         sites.sort_unstable_by(|a, b| {
             a.symbol_hash
@@ -116,7 +116,7 @@ impl PgoHints {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         let Self { sites, .. } = self;
         sites.free();
     }
@@ -260,7 +260,7 @@ pub struct RankedFinding {
 /// Split arbitrary overlapping input spans into disjoint runs once. The shortest
 /// active function wins, with original input order breaking ties. No source-order
 /// assumption on the functions or findings. O(F log F) build, O(log F) per query.
-fn function_runs(spans: &[FnSpan]) -> Vec<FnSpan> using alloc: Alloc<'_> {
+fn function_runs(spans: &[FnSpan], alloc: Alloc<'_>) -> Vec<FnSpan> {
     if spans.iter().all(|sp| sp.range.start < sp.range.end)
         && spans.windows(2).all(|pair| pair[0].range.end <= pair[1].range.start)
     {
@@ -312,7 +312,8 @@ pub fn rank_findings(
     fn_spans: &[FnSpan],
     hints: &PgoHints,
     policy: PgoPolicy,
-) -> Vec<RankedFinding> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<RankedFinding> {
     let mut out = Vec::with_capacity(findings.list.len());
     let runs = function_runs(fn_spans);
     for (idx, f) in findings.list.iter().enumerate() {
@@ -480,7 +481,8 @@ pub fn suggest_from_jit(
     observations: &[JitObservation],
     hints: &PgoHints,
     min_heat: Heat,
-) -> Vec<JitAdvice> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<JitAdvice> {
     let mut out = Vec::new();
     for &obs in observations {
         let HeatInfo { heat, share_ppm } = hints.heat_of(obs.symbol_hash);
@@ -636,7 +638,8 @@ pub fn suggest_from_pgo(
     fn_spans: &[FnSpan],
     hints: &PgoHints,
     min_heat: Heat,
-) -> Vec<PgoAdvice> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<PgoAdvice> {
     let mut out = Vec::new();
     let runs = function_runs(fn_spans);
     let mut pos = 0u32;

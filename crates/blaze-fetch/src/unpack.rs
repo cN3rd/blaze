@@ -527,7 +527,7 @@ struct TarNameSuffix<'a> {
 }
 
 impl TarNameSuffix<'_> {
-    fn take(&mut self, mut bytes: &[u8]) -> Result<(), UnpackError> using alloc: Alloc<'_> {
+    fn take(&mut self, mut bytes: &[u8], alloc: Alloc<'_>) -> Result<(), UnpackError> {
         let bad_frame = || UnpackError::Pack(PackRefused::Form { why: "tar framing offset out of bounds" });
         while !bytes.is_empty() {
             if self.remaining != 0 {

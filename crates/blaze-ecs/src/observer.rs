@@ -70,7 +70,8 @@ fn deliver(
     dropped: &mut usize,
     callback: &mut Option<ObserverCallback<'_>>,
     event: Event,
-) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), EcsError> {
     if records.len() < max_events {
         records.try_push(event).map_err(|r| EcsError::Alloc(r.why))?;
     } else {
@@ -116,8 +117,9 @@ impl<'a> Observer<'a> {
         event: Event,
         wildcard: Entity,
         any: Entity,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         if self.kind != event.kind
             || !event.id.matches_pattern_with_any(self.filter, wildcard, any)
         {
@@ -179,8 +181,9 @@ impl<'a> Monitor<'a> {
         &mut self,
         entity: Entity,
         now_matches: bool,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         if self.matched.contains(&entity) == now_matches {
             return Ok(());
         }

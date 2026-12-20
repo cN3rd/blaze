@@ -337,7 +337,8 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
         &mut self,
         raw_blps: &[u8],
         emit: &mut impl FnMut(&[u8]) -> Result<(), AllocFailure>,
-    ) -> Result<(), WireSegmentError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), WireSegmentError> {
         let described = check_segment(raw_blps)?;
         if described.count > COUNT_MOST {
             return Err(WireSegmentError::TooLarge { what: "record count", len: u64::from(described.count), most: u64::from(COUNT_MOST) });
@@ -594,7 +595,8 @@ fn decode_columns<'w, A: Allocator + Copy>(
     wire: &'w [u8],
     max_raw_len: u64,
     backing: A,
-) -> Result<Columns<'w, A>, WireSegmentError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Columns<'w, A>, WireSegmentError> {
     let wire_len = crate::wide(wire.len());
     if wire_len > WIRE_MOST {
         return Err(WireSegmentError::TooLarge { what: "wire segment length", len: wire_len, most: WIRE_MOST });

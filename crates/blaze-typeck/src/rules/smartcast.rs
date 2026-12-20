@@ -238,7 +238,7 @@ impl DropWith<Alloc<'_>> for PlaceDomain<'_, '_> {
 
 impl<'a, 's> PlaceDomain<'a, 's> {
     /// Constructs a structural union domain, deduplicating members in deterministic ascending order.
-    pub fn union(members: impl IntoIterator<Item = Ty>) -> Result<Self, AllocFailure> using alloc: Alloc<'_> {
+    pub fn union(members: impl IntoIterator<Item = Ty>, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         let mut out = crate::scratch_vec::<Ty>(alloc);
         out.try_extend_from_iter(members)?;
         out.sort_unstable();
@@ -485,7 +485,7 @@ impl<'s> CondArena<'s> {
     }
 
     /// Store a node, refusing work beyond the evaluation budget.
-    pub fn push(&mut self, node: CondNode<'s>) -> Result<CondId, CheckError> using alloc: Alloc<'_> {
+    pub fn push(&mut self, node: CondNode<'s>, alloc: Alloc<'_>) -> Result<CondId, CheckError> {
         if self.nodes.len() >= MAX_COND_STEPS {
             return Err(CheckError::Limit(Limit::Steps));
         }

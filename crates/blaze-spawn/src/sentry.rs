@@ -705,7 +705,8 @@ struct ResolvedPath<'a> {
 fn resolve_guest_path<'a>(
     cwd: &str,
     raw_path: &str,
-) -> Result<ResolvedPath<'a>, SentryErrno> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ResolvedPath<'a>, SentryErrno> {
     if raw_path.is_empty() {
         return Err(SentryErrno::ENOENT);
     }
@@ -866,7 +867,7 @@ impl<'a> ReadLog<'a> {
 
     // Sort references so digesting a log never clones its paths. Only the exported
     // SpawnAnswer needs to own a copy of each distinct row.
-    fn sorted_rows<'scratch>(&self) -> Result<GuardedVec<'scratch, &Seen>, AllocFailure> using alloc: Alloc<'scratch> {
+    fn sorted_rows<'scratch>(&self, alloc: Alloc<'scratch>) -> Result<GuardedVec<'scratch, &Seen>, AllocFailure> {
         let mut rows = GuardedVec::new();
         rows.try_reserve(self.entries.len())?;
         for row in self.entries.iter() {
@@ -879,7 +880,7 @@ impl<'a> ReadLog<'a> {
 
     /// Exports all recorded rows sorted strictly by `(path, kind)` and deduplicated, ready for
     /// [`crate::SpawnAnswer::new`].
-    pub fn canonical_entries(&self) -> Result<Vec<Seen>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn canonical_entries(&self, alloc: Alloc<'_>) -> Result<Vec<Seen>, AllocFailure> {
         let sorted = self.sorted_rows()?;
         let mut out = LinearGuard::new(Vec::try_with_capacity(sorted.len())?, move |v: Vec<Seen>| {
             v.drop_with_alloc_elems(alloc);
@@ -891,7 +892,7 @@ impl<'a> ReadLog<'a> {
     }
 
     /// Deterministic Rule-21 BLAKE3 digest over the canonical sorted, deduplicated read log.
-    pub fn digest(&self) -> Result<ContentId, AllocFailure> using alloc: Alloc<'_> {
+    pub fn digest(&self, alloc: Alloc<'_>) -> Result<ContentId, AllocFailure> {
         let sorted = self.sorted_rows()?;
         let mut hasher = Hasher::new(READLOG_DOMAIN);
         let count = u64::try_from(sorted.len()).unwrap_or(u64::MAX);
@@ -1191,7 +1192,7 @@ impl<'a> GuestRpcMsg<'a> {
     }
 
     /// Decodes a canonical [`GuestRpcMsg`] frame reusing [`Take`].
-    pub fn decode<'b>(bytes: &[u8]) -> Result<GuestRpcMsg<'b>, Malformed> using alloc: Alloc<'b> {
+    pub fn decode<'b>(bytes: &[u8], alloc: Alloc<'b>) -> Result<GuestRpcMsg<'b>, Malformed> {
         if bytes.len() > MAX_RPC_FRAME_BYTES {
             return Err(Malformed::NotCanonical { field: "rpc_frame" });
         }
@@ -1516,7 +1517,7 @@ impl<'a> DeterministicSentry<'a> {
         with alloc = opts.alloc { Self::initialize(opts) }
     }
 
-    fn initialize(opts: SentryOpts<'_, 'a>) -> Result<Self, SentryInitError> using alloc: Alloc<'a> {
+    fn initialize(opts: SentryOpts<'_, 'a>, alloc: Alloc<'a>) -> Result<Self, SentryInitError> {
         if guest_page_mask(opts.machine).is_err() {
             return Err(SentryInitError::InvalidMachine);
         }
@@ -1659,7 +1660,8 @@ impl<'a> DeterministicSentry<'a> {
     pub fn from_request(
         request: &SpawnRequest,
         host_mounts: &[HostMountEntry<'_>],
-    ) -> Result<DeterministicSentry<'a>, SentryInitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<DeterministicSentry<'a>, SentryInitError> {
         if request.env.len() > MAX_EXEC_ARGS {
             return Err(SentryInitError::InvalidEnvironment);
         }
@@ -1776,7 +1778,7 @@ impl<'a> DeterministicSentry<'a> {
         with alloc = self.alloc { self.dispatch_trap(event) }
     }
 
-    fn dispatch_trap(&mut self, event: TrapEvent<'_>) -> TrapReply<'a> using alloc: Alloc<'a> {
+    fn dispatch_trap(&mut self, event: TrapEvent<'_>, alloc: Alloc<'a>) -> TrapReply<'a> {
         match event {
             TrapEvent::ClockGettime { clock_id: _ } => {
                 let tick = self.step_tick;
@@ -1838,7 +1840,7 @@ impl<'a> DeterministicSentry<'a> {
         with alloc = self.alloc { self.dispatch_rpc(msg) }
     }
 
-    fn dispatch_rpc(&mut self, msg: &GuestRpcMsg<'_>) -> GuestRpcMsg<'a> using alloc: Alloc<'a> {
+    fn dispatch_rpc(&mut self, msg: &GuestRpcMsg<'_>, alloc: Alloc<'a>) -> GuestRpcMsg<'a> {
         match msg {
             GuestRpcMsg::ResetEphemeral { step_key } => {
                 let summary = self.reset_ephemeral_state(*step_key);
@@ -1951,7 +1953,7 @@ impl<'a> DeterministicSentry<'a> {
 
     /// Collects all files currently written under `/out` in canonical path-sorted order for
     /// [`crate::SpawnAnswer::written`].
-    pub fn collect_written(&self) -> Result<Vec<Written>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn collect_written(&self, alloc: Alloc<'_>) -> Result<Vec<Written>, AllocFailure> {
         let mut written = LinearGuard::new(Vec::new(), move |v: Vec<Written>| {
             v.drop_with_alloc_elems(alloc);
         });
@@ -1987,7 +1989,7 @@ impl<'a> DeterministicSentry<'a> {
 
     // --- Internal Trap Implementations -------------------------------------
 
-    fn handle_get_random(&mut self, len: u16) -> Result<GuardedVec<'a, u8>, SentryErrno> using alloc: Alloc<'a> {
+    fn handle_get_random(&mut self, len: u16, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, SentryErrno> {
         if len > MAX_GETRANDOM_LEN {
             self.refusal_count = self.refusal_count.saturating_add(1);
             return Err(SentryErrno::EINVAL);
@@ -2005,7 +2007,7 @@ impl<'a> DeterministicSentry<'a> {
         Ok(out)
     }
 
-    fn handle_open_at(&mut self, raw_path: &str, mode: OpenMode) -> TrapReply<'a> using alloc: Alloc<'a> {
+    fn handle_open_at(&mut self, raw_path: &str, mode: OpenMode, alloc: Alloc<'a>) -> TrapReply<'a> {
         let is_write = matches!(mode, OpenMode::WriteCreate | OpenMode::WriteTruncate);
         let resolved = match resolve_guest_path(self.cwd.as_str(), raw_path) {
             Ok(r) => r,
@@ -2097,7 +2099,7 @@ impl<'a> DeterministicSentry<'a> {
         TrapReply::Opened { fd, inode, kind, size, content }
     }
 
-    fn handle_write_file(&mut self, raw_path: &str, data: &[u8]) -> TrapReply<'a> using alloc: Alloc<'a> {
+    fn handle_write_file(&mut self, raw_path: &str, data: &[u8], alloc: Alloc<'a>) -> TrapReply<'a> {
         let resolved = match resolve_guest_path(self.cwd.as_str(), raw_path) {
             Ok(r) => r,
             Err(_) => {
@@ -2172,7 +2174,7 @@ impl<'a> DeterministicSentry<'a> {
         }
     }
 
-    fn handle_stat(&mut self, raw_path: &str) -> TrapReply<'a> using alloc: Alloc<'a> {
+    fn handle_stat(&mut self, raw_path: &str, alloc: Alloc<'a>) -> TrapReply<'a> {
         let resolved = match resolve_guest_path(self.cwd.as_str(), raw_path) {
             Ok(r) => r,
             Err(errno) => {
@@ -2231,7 +2233,7 @@ impl<'a> DeterministicSentry<'a> {
         })
     }
 
-    fn handle_readdir(&mut self, raw_path: &str) -> TrapReply<'a> using alloc: Alloc<'a> {
+    fn handle_readdir(&mut self, raw_path: &str, alloc: Alloc<'a>) -> TrapReply<'a> {
         let resolved = match resolve_guest_path(self.cwd.as_str(), raw_path) {
             Ok(r) => r,
             Err(errno) => {
@@ -2290,7 +2292,8 @@ impl<'a> DeterministicSentry<'a> {
         &mut self,
         raw_path: &str,
         host_entries: &[HostDirEntry<'_>],
-    ) -> TrapReply<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> TrapReply<'a> {
         let resolved = match resolve_guest_path(self.cwd.as_str(), raw_path) {
             Ok(r) => r,
             Err(errno) => {
@@ -2344,7 +2347,7 @@ impl<'a> DeterministicSentry<'a> {
         TrapReply::DirEntries(normalized)
     }
 
-    fn handle_get_env(&mut self, name: &str) -> TrapReply<'a> using alloc: Alloc<'a> {
+    fn handle_get_env(&mut self, name: &str, alloc: Alloc<'a>) -> TrapReply<'a> {
         for (fixed_name, fixed_val) in sentry_fixed_env() {
             if name == fixed_name {
                 return TrapReply::EnvValue(Some(GuardedString::from_str(fixed_val)));
@@ -2388,7 +2391,8 @@ impl<'a> DeterministicSentry<'a> {
         &self,
         mount: MountRoot,
         canonical: &str,
-    ) -> Option<(VirtualInode, VirtualNodeKind, GuardedVec<'a, u8>)> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Option<(VirtualInode, VirtualNodeKind, GuardedVec<'a, u8>)> {
         let nodes = self.nodes_for_mount(mount);
         let Ok(at) = nodes.binary_search_by(|n| n.path.as_str().cmp(canonical)) else {
             return None;
@@ -2403,7 +2407,8 @@ impl<'a> DeterministicSentry<'a> {
         canonical: &str,
         data: &[u8],
         overwrite: bool,
-    ) -> Result<(VirtualInode, u64), SentryErrno> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(VirtualInode, u64), SentryErrno> {
         if data.len() > CowVfs::MAX_FILE_BYTES {
             return Err(SentryErrno::ENOSPC);
         }
@@ -2489,7 +2494,8 @@ fn push_parent_dirs<'a>(
     canonical: &str,
     mount_prefix: &str,
     out: &mut GuardedVec<'a, (GuardedString<'a>, VirtualNodeKind, GuardedVec<'a, u8>)>,
-) -> Result<(), SentryInitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), SentryInitError> {
     let mut cursor = canonical;
     while let Some((parent, _)) = cursor.rsplit_once('/') {
         if parent.len() <= mount_prefix.len() {
@@ -2511,7 +2517,8 @@ fn push_parent_dirs<'a>(
 fn finalize_mount_nodes<'a>(
     mut raw: GuardedVec<'a, (GuardedString<'a>, VirtualNodeKind, GuardedVec<'a, u8>)>,
     start_inode: u64,
-) -> Result<(GuardedVec<'a, VfsNode<'a>>, u64), SentryInitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(GuardedVec<'a, VfsNode<'a>>, u64), SentryInitError> {
     raw.as_mut_slice().sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()).then_with(|| a.1.cmp(&b.1)));
     let mut nodes: GuardedVec<'a, VfsNode<'a>> = GuardedVec::new();
     let mut next_inode = start_inode;

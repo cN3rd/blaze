@@ -110,7 +110,8 @@ impl RemoteCasTransport for RecordingAuthTransport {
         auth_header: Option<&str>,
         _max_bytes: u64,
         out_buf: &mut blaze_own::cap::Vec<u8>,
-    ) -> Result<bool, RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<bool, RemoteCasClientError> {
         self.get_calls = self.get_calls.saturating_add(1);
         self.last_get_url = FixedString::new();
         let _ = self.last_get_url.try_push_str(url);
@@ -134,7 +135,8 @@ impl RemoteCasTransport for RecordingAuthTransport {
         req_body: &[u8],
         _max_resp_bytes: u64,
         out_buf: &mut blaze_own::cap::Vec<u8>,
-    ) -> Result<(), RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<(), RemoteCasClientError> {
         if url.ends_with("/reconcile") {
             self.post_reconcile_calls = self.post_reconcile_calls.saturating_add(1);
             self.last_reconcile_url = FixedString::new();
@@ -237,7 +239,8 @@ impl LocalCasRecordSink for SingleRecordSink {
         &self,
         key: &[u8; 32],
         out: &mut blaze_own::cap::Vec<u8>,
-    ) -> Result<bool, RemoteCasClientError> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<bool, RemoteCasClientError> {
         if let Some((_, bytes)) = self.stored.as_ref().filter(|(k, _)| k == key) {
             out.try_extend_from_slice(bytes.as_slice())
                 .map_err(|_| RemoteCasClientError::AllocFailure)?;

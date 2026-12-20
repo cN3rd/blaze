@@ -143,7 +143,7 @@ pub struct Row<'t, 'a> {
 
 impl<'t> Row<'t, '_> {
     /// Every program of every group, sorted (each is once: the reader refuses a second).
-    pub fn programs(&self) -> Result<Vec<&'t str>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn programs(&self, alloc: Alloc<'_>) -> Result<Vec<&'t str>, AllocFailure> {
         // Public rows can be constructed without the reader's program limit.
         let capacity = self.groups.iter().fold(0usize, |count, group| {
             count.saturating_add(group.programs.len()).min(MOST_PROGRAMS)
@@ -460,7 +460,7 @@ impl<'t, 'a> Parse<'t, 'a> {
         text.as_plain().ok_or_else(|| self.shape(wanted))
     }
 
-    fn file(&mut self) -> Result<PinsFile<'t, 'a>, PinsError<'t>> using alloc: Alloc<'a> {
+    fn file(&mut self, alloc: Alloc<'a>) -> Result<PinsFile<'t, 'a>, PinsError<'t>> {
         self.want_map()?;
         let mut seen = Seen::of(&["comment", "form", "release", "platforms"]);
         let mut comment = Str::plain("");
@@ -505,7 +505,7 @@ impl<'t, 'a> Parse<'t, 'a> {
         Ok(PinsFile { comment, release, rows })
     }
 
-    fn row(&mut self, platform: Platform) -> Result<Row<'t, 'a>, PinsError<'t>> using alloc: Alloc<'a> {
+    fn row(&mut self, platform: Platform, alloc: Alloc<'a>) -> Result<Row<'t, 'a>, PinsError<'t>> {
         self.want_map()?;
         let mut seen = Seen::of(&["archive", "digest", "size", "programs", "answers"]);
         let (mut archive, mut digest, mut size) = ("", Pinned::Pending, Pinned::Pending);
@@ -550,7 +550,7 @@ impl<'t, 'a> Parse<'t, 'a> {
         Ok(Row { platform, archive, digest, size, groups, answers })
     }
 
-    fn groups(&mut self, groups: &mut blaze_own::Vec<Group<'t, 'a>, Alloc<'a>>) -> Result<(), PinsError<'t>> using alloc: Alloc<'a> {
+    fn groups(&mut self, groups: &mut blaze_own::Vec<Group<'t, 'a>, Alloc<'a>>, alloc: Alloc<'a>) -> Result<(), PinsError<'t>> {
         self.want_map()?;
         // Keep the public arrays in file order without rescanning earlier groups.
         let mut group_names = guard(BTreeSet::<&str>::new(), alloc);

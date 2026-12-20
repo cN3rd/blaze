@@ -70,7 +70,8 @@ impl<'src> Cst<'src> {
     pub(crate) fn parse(
         source: &'src str,
         limits: JsCompileLimits,
-    ) -> Result<Cst<'src>, JsEmitError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Cst<'src>, JsEmitError> {
         if source.len() > limits.max_source_bytes {
             return Err(JsEmitError::SourceTooLarge {
                 len: source.len(),
@@ -300,7 +301,8 @@ impl FlatCstSink<'_, '_> {
         start: u32,
         end: u32,
         is_token: bool,
-    ) -> Option<NodeId> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<NodeId> {
         if self.nodes.len() >= self.limits.max_nodes {
             if self.first_error.is_none() {
                 self.first_error = Some(JsEmitError::NodeLimitExceeded {

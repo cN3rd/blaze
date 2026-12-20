@@ -321,7 +321,7 @@ impl ReadOwners for OwnedRecorder<'_> {
 }
 
 impl OwnedRecorder<'_> {
-    fn record_read<const LIMIT: usize>(&self, read: TableRead, bloom: Option<(ItemKey, u128)>) using alloc: Alloc<'_> {
+    fn record_read<const LIMIT: usize>(&self, read: TableRead, bloom: Option<(ItemKey, u128)>, alloc: Alloc<'_>) {
         self.offered.set(self.offered.get().saturating_add(1));
         if self.broken.get().is_some() {
             return;

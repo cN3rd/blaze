@@ -729,8 +729,8 @@ pub(crate) fn inflated_len(input: &[u8], raw: u64) -> Result<usize, PackWhy> {
 }
 
 /// Inflate the stream beginning at `data` and return the compressed length.
-pub(crate) fn inflate(pack: &[u8], data: usize, raw: u64, out: &mut cap::Vec<u8>) -> Result<usize, PackWhy>
-using alloc: Alloc<'_> {
+pub(crate) fn inflate(pack: &[u8], data: usize, raw: u64, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<usize, PackWhy>
+{
     out.clear();
     let input = pack.get(data..).ok_or(PackWhy::Header)?;
     let size = inflated_len(input, raw)?;

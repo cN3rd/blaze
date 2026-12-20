@@ -190,8 +190,8 @@ pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Resu
 
 /// Each library asked, resolved: as it came (Linux's sonames) or from `installs` (an SDK
 /// stub's), deduplicated by install name, in link order.
-fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>]) -> Result<Covariant<'a, Vec<Linked<'a>>>, NativeError<'a>>
-using alloc: Alloc<'a> {
+fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<Linked<'a>>>, NativeError<'a>>
+{
     let mut linked = Covariant::new(Vec::<Linked<'a>>::new(), alloc);
     linked.try_reserve_exact(asked.len()).map_err(|_| NativeError::Alloc)?;
     for one in asked {
@@ -309,7 +309,7 @@ struct LinkLine<'a> {
     libraries: Covariant<'a, Vec<Asked<'a>>>,
 }
 
-fn push<'e, T>(v: &mut Vec<T>, value: T) -> Result<(), NativeError<'e>> using alloc: Alloc<'_> {
+fn push<'e, T>(v: &mut Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), NativeError<'e>> {
     v.try_push(value).map_err(|_| NativeError::Alloc)
 }
 
@@ -421,8 +421,8 @@ fn parse_link_lib<'a>(package: &'a str, line: &'a str) -> Result<Request<'a>, Na
 
 /// The crate's archive search directories, relative to its OUT_DIR, in print order; every
 /// search path of any kind must be under OUT_DIR.
-fn search_dirs<'a>(package: &'a str, outputs: &OutputsRef<'a>, dirs: &mut Vec<&'a str>) -> Result<(), NativeError<'a>>
-using alloc: Alloc<'_> {
+fn search_dirs<'a>(package: &'a str, outputs: &OutputsRef<'a>, dirs: &mut Vec<&'a str>, alloc: Alloc<'_>) -> Result<(), NativeError<'a>>
+{
     let out_dir = outputs.out_dir();
     for (kind, path) in outputs.link_search() {
         let outside = NativeError::SearchOutsideOutDir { package, path };

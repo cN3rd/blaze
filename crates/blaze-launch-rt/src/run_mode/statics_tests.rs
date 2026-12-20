@@ -77,7 +77,7 @@ fn datum(place: Place, bytes: &[u8], words: &[(u32, Option<Target>, i64)], alloc
     with alloc = alloc { encoded_datum(&sealed) }
 }
 
-fn encoded_datum<'a>(sealed: &SealedDatum<'_>) -> Guarded<'a, cap::Vec<u8>> using alloc: Alloc<'a> {
+fn encoded_datum<'a>(sealed: &SealedDatum<'_>, alloc: Alloc<'a>) -> Guarded<'a, cap::Vec<u8>> {
     let mut out = guard(cap::Vec::new(), alloc);
     sealed.encode(&mut (&mut out.get_mut().0, alloc));
     out

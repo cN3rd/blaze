@@ -226,7 +226,7 @@ pub(crate) fn scan_phases<'w, 'a>(
 }
 
 /// Each phase's rows (`probe_ask::feature_rows`), in phase order.
-fn rows_of<'a>(key: ContentId, triple: &str, listed: &[PhaseListing<'_, '_>]) -> Result<GuardedVec<'a, Row>, FeatureRecordError> using alloc: Alloc<'a> {
+fn rows_of<'a>(key: ContentId, triple: &str, listed: &[PhaseListing<'_, '_>], alloc: Alloc<'a>) -> Result<GuardedVec<'a, Row>, FeatureRecordError> {
     let count = listed.iter().try_fold(listed.len(), |count, phase| {
         count.checked_add(phase.declared.len())?.checked_add(phase.mentioned.len())
     }).ok_or(FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;

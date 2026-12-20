@@ -136,7 +136,7 @@ struct SideSpan {
 }
 
 /// Extract non-equal change spans mapping base ranges to side ranges.
-fn extract_spans(ops_list: &[Op]) -> Result<cap::Vec<SideSpan>, DiffError> using alloc: Alloc<'_> {
+fn extract_spans(ops_list: &[Op], alloc: Alloc<'_>) -> Result<cap::Vec<SideSpan>, DiffError> {
     let mut out = LinearGuard::new(cap::Vec::<SideSpan>::new(), move |v| v.drop_with(alloc));
     let mut base_pos = 0usize;
     let mut side_pos = 0usize;

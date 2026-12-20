@@ -284,19 +284,19 @@ pub struct Property<'a> {
 }
 
 impl<'a> Property<'a> {
-    pub fn new(test: TestId, config: PropertyConfig) -> Property<'a> using alloc: Alloc<'a> {
+    pub fn new(test: TestId, config: PropertyConfig, alloc: Alloc<'a>) -> Property<'a> {
         let dispatch = UnifiedDispatch::from_facts(test, TestSignatureFacts::UNIT.with_typed_inputs())
             .with_shrink_runs(config.most_shrink_runs);
         Self::from_dispatch(dispatch)
     }
 
     /// Build the parent for a property or simulation, retaining its signature for the driver.
-    pub fn for_unified(dispatch: UnifiedDispatch) -> Option<Property<'a>> using alloc: Alloc<'a> {
+    pub fn for_unified(dispatch: UnifiedDispatch, alloc: Alloc<'a>) -> Option<Property<'a>> {
         PropertyConfig::for_unified(dispatch)?;
         Some(Self::from_dispatch(dispatch))
     }
 
-    fn from_dispatch(dispatch: UnifiedDispatch) -> Property<'a> using alloc: Alloc<'a> {
+    fn from_dispatch(dispatch: UnifiedDispatch, alloc: Alloc<'a>) -> Property<'a> {
         Property {
             dispatch,
             phase: Phase::First,
@@ -322,7 +322,7 @@ impl<'a> Property<'a> {
 
     /// `new` with a bug planted, for a control.
     #[cfg(test)]
-    pub(crate) fn planted(test: TestId, config: PropertyConfig, plant: PropPlant) -> Property<'a> using alloc: Alloc<'a> {
+    pub(crate) fn planted(test: TestId, config: PropertyConfig, plant: PropPlant, alloc: Alloc<'a>) -> Property<'a> {
         let mut property = Property::new(test, config);
         property.plant = plant;
         property
@@ -348,7 +348,7 @@ impl<'a> Property<'a> {
     }
 
     /// The first child is gone and `board` is its board, opened; `how` is how it ended.
-    pub fn ended(&mut self, board: &Board<'_>, how: ChildEnd, out: &mut Vec<PropAct>) -> Result<(), PropertyError> using alloc: Alloc<'_> {
+    pub fn ended(&mut self, board: &Board<'_>, how: ChildEnd, out: &mut Vec<PropAct>, alloc: Alloc<'_>) -> Result<(), PropertyError> {
         if self.phase != Phase::First {
             return Err(PropertyError::NotFirst);
         }
@@ -412,7 +412,7 @@ impl<'a> Property<'a> {
     }
 
     /// Run `id` (a candidate or the replay) is gone; `board` is its board, opened.
-    pub fn ran(&mut self, id: u32, board: &Board<'_>, how: ChildEnd, out: &mut Vec<PropAct>) -> Result<(), PropertyError> using alloc: Alloc<'_> {
+    pub fn ran(&mut self, id: u32, board: &Board<'_>, how: ChildEnd, out: &mut Vec<PropAct>, alloc: Alloc<'_>) -> Result<(), PropertyError> {
         let (rerun, replay) = match self.phase {
             Phase::Shrinking(run) => (run, false),
             Phase::Replay(run) => (run, true),
@@ -482,7 +482,7 @@ impl<'a> Property<'a> {
     }
 
     /// The shrinker's next candidate, or the least tape's replay when it has none.
-    fn propose(&mut self, out: &mut Vec<PropAct>) -> Result<(), PropertyError> using alloc: Alloc<'_> {
+    fn propose(&mut self, out: &mut Vec<PropAct>, alloc: Alloc<'_>) -> Result<(), PropertyError> {
         let Some(first) = self.first else { return Err(PropertyError::NotFirst) };
         let Some(shrinker) = self.shrinker.as_mut() else { return Err(PropertyError::NotFirst) };
         let id = shrinker.runs() + 1;
@@ -515,7 +515,7 @@ impl<'a> Property<'a> {
         Ok(())
     }
 
-    fn done(&mut self, verdict: PropVerdict, out: &mut Vec<PropAct>) -> Result<(), PropertyError> using alloc: Alloc<'_> {
+    fn done(&mut self, verdict: PropVerdict, out: &mut Vec<PropAct>, alloc: Alloc<'_>) -> Result<(), PropertyError> {
         self.phase = Phase::Done;
         out.push(PropAct::Done(verdict));
         Ok(())

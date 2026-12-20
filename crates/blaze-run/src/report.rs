@@ -498,7 +498,8 @@ fn write_summary(
     filtered_out: u32,
     flaky: &[Finding],
     not_run: &[NotRun<'_>],
-) -> Result<(), ReportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ReportError> {
     let not_run_count = u32::try_from(not_run.len()).map_err(|_| ReportError::TooMany { count: not_run.len() })?;
     let mut not_run_order = LinearGuard::new(Vec::from_slice(not_run), |rows: Vec<NotRun<'_>>| rows.drop_with(alloc));
     not_run_order.sort_unstable_by_key(|row| row.test);

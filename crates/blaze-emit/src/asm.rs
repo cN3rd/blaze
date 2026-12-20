@@ -145,7 +145,7 @@ struct Local {
 }
 
 impl Local {
-    fn new(spellings: &mut cap::Vec<u8>, token: &[u8], at: usize, line: u32) -> Self using alloc: Alloc<'_> {
+    fn new(spellings: &mut cap::Vec<u8>, token: &[u8], at: usize, line: u32, alloc: Alloc<'_>) -> Self {
         let start = spellings.len();
         spellings.extend_from_slice(token);
         Self { token: start..spellings.len(), at, line }

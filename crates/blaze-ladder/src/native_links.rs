@@ -77,7 +77,7 @@ where
 }
 
 /// `links` as a state-0 table.
-pub fn write_table(links: &CrateLinks<'_>, out: &mut Vec<u8>) -> Result<(), TableError> using alloc: Alloc<'_> {
+pub fn write_table(links: &CrateLinks<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TableError> {
     let mut append = |bytes: &[u8]| with alloc = alloc { push_all(out, bytes) };
     head(&mut append, 0)?;
     for n in [links.decls.len(), links.foreign.len(), links.exports.len(), links.inits.len()] {
@@ -276,7 +276,7 @@ fn head(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, state: u8) -> 
     append(&[state, 0])
 }
 
-fn push_all(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), TableError> using alloc: Alloc<'_> {
+fn push_all(out: &mut Vec<u8>, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), TableError> {
     out.try_extend_from_slice(bytes).map_err(|_| TableError::Alloc)
 }
 
@@ -291,7 +291,7 @@ fn put_str(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, s: &str) ->
 }
 
 /// A refusal's words, as `{:?}` prints the typed error (it names the crate and the item).
-fn write_words(out: &mut String, refused: LinksError<'_>) -> core::fmt::Result using alloc: Alloc<'_> {
+fn write_words(out: &mut String, refused: LinksError<'_>, alloc: Alloc<'_>) -> core::fmt::Result {
     struct Sink<'o, 'a>(&'o mut String, Alloc<'a>);
     impl core::fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, s: &str) -> core::fmt::Result {

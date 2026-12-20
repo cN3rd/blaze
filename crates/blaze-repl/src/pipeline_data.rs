@@ -85,7 +85,8 @@ impl CrateRecord {
         has_bin: bool,
         has_lib: bool,
         deps: &[&str],
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let mut dep_vec = CompactVec::with_capacity(deps.len().min(MAX_CATALOG_CRATES));
         let mut seen = BTreeSet::new();
         for &d in deps {
@@ -104,7 +105,7 @@ impl CrateRecord {
     }
 
     /// Deep-clone into `alloc`.
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         let mut deps = CompactVec::with_capacity(self.deps.len().min(MAX_CATALOG_CRATES));
         for d in self.deps.iter() {
             deps.push(CompactString::from_str(d.as_str()));
@@ -126,7 +127,7 @@ impl CrateRecord {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.name.free();
         self.path.free();
         self.edition.free();
@@ -190,7 +191,8 @@ impl WorkspaceCatalog {
     /// direct dep/rdep degrees, and BLAKE3 workspace fingerprint.
     pub fn from_crates(
         mut crates: CompactVec<CrateRecord>,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         // Canonicalize base ordering by crate name for 100% deterministic indices & fingerprint.
         sort_linear_by(crates.as_mut_slice(), |a, b| a.name.as_str().cmp(b.name.as_str()));
 
@@ -315,7 +317,8 @@ impl WorkspaceCatalog {
     pub fn crates_for_changed_files(
         &self,
         files: &[&str],
-    ) -> CrateSet using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CrateSet {
         let mut indices = CompactVec::new();
         let mut by_dir = BTreeMap::new();
         // Reverse insertion preserves the first catalog entry for equal paths.
@@ -341,7 +344,7 @@ impl WorkspaceCatalog {
     }
 
     /// Deep-clone into `alloc`.
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         let mut crates = CompactVec::with_capacity(self.crates.len().min(MAX_CATALOG_CRATES));
         for c in self.crates.iter() {
             crates.push(c.clone_in());
@@ -361,7 +364,7 @@ impl WorkspaceCatalog {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.crates.drop_with_alloc_elems(alloc);
         self.topo_order.free();
         self.topo_rank.free();
@@ -412,7 +415,7 @@ impl CrateSet {
     }
 
     /// All workspace crates in deterministic topological order.
-    pub fn all(catalog: &WorkspaceCatalog) -> Self using alloc: Alloc<'_> {
+    pub fn all(catalog: &WorkspaceCatalog, alloc: Alloc<'_>) -> Self {
         Self { indices: catalog.topo_order.clone_in() }
     }
 
@@ -420,7 +423,8 @@ impl CrateSet {
     pub fn from_indices_topo(
         catalog: &WorkspaceCatalog,
         mut indices: CompactVec<usize>,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         indices
             .as_mut_slice()
             .sort_unstable_by_key(|&idx| (catalog.topo_rank(idx), idx));
@@ -436,7 +440,8 @@ impl CrateSet {
     pub fn from_names(
         catalog: &WorkspaceCatalog,
         names: &[&str],
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let mut raw = CompactVec::with_capacity(names.len().min(catalog.len()).min(MAX_CATALOG_CRATES));
         // Small inputs already fit the catalog budget; normalize those below.
         let mut seen = BTreeSet::new();
@@ -468,7 +473,7 @@ impl CrateSet {
     }
 
     /// Deep-clone into `alloc`.
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self { indices: self.indices.clone_in() }
     }
 
@@ -476,7 +481,8 @@ impl CrateSet {
     pub fn names_in(
         &self,
         catalog: &WorkspaceCatalog,
-    ) -> CompactVec<CompactString> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CompactVec<CompactString> {
         let mut out = CompactVec::with_capacity(self.indices.len().min(MAX_CATALOG_CRATES));
         for &idx in self.indices.iter() {
             if let Some(krate) = catalog.get(idx) {
@@ -491,7 +497,8 @@ impl CrateSet {
         &self,
         catalog: &WorkspaceCatalog,
         pattern: &str,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let mut out = CompactVec::new();
         for &idx in self.indices.iter() {
             if let Some(krate) = catalog.get(idx) {
@@ -508,7 +515,8 @@ impl CrateSet {
         &self,
         catalog: &WorkspaceCatalog,
         name: &str,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let mut out = CompactVec::new();
         if let Some(idx) = catalog.index_of(name) {
             if self.contains_idx(idx) {
@@ -523,7 +531,8 @@ impl CrateSet {
         &self,
         catalog: &WorkspaceCatalog,
         mut pred: impl FnMut(usize, &CrateRecord) -> bool,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let mut out = CompactVec::new();
         for &idx in self.indices.iter() {
             if let Some(krate) = catalog.get(idx) {
@@ -539,7 +548,8 @@ impl CrateSet {
     pub fn direct_deps(
         &self,
         catalog: &WorkspaceCatalog,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let mut raw = CompactVec::new();
         for &idx in self.indices.iter() {
             if let Some(krate) = catalog.get(idx) {
@@ -557,7 +567,8 @@ impl CrateSet {
     pub fn direct_rdeps(
         &self,
         catalog: &WorkspaceCatalog,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let mut raw = CompactVec::new();
         for &idx in self.indices.iter() {
             if let Some(edges) = catalog.dependents.get(idx) {
@@ -573,7 +584,8 @@ impl CrateSet {
         &self,
         catalog: &WorkspaceCatalog,
         seed_name: Option<&str>,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         self.transitive(catalog, seed_name, true, false, true)
     }
 
@@ -583,7 +595,8 @@ impl CrateSet {
         &self,
         catalog: &WorkspaceCatalog,
         seed_name: Option<&str>,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         self.transitive(catalog, seed_name, false, true, true)
     }
 
@@ -593,7 +606,8 @@ impl CrateSet {
         catalog: &WorkspaceCatalog,
         deps: bool,
         rdeps: bool,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         self.transitive(catalog, None, deps, rdeps, false)
     }
 
@@ -604,7 +618,8 @@ impl CrateSet {
         deps: bool,
         rdeps: bool,
         strict: bool,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let n = catalog.len();
         let mut visited = CompactVec::from_elem(false, n);
         let mut queue = CompactVec::new();
@@ -672,7 +687,8 @@ impl CrateSet {
         &self,
         catalog: &WorkspaceCatalog,
         other: &CrateSet,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let mut raw = CompactVec::with_capacity(
             self.indices.len().saturating_add(other.indices.len()).min(MAX_CATALOG_CRATES),
         );
@@ -685,7 +701,8 @@ impl CrateSet {
     pub fn intersect(
         &self,
         other: &CrateSet,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         self.filter_membership(other, true)
     }
 
@@ -693,11 +710,12 @@ impl CrateSet {
     pub fn minus(
         &self,
         other: &CrateSet,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         self.filter_membership(other, false)
     }
 
-    fn filter_membership(&self, other: &Self, present: bool) -> Self using alloc: Alloc<'_> {
+    fn filter_membership(&self, other: &Self, present: bool, alloc: Alloc<'_>) -> Self {
         let mut members = BTreeSet::new();
         for &idx in other.indices() {
             members.insert(idx);
@@ -716,7 +734,8 @@ impl CrateSet {
     pub fn to_table(
         &self,
         catalog: &WorkspaceCatalog,
-    ) -> TableValue using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> TableValue {
         let cols = ["name", "path", "edition", "is_proc_macro", "has_bin", "has_lib", "deps", "rdeps"];
         let mut columns = CompactVec::with_capacity(cols.len());
         for c in cols {
@@ -741,7 +760,7 @@ impl CrateSet {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.indices.free();
     }
 }
@@ -784,7 +803,8 @@ pub fn fixpoint_crates<E>(
     catalog: &WorkspaceCatalog,
     seed: CrateSet,
     mut step: impl FnMut(&CrateSet) -> Result<CrateSet, E>,
-) -> Result<CrateSet, E> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CrateSet, E> {
     let mut acc = seed;
     for _ in 0..MAX_FIXPOINT_ITERS {
         let delta = match step(&acc) {
@@ -814,7 +834,8 @@ pub fn reachable_from_edge<E>(
     catalog: &WorkspaceCatalog,
     seed: &CrateSet,
     mut edge: impl FnMut(usize, usize) -> Result<bool, E>,
-) -> Result<CrateSet, E> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CrateSet, E> {
     let n = catalog.len();
     let mut visited = CompactVec::with_capacity(n.min(MAX_CATALOG_CRATES));
     visited.resize(n, false);
@@ -871,7 +892,8 @@ pub fn reachable_from_edge<E>(
 pub fn tarjan_sccs_table(
     catalog: &WorkspaceCatalog,
     subset: &CrateSet,
-) -> TableValue using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> TableValue {
     let n = catalog.len();
     let mut in_subset = CompactVec::with_capacity(n.min(MAX_CATALOG_CRATES));
     in_subset.resize(n, false);
@@ -1008,7 +1030,8 @@ pub fn tarjan_sccs_table(
 pub fn edges_table(
     catalog: &WorkspaceCatalog,
     subset: &CrateSet,
-) -> TableValue using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> TableValue {
     let mut columns = CompactVec::with_capacity(2);
     columns.push(CompactString::from_str("from"));
     columns.push(CompactString::from_str("to"));
@@ -1062,7 +1085,7 @@ impl CellValue {
         core::mem::size_of::<Self>().saturating_add(payload)
     }
 
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         match self {
             Self::Null => Self::Null,
             Self::Bool(b) => Self::Bool(*b),
@@ -1138,7 +1161,8 @@ impl CellValue {
     pub fn format_plain_in(
         &self,
         out: &mut CompactString,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         match self {
             Self::Null => out.push_str("-"),
             Self::Bool(true) => out.push_str("true"),
@@ -1160,7 +1184,7 @@ impl CellValue {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::Null | Self::Bool(_) | Self::Int(_) | Self::Float(_) => {}
             Self::Text(s) => s.free(),
@@ -1244,19 +1268,19 @@ impl TableValue {
     }
 
     /// Append a logical query-plan operator description for `.explain()`.
-    pub fn push_plan_step(&mut self, step: &str) using alloc: Alloc<'_> {
+    pub fn push_plan_step(&mut self, step: &str, alloc: Alloc<'_>) {
         self.plan_steps.push(CompactString::from_str(step));
     }
 
     /// Copy plan steps from `src` into `self` (preserving upstream lineage across transforms).
-    pub fn copy_plan_from(&mut self, src: &Self) using alloc: Alloc<'_> {
+    pub fn copy_plan_from(&mut self, src: &Self, alloc: Alloc<'_>) {
         for s in src.plan_steps.iter() {
             self.plan_steps.push(CompactString::from_str(s.as_str()));
         }
     }
 
     /// Render a crisp Logical vs Optimized query plan summary for `.explain()`.
-    pub fn explain_in(&self) -> CompactString using alloc: Alloc<'_> {
+    pub fn explain_in(&self, alloc: Alloc<'_>) -> CompactString {
         let mut out = CompactString::from_str("== Logical Plan ==\n");
         if self.plan_steps.is_empty() {
             out.push_str("  Scan(table, cols=");
@@ -1360,7 +1384,7 @@ impl TableValue {
         self.rows.len()
     }
 
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         let mut out = self.clone_rows_in();
         if let Some(old) =
             replace_linear(&mut out.tty_view, self.tty_view.as_ref().map(|v| CompactString::from_str(v.as_str())))
@@ -1372,7 +1396,7 @@ impl TableValue {
 
     /// Deep-clone columns and rows without carrying any pre-rendered custom TTY view
     /// (used after `.sort_by`, `.sort_by_desc`, `.take`, etc. alter the rows).
-    pub fn clone_rows_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_rows_in(&self, alloc: Alloc<'_>) -> Self {
         let mut columns = CompactVec::with_capacity(self.columns.len().min(MAX_PREALLOC));
         for c in self.columns.iter() {
             columns.push(CompactString::from_str(c.as_str()));
@@ -1414,7 +1438,7 @@ impl TableValue {
     }
 
     /// Keep at most the first `limit` rows.
-    pub fn take_rows(&mut self, limit: usize) using alloc: Alloc<'_> {
+    pub fn take_rows(&mut self, limit: usize, alloc: Alloc<'_>) {
         while self.rows.len() > limit {
             if let Some(row) = self.rows.pop() {
                 row.drop_with_alloc_elems(alloc);
@@ -1423,7 +1447,7 @@ impl TableValue {
     }
 
     /// Remove duplicate rows (preserving first-seen order).
-    pub fn distinct(&self) -> Self using alloc: Alloc<'_> {
+    pub fn distinct(&self, alloc: Alloc<'_>) -> Self {
         let mut columns = CompactVec::with_capacity(self.columns.len().min(MAX_PREALLOC));
         for c in self.columns.iter() {
             columns.push(CompactString::from_str(c.as_str()));
@@ -1447,7 +1471,8 @@ impl TableValue {
     pub fn project(
         &self,
         col_names: &[&str],
-    ) -> Option<Self> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<Self> {
         if col_names.len() > self.columns.len() {
             return None;
         }
@@ -1493,7 +1518,8 @@ impl TableValue {
         other: &TableValue,
         left_col: &str,
         right_col: &str,
-    ) -> Option<Self> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Option<Self> {
         let l_idx = self.col_index(left_col)?;
         let r_idx = other.col_index(right_col)?;
         if other.columns.iter().skip(r_idx + 1).any(|name| name.as_str() == right_col)
@@ -1663,7 +1689,8 @@ impl TableValue {
     /// rows, ZERO ANSI codes, ZERO repeated-key JSON).
     pub fn render_tab_in(
         &self,
-    ) -> CompactString using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CompactString {
         if self.rows.is_empty() && !self.columns.is_empty() {
             let mut out = CompactString::from_str("[[");
             for (i, c) in self.columns.iter().enumerate() {
@@ -1689,7 +1716,8 @@ impl TableValue {
     /// Render a clean aligned human table over the exact same typed rows (for interactive TTY).
     pub fn render_tty_table_in(
         &self,
-    ) -> CompactString using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CompactString {
         let ncols = self.columns.len();
         if ncols == 0 {
             return CompactString::from_str("(empty table)");
@@ -1774,7 +1802,8 @@ impl TableValue {
     pub fn render_in(
         &self,
         format: OutputFormat,
-    ) -> CompactString using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CompactString {
         match format {
             OutputFormat::Tab => self.render_tab_in(),
             OutputFormat::Tty => match &self.tty_view {
@@ -1785,7 +1814,7 @@ impl TableValue {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.columns.drop_with_alloc_elems(alloc);
         let mut rows = self.rows;
         while let Some(row) = rows.pop() {
@@ -1884,7 +1913,8 @@ pub fn parse_cargo_toml_crate_record(
     workspace_edition: &str,
     has_src_lib: bool,
     has_src_main: bool,
-) -> Option<CrateRecord> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<CrateRecord> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Section {
         Other,
@@ -2014,7 +2044,8 @@ fn push_unique_ustr<'a>(
     out: &mut CompactVec<CompactString>,
     seen: &mut BTreeSet<&'a str>,
     name: &'a str,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if seen.insert(name) {
         out.push(CompactString::from_str(name));
     }
@@ -2094,7 +2125,7 @@ fn extract_inline_package_rename(val: &str) -> Option<&str> {
 }
 
 /// Emit one text token safe in both column/key and value position.
-pub(crate) fn push_tab_text(out: &mut CompactString, key: &str) using alloc: Alloc<'_> {
+pub(crate) fn push_tab_text(out: &mut CompactString, key: &str, alloc: Alloc<'_>) {
     if blaze_tab::is_bare_key(key) {
         out.push_str(key);
     } else if blaze_tab::is_bare_value(key) {
@@ -2114,7 +2145,8 @@ pub(crate) fn push_tab_text(out: &mut CompactString, key: &str) using alloc: All
 pub(crate) fn push_i64(
     out: &mut CompactString,
     val: i64,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if val < 0 {
         out.push('-');
     }
@@ -2180,7 +2212,8 @@ pub(crate) fn cmp_i64_f64(a: i64, b: f64) -> Ordering {
 fn push_indent(
     out: &mut CompactString,
     depth: usize,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Deep plans should grow with their operator text, not the sum of depths.
     for _ in 0..depth.min(32) {
         out.push_str("  ");
@@ -2190,7 +2223,8 @@ fn push_indent(
 pub(crate) fn push_f64(
     out: &mut CompactString,
     val: f64,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     use fmt::Write as _;
     // Shortest round-trip decimal, including subnormals with up to 324 fractional digits.
     let mut sb = FixedString::<327>::new();

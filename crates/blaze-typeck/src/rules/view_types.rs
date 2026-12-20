@@ -218,21 +218,21 @@ impl ViewScope {
 
     /// Binds `place` to partial view `view` in the current lexical scope (shadowing any outer binding).
     #[inline]
-    pub fn bind_place(&mut self, place: BasePlaceId, view: PlaceViewTy) -> Result<(), ViewCheckError> using alloc: Alloc<'_> {
+    pub fn bind_place(&mut self, place: BasePlaceId, view: PlaceViewTy, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
         self.bindings.try_push(ViewBinding { place, view }).map_err(|r| ViewCheckError::Allocation(r.why.into()))
     }
 
     /// Binds `place` to a whole mutable struct `&mut S` (`FieldSet::ALL`), enabling automatic
     /// narrowing to any `&mut S.{...}` or `&S.{...}` at call sites.
     #[inline]
-    pub fn bind_whole_mut(&mut self, place: BasePlaceId, struct_id: u32) -> Result<(), ViewCheckError> using alloc: Alloc<'_> {
+    pub fn bind_whole_mut(&mut self, place: BasePlaceId, struct_id: u32, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
         self.bind_place(place, PlaceViewTy::whole_mut(struct_id))
     }
 
     /// Binds `place` to a whole shared struct `&S` (`FieldSet::ALL`), enabling automatic
     /// narrowing to any `&S.{...}` at call sites.
     #[inline]
-    pub fn bind_whole_shared(&mut self, place: BasePlaceId, struct_id: u32) -> Result<(), ViewCheckError> using alloc: Alloc<'_> {
+    pub fn bind_whole_shared(&mut self, place: BasePlaceId, struct_id: u32, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
         self.bind_place(place, PlaceViewTy::whole_shared(struct_id))
     }
 
@@ -283,7 +283,8 @@ impl ViewScope {
         left_place: BasePlaceId,
         left_fields: FieldSet,
         right_place: BasePlaceId,
-    ) -> Result<(PlaceViewTy, PlaceViewTy), ViewCheckError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(PlaceViewTy, PlaceViewTy), ViewCheckError> {
         let Some(have) = self.lookup(place) else {
             return Err(ViewCheckError::InvalidNarrowing {
                 have: PlaceViewTy::shared(0, FieldSet::EMPTY),

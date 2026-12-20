@@ -176,7 +176,8 @@ pub fn build_lang_items<'a, 't>(
 fn build_lang_items_record<'a, 't>(
     krate: CrateItemKey,
     items: &[(LangName<'t>, ItemKey)],
-) -> Result<RecordBytes<'a>, LangItemsError<'t>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<RecordBytes<'a>, LangItemsError<'t>> {
     if let Some(&(name, item)) = items.iter().find(|(_, item)| !item.is_of(krate)) {
         return Err(LangItemsError::ForeignItem { krate, name, item });
     }

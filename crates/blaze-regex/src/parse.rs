@@ -262,7 +262,8 @@ fn parse_with_stacks<A: Allocator + Copy>(
     options: ParseOptions,
     storage: A,
     plant: RegexPlant,
-) -> Result<Ast<A>, RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Ast<A>, RegexError> {
     let initial_flags = Flags::from_options(options);
 
     let mut nodes: Vec<Node, A> = Vec::new_in(storage);
@@ -600,7 +601,8 @@ fn parse_capture_name<'p, A: Allocator>(
     declarations: &mut cap::BTreeSet<&'p str>,
     named_captures: &mut Vec<NamedCapture, A>,
     capture_names: &mut cap::String,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
     let start_pos = cursor.pos;
     let mut len = 0usize;
     let mut closed = false;
@@ -668,7 +670,8 @@ fn push_atom(
     frames: &mut cap::Vec<GroupFrame>,
     seq_stack: &mut cap::Vec<NodeId>,
     id: NodeId,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
     seq_stack.try_push(id).map_err(|r| RegexError::alloc(r.why))?;
     if let Some(frame) = frames.last_mut() {
         frame.can_quantify = true;
@@ -684,7 +687,8 @@ fn apply_quantifier<A: Allocator>(
     min: u32,
     max: Option<u32>,
     greedy: bool,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
     let Some(frame) = frames.last_mut() else {
         return Err(RegexError::new(offset, RegexErrorKind::InvalidQuantifier));
     };

@@ -338,7 +338,7 @@ pub fn classify<'a, 's>(args: &[&'s str], alloc: Alloc<'a>) -> Result<Ask<'a, 's
     }
 }
 
-fn classify_args<'a, 's>(args: &[&'s str]) -> Result<Ask<'a, 's>, Refused> using alloc: Alloc<'a> {
+fn classify_args<'a, 's>(args: &[&'s str], alloc: Alloc<'a>) -> Result<Ask<'a, 's>, Refused> {
     let mut print: Option<&'s str> = None;
     let (mut version, mut verbose) = (false, false);
     let mut input: Option<(usize, Snippet<'s>)> = None;
@@ -513,7 +513,7 @@ pub fn ships_key(target: &str, krate: &str) -> ContentId {
 
 /// The [`ships_key`] rows of `target` for each crate of `crates` (unsorted: the caller sorts
 /// the whole table).
-pub fn ships_rows<'a, 'c>(target: &str, crates: impl IntoIterator<Item = &'c str>) -> GuardedVec<'a, Row> using alloc: Alloc<'a> {
+pub fn ships_rows<'a, 'c>(target: &str, crates: impl IntoIterator<Item = &'c str>, alloc: Alloc<'a>) -> GuardedVec<'a, Row> {
     GuardedVec::from_iter(crates.into_iter().map(|krate| Row { key: ships_key(target, krate), accepted: true }))
 }
 
@@ -538,7 +538,7 @@ pub fn features_listed_key(target: &str, needs: Needs) -> ContentId {
 
 /// The rows of one listing (unsorted: the caller sorts the whole table): the listed fact, each
 /// `declared` name accepted, each `mentioned` one (never declared) rejected.
-pub fn feature_rows<'a, 'n>(target: &str, needs: Needs, declared: &[&'n str], mentioned: &[&'n str]) -> GuardedVec<'a, Row> using alloc: Alloc<'a> {
+pub fn feature_rows<'a, 'n>(target: &str, needs: Needs, declared: &[&'n str], mentioned: &[&'n str], alloc: Alloc<'a>) -> GuardedVec<'a, Row> {
     let listed = Row { key: features_listed_key(target, needs), accepted: true };
     let declared = declared.iter().map(|name| Row { key: feature_key(target, needs, name), accepted: true });
     let mentioned = mentioned.iter().map(|name| Row { key: feature_key(target, needs, name), accepted: false });
@@ -587,7 +587,7 @@ impl Rejection {
         with alloc = alloc { self.write_stderr(compile, snippet) }
     }
 
-    fn write_stderr<'a>(self, compile: &Compile<'_, '_>, snippet: &[u8]) -> GuardedString<'a> using alloc: Alloc<'a> {
+    fn write_stderr<'a>(self, compile: &Compile<'_, '_>, snippet: &[u8], alloc: Alloc<'a>) -> GuardedString<'a> {
         let mut out = GuardedString::new();
         match self {
             Rejection::Edition => {

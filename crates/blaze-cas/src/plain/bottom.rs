@@ -809,7 +809,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     /// Every run no live, reserved or dropped extent covers, in order.
-    fn free_runs(&self) -> cap::Vec<Run> using alloc: Alloc<'_> {
+    fn free_runs(&self, alloc: Alloc<'_>) -> cap::Vec<Run> {
         let mut used = cap::Vec::with_capacity(self.rows.files.len() + self.rows.reserved.len() + self.rows.dropped.len());
         used.extend_from_iter(self.rows.files.iter().map(|it| it.run));
         used.extend_from_slice(&self.rows.reserved);
@@ -839,7 +839,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     /// The plant writes the preceding snapshot, retaining this one for the next flip.
-    fn snapshot_free(&mut self) -> cap::Vec<Run> using alloc: Alloc<'_> {
+    fn snapshot_free(&mut self, alloc: Alloc<'_>) -> cap::Vec<Run> {
         let now = self.free_runs();
         replace_linear(&mut self.rows.stale_free, now)
     }
@@ -851,7 +851,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     /// The table as `generation`'s slot.
-    fn encode(&mut self, generation: Generation) -> Result<Vec<u8>, BottomError> using alloc: Alloc<'_> {
+    fn encode(&mut self, generation: Generation, alloc: Alloc<'_>) -> Result<Vec<u8>, BottomError> {
         let size = self.limits.super_bytes.widen_to::<usize>();
         let free = match self.plant.has(BottomPlant::FreeMapTrusted) {
             true => self.snapshot_free(),
@@ -902,7 +902,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     /// A slot read back: `None` when it is not whole.
-    fn decode(&self, slot: &[u8]) -> Option<Head<A>> using alloc: Alloc<'_> {
+    fn decode(&self, slot: &[u8], alloc: Alloc<'_>) -> Option<Head<A>> {
         let trusted = self.plant.has(BottomPlant::FreeMapTrusted);
         if slot.iter().all(|b| *b == 0) {
             let trusted_free = if trusted { Some(cap::Vec::new()) } else { None };

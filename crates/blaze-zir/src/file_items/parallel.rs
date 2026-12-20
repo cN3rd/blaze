@@ -18,7 +18,8 @@ pub fn outline_parallel<'a>(
     extensions: Extensions,
     chunks: usize,
     par: &impl OutlinePar,
-) -> Outline<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Outline<'a> {
     if chunks <= 1 {
         return super::outline_with_extensions(text, edition, bodies, extensions, alloc);
     }
@@ -38,7 +39,8 @@ pub fn outline_parallel_with_ranges<'a>(
     extensions: Extensions,
     chunks: usize,
     par: &impl OutlinePar,
-) -> (Outline<'a>, crate::Guarded<'a, Vec<Range>>) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> (Outline<'a>, crate::Guarded<'a, Vec<Range>>) {
     // The CLI retains these ranges alongside its outline through this boundary.
     let ranges = split_top_level_par_with(text, chunks, skip_options(edition), par);
     let outline = outline_parts(text, edition, bodies, extensions, chunks, par, &ranges);
@@ -112,7 +114,8 @@ fn batches<'r, 'a>(
     mut rows: &'r mut [Option<SharedRows<'a>>],
     len: usize,
     count: usize,
-) -> Option<Guarded<'a, Vec<Job<'r, 'a>>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Guarded<'a, Vec<Job<'r, 'a>>>> {
     if count == 0 || count > ranges.len() || ranges.len() != rows.len() {
         return None;
     }
@@ -154,7 +157,8 @@ fn outline_parts<'a>(
     chunks: usize,
     par: &impl OutlinePar,
     ranges: &[Range],
-) -> Outline<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Outline<'a> {
     let count = chunks.min(ranges.len());
     if count > 1 {
         if let Some(outline) =
@@ -174,7 +178,8 @@ fn try_outline_parts<'a>(
     count: usize,
     par: &impl OutlinePar,
     ranges: &[Range],
-) -> Option<Outline<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Outline<'a>> {
     let shared = par.shared_alloc();
     let mut rows = vector::<Option<SharedRows<'_>>>(shared.local());
     let mut jobs = with alloc = shared.local() {

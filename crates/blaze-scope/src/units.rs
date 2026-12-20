@@ -373,7 +373,8 @@ fn unit_crates_in<'a>(
     members: &[Member<'a>],
     toolchain: ToolchainView<'a>,
     triple: &'a str,
-) -> Result<UnitCrates<'a>, UnitsError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<UnitCrates<'a>, UnitsError<'a>> {
     let units = graph.units.as_slice();
     // Both sides of the graph share the first directory declared for each package.
     let mut member_roots = guard(Map::new(), alloc);
@@ -609,7 +610,8 @@ fn toolchain_crates<'a>(
     blaze: bool,
     rust_test: bool,
     out: &mut GuardedVec<'a, UnitCrate<'a>>,
-) -> Result<(Sysroot, Option<usize>), UnitsError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Sysroot, Option<usize>), UnitsError<'a>> {
     let no_target = || UnitsError::NoTarget { triple };
     let test_unit = if rust_test { blaze_toolchain::test_unit(&view, triple, false) } else { None };
     let mut todo = GuardedVec::from_iter_in([idx(sys.core.0), idx(sys.alloc.0)], alloc);
@@ -751,7 +753,7 @@ fn syntax_edition_tag(e: edition::Edition) -> u8 {
 }
 
 /// The package, target, full edition, side and features of one workspace unit.
-fn unit_key(u: &Unit<'_>, source: &str) -> CrateItemKey using alloc: Alloc<'_> {
+fn unit_key(u: &Unit<'_>, source: &str, alloc: Alloc<'_>) -> CrateItemKey {
     let mut bytes = guard(Vec::new(), alloc);
     let (bin, harness) = match &u.kind {
         // A binary's test unit is keyed by its binary too: two of one package are two crates.
@@ -788,7 +790,7 @@ fn numbered<'a>(prefix: &str, n: u32, alloc: Alloc<'a>) -> GuardedString<'a> {
 
 /// `base` (ending in `/`) joined with `root`, its `.` and `..` taken out by text; `None` when a
 /// `..` leaves `base`.
-fn joined_root<'a>(base: &str, root: &str) -> Option<GuardedString<'a>> using alloc: Alloc<'a> {
+fn joined_root<'a>(base: &str, root: &str, alloc: Alloc<'a>) -> Option<GuardedString<'a>> {
     let mut parts = guard(Vec::new(), alloc);
     for part in root.split('/') {
         match part {

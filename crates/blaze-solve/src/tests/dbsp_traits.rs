@@ -536,7 +536,8 @@ fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbs
 fn check_conflicts<const N: usize>(
     #[blaze::consumes] report: DeltaReport,
     expected: [CoherenceConflict; N],
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let count = report.coherence_conflicts.len();
     let actual = <[CoherenceConflict; N]>::try_from(report.coherence_conflicts.as_slice());
     report.drop_with(alloc);

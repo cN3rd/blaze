@@ -341,7 +341,7 @@ impl<S: ByteSink> State<'_, S> {
         Ok(())
     }
 
-    fn define_label(&mut self, num: u32) -> Result<(), &'static str> using alloc: Alloc<'_> {
+    fn define_label(&mut self, num: u32, alloc: Alloc<'_>) -> Result<(), &'static str> {
         let here = self.code.bytes_mut().len();
         let last = here.checked_add(1).and_then(NonZeroUsize::new).ok_or("x86-64 label offset overflow")?;
         let old = self.labels.insert(num, LocalLabel { last: Some(last), pending: None });
@@ -354,7 +354,7 @@ impl<S: ByteSink> State<'_, S> {
         Ok(())
     }
 
-    fn branch_local(&mut self, disp_at: usize, num: u32, forward: bool) -> Result<(), &'static str> using alloc: Alloc<'_> {
+    fn branch_local(&mut self, disp_at: usize, num: u32, forward: bool, alloc: Alloc<'_>) -> Result<(), &'static str> {
         if forward {
             let index = self.forward.len().checked_add(1).and_then(NonZeroUsize::new)
                 .ok_or("x86-64 forward label index overflow")?;
@@ -376,7 +376,7 @@ impl<S: ByteSink> State<'_, S> {
         }
     }
 
-    fn record_sym(&mut self, disp_at: usize, sym: u32) -> Result<(), &'static str> using alloc: Alloc<'_> {
+    fn record_sym(&mut self, disp_at: usize, sym: u32, alloc: Alloc<'_>) -> Result<(), &'static str> {
         let Ok(disp_at) = u32::try_from(disp_at) else {
             return Err("an x86-64 `asm!` symbol displacement offset past u32");
         };
@@ -392,7 +392,8 @@ pub(super) fn assemble<'b, 'a, S: ByteSink>(
     got_mode: bool,
     code: &'b mut S,
     sym_sites: &'b mut cap::Vec<SymSite>,
-) -> Result<AsmEffects, &'static str> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<AsmEffects, &'static str> {
     let mut labels = LinearGuard::new(cap::BTreeMap::<u32, LocalLabel>::new(), |map| map.drop_with(alloc));
     let mut forward = scratch_vec(cap::Vec::new());
     let mut st = State {
@@ -524,7 +525,7 @@ fn gpr_32_64(token: &[u8]) -> Result<Gpr, &'static str> {
 }
 
 /// One statement, its comments gone.
-fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'static str> using alloc: Alloc<'_> {
+fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>, alloc: Alloc<'_>) -> Result<(), &'static str> {
     // A colon ends a local numeric label even when the next token is adjacent.
     let mut stmt = stmt.trim_ascii();
     let (mnemonic, rest) = loop {

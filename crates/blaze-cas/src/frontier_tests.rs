@@ -21,7 +21,7 @@ fn key(n: u64) -> [u8; 32] {
     ContentId::of("blaze frontier test key", &n.to_le_bytes()).0
 }
 
-fn key_range(range: core::ops::Range<u64>) -> Vec<[u8; 32]> using alloc: Alloc<'_> {
+fn key_range(range: core::ops::Range<u64>, alloc: Alloc<'_>) -> Vec<[u8; 32]> {
     let mut keys = Vec::new();
     keys.extend_from_iter(range.map(key));
     keys

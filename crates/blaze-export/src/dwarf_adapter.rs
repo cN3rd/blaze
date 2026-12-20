@@ -15,7 +15,8 @@ pub fn encode_debug_line_for_layout(
     placed: &[Placed],
     platform: Platform,
     image_base: u64,
-) -> Result<Vec<u8>, DwarfError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, DwarfError> {
     let min_inst_len = if platform.is_x86_64() { 1 } else { 4 };
     let ranges = placed.iter().map(|item| FunctionRange {
         symbol: item.symbol, at: item.at, len: item.len, folded: item.folded,

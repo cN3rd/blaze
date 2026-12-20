@@ -83,7 +83,7 @@ pub fn by_cause(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<NotRun
     Ok(LinearGuard::dismiss(result))
 }
 
-fn waited_pairs(failures: &[TaskFailure]) -> Result<Vec<(Cause, Name)>, NotRunError> using alloc: Alloc<'_> {
+fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause, Name)>, NotRunError> {
     #[derive(Clone, Copy)]
     enum State {
         Unvisited,

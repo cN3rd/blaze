@@ -51,7 +51,7 @@ pub trait Suite {
     /// [`panicked`], which does not return.
     fn call(&self, row: u32);
     /// The functions this process entered, from the launcher's marks (any order).
-    fn entered(&self, out: &mut cap::Vec<FnName>) using alloc: Alloc<'_>;
+    fn entered(&self, out: &mut cap::Vec<FnName>, alloc: Alloc<'_>);
     /// Starts the launcher's control thread in this child; the errno when it cannot.
     fn control(&self, socket: &str) -> Result<(), i32>;
 }
@@ -840,7 +840,7 @@ fn child_callbacks_require_an_exclusive_owner_thread_borrow() {
         fn call(&self, _: u32) {
             unreachable!("only the child callback state is exercised")
         }
-        fn entered(&self, _: &mut cap::Vec<FnName>) using alloc: Alloc<'_> {
+        fn entered(&self, _: &mut cap::Vec<FnName>, alloc: Alloc<'_>) {
             let _ = alloc;
             unreachable!("no report is written")
         }
@@ -1167,7 +1167,7 @@ fn close_above_three(alloc: Alloc<'_>) -> Option<i32> {
 }
 
 /// A NUL-terminated copy of `text` in `alloc`.
-fn c_text(text: &str) -> Option<cap::Vec<u8>> using alloc: Alloc<'_> {
+fn c_text(text: &str, alloc: Alloc<'_>) -> Option<cap::Vec<u8>> {
     let size = text.len().checked_add(1).filter(|n| *n <= isize::MAX.cast_unsigned())?;
     let mut out = cap::Vec::with_capacity(size);
     out.extend_from_slice(text.as_bytes());

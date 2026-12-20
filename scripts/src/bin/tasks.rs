@@ -259,7 +259,7 @@ mod dag {
             self.notes.drop_with(alloc);
         }
 
-        pub(super) fn clone_in(&self) -> Task using alloc: Alloc<'_> {
+        pub(super) fn clone_in(&self, alloc: Alloc<'_>) -> Task {
             let mut deps = Vec::new();
             for dep in self.deps.iter() {
                 deps.push(String::from_str(dep.as_str()));
@@ -370,7 +370,8 @@ mod dag {
         write: impl for<'o, 's, 'a> FnOnce(
             &'o mut blaze_text::put::TextSink<'s, 'a>,
         ) -> &'o mut blaze_text::put::TextSink<'s, 'a>,
-    ) -> DagError using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> DagError {
         DagError::of(frame_text_in(write))
     }
 
@@ -378,7 +379,8 @@ mod dag {
     pub(super) fn parse_task_file(
         raw_json: &str,
         file_label: &str,
-    ) -> Result<TaskFile, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<TaskFile, DagError> {
         let root = json::parse(raw_json).map_err(|err| {
             err_text(|out| {
                 out.str("invalid JSON in ")
@@ -390,7 +392,7 @@ mod dag {
         parse_task_value(&root)
     }
 
-    fn parse_task_value(root: &Value) -> Result<TaskFile, DagError> using alloc: Alloc<'_> {
+    fn parse_task_value(root: &Value, alloc: Alloc<'_>) -> Result<TaskFile, DagError> {
         let Value::Map(top) = root else {
             return Err(err_text(|out| {
                 out.str("top-level JSON value must be an object")
@@ -437,7 +439,8 @@ mod dag {
     fn parse_one_task(
         raw: &Value,
         idx: usize,
-    ) -> Result<Task, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Task, DagError> {
         let Value::Map(obj) = raw else {
             return Err(err_text(|out| {
                 out.str("tasks[").int(idx).str("] must be an object")
@@ -596,7 +599,8 @@ mod dag {
     fn parse_deps_list(
         val: Option<&Value>,
         tid: &str,
-    ) -> Result<Vec<String>, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<String>, DagError> {
         let Some(Value::List(items)) = val else {
             return Err(err_text(|out| {
                 out.str("task '")
@@ -628,7 +632,8 @@ mod dag {
     fn parse_touches_list(
         val: Option<&Value>,
         tid: &str,
-    ) -> Result<Vec<String>, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<String>, DagError> {
         let Some(Value::List(items)) = val else {
             return Err(err_text(|out| {
                 out.str("task '")
@@ -655,7 +660,8 @@ mod dag {
         tid: &str,
         field: &str,
         allow_empty: bool,
-    ) -> Result<Option<String>, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<String>, DagError> {
         match val {
             None | Some(Value::Null) => Ok(None),
             Some(Value::Text(s)) => {
@@ -692,7 +698,8 @@ mod dag {
     /// or a [`DagError`] naming the exact cycle or dangling dependency.
     pub(super) fn validate_dag(
         file: &TaskFile,
-    ) -> Result<Vec<String>, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<String>, DagError> {
         if file.version != 1 {
             return Err(err_text(|out| {
                 out.str("unsupported version ")
@@ -836,7 +843,8 @@ mod dag {
         file: &TaskFile,
         in_degree: &[usize],
         id_to_idx: &FlatMap<&str, usize>,
-    ) -> Result<Vec<String>, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<String>, DagError> {
         let mut current = file.tasks.iter().zip(in_degree.iter()).enumerate()
             .filter_map(|(idx, (task, &degree))| (degree > 0).then_some((task.id.as_str(), idx)))
             .min()
@@ -884,14 +892,15 @@ mod dag {
     }
 
     /// Sorts tasks by `id`, sorts/dedups `deps` and normalized `touches`, and strips empty optional strings.
-    pub(super) fn canonicalize(file: &mut TaskFile) using alloc: Alloc<'_> {
+    pub(super) fn canonicalize(file: &mut TaskFile, alloc: Alloc<'_>) {
         canonicalize_matching(file, |_| true);
     }
 
     pub(super) fn canonicalize_matching(
         file: &mut TaskFile,
         include: impl Fn(Status) -> bool,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         file.version = 1;
         for task in file.tasks.as_mut_slice().iter_mut() {
             if !include(task.status) { continue; }
@@ -921,7 +930,8 @@ mod dag {
     pub(super) fn compute_ready(
         tasks: &[Task],
         include_staged_deps: bool,
-    ) -> ReadyReport using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ReadyReport {
         let mut status_by_id: FlatMap<&str, Status> = FlatMap::new();
         for task in tasks {
             status_by_id.insert(task.id.as_str(), task.status);
@@ -1049,7 +1059,7 @@ mod dag {
     }
 
     /// Serializes a canonicalized [`TaskFile`] into exact 2-space pretty JSON with trailing `\n`.
-    pub(super) fn task_file_to_json(file: &TaskFile) -> String using alloc: Alloc<'_> {
+    pub(super) fn task_file_to_json(file: &TaskFile, alloc: Alloc<'_>) -> String {
         let mut root = json::map();
         root.put("version", Value::Int(Int::from_u64(file.version)));
         root.put(
@@ -1060,7 +1070,7 @@ mod dag {
         frame_text_in(|out| out.str(rendered.as_str()).byte(b'\n'))
     }
 
-    fn pretty_json_line(value: &Value) -> String using alloc: Alloc<'_> {
+    fn pretty_json_line(value: &Value, alloc: Alloc<'_>) -> String {
         let rendered = json::to_string_pretty(value);
         frame_text_in(|out| out.str(rendered.as_str()).byte(b'\n'))
     }
@@ -1154,7 +1164,8 @@ mod dag {
         file: &TaskFile,
         file_label: &str,
         format: OutputFormat,
-    ) -> Result<CommandOutput, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CommandOutput, DagError> {
         let topo = validate_dag(file)?;
         let count_for = |st: Status| file.tasks.iter().filter(|task| task.status == st).count();
 
@@ -1201,7 +1212,8 @@ mod dag {
         file: &TaskFile,
         include_staged_deps: bool,
         format: OutputFormat,
-    ) -> CommandOutput using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CommandOutput {
         let info = compute_ready(file.tasks.as_slice(), include_staged_deps);
         let stdout = match format {
             OutputFormat::Json => {
@@ -1276,7 +1288,8 @@ mod dag {
         branch: Option<&str>,
         include_staged_deps: bool,
         format: OutputFormat,
-    ) -> Result<CommandOutput, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CommandOutput, DagError> {
         let info = compute_ready(file.tasks.as_slice(), include_staged_deps);
         let limit = match max {
             Some(m) => usize::try_from(m).unwrap_or(usize::MAX),
@@ -1356,7 +1369,8 @@ mod dag {
         file: &mut TaskFile,
         new_task: Task,
         format: OutputFormat,
-    ) -> Result<CommandOutput, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CommandOutput, DagError> {
         for dep in new_task.deps.iter() {
             if dep.as_str().is_empty() {
                 return Err(err_text(|out| {
@@ -1405,7 +1419,8 @@ mod dag {
         commit: &str,
         notes: Option<&str>,
         format: OutputFormat,
-    ) -> Result<CommandOutput, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CommandOutput, DagError> {
         if branch.trim().is_empty() {
             return Err(err_text(|out| {
                 out.str("'branch' must not be empty for stage")
@@ -1498,7 +1513,8 @@ mod dag {
         commit: Option<&str>,
         notes: Option<&str>,
         format: OutputFormat,
-    ) -> Result<CommandOutput, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CommandOutput, DagError> {
         let before_report = compute_ready(file.tasks.as_slice(), false);
         let mut before_ready: FlatSet<&str> = FlatSet::new();
         for task in before_report.ready.iter() {
@@ -1581,7 +1597,8 @@ mod dag {
         file: &TaskFile,
         file_label: &str,
         format: OutputFormat,
-    ) -> CommandOutput using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CommandOutput {
         let mut status_by_id: FlatMap<&str, Status> = FlatMap::new();
         for task in file.tasks.iter() {
             status_by_id.insert(task.id.as_str(), task.status);
@@ -1717,7 +1734,8 @@ mod dag {
     pub(super) fn render_error(
         message: &str,
         format: OutputFormat,
-    ) -> String using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> String {
         match format {
             OutputFormat::Json => {
                 let mut res = json::map();
@@ -1734,7 +1752,8 @@ mod dag {
     /// Validates and builds the RPC URL `<endpoint>/v1/tasks/rpc` for remote coordinator mode.
     pub(super) fn remote_rpc_url(
         endpoint: &str,
-    ) -> Result<String, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<String, DagError> {
         let trimmed = endpoint.trim();
         let valid_scheme = trimmed.starts_with("https://") || trimmed.starts_with("http://");
         if !valid_scheme {
@@ -1788,7 +1807,8 @@ mod converge {
         file: &mut TaskFile,
         batch: &Batch,
         priority: u64,
-    ) -> Result<usize, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<usize, DagError> {
         let base = batch.batch_id.as_str();
         let mut title = String::from_str(TITLE);
         for (index, name) in batch.crates.iter().enumerate() {
@@ -1863,7 +1883,8 @@ mod converge {
         file: &mut TaskFile,
         green_crates: impl IntoIterator<Item = &'a str>,
         batches: &[Batch],
-    ) -> Result<(), DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DagError> {
         let mut current = FlatMap::<usize, &Batch>::new();
         for (index, batch) in batches.iter().enumerate() {
             let slot = match u64::try_from(index)
@@ -2003,7 +2024,7 @@ mod converge {
     fn reconciliation_releases_owned_fields_and_scratch() {
         use blaze_own::{Erased, testing::{Counting, heap}};
 
-        fn exercise() using alloc: Alloc<'_> {
+        fn exercise(alloc: Alloc<'_>) {
             let mut file = TaskFile { version: 1, tasks: Vec::new() };
             let mut old = super::make_test_task("converge-l1-a", Status::Pending, 1, &["setup"], &["a/"]);
             old.owner = Some(String::from_str("owner"));
@@ -2048,7 +2069,8 @@ mod converge {
         file: &mut TaskFile,
         green_crates: impl IntoIterator<Item = &'a str>,
         batches: &[Batch],
-    ) -> Result<String, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<String, DagError> {
         reconcile(file, green_crates, batches)?;
         dag::canonicalize_matching(file, |status| status != Status::InProgress);
         dag::validate_dag(file)?.drop_with_alloc_elems(alloc);
@@ -2204,7 +2226,8 @@ fn resolve_tasks_path(root: &str, file: Option<&str>) -> PathBuf {
 fn save_atomic(
     path: &Path,
     payload: &str,
-) -> Result<(), dag::DagError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), dag::DagError> {
     // The caller holds the directory lock and has read this exact file.
     atomic::write(path, payload.as_bytes()).map_err(|err| {
         dag::DagError::of(frame_text_in(|out| {
@@ -2273,7 +2296,8 @@ fn build_remote_payload(args: &RequestArgs) -> String {
 fn run_remote(
     endpoint: &str,
     args: &RequestArgs,
-) -> Result<cap::String, dag::DagError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::String, dag::DagError> {
     let url = dag::remote_rpc_url(endpoint)?;
     let body = build_remote_payload(args);
     let argv = [
@@ -2342,7 +2366,8 @@ fn require_arg<'s>(
     val: Option<&'s str>,
     field: &str,
     command: &str,
-) -> Result<&'s str, dag::DagError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<&'s str, dag::DagError> {
     match val {
         Some(s) if !s.trim().is_empty() => Ok(s),
         None | Some(_) => Err(dag::DagError::of(frame_text_in(|out| {
@@ -2355,7 +2380,7 @@ fn require_arg<'s>(
     }
 }
 
-fn lock_tasks(path: &Path) -> Result<std::fs::File, dag::DagError> using alloc: Alloc<'_> {
+fn lock_tasks(path: &Path, alloc: Alloc<'_>) -> Result<std::fs::File, dag::DagError> {
     lock::directory(path.parent().unwrap_or_else(|| Path::new("."))).map_err(|err| {
         dag::DagError::of(frame_text_in(|out| {
             out.str("cannot lock directory for ").str(&path.to_string_lossy()).str(": ").put_display(&err)
@@ -2380,7 +2405,7 @@ fn read_regular_string(path: &Path) -> std::io::Result<String> {
     Ok(raw)
 }
 
-fn read_tasks(path: &Path) -> Result<dag::TaskFile, dag::DagError> using alloc: Alloc<'_> {
+fn read_tasks(path: &Path, alloc: Alloc<'_>) -> Result<dag::TaskFile, dag::DagError> {
     let path_label = path.to_string_lossy();
     let raw = read_regular_string(path).map_err(|err| {
         dag::DagError::of(frame_text_in(|out| {
@@ -2401,7 +2426,8 @@ fn sync_batches<'a>(
     path: &Path,
     green_crates: impl IntoIterator<Item = &'a str>,
     batches: &[changed::converge::Batch],
-) -> Result<(), dag::DagError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), dag::DagError> {
     if !path.try_exists().map_err(|err| {
         dag::DagError::of(frame_text_in(|out| {
             out.str("cannot inspect ").str(&path.to_string_lossy()).str(": ").put_display(&err)
@@ -2453,7 +2479,8 @@ fn run_converge(parsed: Result<Options, InputError>) {
 fn run_local(
     path: &Path,
     args: &RequestArgs,
-) -> Result<cap::String, dag::DagError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::String, dag::DagError> {
     let path_label = path.to_string_lossy();
     let _guard = if matches!(args.command.as_str(), "pop" | "add" | "stage" | "done") {
         Some(lock_tasks(path)?)
@@ -2634,7 +2661,8 @@ fn check_converge() {
         file: &mut dag::TaskFile,
         green: impl IntoIterator<Item = &'a str>,
         batches: &[changed::converge::Batch],
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         converge::materialize(file, green, batches)
             .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()))
             .drop_with(alloc);
@@ -2902,7 +2930,8 @@ fn check_rejection(
     result: Result<cap::String, dag::DagError>,
     expected: Option<&str>,
     msg: &str,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let rejected = match result {
         Ok(output) => {
             output.drop_with(alloc);
@@ -2927,7 +2956,8 @@ fn make_test_task(
     priority: u64,
     deps: &[&str],
     touches: &[&str],
-) -> dag::Task using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> dag::Task {
     let mut dep_vec = cap::Vec::new();
     for &d in deps {
         dep_vec.push(cap::String::from_str(d));
@@ -2969,7 +2999,7 @@ fn check_lexicographic_topological_order() {
     }
 }
 
-fn validation_error(file: &dag::TaskFile, msg: &str) -> dag::DagError using alloc: Alloc<'_> {
+fn validation_error(file: &dag::TaskFile, msg: &str, alloc: Alloc<'_>) -> dag::DagError {
     match dag::validate_dag(file) {
         Err(err) => err,
         Ok(topo) => {
@@ -3030,7 +3060,7 @@ fn check_dangling_dependency_rejected() {
 }
 
 fn check_duplicate_id_and_unknown_field_rejected() {
-    fn check_invalid(json: &str, msg: &str) using alloc: Alloc<'_> {
+    fn check_invalid(json: &str, msg: &str, alloc: Alloc<'_>) {
         match dag::parse_task_file(json, "mem") {
             Err(err) => err.message.drop_with(alloc),
             Ok(file) => {

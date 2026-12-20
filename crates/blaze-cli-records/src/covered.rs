@@ -172,7 +172,7 @@ fn body_text_at<'n>(records: &'n Records<'n>, body: BodyRef<'n>) -> Option<At> {
 /// went on to the writer's file entry and listed the block's bodies a second time, as written
 /// bodies (`{the expansion of `std::main!`}::MANIFEST` beside `{a block of `main`}::MANIFEST`,
 /// 2026-11-21).
-fn block_stops<'n>(records: &'n Records<'n>, krate: CrateItemKey, listed: &[Listed<'n>]) -> Scratch<'n, (ItemKey, ItemKey)> using alloc: Alloc<'n> {
+fn block_stops<'n>(records: &'n Records<'n>, krate: CrateItemKey, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Scratch<'n, (ItemKey, ItemKey)> {
     let mut blocks = Scratch::with_capacity(listed.len());
     for l in listed.iter() {
         if let Some(key) = body_key(records, l.body) {

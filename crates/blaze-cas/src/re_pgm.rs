@@ -95,7 +95,8 @@ fn hull_push(
     cursor: &mut usize,
     point: Point,
     discard: Ordering,
-) -> Result<(), Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Error> {
     while let [.., a, b] = hull.as_slice() {
         if a.slope(*b).cmp(b.slope(point)) == discard {
             break;
@@ -152,7 +153,7 @@ impl Cone {
         }
     }
 
-    fn reset(&mut self, upper: Point, lower: Point) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn reset(&mut self, upper: Point, lower: Point, alloc: Alloc<'_>) -> Result<(), Error> {
         self.upper.clear();
         self.lower.clear();
         self.upper_cursor = 0;
@@ -163,7 +164,7 @@ impl Cone {
         self.lower.try_push(lower).map_err(|error| Error::Allocation(error.why))
     }
 
-    fn extend(&mut self, upper: Point, lower: Point) -> Result<bool, Error> using alloc: Alloc<'_> {
+    fn extend(&mut self, upper: Point, lower: Point, alloc: Alloc<'_>) -> Result<bool, Error> {
         if self.min.0.x == self.min.1.x {
             self.min.1 = lower;
             self.max.1 = upper;
@@ -246,7 +247,7 @@ impl Line {
         })
     }
 
-    fn write(&self, bytes: &mut Vec<u8>) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn write(&self, bytes: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), Error> {
         bytes.try_reserve(SEGMENT).map_err(Error::Allocation)?;
         bytes.extend_from_slice(&self.key.to_le_bytes());
         bytes.extend_from_slice(&self.anchor.to_le_bytes());
@@ -277,7 +278,8 @@ fn fit(
     mut key_at: impl FnMut(usize, &[u8]) -> Option<u64>,
     epsilon: u16,
     bytes: &mut Vec<u8>,
-) -> Result<usize, Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, Error> {
     let mut first = Point { x: 0, y: 0 };
     let mut previous = 0;
     let mut segments = 0;
@@ -344,7 +346,8 @@ impl<A: Allocator + Clone> RePgm<A> {
         len: usize,
         mut key_at: impl FnMut(usize) -> Option<u64>,
         epsilon: u16,
-    ) -> Result<(Vec<u8>, usize), Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(Vec<u8>, usize), Error> {
         let count = u32::try_from(len).map_err(Error::TooLarge)?;
         let mut bytes = match Vec::try_with_capacity(HEADER) {
             Ok(bytes) => bytes,

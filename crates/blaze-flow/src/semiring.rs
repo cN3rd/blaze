@@ -89,11 +89,11 @@ pub fn bit_matrix_words(rows: usize, cols: usize) -> usize {
 }
 
 /// Allocates zeroed backing storage without storing an allocator in a matrix view.
-pub fn alloc_bit_matrix(rows: usize, cols: usize) -> Result<Vec<u64>, Bound> using alloc: Alloc<'_> {
+pub fn alloc_bit_matrix(rows: usize, cols: usize, alloc: Alloc<'_>) -> Result<Vec<u64>, Bound> {
     scratch_words(bit_matrix_words(rows, cols))
 }
 
-pub(crate) fn scratch_words(count: usize) -> Result<Vec<u64>, Bound> using alloc: Alloc<'_> {
+pub(crate) fn scratch_words(count: usize, alloc: Alloc<'_>) -> Result<Vec<u64>, Bound> {
     Vec::try_from_elem(0, count).map_err(allocation_bound)
 }
 
@@ -138,7 +138,8 @@ fn multiply_rows(
 pub fn spgemm(
     a: BitMatrixView<'_>,
     b: BitMatrixView<'_>,
-) -> Result<Vec<u64>, Bound> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u64>, Bound> {
     if a.cols != b.rows {
         return Err(Bound::InvalidFlow { table: "matrix product dimensions" });
     }
@@ -162,7 +163,8 @@ fn squaring_limit(n: usize) -> usize {
 /// the number of vertices, every reachable pair already has a simple path within it.
 pub fn reflexive_transitive_closure(
     adj: BitMatrixView<'_>,
-) -> Result<(Vec<u64>, SquaringStats), Bound> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Vec<u64>, SquaringStats), Bound> {
     let n = adj.rows;
     if n != adj.cols {
         return Err(Bound::InvalidFlow { table: "square adjacency matrix" });
@@ -194,7 +196,8 @@ pub fn apply_closure_to_rows(
     closure: BitMatrixView<'_>,
     rows: &[u64],
     row_words: usize,
-) -> Result<Vec<u64>, Bound> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u64>, Bound> {
     if closure.cols.checked_mul(row_words) != Some(rows.len()) {
         return Err(Bound::InvalidFlow { table: "closure fact dimensions" });
     }
@@ -211,7 +214,8 @@ pub fn solve_gen_kill_squaring(
     gen_words: &[u64],
     trans_words: &[u64],
     fact_words: usize,
-) -> Result<(Vec<u64>, SquaringStats), Bound> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Vec<u64>, SquaringStats), Bound> {
     if n.checked_mul(fact_words) != Some(gen_words.len()) || trans_words.len() != gen_words.len() {
         return Err(Bound::InvalidFlow { table: "gen/kill matrix dimensions" });
     }

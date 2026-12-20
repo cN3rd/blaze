@@ -45,7 +45,7 @@ pub struct GuardedVec<'a, T>(Guarded<'a, Vec<T>>);
 
 impl<'a, T> GuardedVec<'a, T> {
     /// Start a column whose storage lasts until this guard is dropped.
-    pub fn empty() -> Self using alloc: Alloc<'a> {
+    pub fn empty(alloc: Alloc<'a>) -> Self {
         Self::new(guard(Vec::new(), alloc))
     }
 

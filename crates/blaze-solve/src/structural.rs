@@ -300,7 +300,8 @@ fn step_auto_in<T: Tys, F: Facts>(
     cx: &mut Cx<'_, '_, T, F>,
     cand: &Cand,
     buffers: &mut Buffers,
-) -> Result<Step, Stop> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Step, Stop> {
     let Buffers { tys, reach, params, opaque, .. } = buffers;
     tys.clear();
     reach.clear();
@@ -479,7 +480,8 @@ fn step_wf_in<T: Tys, F: Facts>(
     t: Ty,
     k: TyKind,
     buffers: &mut Buffers,
-) -> Result<Step, Stop> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Step, Stop> {
     let Buffers { preds, kids, .. } = buffers;
     preds.clear();
     kids.clear();

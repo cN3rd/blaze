@@ -3656,7 +3656,8 @@ impl<'a> KernelEnv<'a> {
         root: NameId,
         export: bool,
         mut visit_axiom: impl FnMut(NameId) -> Result<(), KernelError>,
-    ) -> Result<ABTreeSet<'a, NameId>, KernelError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ABTreeSet<'a, NameId>, KernelError> {
         let mut needed = ABTreeSet::new_in(self.alloc);
         let mut worklist = guard(Vec::new(), alloc);
         let mut stack = guard(Vec::new(), alloc);
@@ -3707,7 +3708,8 @@ impl<'a> KernelEnv<'a> {
         stack: &mut Vec<ExprId>,
         worklist: &mut Vec<NameId>,
         visited: &mut ABTreeSet<'a, NameId>,
-    ) -> Result<(), KernelError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), KernelError> {
         let mut seen_exprs: ABTreeSet<'a, ExprId> = ABTreeSet::new_in(self.alloc);
         stack.clear();
         stack.push(root);
@@ -4912,7 +4914,8 @@ fn parse_export_name_list<'buf, 's>(
     tokens: &mut impl Iterator<Item = &'s str>,
     map: &ABTreeMap<'_, u32, NameId>,
     line: u32,
-) -> Result<&'buf [NameId], KernelError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<&'buf [NameId], KernelError> {
     out.clear();
     for tok in tokens {
         let idx_val = parse_export_uint::<u32>(tok, line)?;

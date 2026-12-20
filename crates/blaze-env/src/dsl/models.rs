@@ -9,7 +9,7 @@ use crate::ArenaGuard;
 use crate::types::{CapProfile, Digest32, EnvError, FileMode, HostPlatform, PkgSource, ShellKind};
 
 impl<'a> ArenaGuard<'a, EnvVar<'a>> {
-    pub(crate) fn upsert(&mut self, var: EnvVar<'a>) -> Result<(), EnvError> using alloc: Alloc<'a> {
+    pub(crate) fn upsert(&mut self, var: EnvVar<'a>, alloc: Alloc<'a>) -> Result<(), EnvError> {
         var.validate()?;
         for existing in self.as_mut_slice() {
             if existing.key == var.key {
@@ -33,7 +33,7 @@ pub struct PkgSpec<'a> {
 }
 
 impl<'a> ArenaGuard<'a, PkgSpec<'a>> {
-    pub(super) fn append_package(&mut self, pkg: PkgSpec<'a>) -> Result<(), EnvError> using alloc: Alloc<'a> {
+    pub(super) fn append_package(&mut self, pkg: PkgSpec<'a>, alloc: Alloc<'a>) -> Result<(), EnvError> {
         if !pkg.bin.is_empty() && !crate::lock::is_safe_relative_path(pkg.bin) {
             return Err(EnvError::MalformedWireLine { line: 0, what: "invalid package binary path" });
         }

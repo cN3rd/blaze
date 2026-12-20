@@ -87,7 +87,7 @@ const BIN_DIRS: [&str; 2] = ["bin", "examples"];
 const ROOT_FILES: [&str; 4] = ["lib.rs", "main.rs", "mod.rs", "build.rs"];
 
 /// `parts` joined by `/`.
-fn joined(parts: &[String]) -> String using alloc: Alloc<'_> {
+fn joined(parts: &[String], alloc: Alloc<'_>) -> String {
     let mut path = String::new();
     for (i, part) in parts.iter().enumerate() {
         if i > 0 {
@@ -98,7 +98,7 @@ fn joined(parts: &[String]) -> String using alloc: Alloc<'_> {
     path
 }
 
-fn plan(cx: &Cx, parts: Vec<String>, text: String) -> Result<File, Error> using alloc: Alloc<'_> {
+fn plan(cx: &Cx, parts: Vec<String>, text: String, alloc: Alloc<'_>) -> Result<File, Error> {
     let parts = LinearGuard::new(parts, move |parts| parts.drop_with_alloc_elems(alloc));
     let text = LinearGuard::new(text, move |text| text.drop_with(alloc));
     let path = LinearGuard::new(joined(&parts), move |path| path.drop_with(alloc));
@@ -201,7 +201,8 @@ impl File {
         rules: &RuleSet,
         out: &mut Findings<'a>,
         mut each: impl FnMut(Option<usize>, &Unit<'_>, &Findings<'a>, Run, TestBits) -> Result<(), Error>,
-    ) -> Result<Vec<Scope>, Error> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Vec<Scope>, Error> {
         let mut scopes = LinearGuard::new(Vec::try_from_elem(self.scope(), self.units.len())?, move |v| v.drop_with(alloc));
         // `variant-count`'s fact of the file, gathered once (one lex where the file has `enum`).
         let variants = match rules.runs(Rule::VariantCount) {
@@ -230,7 +231,7 @@ impl File {
 }
 
 /// The two files `mod name;` in the file at `parts` may be, as paths joined by `/`.
-fn module_files(parts: &[String], name: &str) -> (String, String) using alloc: Alloc<'_> {
+fn module_files(parts: &[String], name: &str, alloc: Alloc<'_>) -> (String, String) {
     let (file, dirs) = parts.split_last().map_or(("", &[][..]), |(f, d)| (f.as_str(), d));
     let mut base = joined(dirs);
     if !(ROOT_FILES.contains(&file) || dirs.last().is_some_and(|d| d == "bin")) {
@@ -251,7 +252,7 @@ fn module_files(parts: &[String], name: &str) -> (String, String) using alloc: A
 
 /// Every `.rs` file beneath `start` (`None`: the folder `root` is itself), with its path's
 /// parts; folders named `target` are left out. Sorted by parts.
-fn walk(cx: &Cx, root: &Dir<ReadWrite>, start: Option<&Path>) -> Result<Vec<Vec<String>>, Error> using alloc: Alloc<'_> {
+fn walk(cx: &Cx, root: &Dir<ReadWrite>, start: Option<&Path>, alloc: Alloc<'_>) -> Result<Vec<Vec<String>>, Error> {
     let mut found = LinearGuard::new(Vec::new(), move |found: Vec<Vec<String>>| found.drop_with_fn(alloc, |parts| parts.drop_with_alloc_elems(alloc)));
     let mut first = Vec::new();
     if let Some(path) = start {
@@ -307,7 +308,7 @@ fn walk(cx: &Cx, root: &Dir<ReadWrite>, start: Option<&Path>) -> Result<Vec<Vec<
 
 /// `bytes` as text, as the driver reads a file: a byte that is not UTF-8 is U+FFFD, and a
 /// `\r\n` is `\n`.
-fn text_of(bytes: &[u8]) -> String using alloc: Alloc<'_> {
+fn text_of(bytes: &[u8], alloc: Alloc<'_>) -> String {
     let mut text = String::new();
     for chunk in bytes.utf8_chunks() {
         for (i, line) in chunk.valid().split("\r\n").enumerate() {
@@ -377,7 +378,7 @@ fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadW
     with alloc = alloc { run(cx, out, args, clock, heap, root) }
 }
 
-fn mark_test_modules(files: &mut [File], none: &RuleSet) -> Result<(), Error> using alloc: Alloc<'_> {
+fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Result<(), Error> {
     let mut index = LinearGuard::new(Map::with_capacity(files.len()), move |m: Map<&str, usize>| m.drop_with(alloc));
     let mut tests = LinearGuard::new(Vec::with_capacity(files.len()), move |v: Vec<bool>| v.drop_with(alloc));
     for (i, file) in files.iter().enumerate() {
@@ -430,7 +431,7 @@ fn mark_test_modules(files: &mut [File], none: &RuleSet) -> Result<(), Error> us
     Ok(())
 }
 
-fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWrite>) -> Result<(), Error> using alloc: Alloc<'static> {
+fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWrite>, alloc: Alloc<'static>) -> Result<(), Error> {
     let start = args.get(1).unwrap_or("crates");
     let start = if start == "." { None } else { Some(Path::new(start)?) };
     let mut held = cx.bytes();

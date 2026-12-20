@@ -601,7 +601,8 @@ pub fn write_unproven_diagnostic(
     ob: &UnsafeObligation,
     item_name: &str,
     out: &mut CompactVec<u8>,
-) -> Result<bool, UnsafeProveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, UnsafeProveError> {
     if !ob.status.is_unproven() {
         return Ok(false);
     }
@@ -624,7 +625,8 @@ pub fn write_unproven_diagnostic(
 fn push_bytes(
     out: &mut CompactVec<u8>,
     bytes: &[u8],
-) -> Result<(), UnsafeProveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), UnsafeProveError> {
     out.try_extend_from_slice(bytes).map_err(|_| UnsafeProveError::AllocFailure)
 }
 

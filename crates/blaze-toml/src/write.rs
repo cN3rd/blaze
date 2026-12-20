@@ -237,8 +237,8 @@ pub fn write_string<B: Allocator>(text: &str, out: &mut String<B>) {
 
 /// `text` as a TOML string in `form`; refused, with nothing written, when the form cannot
 /// hold it ([`StringForm::holds`]).
-pub fn write_string_in_form(text: &str, form: StringForm, out: &mut cap::String) -> Result<(), StringForm>
-    using alloc: Alloc<'_> {
+pub fn write_string_in_form(text: &str, form: StringForm, out: &mut cap::String, alloc: Alloc<'_>) -> Result<(), StringForm>
+{
     match form.holds(text) {
         true => {
             write_string_as(text, form, &mut TextSink(out, alloc));
@@ -335,7 +335,7 @@ pub(super) fn key_to(key: &str, out: &mut impl Put) {
 }
 
 /// A dotted key, `a.b."c d"`: each part as [`write_key`] writes it, joined by `.`.
-pub fn write_dotted_key<K: AsRef<str>>(parts: &[K], out: &mut cap::String) using alloc: Alloc<'_> {
+pub fn write_dotted_key<K: AsRef<str>>(parts: &[K], out: &mut cap::String, alloc: Alloc<'_>) {
     let out = &mut TextSink(out, alloc);
     for (i, part) in parts.iter().enumerate() {
         if i > 0 {
@@ -347,8 +347,8 @@ pub fn write_dotted_key<K: AsRef<str>>(parts: &[K], out: &mut cap::String) using
 
 /// `value` as an inline TOML value (`1`, `"x"`, `[1, 2]`, `{ a = 1 }`) appended to `out`,
 /// walked with a stack in the same capability as the output.
-pub fn write_inline<'a, A: Allocator>(value: &Value<A>, out: &mut cap::String) -> Result<(), WriteError<Alloc<'a>>>
-    using alloc: Alloc<'a> {
+pub fn write_inline<'a, A: Allocator>(value: &Value<A>, out: &mut cap::String, alloc: Alloc<'a>) -> Result<(), WriteError<Alloc<'a>>>
+{
     inline(value, &mut TextSink(out, alloc), &[], alloc)
 }
 
@@ -554,7 +554,8 @@ fn plain<'v, A: Allocator, B: Allocator + Clone>(
     out: &mut String<B>,
     options: DocumentOptions,
     steps: &mut Vec<Step<'v>>,
-) -> Result<(), WriteError<B>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WriteError<B>> {
     for (key, value) in map.iter() {
         if let Entry::Plain = entry(value, path.child(), options, 0) {
             write_key(key, out);

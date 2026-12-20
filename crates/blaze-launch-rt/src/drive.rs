@@ -616,7 +616,8 @@ impl Driver {
         &mut self,
         mut image: Image,
         records: &mut dyn Records,
-    ) -> Result<(usize, CapVec<usize>), Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(usize, CapVec<usize>), Error> {
         #[cfg(target_os = "windows")]
         {
             return Err(Error::Image {

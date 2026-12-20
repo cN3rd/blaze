@@ -330,7 +330,7 @@ pub enum ScopeError<N, P> {
 }
 
 impl<'a> ScopeError<&'a str, PathView<'a>> {
-    fn into_owned_path<'alloc>(self) -> ScopeError<&'a str, Path<'alloc, &'a str>> using alloc: Alloc<'alloc> {
+    fn into_owned_path<'alloc>(self, alloc: Alloc<'alloc>) -> ScopeError<&'a str, Path<'alloc, &'a str>> {
         use ScopeError as E;
         match self {
             E::Import { site, path, segment, why } => E::Import { site, path: path.to_path(), segment, why },
@@ -1213,7 +1213,7 @@ fn error_row<'id, N: AsRef<str>>(
 impl<'alloc, 'a> ScopeBuilder<'alloc, &'a str> {
     /// The working form of a [`ModuleScope`] record, its names borrowed from the record, in
     /// `alloc`: equal to the scope that wrote it.
-    pub fn from(view: &ScopeView<'a>) -> Self using alloc: Alloc<'alloc> {
+    pub fn from(view: &ScopeView<'a>, alloc: Alloc<'alloc>) -> Self {
         let mut out = LinearGuard::new(ScopeBuilder::new(view.module()), |builder| builder.drop_with(alloc));
         out.bindings.extend_from_iter(view.bindings());
         out.globs.extend_from_iter(view.globs());

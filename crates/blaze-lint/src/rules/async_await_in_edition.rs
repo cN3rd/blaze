@@ -35,7 +35,8 @@ pub(super) fn check_at(
     view: &View<'_, '_>,
     cands: &mut Vec<Cand>,
     i: usize,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if !view.scope.blaze_edition {
         return Ok(());
     }

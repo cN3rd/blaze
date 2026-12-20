@@ -83,7 +83,7 @@ fn string_at<'b>(table: &'b [u8], at: usize, remaining: &mut usize) -> Option<&'
     tail.get(..len)
 }
 
-fn display_name<'a>(raw: &[u8]) -> Guarded<'a, String> using alloc: Alloc<'a> {
+fn display_name<'a>(raw: &[u8], alloc: Alloc<'a>) -> Guarded<'a, String> {
     if let Ok(name) = core::str::from_utf8(raw) {
         return guard(String::from_str(name), alloc);
     }
@@ -102,7 +102,8 @@ fn rows<'a>(
     mut sections: Scratch<'a, Section<'a>>,
     mut symbols: Scratch<'a, Symbol<'_>>,
     mut name_bytes: usize,
-) -> Option<Guarded<'a, SizeReport>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Guarded<'a, SizeReport>> {
     // Keep aliases, but give each the extent to the next distinct address. For an ELF
     // symbol appearing in two tables, prefer the row with the larger declared size.
     symbols.sort_unstable_by(|a, b| {
@@ -149,7 +150,7 @@ fn rows<'a>(
     Some(report)
 }
 
-fn macho<'a>(bytes: &[u8], total: u64) -> Option<Guarded<'a, SizeReport>> using alloc: Alloc<'a> {
+fn macho<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, SizeReport>> {
     const LC_SEGMENT_64: u32 = 0x19;
     const LC_SYMTAB: u32 = 0x02;
     let count = index(le32(bytes, 16)?)?;
@@ -245,7 +246,7 @@ fn macho<'a>(bytes: &[u8], total: u64) -> Option<Guarded<'a, SizeReport>> using 
     rows(total, Format::MachO, sections, symbols, materialized)
 }
 
-fn elf<'a>(bytes: &[u8], total: u64) -> Option<Guarded<'a, SizeReport>> using alloc: Alloc<'a> {
+fn elf<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, SizeReport>> {
     const SHT_SYMTAB: u32 = 2;
     const SHT_STRTAB: u32 = 3;
     const SHT_NOBITS: u32 = 8;
@@ -414,7 +415,7 @@ fn elf<'a>(bytes: &[u8], total: u64) -> Option<Guarded<'a, SizeReport>> using al
     rows(total, Format::Elf, sections, symbols, materialized)
 }
 
-fn pe<'a>(bytes: &[u8], total: u64) -> Option<Guarded<'a, SizeReport>> using alloc: Alloc<'a> {
+fn pe<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, SizeReport>> {
     let signature = index(le32(bytes, 0x3c)?)?;
     if signature < 64 || span(bytes, signature, 4)? != b"PE\0\0" {
         return None;

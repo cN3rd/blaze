@@ -1269,7 +1269,7 @@ impl blaze_ladder::code_records::CodeStore for VerifiedHitNoopStore {
 
 /// Records `key` at `row_lir_keys[row]`, growing with `None` as needed.
 #[inline]
-pub(super) fn set_row_lir_key(row_lir_keys: &mut crate::guarded::Scratch<'static, Option<[u8; 32]>>, row: usize, key: [u8; 32]) using alloc: Alloc<'_> {
+pub(super) fn set_row_lir_key(row_lir_keys: &mut crate::guarded::Scratch<'static, Option<[u8; 32]>>, row: usize, key: [u8; 32], alloc: Alloc<'_>) {
     if row >= row_lir_keys.len() {
         row_lir_keys.resize(row.saturating_add(1), None);
     }

@@ -388,7 +388,7 @@ impl<'r> Current<'_, 'r> {
     }
 
     /// The run's asks and reads, kept for the new head.
-    fn keep_asks(&mut self, ended: &TestEnded<'_>) -> (usize, usize) using alloc: Alloc<'_> {
+    fn keep_asks(&mut self, ended: &TestEnded<'_>, alloc: Alloc<'_>) -> (usize, usize) {
         let start = self.pool.len();
         self.pool.extend_from_slice(ended.asks);
         self.reads.extend_from_slice(ended.reads);
@@ -1506,7 +1506,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
 }
 
 // Both status replacements lengthen the marker, so move the suffix once in place.
-fn replace_marker(line: &mut blaze_own::cap::Vec<u8>, at: usize, old: usize, marker: &[u8]) using alloc: Alloc<'_> {
+fn replace_marker(line: &mut blaze_own::cap::Vec<u8>, at: usize, old: usize, marker: &[u8], alloc: Alloc<'_>) {
     let end = line.len();
     line.resize(end + (marker.len() - old), 0);
     line.copy_within(at + old..end, at + marker.len());
@@ -1514,7 +1514,7 @@ fn replace_marker(line: &mut blaze_own::cap::Vec<u8>, at: usize, old: usize, mar
 }
 
 /// Pops the final `\n`-terminated line from `text`.
-fn pop_last_line<'a>(text: &mut Scratch<'a, u8>) -> Result<Scratch<'a, u8>, LoopError> using alloc: Alloc<'a> {
+fn pop_last_line<'a>(text: &mut Scratch<'a, u8>, alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, LoopError> {
     let body = text.len().checked_sub(1).filter(|&end| text.get(end) == Some(&b'\n')).ok_or(LoopError::SummaryShape)?;
     let at = text.get(..body).and_then(|head| head.iter().rposition(|&b| b == b'\n')).map_or(0, |at| at + 1);
     let mut line = Scratch::with_capacity(text.len() - at);

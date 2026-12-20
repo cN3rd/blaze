@@ -2529,7 +2529,8 @@ impl<'b> VerifiedPage<'b> {
         delta: CellDelta,
         tasks: Option<&TaskTable<'_>>,
         out: &mut CapVec<Name>,
-    ) -> Result<(), blaze_own::AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), blaze_own::AllocFailure> {
         let Some(entry) = self.find_cell_with_tasks(READERS, &delta.id, tasks) else {
             return Ok(());
         };

@@ -166,7 +166,7 @@ impl PureIr {
         }
     }
 
-    pub fn add_param(&mut self, ty: PureTy) -> PureValId using alloc: Alloc<'_> {
+    pub fn add_param(&mut self, ty: PureTy, alloc: Alloc<'_>) -> PureValId {
         assert!(self.nodes.len() < int::idx(u32::MAX), "PureIr node count overflow");
         assert!(self.params.len() < int::idx(u32::MAX), "PureIr parameter count overflow");
         let param_idx = self.params.len().trunc_u32();
@@ -175,7 +175,7 @@ impl PureIr {
     }
 
     #[inline]
-    pub fn push(&mut self, ty: PureTy, op: PureOp) -> PureValId using alloc: Alloc<'_> {
+    pub fn push(&mut self, ty: PureTy, op: PureOp, alloc: Alloc<'_>) -> PureValId {
         assert!(self.nodes.len() < int::idx(u32::MAX), "PureIr node count overflow");
         let id = self.nodes.len().trunc_u32();
         self.nodes.push(PureNode { ty, op });
@@ -183,36 +183,36 @@ impl PureIr {
     }
 
     #[inline]
-    pub fn const_f64(&mut self, value: f64) -> PureValId using alloc: Alloc<'_> {
+    pub fn const_f64(&mut self, value: f64, alloc: Alloc<'_>) -> PureValId {
         self.push(PureTy::F64, PureOp::ConstF64(value.to_bits()))
     }
 
     #[inline]
-    pub fn const_f32(&mut self, value: f32) -> PureValId using alloc: Alloc<'_> {
+    pub fn const_f32(&mut self, value: f32, alloc: Alloc<'_>) -> PureValId {
         self.push(PureTy::F32, PureOp::ConstF32(value.to_bits()))
     }
 
     #[inline]
-    pub fn const_i64(&mut self, value: i64) -> PureValId using alloc: Alloc<'_> {
+    pub fn const_i64(&mut self, value: i64, alloc: Alloc<'_>) -> PureValId {
         self.push(PureTy::I64, PureOp::ConstI64(value))
     }
 
     #[inline]
-    pub fn const_bool(&mut self, value: bool) -> PureValId using alloc: Alloc<'_> {
+    pub fn const_bool(&mut self, value: bool, alloc: Alloc<'_>) -> PureValId {
         self.push(PureTy::Bool, PureOp::ConstBool(value))
     }
 
-    pub fn set_returns(&mut self, returns: &[PureValId]) using alloc: Alloc<'_> {
+    pub fn set_returns(&mut self, returns: &[PureValId], alloc: Alloc<'_>) {
         self.returns.clear();
         self.returns.extend_from_slice(returns);
     }
 
     #[inline]
-    pub fn push_return(&mut self, value: PureValId) using alloc: Alloc<'_> {
+    pub fn push_return(&mut self, value: PureValId, alloc: Alloc<'_>) {
         self.returns.push(value);
     }
 
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
             version: self.version,
             params: self.params.clone_in(),
@@ -452,8 +452,8 @@ pub fn verify_pure_ir(ir: &PureIr) -> Result<VerifiedPureIr<'_>, PureIrError> {
 pub trait PureTransform {
     type Error;
 
-    fn transform(&self, input: &VerifiedPureIr<'_>) -> Result<PureIr, Self::Error>
-    using alloc: Alloc<'_>;
+    fn transform(&self, input: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, Self::Error>
+;
 }
 
 /// Lossless union error returned by [`apply_pure_transform`].
@@ -479,8 +479,9 @@ impl<E: core::error::Error + 'static> core::error::Error for TransformError<E> {
 pub fn apply_pure_transform<T: PureTransform>(
     input: &VerifiedPureIr<'_>,
     transform: &T,
+    alloc: Alloc<'_>,
 ) -> Result<OwnedVerifiedPureIr, TransformError<T::Error>>
-using alloc: Alloc<'_> {
+{
     let raw = transform.transform(input).map_err(TransformError::Transform)?;
     let raw = LinearGuard::new(raw, |ir: PureIr| ir.drop_with(alloc));
     verify_pure_ir(&raw).map_err(TransformError::Verify)?;
@@ -532,7 +533,7 @@ const WIRE_MAX_NODES: u32 = 1_000_000;
 const WIRE_MAX_RETURNS: u32 = 4096;
 
 /// Encodes a verified [`PureIr`] into the deterministic `BZPI01` wire format read by [`decode_pure_ir_v1`].
-pub fn encode_pure_ir_v1(verified: &VerifiedPureIr<'_>) -> Vec<u8> using alloc: Alloc<'_> {
+pub fn encode_pure_ir_v1(verified: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Vec<u8> {
     let ir = verified.as_ir();
     // A worst-case size estimate may exceed the address space even when the
     // actual encoding fits. In that case grow the buffer as records arrive.
@@ -680,8 +681,8 @@ impl PureIrReader<'_> {
 }
 
 /// Decodes and verifies a `BZPI01` binary buffer into an [`OwnedVerifiedPureIr`].
-pub fn decode_pure_ir_v1(bytes: &[u8]) -> Result<OwnedVerifiedPureIr, PureIrWireError>
-using alloc: Alloc<'_> {
+pub fn decode_pure_ir_v1(bytes: &[u8], alloc: Alloc<'_>) -> Result<OwnedVerifiedPureIr, PureIrWireError>
+{
     let mut r = PureIrReader(WireSlice::new(bytes));
     if r.0.take_array::<6>().ok_or(PureIrWireError::Truncated)? != PURE_IR_WIRE_MAGIC {
         return Err(PureIrWireError::BadMagic);
@@ -851,7 +852,7 @@ impl SimpBuilder {
         }
     }
 
-    fn const_float(&mut self, ty: PureTy, v: f64) -> PureValId using alloc: Alloc<'_> {
+    fn const_float(&mut self, ty: PureTy, v: f64, alloc: Alloc<'_>) -> PureValId {
         match ty {
             PureTy::F64 => {
                 if v == 0.0 && v.is_sign_positive() {
@@ -936,8 +937,8 @@ impl SimpBuilder {
         self.const_val(id) == Some(-1.0)
     }
 
-    fn fold_binary(&mut self, ty: PureTy, va: f64, vb: f64, op: u8) -> PureValId
-    using alloc: Alloc<'_> {
+    fn fold_binary(&mut self, ty: PureTy, va: f64, vb: f64, op: u8, alloc: Alloc<'_>) -> PureValId
+{
         match ty {
             PureTy::F64 => {
                 let r = match op {
@@ -962,7 +963,7 @@ impl SimpBuilder {
         }
     }
 
-    fn neg(&mut self, ty: PureTy, a: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn neg(&mut self, ty: PureTy, a: PureValId, alloc: Alloc<'_>) -> PureValId {
         if let Some(v) = self.const_val(a) {
             return match ty {
                 PureTy::F64 => self.const_float(PureTy::F64, -v),
@@ -976,7 +977,7 @@ impl SimpBuilder {
         self.ir.push(ty, PureOp::Neg(a))
     }
 
-    fn add(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn add(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if let (Some(va), Some(vb)) = (self.const_val(a), self.const_val(b)) {
             return self.fold_binary(ty, va, vb, 0);
         }
@@ -989,7 +990,7 @@ impl SimpBuilder {
         self.ir.push(ty, PureOp::Add(a, b))
     }
 
-    fn sub(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn sub(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if let (Some(va), Some(vb)) = (self.const_val(a), self.const_val(b)) {
             return self.fold_binary(ty, va, vb, 1);
         }
@@ -1005,7 +1006,7 @@ impl SimpBuilder {
         self.ir.push(ty, PureOp::Sub(a, b))
     }
 
-    fn mul(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn mul(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if let (Some(va), Some(vb)) = (self.const_val(a), self.const_val(b)) {
             return self.fold_binary(ty, va, vb, 2);
         }
@@ -1027,7 +1028,7 @@ impl SimpBuilder {
         self.ir.push(ty, PureOp::Mul(a, b))
     }
 
-    fn div(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn div(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if let (Some(va), Some(vb)) = (self.const_val(a), self.const_val(b)) {
             if vb != 0.0 {
                 return self.fold_binary(ty, va, vb, 3);
@@ -1045,7 +1046,7 @@ impl SimpBuilder {
         self.ir.push(ty, PureOp::Div(a, b))
     }
 
-    fn min(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn min(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if a == b {
             return a;
         }
@@ -1053,7 +1054,7 @@ impl SimpBuilder {
         self.ir.push(ty, PureOp::Select { cond: lt, then_val: a, else_val: b })
     }
 
-    fn max(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn max(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if a == b {
             return a;
         }
@@ -1096,7 +1097,8 @@ fn accumulate_adjoint(
     ty: PureTy,
     target: PureValId,
     contrib: PureValId,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if builder.is_zero(contrib) {
         return;
     }
@@ -1109,8 +1111,8 @@ fn accumulate_adjoint(
 impl PureTransform for ReverseGrad {
     type Error = AutodiffError;
 
-    fn transform(&self, input: &VerifiedPureIr<'_>) -> Result<PureIr, AutodiffError>
-    using alloc: Alloc<'_> {
+    fn transform(&self, input: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, AutodiffError>
+{
         let src = input.as_ir();
         let Some(&ret_id) = src.returns.get(self.output_index) else {
             return Err(AutodiffError::OutputIndexOutOfBounds {
@@ -1309,8 +1311,8 @@ impl ForwardJvp {
 impl PureTransform for ForwardJvp {
     type Error = AutodiffError;
 
-    fn transform(&self, input: &VerifiedPureIr<'_>) -> Result<PureIr, AutodiffError>
-    using alloc: Alloc<'_> {
+    fn transform(&self, input: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, AutodiffError>
+{
         let src = input.as_ir();
         for (p_idx, &p_ty) in src.params.iter().enumerate() {
             if !p_ty.is_float() {
@@ -1572,7 +1574,8 @@ fn iv_div(
     ah: PureValId,
     bl: PureValId,
     bh: PureValId,
-) -> (PureValId, PureValId) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (PureValId, PureValId) {
     let q1 = b.div(ty, al, bl);
     let q2 = b.div(ty, al, bh);
     let q3 = b.div(ty, ah, bl);
@@ -1603,7 +1606,8 @@ fn iv_pow_pos(
     al: PureValId,
     ah: PureValId,
     exp: i32,
-) -> (PureValId, PureValId) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (PureValId, PureValId) {
     if exp == 0 {
         let one = b.const_float(ty, 1.0);
         return (one, one);
@@ -1632,8 +1636,8 @@ fn iv_pow_pos(
 impl PureTransform for IntervalBounds {
     type Error = AutodiffError;
 
-    fn transform(&self, input: &VerifiedPureIr<'_>) -> Result<PureIr, AutodiffError>
-    using alloc: Alloc<'_> {
+    fn transform(&self, input: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, AutodiffError>
+{
         let src = input.as_ir();
         for (p_idx, &p_ty) in src.params.iter().enumerate() {
             if !p_ty.is_float() {
@@ -1927,7 +1931,8 @@ fn powi_f64(base: f64, exp: i32) -> f64 {
 pub fn eval_pure_ir(
     verified: &VerifiedPureIr<'_>,
     args: &[PureVal],
-) -> Result<Vec<PureVal>, PureEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<PureVal>, PureEvalError> {
     let ir = verified.as_ir();
     if args.len() != ir.params.len() {
         return Err(PureEvalError::ArgCountMismatch {
@@ -2142,7 +2147,7 @@ mod tests {
         apply_pure_transform, decode_pure_ir_v1, encode_pure_ir_v1, eval_pure_ir, verify_pure_ir,
     };
 
-    fn build_diamond_dag() -> PureIr using alloc: Alloc<'_> {
+    fn build_diamond_dag(alloc: Alloc<'_>) -> PureIr {
         // f(x, y) = (x * y + sin(x)) * (x + y)
         let mut ir = PureIr::new();
         let x = ir.add_param(PureTy::F64);
@@ -2346,8 +2351,8 @@ mod tests {
         struct BuggyTransform;
         impl PureTransform for BuggyTransform {
             type Error = ();
-            fn transform(&self, _input: &super::VerifiedPureIr<'_>) -> Result<PureIr, ()>
-            using alloc: Alloc<'_> {
+            fn transform(&self, _input: &super::VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, ()>
+{
                 let mut ir = PureIr::new();
                 ir.params.push(PureTy::F64);
                 ir.nodes.push(PureNode { ty: PureTy::F64, op: PureOp::Sin(PureValId(1)) });

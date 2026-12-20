@@ -597,7 +597,7 @@ impl<'a> JitScheduler<'a> {
         Ok(sched)
     }
 
-    fn build(config: JitConfig) -> Result<JitScheduler<'a>, JitSchedError> using alloc: Alloc<'a> {
+    fn build(config: JitConfig, alloc: Alloc<'a>) -> Result<JitScheduler<'a>, JitSchedError> {
         if config.compile_workers == 0 {
             return Err(JitSchedError::ZeroCompileWorkers);
         }
@@ -1691,7 +1691,7 @@ impl<'a> JitScheduler<'a> {
         }
     }
 
-    fn escalate_deferred_osr_on_tick(&mut self, out: &mut impl Extend<JitEffect>) using alloc: Alloc<'_> {
+    fn escalate_deferred_osr_on_tick(&mut self, out: &mut impl Extend<JitEffect>, alloc: Alloc<'_>) {
         if self.osr_deferred.is_empty() {
             return;
         }
@@ -1735,7 +1735,7 @@ impl<'a> JitScheduler<'a> {
         }
     }
 
-    fn on_tick(&mut self, now: Nanos, out: &mut impl Extend<JitEffect>) using alloc: Alloc<'_> {
+    fn on_tick(&mut self, now: Nanos, out: &mut impl Extend<JitEffect>, alloc: Alloc<'_>) {
         let bound = self.config.demand_bound;
         let mut keys = LinearGuard::new(CapVec::<JobKey>::new(), |v| v.drop_with(alloc));
 
@@ -1824,7 +1824,7 @@ impl<'a> JitScheduler<'a> {
         self.escalate_deferred_osr_on_tick(out);
     }
 
-    fn on_run_ended(&mut self, run: RunId, out: &mut impl Extend<JitEffect>) using alloc: Alloc<'_> {
+    fn on_run_ended(&mut self, run: RunId, out: &mut impl Extend<JitEffect>, alloc: Alloc<'_>) {
         // Evict queued speculative jobs for `run`.
         let mut keys = LinearGuard::new(CapVec::<JobKey>::new(), |v| v.drop_with(alloc));
         self.spec_queue.retain(|&key| {

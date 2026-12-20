@@ -290,7 +290,7 @@ pub fn encode<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSecti
     with alloc = alloc { encode_in(names) }
 }
 
-fn encode_in<'b>(names: &CrateNames<'_>) -> Result<TestsSection<'b>, TestsRecordError> using alloc: Alloc<'b> {
+fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSection<'b>, TestsRecordError> {
     if names.cfg.eval("test") != Some(true) {
         return Err(TestsRecordError::NotATestUnit { krate: names.key });
     }
@@ -355,7 +355,7 @@ fn encode_in<'b>(names: &CrateNames<'_>) -> Result<TestsSection<'b>, TestsRecord
 /// The test the item `key` is, its strings pushed onto `strings` (the caller takes them back
 /// out unless a test is returned), and whether rustc warns its markers duplicated; `None` for
 /// an item that is no test.
-fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes<'_>) -> Result<Option<(Found, bool)>, TestsRecordError> using alloc: Alloc<'_> {
+fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes<'_>, alloc: Alloc<'_>) -> Result<Option<(Found, bool)>, TestsRecordError> {
     let key = &key;
     let (it, at) = names.tables.texts.get(key).ok_or(TestsRecordError::NoOutline { item: *key })?;
     let (text, outline) = names.outline_at(*at).ok_or(TestsRecordError::NoOutline { item: *key })?;

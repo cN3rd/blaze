@@ -260,7 +260,8 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
         old_end: usize,
         new_start: usize,
         new_end: usize,
-    ) -> Result<(), DiffError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DiffError> {
         let mut stack = LinearGuard::new(cap::Vec::<WorkItem>::new(), move |v| v.drop_with(alloc));
         stack
             .try_push(WorkItem::Range { old_start, old_end, new_start, new_end })

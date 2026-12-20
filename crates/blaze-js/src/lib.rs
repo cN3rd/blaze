@@ -40,7 +40,8 @@ use parser::SyntaxKind;
 /// Keep scratch buffers and partial results alive until the pass exits, including on error.
 fn scoped<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] value: T,
-) -> LinearGuard<T, impl FnOnce(T)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> LinearGuard<T, impl FnOnce(T)> {
     LinearGuard::new(value, move |value| value.drop_with(alloc))
 }
 
@@ -48,7 +49,8 @@ fn scoped<'a, T: DropWith<Alloc<'a>>>(
 fn push_owned<'a, T: DropWith<Alloc<'a>>>(
     dst: &mut Vec<T>,
     #[blaze::consumes] value: T,
-) -> Result<(), JsEmitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), JsEmitError> {
     if let Err(refused) = dst.try_push(value) {
         refused.value.drop_with(alloc);
         return Err(JsEmitError::Allocation(refused.why));
@@ -321,7 +323,8 @@ impl Show for JsEmitError {
 pub fn compile_source_to_js(
     source: &str,
     opts: JsCompileOpts,
-) -> Result<JsEmitOutput, JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<JsEmitOutput, JsEmitError> {
     // The parser can build long chains iteratively, but lowering uses the native stack.
     let mut limits = opts.limits;
     limits.max_depth = limits.max_depth.min(JsCompileLimits::DEFAULT.max_depth);

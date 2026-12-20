@@ -282,7 +282,7 @@ fn swap_array(
 /// 1. `select(store(A, i, v1), i) == v1`
 /// 2. `i != j -> select(store(A, i, v1), j) == select(A, j)`
 /// 3. `select(store(store(A, i, v1), i, v2), k) == select(store(A, i, v2), k)`
-pub fn prove_mccarthy_read_over_write<'a>() -> MemoryArrayReport<'a> using alloc: Alloc<'a> {
+pub fn prove_mccarthy_read_over_write<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a> {
     const NAME: &str = "memory_and_array::mccarthy_read_over_write_u64";
 
     let mut bv = BvBuilder::new_in(alloc);
@@ -343,7 +343,7 @@ pub fn prove_mccarthy_read_over_write<'a>() -> MemoryArrayReport<'a> using alloc
 /// Proves universally across all 32-bit indices `i, j, k: u32` (including the aliasing case
 /// `i == j`) and all 32-bit array contents `A` that swapping twice is the identity:
 /// `select(swap(swap(A, i, j), i, j), k) == select(A, k)`.
-pub fn prove_swap_involution_with_aliasing<'a>() -> MemoryArrayReport<'a> using alloc: Alloc<'a> {
+pub fn prove_swap_involution_with_aliasing<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a> {
     const NAME: &str = "memory_and_array::swap_involution_with_aliasing_u32";
 
     let mut bv = BvBuilder::new_in(alloc);
@@ -391,7 +391,7 @@ pub fn prove_swap_involution_with_aliasing<'a>() -> MemoryArrayReport<'a> using 
 /// - `i + 1 <=u a_len`
 /// - after `out1 = store(out, i, select(a, i) ^ select(b, i))`,
 ///   `select(out1, i) == select(a, i) ^ select(b, i)`
-pub fn prove_zip_exact_bounds_elimination<'a>() -> MemoryArrayReport<'a> using alloc: Alloc<'a> {
+pub fn prove_zip_exact_bounds_elimination<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a> {
     const NAME: &str = "memory_and_array::zip_exact_bounds_elimination_u64";
 
     let mut bv = BvBuilder::new_in(alloc);
@@ -450,7 +450,7 @@ pub fn prove_zip_exact_bounds_elimination<'a>() -> MemoryArrayReport<'a> using a
 /// - `start + offset >=u base`
 /// - `start + offset <u end`
 /// - `start + offset <u cap`
-pub fn prove_frame_slice_subslice_bounds<'a>() -> MemoryArrayReport<'a> using alloc: Alloc<'a> {
+pub fn prove_frame_slice_subslice_bounds<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a> {
     const NAME: &str = "memory_and_array::frame_region_subslice_bounds_u64";
 
     let mut bv = BvBuilder::new_in(alloc);
@@ -500,7 +500,7 @@ pub fn prove_frame_slice_subslice_bounds<'a>() -> MemoryArrayReport<'a> using al
 /// Causal planted-bug control: assumes the off-by-one guard `i <=u len` (with `len > 0`) instead
 /// of `i <u len` and attempts to prove `i <u len`. MUST be refuted with an exact `i == len`
 /// counterexample.
-pub fn verify_planted_oob_control<'a>() -> MemoryArrayReport<'a> using alloc: Alloc<'a> {
+pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a> {
     const NAME: &str = "memory_and_array::planted_oob_off_by_one_u64";
 
     let mut bv = BvBuilder::new_in(alloc);
@@ -582,8 +582,7 @@ pub fn verify_planted_oob_control<'a>() -> MemoryArrayReport<'a> using alloc: Al
 
 /// Execute all 4 `QF_ABV` memory/array proofs and the planted out-of-bounds off-by-one control,
 /// returning a structured [`MemoryArrayReport`] for each item.
-pub fn verify_memory_and_array_suite<'a>() -> Guarded<'a, Vec<MemoryArrayReport<'a>>>
-    using alloc: Alloc<'a>
+pub fn verify_memory_and_array_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<MemoryArrayReport<'a>>>
 {
     let mut reports = guard(Vec::with_capacity(5), alloc);
     reports.get_mut().push(prove_mccarthy_read_over_write());

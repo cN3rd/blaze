@@ -1882,7 +1882,8 @@ impl<'a> FactCache<'a> {
         slots: &[Region],
         arity: &dyn Arity,
         scope: &mut RegionScope<'_>,
-    ) -> Result<(STy, usize), Stop> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(STy, usize), Stop> {
         let mut pos = 0usize;
         let mut budget = MOST_REGION_STEPS;
         let column = |why: RegionColumnWhy| -> Stop { CheckError::Malformed(Malformed::RegionColumn { root, why }).into() };

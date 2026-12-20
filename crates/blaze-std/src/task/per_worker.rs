@@ -266,8 +266,7 @@ impl<T, A: Allocator + Clone, S> PerWorker<T, A, S> {
 
     /// Every slot's value, in worker order, each slot left `T::default()`: the merge at the end
     /// of a reduction (per-worker result buffers, findings, counters), in the active allocator.
-    pub fn take_all(&mut self) -> cap::Vec<T>
-    using alloc: Alloc<'_>
+    pub fn take_all(&mut self, alloc: Alloc<'_>) -> cap::Vec<T>
     where
         T: Default,
     {

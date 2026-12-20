@@ -100,11 +100,11 @@ impl<T: Eq> Eq for Guarded<'_, T> {}
 pub(crate) struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
 
 impl<'a, T> Scratch<'a, T> {
-    pub(crate) fn new() -> Self using alloc: Alloc<'a> {
+    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
-    pub(crate) fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
+    pub(crate) fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::with_capacity(capacity.min(65_536)), alloc))
     }
 }
@@ -134,7 +134,7 @@ impl fmt::Write for Writer<'_, '_> {
     }
 }
 
-pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>) using alloc: Alloc<'_> {
+pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>) {
     blaze_own::text::format_into(&mut Writer(out, alloc), args);
 }
 
@@ -150,7 +150,7 @@ pub(crate) fn format_scratch<'a>(
 }
 
 #[cfg(feature = "runtime")]
-pub(crate) fn join_parts<'a>(parts: &[&str]) -> Guarded<'a, String> using alloc: Alloc<'a> {
+pub(crate) fn join_parts<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
     let mut out = guard(String::new(), alloc);
     for part in parts {
         out.0.push_str(part);

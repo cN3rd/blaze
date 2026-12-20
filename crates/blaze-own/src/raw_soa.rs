@@ -347,7 +347,8 @@ impl SoaSlab {
         fields: &[Field],
         additional: usize,
         exact: bool,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         // SAFETY: the caller guarantees that this capability owns the slab.
         unsafe { self.try_grow_in(&alloc, fields, additional, exact) }
     }
@@ -392,7 +393,8 @@ impl SoaSlab {
         &mut self,
         fields: &[Field],
         min_cap: usize,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         // SAFETY: the caller guarantees that this capability owns the slab.
         unsafe { self.try_shrink_to_in(&alloc, fields, min_cap) }
     }
@@ -411,7 +413,7 @@ impl SoaSlab {
 
     /// # Safety
     /// As for `free_slab_in`, with the original allocator supplied by the capability.
-    pub unsafe fn free_slab(self, fields: &[Field]) using alloc: Alloc<'_> {
+    pub unsafe fn free_slab(self, fields: &[Field], alloc: Alloc<'_>) {
         // SAFETY: caller retired all values and guarantees allocator identity.
         unsafe { self.free_slab_in(&alloc, fields) };
     }
@@ -743,8 +745,7 @@ impl<C: Columns> crate::cap::Soa<C> {
     }
 
     /// Fills the new range one column at a time. A failed reservation leaves the rows intact.
-    pub fn try_resize(&mut self, new_len: usize, row: C) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_>
+    pub fn try_resize(&mut self, new_len: usize, row: C, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     where
         C: Copy,
     {
@@ -763,8 +764,7 @@ impl<C: Columns> crate::cap::Soa<C> {
     }
 
     #[track_caller]
-    pub fn resize(&mut self, new_len: usize, row: C)
-    using alloc: Alloc<'_>
+    pub fn resize(&mut self, new_len: usize, row: C, alloc: Alloc<'_>)
     where
         C: Copy,
     {
@@ -780,7 +780,8 @@ impl<C: Columns> crate::cap::Soa<C> {
     pub fn retain(
         #[blaze::consumes] &mut self,
         mut keep: impl FnMut(&Self, usize) -> bool,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let len = self.raw.len();
         if len == 0 {
             return;
@@ -797,7 +798,8 @@ impl<C: Columns> crate::cap::Soa<C> {
     pub fn sort_by_key<K: Ord>(
         #[blaze::consumes] &mut self,
         mut key: impl FnMut(&Self, usize) -> K,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let len = self.raw.len();
         if len < 2 || C::ROW_SIZE == 0 {
             return;

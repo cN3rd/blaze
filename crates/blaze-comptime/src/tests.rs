@@ -500,7 +500,7 @@ fn run(case: &Case, plant: impl Planted<HostPlant>, t0: u64) -> Result<Log, Brok
     log
 }
 
-fn run_protocol(case: &Case, plant: impl Planted<HostPlant>, t0: u64) -> Result<Log, Broken<CompBroken>> using alloc: Alloc<'_> {
+fn run_protocol(case: &Case, plant: impl Planted<HostPlant>, t0: u64, alloc: Alloc<'_>) -> Result<Log, Broken<CompBroken>> {
     let globs = [Glob::new("Cargo.toml").map_err(harness)?, Glob::new("src/**").map_err(harness)?, Glob::new("abi/*.json").map_err(harness)?];
     let root_list = [
         Root { name: "tree", kind: RootKind::Tree { tree: Digest([3; 32]) } },

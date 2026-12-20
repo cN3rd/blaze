@@ -267,7 +267,8 @@ fn connect(
     edges: &mut Vec<(usize, Option<usize>)>,
     source: usize,
     target: usize,
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     let node = nodes.get_mut(source).ok_or(TABLE_LIMIT)?;
     let index = edges.len();
     edges.try_push((target, node.first)).map_err(|e| table_alloc(e.why))?;
@@ -280,7 +281,8 @@ fn connect(
 fn propagate(
     nodes: &mut [Node],
     edges: &[(usize, Option<usize>)],
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     let mut pending = crate::scratch_vec(alloc);
     for (i, node) in nodes.iter().enumerate() {
         if node.first.is_some() && node.row != EffectRowSet::PURE {

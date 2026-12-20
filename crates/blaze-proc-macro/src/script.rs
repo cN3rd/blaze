@@ -972,7 +972,8 @@ fn run_native_build_script_in<'a>(
     extra_read_dirs: &[&Path],
     env_vars: &[(&str, &str)],
     deadline_dur: Duration,
-) -> Result<NativeScriptOutput<'a>, String> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<NativeScriptOutput<'a>, String> {
     fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let canon_bin = executable_path(binary)?;
     let canon_manifest = fs::canonicalize(manifest_dir).map_err(|e| format!("{}: {e}", manifest_dir.display()))?;

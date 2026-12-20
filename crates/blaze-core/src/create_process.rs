@@ -23,8 +23,8 @@ fn allocation(why: blaze_own::AllocFailure) -> io::Error {
 pub fn command_line<'a>(
     program: &std::path::Path,
     args: &[std::ffi::OsString],
+    alloc: Alloc<'a>,
 ) -> io::Result<LinearGuard<cap::Vec<u16>, impl FnOnce(cap::Vec<u16>) + 'a>>
-using alloc: Alloc<'a>
 {
     use std::os::windows::ffi::OsStrExt;
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
@@ -39,8 +39,8 @@ using alloc: Alloc<'a>
 #[cfg(windows)]
 pub fn environment<'a>(
     env: &[(std::ffi::OsString, std::ffi::OsString)],
+    alloc: Alloc<'a>,
 ) -> io::Result<LinearGuard<cap::Vec<u16>, impl FnOnce(cap::Vec<u16>) + 'a>>
-using alloc: Alloc<'a>
 {
     use std::os::windows::ffi::OsStrExt;
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
@@ -55,8 +55,8 @@ using alloc: Alloc<'a>
 pub fn wide_command_line(
     program: &[u16],
     args: &[impl AsRef<[u16]>],
+    alloc: Alloc<'_>,
 ) -> io::Result<cap::Vec<u16>>
-using alloc: Alloc<'_>
 {
     if program.iter().any(|&it| it == 0 || it == QUOTE) {
         // alloc: the error's message
@@ -80,8 +80,7 @@ using alloc: Alloc<'_>
     Ok(LinearGuard::dismiss(line))
 }
 
-fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16]) -> io::Result<()>
-using alloc: Alloc<'_>
+fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16], alloc: Alloc<'_>) -> io::Result<()>
 {
     if arg.contains(&0) {
         // alloc: the error's message
@@ -118,8 +117,7 @@ using alloc: Alloc<'_>
 }
 
 /// [`environment`] of names and values in code units.
-pub fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)]) -> io::Result<cap::Vec<u16>>
-using alloc: Alloc<'_>
+pub fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)], alloc: Alloc<'_>) -> io::Result<cap::Vec<u16>>
 {
     let mut by_name = Vec::with_capacity(env.len().min(512));
     for (given, (name, value)) in env.iter().enumerate() {

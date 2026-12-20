@@ -7,7 +7,7 @@ mod spectre {
         emit_slh_csel_barrier, emit_tenant_entry_barrier, emit_tenant_exit_barrier, encode_csel_x,
     };
 
-    fn decode_words<'a>(bytes: &[u8]) -> ScratchVecGuard<'a, u32> using alloc: Alloc<'a> {
+    fn decode_words<'a>(bytes: &[u8], alloc: Alloc<'a>) -> ScratchVecGuard<'a, u32> {
         assert_eq!(bytes.len() % 4, 0);
         let mut out = scratch_vec(cap::Vec::with_capacity(bytes.len() / 4));
         for chunk in bytes.chunks_exact(4) {

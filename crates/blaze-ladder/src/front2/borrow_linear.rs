@@ -198,7 +198,8 @@ fn alternatives(
     count: usize,
     used: &mut dyn FnMut(u32, bool) -> Result<(), LinearKind>,
     mut visit: impl FnMut(usize, &mut dyn FnMut(u32, bool) -> Result<(), LinearKind>) -> Option<Result<(), LinearKind>>,
-) -> Option<Result<(), LinearKind>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<Result<(), LinearKind>> {
     if count == 1 {
         return visit(0, used);
     }
@@ -266,7 +267,8 @@ impl LinearView<'_, '_> {
         scratch: &mut Vec<tc::drop_with::ScopeBinding>,
         used: &mut dyn FnMut(u32, bool) -> Result<(), LinearKind>,
         depth: u32,
-    ) -> Option<Result<(), LinearKind>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Option<Result<(), LinearKind>> {
         if depth > MAX_DROP_DEPTH {
             return None;
         }
@@ -595,7 +597,8 @@ fn adts_in(
     stack: &mut Vec<tc::PTy>,
     out: &mut Vec<tc::ItemKey>,
     steps: &mut usize,
-) -> Result<(), WalkError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WalkError> {
     stack.clear();
     stack.push(t);
     while let Some(t) = stack.pop() {
@@ -686,7 +689,8 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     facts: &BorrowFacts<'_>,
     langs: BorrowLangs,
     reads: &mut Covariant<'a, Vec<Read>>,
-) -> Result<Option<Summaries<'a>>, FactUnread> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<Summaries<'a>>, FactUnread> {
     let owner_head = r.store.fns.get(&body.owner).ok_or(FactUnread::Malformed {
         item: body.owner,
         what: "missing function head for linear capability parameters",
@@ -898,14 +902,14 @@ struct Gather<'a> {
 
 impl<'a> Gather<'a> {
     /// The ADTs in owned positions of `t` (a type of `tys`) reached.
-    fn reach(&mut self, tys: tc::PTys<'_>, t: tc::PTy) -> Result<(), FactUnread> using alloc: Alloc<'_> {
+    fn reach(&mut self, tys: tc::PTys<'_>, t: tc::PTy, alloc: Alloc<'_>) -> Result<(), FactUnread> {
         let owner = self.owner;
         adts_in(tys, t, false, &mut self.stack, &mut self.keys, &mut self.steps)
             .map_err(|why| why.unread(owner))
     }
 
     /// Only fuel exhaustion can truncate this optional walk behind references.
-    fn reach_through(&mut self, tys: tc::PTys<'_>, t: tc::PTy) -> Result<bool, FactUnread> using alloc: Alloc<'_> {
+    fn reach_through(&mut self, tys: tc::PTys<'_>, t: tc::PTy, alloc: Alloc<'_>) -> Result<bool, FactUnread> {
         match adts_in(tys, t, true, &mut self.stack, &mut self.keys, &mut self.steps) {
             Ok(()) => Ok(true),
             Err(WalkError::FuelExhausted) => Ok(false),
@@ -921,7 +925,8 @@ impl<'a> Gather<'a> {
         &mut self,
         r: &mut Records<'_, 'n, S>,
         langs: BorrowLangs,
-    ) -> Result<(), FactUnread> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), FactUnread> {
         while let Some(&key) = self.keys.as_slice().get(self.cursor) {
             let soft = self.cursor >= self.soft_from;
             self.cursor += 1;
@@ -1010,7 +1015,7 @@ impl<'a> Gather<'a> {
     /// holding nothing, and each round adds what its fields hold under the last round's
     /// summaries (a node solved before holds the same: its fields reach only nodes made with
     /// it). `tys`: the store's table, where the fields' types are.
-    fn solve(&mut self, tys: tc::PTys<'_>) -> Result<(), FactUnread> using alloc: Alloc<'_> {
+    fn solve(&mut self, tys: tc::PTys<'_>, alloc: Alloc<'_>) -> Result<(), FactUnread> {
         let s = &mut self.s;
         s.index.clear();
         for (i, n) in s.nodes.iter().enumerate() {
@@ -1166,7 +1171,7 @@ fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), 
 
 /// One `BorrowAdt` read per reached ADT, detail [`LINEAR_DETAIL`]: its summary's digest, or no
 /// answer for an ADT whose head was not made.
-fn file_reads(s: &Summaries<'_>, reads: &mut Vec<Read>) -> Result<(), FactUnread> using alloc: Alloc<'_> {
+fn file_reads(s: &Summaries<'_>, reads: &mut Vec<Read>, alloc: Alloc<'_>) -> Result<(), FactUnread> {
     for n in s.nodes.iter() {
         let fact = Fact { kind: FactKind::BorrowAdt, key: n.key.0, detail: LINEAR_DETAIL };
         let Some((vs, vn)) = n.variants else {
@@ -1222,7 +1227,8 @@ fn owned_or_mut_params(
     langs: BorrowLangs,
     ty: tc::PTy,
     stack: &mut Vec<tc::PTy>,
-) -> u64 using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> u64 {
     stack.clear();
     stack.push(ty);
     let mut mask = 0u64;

@@ -82,7 +82,7 @@ impl Tree for NoFiles {
 }
 
 /// The unit graph of `hello` (Rust 2021, so it opens std).
-fn hello<'a>() -> (Lock<'a>, UnitGraph<'a>) using alloc: Alloc<'a> {
+fn hello<'a>(alloc: Alloc<'a>) -> (Lock<'a>, UnitGraph<'a>) {
     let text = "version = 4\n\n[[package]]\nname = \"hello\"\nversion = \"0.1.0\"\n";
     let lock = Lock::read(text.as_bytes(), alloc).expect("the lock reads");
     let s = |text: &str| Text::from_str_in(text, alloc);

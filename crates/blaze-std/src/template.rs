@@ -345,7 +345,8 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
         limits: TemplateLimits,
         out: &mut W,
         plant_skip_html_escape: bool,
-    ) -> Result<(), TemplateError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), TemplateError> {
         let mut contexts = LinearGuard::new(cap::Vec::<&Value<A>>::new(), move |v| v.drop_with(alloc));
         contexts.try_push(data).map_err(|r| TemplateError::Alloc(r.why))?;
         let mut frames = LinearGuard::new(cap::Vec::<Frame<'_, A>>::new(), move |v| v.drop_with(alloc));

@@ -176,7 +176,8 @@ const MAX_TOKENS: usize = 4 << 20;
 fn significant<'a>(
     text: &str,
     cpu: Cpu,
-) -> Result<Option<LinearGuard<CapVec<Sig>, impl FnOnce(CapVec<Sig>) + 'a>>, AllocFailure> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<LinearGuard<CapVec<Sig>, impl FnOnce(CapVec<Sig>) + 'a>>, AllocFailure> {
     if text.is_empty() || text.len() > MAX_SOURCE_BYTES {
         return Ok(None);
     }

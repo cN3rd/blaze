@@ -1240,7 +1240,7 @@ impl RootFiles for ProbeFiles {
         Ok(Seen::Absent)
     }
 
-    fn read_output(&self, root_path: RelPath<'_>, _: u32, _: &mut Vec<u8>) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn read_output(&self, root_path: RelPath<'_>, _: u32, _: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), Fault> {
         let _ = root_path;
         Ok(())
     }
@@ -1259,7 +1259,7 @@ impl RootFiles for ProbeFiles {
 /// leading-zero (`01`), invalid, or out-of-range values resolve to `ClockSpec::InvalidEnv` and
 /// reach Clang cleanly.
 #[cfg(any(target_os = "linux", test))]
-fn resolve_source_date_epoch(env: &mut Vec<(&str, &str)>) -> ClockSpec using alloc: Alloc<'_> {
+fn resolve_source_date_epoch(env: &mut Vec<(&str, &str)>, alloc: Alloc<'_>) -> ClockSpec {
     if let Some((_, val)) = env.iter().find(|(key, _)| *key == "SOURCE_DATE_EPOCH") {
         ClockSpec::from_source_date_epoch(val)
     } else {
@@ -1503,7 +1503,8 @@ impl HermeticClangProbe {
         stage_cx: &bstd::cx::Cx,
         task_dir: &bstd::fs::Dir<bstd::fs::ReadWrite>,
         task_real: &str,
-    ) -> Result<ProbeAnswer<'a>, GuardedString<'a>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<ProbeAnswer<'a>, GuardedString<'a>> {
         // Materialize ONLY the probe's own OUT_DIR input files (`$IN<n><ext>` -> `<task>/in<n><ext>`)
         // through deadline-aware `bstd::fs`.
         let mut placeholders = Scratch::new();
@@ -1687,7 +1688,8 @@ fn normalize_reply<'a, 'p>(
     task_dir: &'p str,
     sdk_dir: Option<&'p str>,
     placeholders: impl Iterator<Item = (&'p str, &'p str)>,
-) -> GuardedString<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> GuardedString<'a> {
     let mut rev_pairs = Scratch::new();
     rev_pairs.extend_from_iter(placeholders.map(|(spelled, host_file)| (host_file, spelled)));
     let driver_name = if requested_program.is_empty() { "clang-23" } else { requested_program };
@@ -1707,7 +1709,8 @@ fn render_segments<'a>(
     task_dir: &str,
     sdk_dir: Option<&str>,
     placeholders: &[(&str, Guarded<'a, String>)],
-) -> Result<Guarded<'a, String>, GuardedString<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, String>, GuardedString<'a>> {
     let mut out = guard(String::new(), alloc);
     for seg in segs {
         match seg {
@@ -1743,8 +1746,8 @@ fn make_unique_task_dir<'a>(
     work_root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
     clock: &bstd::clock::Clock,
     cx: &bstd::cx::Cx,
+    alloc: Alloc<'a>,
 ) -> Result<(Guarded<'a, String>, bstd::path::Path, bstd::fs::Dir<bstd::fs::ReadWrite>), GuardedString<'a>>
-using alloc: Alloc<'a>
 {
     let wall = clock.wall().as_ns();
     let pid = process::id();
@@ -1763,7 +1766,7 @@ using alloc: Alloc<'a>
 }
 
 #[cfg(target_os = "linux")]
-fn placeholder_filename<'a>(spelled: &str) -> Guarded<'a, String> using alloc: Alloc<'a> {
+fn placeholder_filename<'a>(spelled: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
     if let Some(rest) = spelled.strip_prefix(c_tasks_probe::INPUT) {
         format_scratch(alloc, format_args!("in{rest}"))
     } else if let Some(rest) = spelled.strip_prefix(c_tasks_probe::OUTPUT) {
@@ -1774,7 +1777,7 @@ fn placeholder_filename<'a>(spelled: &str) -> Guarded<'a, String> using alloc: A
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn replace_pairs_escape_dollar<'a>(text: &str, pairs: &[(&str, &str)]) -> GuardedString<'a> using alloc: Alloc<'a> {
+fn replace_pairs_escape_dollar<'a>(text: &str, pairs: &[(&str, &str)], alloc: Alloc<'a>) -> GuardedString<'a> {
     let mut out = GuardedString::with_capacity(text.len());
     let mut at = 0usize;
     'scan: while let Some(rest) = text.get(at..) {
@@ -2065,7 +2068,7 @@ mod tests {
         with alloc = alloc { selective_c_probe_invalidation_and_active_identity_checks_inner(); }
     }
 
-    fn selective_c_probe_invalidation_and_active_identity_checks_inner() using alloc: blaze_own::Alloc<'_> {
+    fn selective_c_probe_invalidation_and_active_identity_checks_inner(alloc: blaze_own::Alloc<'_>) {
         use blaze_build_script::c_tasks_probe::{ProbeAnswer, encode_answer};
 
         struct StubAnswerer;

@@ -114,7 +114,7 @@ fn key(n: u32) -> Key {
     Key(ContentId::of("bottom test key", &n.to_le_bytes()))
 }
 
-fn value(n: u32) -> cap::Vec<u8> using alloc: Alloc<'_> {
+fn value(n: u32, alloc: Alloc<'_>) -> cap::Vec<u8> {
     let len = 1 + (blaze_int::idx(n) * 37) % 700;
     let mut bytes = cap::Vec::with_capacity(len);
     bytes.extend_from_iter((0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]));
@@ -166,7 +166,7 @@ impl<'a> DropWith<Alloc<'a>> for Plan {
     }
 }
 
-fn plan(tape: &Tape, cuts: bool) -> Plan using alloc: Alloc<'_> {
+fn plan(tape: &Tape, cuts: bool, alloc: Alloc<'_>) -> Plan {
     let seed = tape.next_u64("sim seed");
     let mut rounds = cap::Vec::with_capacity(6);
     for _ in 0..1 + tape.below(6, "rounds") {
@@ -188,7 +188,7 @@ struct Ledger {
 }
 
 /// Every key the ledger knows, and one never put, read and judged.
-fn judge<R: Rig>(#[blaze::consumes] store: &mut Driven<R, System>, ledger: &Ledger) -> Result<(), Broken<Bottomed>> using alloc: Alloc<'_> {
+fn judge<R: Rig>(#[blaze::consumes] store: &mut Driven<R, System>, ledger: &Ledger, alloc: Alloc<'_>) -> Result<(), Broken<Bottomed>> {
     for key_n in 0..=ledger.next {
         let found = store.get(&key(key_n)).map_err(|e| broke("a read", e))?;
         let bytes = found.map(|found| store.got(found).bytes);
@@ -244,7 +244,7 @@ impl<'a> DropWith<Alloc<'a>> for Readback {
 }
 
 /// The programme on `R`: what each judging read saw, for the differential check.
-fn run<R: Rig>(plan: &Plan, plant: BottomPlant) -> Result<Readback, Broken<Bottomed>> using alloc: Alloc<'_> {
+fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Readback, Broken<Bottomed>> {
     let sim = Sim::new(plan.seed, Faults::default());
     let mut opens = 1;
     let mut store = store(R::open(sim, plant)?, opens)?;

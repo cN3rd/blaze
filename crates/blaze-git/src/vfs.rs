@@ -607,7 +607,8 @@ impl<'a> LazyVfs<'a> {
         count: usize,
         store: &impl ObjectStore<'a>,
         out: &mut CapVec<u8>,
-    ) -> Result<bool, VfsError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, VfsError> {
         out.clear();
         let idx = self.slot(ino)?;
         let base_oid = match &self.node(idx)?.body {
@@ -643,7 +644,8 @@ impl<'a> LazyVfs<'a> {
         ino: u64,
         store: &impl ObjectStore<'a>,
         out: &mut CapVec<u8>,
-    ) -> Result<(), VfsError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), VfsError> {
         out.clear();
         let idx = self.slot(ino)?;
         let NodeBody::Symlink(link) = &self.node(idx)?.body else {
@@ -1606,7 +1608,7 @@ fn validate_component(name: &str) -> Result<(), VfsError> {
     Ok(())
 }
 
-fn join_path<'a>(prefix: &str, name: &str) -> Result<Guarded<'a, CapString>, VfsError> using alloc: Alloc<'a> {
+fn join_path<'a>(prefix: &str, name: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, VfsError> {
     if prefix.len() + usize::from(!prefix.is_empty()) + name.len() > crate::MAX_PATH_BYTES {
         return Err(VfsError::NameTooLong);
     }
@@ -1658,7 +1660,8 @@ pub fn encode_overlay_status(
     counts: StatusCounts,
     entries: &[StatusEntry<'_>],
     out: &mut CapVec<u8>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.clear();
     if entries.len() > VfsLimits::SHIPPED.most_inodes
         || branch.is_some_and(|b| b.len() > crate::MAX_PATH_BYTES || !crate::refs::ref_name_safe(b))

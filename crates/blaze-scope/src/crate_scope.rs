@@ -567,7 +567,8 @@ fn public_targets<'a, 'b>(
     names: &CrateNames<'a>,
     built: &Built<'_, 'a>,
     scratch: &mut blaze_surface::ThroughScratch<'_>,
-) -> (HashSet<ItemKey, Alloc<'b>>, GuardedVec<'b, ItemKey>) using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> (HashSet<ItemKey, Alloc<'b>>, GuardedVec<'b, ItemKey>) {
     let mut public = HashSet::new_in(alloc);
     let mut traits = GuardedVec::new_in(alloc);
     let mut modules = guard(Vec::new(), alloc);
@@ -656,7 +657,8 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
     leak_private: bool,
     par: &P,
     opts: &ResolveOpts<'a>,
-) -> Result<Records<'b>, BuildError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<Records<'b>, BuildError> {
     let write_inner = opts.write_inner;
     let own = names.key.prefix();
     let mut outside = Outside { def_site: HashSet::new_in(alloc), waiting: HashMap::new_in(alloc) };
@@ -869,13 +871,14 @@ impl<'b> ReachList<'b> {
     }
 }
 
-fn clone_path_in<'alloc, N: Copy>(p: &blaze_surface::Path<'_, N>) -> blaze_surface::Path<'alloc, N> using alloc: Alloc<'alloc> {
+fn clone_path_in<'alloc, N: Copy>(p: &blaze_surface::Path<'_, N>, alloc: Alloc<'alloc>) -> blaze_surface::Path<'alloc, N> {
     blaze_surface::Path::from_segments(p.kind, p.segments.iter().copied())
 }
 
 fn clone_scope_error_in<'alloc, N: Copy>(
     err: &blaze_surface::ScopeError<N, blaze_surface::Path<'_, N>>,
-) -> blaze_surface::ScopeError<N, blaze_surface::Path<'alloc, N>> using alloc: Alloc<'alloc> {
+    alloc: Alloc<'alloc>,
+) -> blaze_surface::ScopeError<N, blaze_surface::Path<'alloc, N>> {
     use blaze_surface::ScopeError;
     match *err {
         ScopeError::Import { site, ref path, segment, why } => ScopeError::Import { site, path: clone_path_in(path), segment, why },
@@ -911,7 +914,8 @@ fn write_part<'b, 's, 'e: 's>(
     tables: &PartTables<'_, '_>,
     macro_effects: &[(ItemKey, blaze_zir::nested::MacroEffect)],
     declarations: Option<&[u8]>,
-) -> Result<RecordBytes<'b>, BuildError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<RecordBytes<'b>, BuildError> {
     let mut rows = guard(Vec::with_capacity(modules.len()), alloc);
     let mut blooms = guard(Vec::with_capacity(modules.len()), alloc);
     for (m, scope) in modules.iter().zip(scopes) {

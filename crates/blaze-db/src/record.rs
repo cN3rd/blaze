@@ -287,7 +287,7 @@ fn validate_storage(
 // ============================================================================
 
 /// Encodes a row of [`Value`]s into `BZRW01` packed row bytes.
-pub fn encode_row<A: Allocator>(values: &[Value<A>]) -> Result<Vec<u8>, DbError> using alloc: Alloc<'_> {
+pub fn encode_row<A: Allocator>(values: &[Value<A>], alloc: Alloc<'_>) -> Result<Vec<u8>, DbError> {
     if values.len() > usize::from(u16::MAX) {
         return Err(DbError::RowTooLarge { len: values.len(), max: usize::from(u16::MAX) });
     }
@@ -545,7 +545,7 @@ fn escaped_encoded_len(src: &[u8]) -> usize {
 ///
 /// Preflights the encoded length and checks `MAX_KEY_BYTES` before mutating `out` so errors
 /// never leave partial key bytes in the caller's buffer.
-pub fn append_sort_key(val: ValueRef<'_>, out: &mut Vec<u8>) -> Result<(), DbError> using alloc: Alloc<'_> {
+pub fn append_sort_key(val: ValueRef<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), DbError> {
     let needed = match val {
         ValueRef::Null => 1,
         ValueRef::Boolean(_) => 2,
@@ -596,7 +596,7 @@ pub fn append_sort_key(val: ValueRef<'_>, out: &mut Vec<u8>) -> Result<(), DbErr
 }
 
 /// Encodes a single [`ValueRef`] as an order-preserving B+Tree key.
-pub fn encode_sort_key(val: ValueRef<'_>) -> Result<Vec<u8>, DbError> using alloc: Alloc<'_> {
+pub fn encode_sort_key(val: ValueRef<'_>, alloc: Alloc<'_>) -> Result<Vec<u8>, DbError> {
     let mut out = Vec::new();
     append_sort_key(val, &mut out)?;
     Ok(out)
@@ -609,7 +609,8 @@ pub fn encode_sort_key(val: ValueRef<'_>) -> Result<Vec<u8>, DbError> using allo
 pub fn encode_composite_index_key(
     indexed_val: ValueRef<'_>,
     pk_val: ValueRef<'_>,
-) -> Result<Vec<u8>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, DbError> {
     let mut out = Vec::new();
     out.try_reserve_exact(32)?;
     append_sort_key(indexed_val, &mut out)?;
@@ -621,7 +622,8 @@ pub fn encode_composite_index_key(
 pub(crate) fn encode_index_with_pk(
     val: ValueRef<'_>,
     pk_key: &[u8],
-) -> Result<Vec<u8>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, DbError> {
     let mut out = encode_sort_key(val)?;
     let len = out.len().checked_add(pk_key.len()).ok_or(DbError::IntegerOverflow)?;
     if len > MAX_KEY_BYTES {
@@ -712,7 +714,7 @@ pub fn split_composite_index_key<'a>(bytes: &'a [u8]) -> Result<(&'a [u8], &'a [
 
 /// Returns the smallest byte string strictly greater than every key that begins with `prefix`,
 /// or `None` if every byte in `prefix` is `0xFF`.
-pub fn next_prefix_upper_bound(prefix: &[u8]) -> Result<Option<Vec<u8>>, DbError> using alloc: Alloc<'_> {
+pub fn next_prefix_upper_bound(prefix: &[u8], alloc: Alloc<'_>) -> Result<Option<Vec<u8>>, DbError> {
     let Some(index) = prefix.iter().rposition(|&byte| byte != u8::MAX) else {
         return Ok(None);
     };
@@ -794,7 +796,7 @@ fn sort_key_encoded_len(bytes: &[u8]) -> Result<usize, DbError> {
     }
 }
 
-fn append_escaped_bytes(src: &[u8], out: &mut Vec<u8>) -> Result<(), DbError> using alloc: Alloc<'_> {
+fn append_escaped_bytes(src: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), DbError> {
     for &b in src {
         if b == ESC_LEAD {
             out.try_push(ESC_LEAD)?;
@@ -808,7 +810,7 @@ fn append_escaped_bytes(src: &[u8], out: &mut Vec<u8>) -> Result<(), DbError> us
     Ok(())
 }
 
-fn decode_escaped_bytes(src: &[u8], out: &mut Vec<u8>) -> Result<usize, DbError> using alloc: Alloc<'_> {
+fn decode_escaped_bytes(src: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<usize, DbError> {
     let mut i = 0usize;
     while i < src.len() {
         // Count the tag and leave room for the two-byte terminator. The prefix

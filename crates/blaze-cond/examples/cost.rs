@@ -78,8 +78,7 @@ const TARGET_ATOMS: &[&str] = &[
     "target_abi",
 ];
 
-fn guarded<'a, T: DropWith<Alloc<'a>>>(#[blaze::consumes] value: T) -> LinearGuard<T, impl FnOnce(T)>
-using alloc: Alloc<'a>
+fn guarded<'a, T: DropWith<Alloc<'a>>>(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> LinearGuard<T, impl FnOnce(T)>
 {
     LinearGuard::new(value, move |v: T| v.drop_with(alloc))
 }
@@ -106,7 +105,7 @@ fn sort_unique<T: Copy + Ord>(values: &mut CompactVec<T>) {
     values.truncate(kept);
 }
 
-fn atoms_of(row: &Row, atoms: &mut CompactVec<Atom<'static>>) using alloc: Alloc<'_> {
+fn atoms_of(row: &Row, atoms: &mut CompactVec<Atom<'static>>, alloc: Alloc<'_>) {
     let (_, flag, family, os, arch, width, env, vendor, atomic64, panic) = *row;
     atoms.clear();
     atoms.extend_from_slice(&[
@@ -159,7 +158,7 @@ fn matching(text: &[u8], open: usize) -> Option<usize> {
 
 /// Every cfg predicate's text in the file: `#[cfg(..)]`, `#![cfg(..)]`, and `cfg_attr`'s first
 /// argument.
-fn predicates<'t>(text: &'t str, out: &mut CompactVec<(&'t str, bool)>) using alloc: Alloc<'_> {
+fn predicates<'t>(text: &'t str, out: &mut CompactVec<(&'t str, bool)>, alloc: Alloc<'_>) {
     let bytes = text.as_bytes();
     for (needle, attr) in [("#[cfg(", false), ("#![cfg(", false), ("cfg_attr(", true)] {
         let mut from = 0;
@@ -210,8 +209,7 @@ fn measure(cx: &Cx, out: &Out, clock: &Clock, src: &Dir<ReadOnly>, path: &str, m
     with alloc = arena.alloc() { measure_in(cx, out, clock, path, text, arena) }
 }
 
-fn measure_in(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &str, arena: Arena<'_>) -> Result<(), Error>
-using alloc: Alloc<'_>
+fn measure_in(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &str, arena: Arena<'_>, alloc: Alloc<'_>) -> Result<(), Error>
 {
     let short = path.rsplit("/src/").nth(1).map_or(path, |p| p.rsplit('/').next().unwrap_or(p));
     let mut exprs = guarded(CompactVec::<Expr<'_, '_>>::new());
@@ -421,8 +419,7 @@ fn random(cx: &Cx, out: &Out, clock: &Clock, mem: &Mem) -> Result<(), Error> {
     with alloc = arena.alloc() { random_in(cx, out, clock, arena) }
 }
 
-fn random_in(cx: &Cx, out: &Out, clock: &Clock, arena: Arena<'_>) -> Result<(), Error>
-using alloc: Alloc<'_>
+fn random_in(cx: &Cx, out: &Out, clock: &Clock, arena: Arena<'_>, alloc: Alloc<'_>) -> Result<(), Error>
 {
     const VARS: u16 = 32;
     let mut bdd = Bdd::new_in(arena, usize::from(VARS), Limits { nodes: 1 << 23, cache_bits: 18 })?;

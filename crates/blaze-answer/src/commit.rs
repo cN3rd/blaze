@@ -231,7 +231,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
 
     /// The plans, findings and owed changes of `task` going from `old` to `new` (its file, flags
     /// and findings; `None`: retired): kinds 5 to 7 derived from the rows, never given apart.
-    fn index(&mut self, task: TaskId, old: Option<RowView<'_>>, new: Option<(TaskId, Flags, u32)>) using alloc: Alloc<'_> {
+    fn index(&mut self, task: TaskId, old: Option<RowView<'_>>, new: Option<(TaskId, Flags, u32)>, alloc: Alloc<'_>) {
         let was = old.and_then(|row| plan_of(row.file(), row.flags()));
         let now = new.and_then(|(file, flags, _)| plan_of(file, flags));
         if was != now {
@@ -283,7 +283,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
     }
 
     /// The owed tasks after this request, ascending: the last's under this request's changes.
-    fn owed_after(&self) -> Vec<u32> using alloc: Alloc<'_> {
+    fn owed_after(&self, alloc: Alloc<'_>) -> Vec<u32> {
         let mut out = Vec::new();
         out.extend_from_iter(self.last.owed().map(|task| task.0).filter(|task| !self.owed.contains_key(task)));
         out.extend_from_iter(self.owed.iter().filter(|(_, owed)| **owed).map(|(task, _)| *task));
@@ -477,7 +477,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         Ok(())
     }
 
-    fn distinct(cells: impl Iterator<Item = CellNo>) -> Vec<CellNo> using alloc: Alloc<'_> {
+    fn distinct(cells: impl Iterator<Item = CellNo>, alloc: Alloc<'_>) -> Vec<CellNo> {
         let mut out = Vec::new();
         out.extend_from_iter(cells);
         out.sort_unstable();

@@ -264,14 +264,14 @@ impl<'u> Stream<'u> {
         self.functions.drop_with(alloc);
     }
 
-    fn bind(&mut self, end: usize, name: &'u str, origin: Origin<'u>) using alloc: Alloc<'_> {
+    fn bind(&mut self, end: usize, name: &'u str, origin: Origin<'u>, alloc: Alloc<'_>) {
         let previous = self.active.insert(name, self.names.len());
         self.names.push(Binding { end, name, origin, previous });
     }
 
     /// Item names are visible before their declaration. Visit just direct
     /// children of each scope, jumping nested delimiters in constant time.
-    fn declarations(&mut self, v: &View<'u, '_>, mut at: usize, end: usize) using alloc: Alloc<'_> {
+    fn declarations(&mut self, v: &View<'u, '_>, mut at: usize, end: usize, alloc: Alloc<'_>) {
         let first = self.names.len();
         while at < end {
             if v.is_ident(at, "fn") && v.path_ident(at + 1) == Some("transmute") {
@@ -337,7 +337,7 @@ impl<'u> Stream<'u> {
         }
     }
 
-    pub(crate) fn candidate(&mut self, v: &View<'u, '_>, i: usize) -> bool using alloc: Alloc<'_> {
+    pub(crate) fn candidate(&mut self, v: &View<'u, '_>, i: usize, alloc: Alloc<'_>) -> bool {
         if !self.indexed_root {
             self.declarations(v, 0, v.len());
             self.indexed_root = true;
