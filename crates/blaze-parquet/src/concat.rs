@@ -154,7 +154,7 @@ fn recode<A: Allocator + Copy>(
         uncompressed = uncompressed.checked_add(written)
             .and_then(|n| n.checked_add(i64::from(header.uncompressed_page_size)))
             .ok_or_else(|| corrupt("uncompressed chunk size overflow"))?;
-        let copied = { let alloc = storage; out.try_extend_from_slice(body) };
+        let copied = { let alloc = storage; out.try_extend_from_slice(body, alloc) };
         if copied.is_err() {
             return Err(ParquetError::TooLarge { column: crate::column_name(name), what: "recompressed page allocation refused" });
         }
@@ -193,7 +193,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
             return Err(Failed { input: None, doing: "starting a merge of no input", error: ParquetError::SchemaDiffers });
         }
         let storage = Erased::new(&alloc);
-        let out = { let alloc = storage.handle(); cap::Vec::try_from_slice(&MAGIC) };
+        let out = { let alloc = storage.handle(); cap::Vec::try_from_slice(&MAGIC, alloc) };
         let Ok(out) = out else {
             return Err(Failed { input: None, doing: "starting a merge", error: ParquetError::TooLarge {
                 column: crate::column_name(""), what: "merge output allocation refused",
@@ -308,7 +308,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
                 column.dictionary_page_offset = column.dictionary_page_offset.map(relocate).transpose()?;
                 column.index_page_offset = column.index_page_offset.map(relocate).transpose()?;
                 if column.codec == self.compression.codec() {
-                    let copied = { let alloc = storage.handle(); self.out.try_extend_from_slice(raw) };
+                    let copied = { let alloc = storage.handle(); self.out.try_extend_from_slice(raw, alloc) };
                     if copied.is_err() {
                         return Err(too_large("merge output allocation refused"));
                     }
@@ -387,7 +387,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         let storage = Erased::new(&alloc);
         let created_by = match &first.created_by {
             Some(creator) => {
-                let copy = { let alloc = storage.handle(); cap::String::try_from_str(creator.as_str()) };
+                let copy = { let alloc = storage.handle(); cap::String::try_from_str(creator.as_str(), alloc) };
                 match copy {
                     Ok(name) => Some(name),
                     Err(why) => return Err(refused(why.what())),
@@ -408,7 +408,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         { let alloc = storage.handle();
             for element in first.schema.iter() {
                 let copy = element.try_clone_in(footer.alloc).map_err(|error| failed("copying a schema element", error))?;
-                footer.schema.try_push(copy).map_err(|r| refused(r.why.what()))?;
+                footer.schema.try_push(copy, alloc).map_err(|r| refused(r.why.what()))?;
             }
         }
         let start = self.out.len();
@@ -418,8 +418,8 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
             return Err(failed("ending", ParquetError::TooLarge { column: crate::column_name(""), what: "a footer past 4 GiB" }));
         };
         { let alloc = storage.handle();
-            if self.out.try_extend_from_slice(&len.to_le_bytes()).is_err()
-                || self.out.try_extend_from_slice(&MAGIC).is_err()
+            if self.out.try_extend_from_slice(&len.to_le_bytes(), alloc).is_err()
+                || self.out.try_extend_from_slice(&MAGIC, alloc).is_err()
             {
                 return Err(failed("ending", ParquetError::TooLarge { column: crate::column_name(""), what: "merge trailer allocation refused" }));
             }

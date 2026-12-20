@@ -148,9 +148,9 @@ impl<'t> Row<'t, '_> {
         let capacity = self.groups.iter().fold(0usize, |count, group| {
             count.saturating_add(group.programs.len()).min(MOST_PROGRAMS)
         });
-        let mut out = guard(Vec::<&str>::try_with_capacity(capacity)?, alloc);
+        let mut out = guard(Vec::<&str>::try_with_capacity(capacity, alloc)?, alloc);
         for group in self.groups.iter() {
-            out.try_extend_from_slice(group.programs.as_slice())?;
+            out.try_extend_from_slice(group.programs.as_slice(), alloc)?;
         }
         out.sort_unstable();
         Ok(LinearGuard::dismiss(out))
@@ -238,7 +238,7 @@ impl<'t, 'a> PinsFile<'t, 'a> {
     pub fn parse(text: &'t str, alloc: Alloc<'a>) -> Result<PinsFile<'t, 'a>, PinsError<'t>> {
         let reader = Reader::new_in(text.as_bytes(), Limits::SHIPPED, alloc).map_err(|e| error_at(text, e.at, "", PinsWhy::Json(e.what)))?;
         let mut parse = Parse { reader, text, at: 0 };
-        let file = { parse.file() }?;
+        let file = { parse.file(alloc) }?;
         match parse.reader.next() {
             Ok(None) => Ok(file),
             Ok(Some(item)) => Err(error_at(text, item.at, "", PinsWhy::Shape("the end of the text"))),
@@ -494,7 +494,7 @@ impl<'t, 'a> Parse<'t, 'a> {
                         if rows.iter().any(|row: &Row<'t, 'a>| row.platform == platform) {
                             return Err(self.error(triple, PinsWhy::TwoKeys));
                         }
-                        let row = self.row(platform)?;
+                        let row = self.row(platform, alloc)?;
                         rows.push(row).map_err(|full| {
                             self.error(full.value.platform.triple(), PinsWhy::Shape("at most one row per platform"))
                         })?;
@@ -540,7 +540,7 @@ impl<'t, 'a> Parse<'t, 'a> {
                         | Event::StartList | Event::EndList | Event::StartMap | Event::EndMap => return Err(self.shape("a size in bytes or PENDING")),
                     };
                 }
-                "programs" => self.groups(&mut groups)?,
+                "programs" => self.groups(&mut groups, alloc)?,
                 _ => answers = self.answers()?,
             }
         }
@@ -559,7 +559,7 @@ impl<'t, 'a> Parse<'t, 'a> {
             if !group_ok(name) {
                 return Err(self.error(name, PinsWhy::BadName));
             }
-            if !group_names.try_insert(name).map_err(|e| self.error(name, PinsWhy::Memory(e.why)))? {
+            if !group_names.try_insert(name, alloc).map_err(|e| self.error(name, PinsWhy::Memory(e.why)))? {
                 return Err(self.error(name, PinsWhy::TwoKeys));
             }
             let Event::StartList = self.next()? else { return Err(self.shape("a list of program names")) };
@@ -574,7 +574,7 @@ impl<'t, 'a> Parse<'t, 'a> {
                 if !name_ok(program) {
                     return Err(self.error(program, PinsWhy::BadName));
                 }
-                if !program_names.try_insert(program).map_err(|e| self.error(program, PinsWhy::Memory(e.why)))? {
+                if !program_names.try_insert(program, alloc).map_err(|e| self.error(program, PinsWhy::Memory(e.why)))? {
                     return Err(self.error(program, PinsWhy::TwoPrograms));
                 }
                 if program_names.len() > MOST_PROGRAMS {

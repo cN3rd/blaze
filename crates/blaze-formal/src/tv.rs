@@ -1125,7 +1125,7 @@ fn implication_requires_fuel_even_for_identical_obligations() {
         pool.remaining = 3;
         let result = (|| {
             let cond = pool.mk_const(1, alloc)?;
-            let guard = pool.intern(SymNode::Guard { parent: None, cond, nonzero: true })?;
+            let guard = pool.intern(SymNode::Guard { parent: None, cond, nonzero: true }, alloc)?;
             pool.simplify_under_guard(None, guard, 0, alloc)
         })();
         pool.drop_with(handle);

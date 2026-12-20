@@ -143,7 +143,7 @@ impl<T0: 'static> Bundle for (T0,) {
     #[inline]
     fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
 {
-        world.set(entity, self.0)
+        world.set(entity, self.0, alloc)
     }
 }
 
@@ -160,7 +160,7 @@ impl<T0: 'static, T1: 'static> Bundle for (T0, T1) {
     fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
 {
         (self.0,).insert_into(world, entity, alloc)?;
-        world.set(entity, self.1)
+        world.set(entity, self.1, alloc)
     }
 }
 
@@ -178,7 +178,7 @@ impl<T0: 'static, T1: 'static, T2: 'static> Bundle for (T0, T1, T2) {
     fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
 {
         (self.0, self.1).insert_into(world, entity, alloc)?;
-        world.set(entity, self.2)
+        world.set(entity, self.2, alloc)
     }
 }
 
@@ -196,7 +196,7 @@ impl<T0: 'static, T1: 'static, T2: 'static, T3: 'static> Bundle for (T0, T1, T2,
     fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
 {
         (self.0, self.1, self.2).insert_into(world, entity, alloc)?;
-        world.set(entity, self.3)
+        world.set(entity, self.3, alloc)
     }
 }
 
@@ -225,7 +225,7 @@ impl<
     fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
 {
         (self.0, self.1, self.2, self.3).insert_into(world, entity, alloc)?;
-        world.set(entity, self.4)
+        world.set(entity, self.4, alloc)
     }
 }
 
@@ -256,7 +256,7 @@ impl<
     fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
 {
         (self.0, self.1, self.2, self.3, self.4).insert_into(world, entity, alloc)?;
-        world.set(entity, self.5)
+        world.set(entity, self.5, alloc)
     }
 }
 
@@ -289,7 +289,7 @@ impl<
     fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
 {
         (self.0, self.1, self.2, self.3, self.4, self.5).insert_into(world, entity, alloc)?;
-        world.set(entity, self.6)
+        world.set(entity, self.6, alloc)
     }
 }
 
@@ -324,7 +324,7 @@ impl<
     fn insert_into<'a>(self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError>
 {
         (self.0, self.1, self.2, self.3, self.4, self.5, self.6).insert_into(world, entity, alloc)?;
-        world.set(entity, self.7)
+        world.set(entity, self.7, alloc)
     }
 }
 
@@ -464,7 +464,7 @@ impl<'w, 'a> EntityMut<'w, 'a> {
     /// Set component `T`.
     #[inline]
     pub fn with<T: 'static>(self, value: T, alloc: Alloc<'a>) -> Result<Self, EcsError> {
-        self.world.set(self.entity, value)?;
+        self.world.set(self.entity, value, alloc)?;
         Ok(self)
     }
 
@@ -495,14 +495,14 @@ impl<'w, 'a> EntityMut<'w, 'a> {
     /// Attach typed marker tag `T`.
     #[inline]
     pub fn tag<T: 'static>(self, alloc: Alloc<'a>) -> Result<Self, EcsError> {
-        self.world.add_tag_typed::<T>(self.entity)?;
+        self.world.add_tag_typed::<T>(self.entity, alloc)?;
         Ok(self)
     }
 
     /// Remove typed marker tag `T`.
     #[inline]
     pub fn untag<T: 'static>(self, alloc: Alloc<'a>) -> Result<Self, EcsError> {
-        let _ = self.world.remove_tag_typed::<T>(self.entity)?;
+        let _ = self.world.remove_tag_typed::<T>(self.entity, alloc)?;
         Ok(self)
     }
 
@@ -518,7 +518,7 @@ impl<'w, 'a> EntityMut<'w, 'a> {
     /// fragmentation!).
     #[inline]
     pub fn parent(self, parent: Entity, alloc: Alloc<'a>) -> Result<Self, EcsError> {
-        self.world.set_parent(self.entity, parent)?;
+        self.world.set_parent(self.entity, parent, alloc)?;
         Ok(self)
     }
 
@@ -526,7 +526,7 @@ impl<'w, 'a> EntityMut<'w, 'a> {
     #[inline]
     pub fn slot_of(self, owner_prefab: Entity, slot_name: &str, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
-        self.world.add_slot(self.entity, owner_prefab, slot_name)?;
+        self.world.add_slot(self.entity, owner_prefab, slot_name, alloc)?;
         Ok(self)
     }
 
@@ -542,7 +542,7 @@ impl<'w, 'a> EntityMut<'w, 'a> {
     #[inline]
     pub fn relate<R: Relation>(self, target: Entity, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
-        self.world.relate::<R>(self.entity, target)?;
+        self.world.relate::<R>(self.entity, target, alloc)?;
         Ok(self)
     }
 
@@ -550,7 +550,7 @@ impl<'w, 'a> EntityMut<'w, 'a> {
     #[inline]
     pub fn unrelate<R: Relation>(self, target: Entity, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
-        let _ = self.world.unrelate::<R>(self.entity, target)?;
+        let _ = self.world.unrelate::<R>(self.entity, target, alloc)?;
         Ok(self)
     }
 
@@ -558,21 +558,21 @@ impl<'w, 'a> EntityMut<'w, 'a> {
     #[inline]
     pub fn set_pair<T: 'static>(self, target: Entity, value: T, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
-        self.world.set_pair(self.entity, target, value)?;
+        self.world.set_pair(self.entity, target, value, alloc)?;
         Ok(self)
     }
 
     /// Enable toggleable component `T` on this entity (zero archetype move).
     #[inline]
     pub fn enable<T: 'static>(self, alloc: Alloc<'a>) -> Result<Self, EcsError> {
-        self.world.enable::<T>(self.entity)?;
+        self.world.enable::<T>(self.entity, alloc)?;
         Ok(self)
     }
 
     /// Disable toggleable component `T` on this entity (zero archetype move).
     #[inline]
     pub fn disable<T: 'static>(self, alloc: Alloc<'a>) -> Result<Self, EcsError> {
-        self.world.disable::<T>(self.entity)?;
+        self.world.disable::<T>(self.entity, alloc)?;
         Ok(self)
     }
 
@@ -580,7 +580,7 @@ impl<'w, 'a> EntityMut<'w, 'a> {
     #[inline]
     pub fn on_instantiate<T: 'static>(self, policy: OnInstantiate, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
-        self.world.set_on_instantiate::<T>(policy)?;
+        self.world.set_on_instantiate::<T>(policy, alloc)?;
         Ok(self)
     }
 
@@ -687,11 +687,11 @@ impl<'w, 'a> SceneBuilder<'w, 'a> {
     where
         F: FnOnce(&mut SceneBuilder<'_, 'a>, Entity) -> Result<(), EcsError>,
     {
-        let e = self.world.spawn()?;
+        let e = self.world.spawn(alloc)?;
         let pf_tag = self.world.prefab();
         self.world.add_tag(e, pf_tag, alloc)?;
         self.attach_parent(e, alloc)?;
-        self.world.add_slot(e, owner, slot_name)?;
+        self.world.add_slot(e, owner, slot_name, alloc)?;
         self.configure_child(e, self.use_parent_component, f)
     }
 
@@ -715,11 +715,11 @@ impl<'w, 'a> SceneBuilder<'w, 'a> {
             return Ok(());
         };
         if self.use_parent_component {
-            self.world.set_parent(child, parent)
+            self.world.set_parent(child, parent, alloc)
         } else {
             let ord = self.world.ordered_children();
             self.world.add_tag(parent, ord, alloc)?;
-            self.world.relate::<ChildOf>(child, parent)
+            self.world.relate::<ChildOf>(child, parent, alloc)
         }
     }
 }

@@ -169,7 +169,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
         }
     }
 
-    let mut states = { crate::guarded(Vec::from_slice(&[(flow.entry(), initial)])) };
+    let mut states = { crate::guarded(Vec::from_slice(&[(flow.entry(), initial)], alloc), alloc) };
     let mut cursor = 0;
     while let Some(&(s, mask)) = states.get(cursor) {
         cursor += 1;
@@ -194,12 +194,12 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
         };
         flow.for_each_succ(s, |succ| {
             if !states.contains(&(succ, next)) {
-                { states.push((succ, next)); }
+                { states.push((succ, next), alloc); }
             }
         });
     }
 
-    let mut expected = { crate::guarded(Vec::new()) };
+    let mut expected = { crate::guarded(Vec::new(), alloc) };
     for (index, row) in flow.stmts.iter().enumerate() {
         let s = Stmt(must_ok(u32::try_from(index), "tiny statement table"));
         let masks = states.iter().filter_map(|&(at, mask)| (at == s).then_some(mask));
@@ -233,7 +233,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
                     kind: MoveFindingKind::UseOfMoved,
                     span: row.span,
                 };
-                { expected.push(finding); }
+                { expected.push(finding, alloc); }
             }
         };
         if let Some((place, _)) = flow.raw_address(s) {

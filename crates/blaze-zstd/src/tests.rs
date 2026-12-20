@@ -30,12 +30,12 @@ fn repeat_bytes<'a>(
 ) -> impl Deref<Target = cap::Vec<u8>> + 'a {
     { let alloc = storage;
         let mut out = LinearGuard::new(
-            cap::Vec::with_capacity((chunk.len() + suffix.len()) * times),
+            cap::Vec::with_capacity((chunk.len() + suffix.len()) * times, alloc),
             move |v| v.drop_with(storage),
         );
         for _ in 0..times {
-            out.extend_from_slice(chunk);
-            out.extend_from_slice(suffix);
+            out.extend_from_slice(chunk, alloc);
+            out.extend_from_slice(suffix, alloc);
         }
         out
     }
@@ -92,24 +92,24 @@ fn skippable_and_concatenated_frames() {
     let mut stream = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
     {
         // Leading skippable frame (0x184D2A50, 5 payload bytes)
-        stream.extend_from_slice(&0x184D_2A50u32.to_le_bytes());
-        stream.extend_from_slice(&5u32.to_le_bytes());
-        stream.extend_from_slice(b"META1");
-        stream.extend_from_slice(f1.as_slice());
+        stream.extend_from_slice(&0x184D_2A50u32.to_le_bytes(), alloc);
+        stream.extend_from_slice(&5u32.to_le_bytes(), alloc);
+        stream.extend_from_slice(b"META1", alloc);
+        stream.extend_from_slice(f1.as_slice(), alloc);
         // Interleaved skippable frame (0x184D2A5F, 3 payload bytes)
-        stream.extend_from_slice(&0x184D_2A5Fu32.to_le_bytes());
-        stream.extend_from_slice(&3u32.to_le_bytes());
-        stream.extend_from_slice(b"XYZ");
-        stream.extend_from_slice(f2.as_slice());
+        stream.extend_from_slice(&0x184D_2A5Fu32.to_le_bytes(), alloc);
+        stream.extend_from_slice(&3u32.to_le_bytes(), alloc);
+        stream.extend_from_slice(b"XYZ", alloc);
+        stream.extend_from_slice(f2.as_slice(), alloc);
     }
 
     assert_eq!(frame_content_size(stream.as_slice()), Ok(Some(20)));
     let decoded = decompress_in(stream.as_slice(), ZstdLimits::SHIPPED, alloc).expect("concat");
     assert_eq!(decoded.as_slice(), b"first frame payload second frame payload!");
 
-    { stream.extend_from_slice(f1.as_slice()); }
+    { stream.extend_from_slice(f1.as_slice(), alloc); }
     let end = stream.len();
-    { stream.extend_from_slice(b"junk"); }
+    { stream.extend_from_slice(b"junk", alloc); }
     assert_eq!(decompress_in(stream.as_slice(), ZstdLimits::SHIPPED, alloc), Err(ZstdError::BadMagic));
     stream.truncate(end);
     *stream.last_mut().expect("final frame checksum") ^= 1;
@@ -123,9 +123,9 @@ fn skippable_and_concatenated_frames() {
     // Skippable-only stream yields empty output and Ok(Some(0)) content size.
     let mut skip_only = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
     {
-        skip_only.extend_from_slice(&0x184D_2A53u32.to_le_bytes());
-        skip_only.extend_from_slice(&2u32.to_le_bytes());
-        skip_only.extend_from_slice(b"hi");
+        skip_only.extend_from_slice(&0x184D_2A53u32.to_le_bytes(), alloc);
+        skip_only.extend_from_slice(&2u32.to_le_bytes(), alloc);
+        skip_only.extend_from_slice(b"hi", alloc);
     }
     assert_eq!(frame_content_size(skip_only.as_slice()), Ok(Some(0)));
     let empty = decompress_in(skip_only.as_slice(), ZstdLimits::SHIPPED, alloc).expect("skip");
@@ -458,7 +458,7 @@ fn draw_payload<'a>(
     let len = tape.int_in(min_len..=max_len, "len");
     let mode = tape.int_in(0u8..=4, "mode");
     let mut data = LinearGuard::new(
-        { let alloc = storage; cap::Vec::with_capacity(len) },
+        { let alloc = storage; cap::Vec::with_capacity(len, alloc) },
         move |v| v.drop_with(storage),
     );
     { let alloc = storage;
@@ -466,14 +466,14 @@ fn draw_payload<'a>(
             0 => {
                 // Pure random bytes
                 for _ in 0..len {
-                    data.push(tape.int_in(0u8..=255, "b"));
+                    data.push(tape.int_in(0u8..=255, "b"), alloc);
                 }
             }
             1 => {
                 // Constant run (triggers RLE block)
                 let fill = tape.int_in(0u8..=255, "fill");
                 for _ in 0..len {
-                    data.push(fill);
+                    data.push(fill, alloc);
                 }
             }
             2 => {
@@ -484,7 +484,7 @@ fn draw_payload<'a>(
                     *slot = tape.int_in(0u8..=255, "p");
                 }
                 for i in 0..len {
-                    data.push(pat.get(i % period).copied().unwrap_or(0));
+                    data.push(pat.get(i % period).copied().unwrap_or(0), alloc);
                 }
             }
             3 => {
@@ -500,7 +500,7 @@ fn draw_payload<'a>(
                     } else {
                         base.get(i % chunk_len).copied().unwrap_or(b'x')
                     };
-                    data.push(b);
+                    data.push(b, alloc);
                 }
             }
             _ => {
@@ -511,12 +511,12 @@ fn draw_payload<'a>(
                     if tape.coin("rep_seg") {
                         let b = tape.int_in(0u8..=255, "rb");
                         for _ in 0..seg {
-                            data.push(b);
+                            data.push(b, alloc);
                         }
                     } else {
                         for k in 0..seg {
                             let v = u8::try_from((pos + k * 37) % 251).unwrap_or(0);
-                            data.push(v);
+                            data.push(v, alloc);
                         }
                     }
                     pos += seg;
@@ -559,7 +559,7 @@ fn property_zstd_round_trip_and_hostile_bytes_never_panic() {
 
         // Hostile mutated bytes must never panic (only return Ok or typed Err).
         let mut hostile = LinearGuard::new(
-            { cap::Vec::from_slice(compressed.as_slice()) },
+            { cap::Vec::from_slice(compressed.as_slice(), alloc) },
             move |v| v.drop_with(alloc),
         );
         let muts = tape.int_in(1usize..=8usize, "mutations");

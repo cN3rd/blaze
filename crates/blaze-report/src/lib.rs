@@ -152,7 +152,7 @@ impl Report {
             let (report, mut causes) = current.take()?;
             if let Some(cause) = causes.next() {
                 {
-                    parents.push((report, causes));
+                    parents.push((report, causes), alloc);
                 }
                 current = Some((cause, cause.causes.iter()));
                 Some((Visit::Enter, cause, parents.len()))

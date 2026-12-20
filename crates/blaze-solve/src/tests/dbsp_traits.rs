@@ -327,10 +327,10 @@ fn zset_algebra_identities_and_bilinear_join() {
         }
 
         {
-            let a = guard(ZSet::from_entries(a_raw).map_err(harness)?, alloc);
-            let da = guard(ZSet::from_entries(da_raw).map_err(harness)?, alloc);
-            let b = guard(ZSet::from_entries(b_raw).map_err(harness)?, alloc);
-            let db = guard(ZSet::from_entries(db_raw).map_err(harness)?, alloc);
+            let a = guard(ZSet::from_entries(a_raw, alloc).map_err(harness)?, alloc);
+            let da = guard(ZSet::from_entries(da_raw, alloc).map_err(harness)?, alloc);
+            let b = guard(ZSet::from_entries(b_raw, alloc).map_err(harness)?, alloc);
+            let db = guard(ZSet::from_entries(db_raw, alloc).map_err(harness)?, alloc);
 
             // Invariant: strictly sorted with nonzero weights.
             for z in [&a.0, &da.0, &b.0, &db.0] {
@@ -345,8 +345,8 @@ fn zset_algebra_identities_and_bilinear_join() {
             }
 
             // A + (-A) == 0
-            let neg_a = guard(a.0.negate().map_err(harness)?, alloc);
-            let zero = guard(a.0.add(&neg_a.0).map_err(harness)?, alloc);
+            let neg_a = guard(a.0.negate(alloc).map_err(harness)?, alloc);
+            let zero = guard(a.0.add(&neg_a.0, alloc).map_err(harness)?, alloc);
             oracle(zero.0.is_empty(), || format!("A + (-A) was non-empty: {:?}", zero.0))?;
 
             // D(I(A, ΔA)) == ΔA
@@ -358,13 +358,13 @@ fn zset_algebra_identities_and_bilinear_join() {
             })?;
 
             // Exact `distinct` semantics: weight > 0 -> 1, weight <= 0 -> dropped.
-            let dist1 = guard(a.0.distinct(), alloc);
+            let dist1 = guard(a.0.distinct(alloc), alloc);
             let want_dist: Vec<_> =
                 a.0.as_slice().iter().filter(|&&(_, w)| w > 0).map(|&(k, _)| (k, 1)).collect();
             oracle(dist1.0.as_slice() == want_dist.as_slice(), || {
                 format!("distinct mismatch: got {:?}, want {want_dist:?}", dist1.0)
             })?;
-            let dist2 = guard(dist1.0.distinct(), alloc);
+            let dist2 = guard(dist1.0.distinct(alloc), alloc);
             oracle(dist1.0 == dist2.0, || "distinct not idempotent".into())?;
 
             // Exact bilinear incremental join with MANY-TO-ONE projection (consolidating
@@ -393,15 +393,15 @@ fn zset_algebra_identities_and_bilinear_join() {
 fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut z = guard(ZSet::singleton(1u32, i32::MAX), alloc);
-        let one = guard(ZSet::singleton(1u32, 1), alloc);
+        let mut z = guard(ZSet::singleton(1u32, i32::MAX, alloc), alloc);
+        let one = guard(ZSet::singleton(1u32, 1, alloc), alloc);
         let value = i128::from(i32::MAX) + 1;
         let Err(cause) = i32::try_from(value) else { panic!("{value} fits in i32") };
         assert_eq!(z.0.integrate(&one.0, alloc), Err(TraitDbspError::WeightOutOfRange { value, cause }));
         assert_eq!(z.0.weight(&1), i32::MAX);
 
-        let min_z = guard(ZSet::singleton(2u32, i32::MIN), alloc);
-        match min_z.0.negate() {
+        let min_z = guard(ZSet::singleton(2u32, i32::MIN, alloc), alloc);
+        match min_z.0.negate(alloc) {
             Err(TraitDbspError::WeightOverflow) => {}
             Err(other) => panic!("expected WeightOverflow, got {other:?}"),
             Ok(unexpected) => {
@@ -412,19 +412,19 @@ fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
 
         // Many-to-one join whose intermediate products exceed i32::MAX but cancel cleanly via i128.
         let a = guard(
-            ZSet::from_entries([(0u32, 100_000), (1u32, -100_000)])?,
+            ZSet::from_entries([(0u32, 100_000), (1u32, -100_000)], alloc)?,
             alloc,
         );
-        let b = guard(ZSet::singleton(0u32, 100_000), alloc);
-        let joined = guard(zset_join(&a.0, &b.0, |_, _| true, |_, _| 0u32)?, alloc);
+        let b = guard(ZSet::singleton(0u32, 100_000, alloc), alloc);
+        let joined = guard(zset_join(&a.0, &b.0, |_, _| true, |_, _| 0u32, alloc)?, alloc);
         assert!(joined.0.is_empty());
 
         // `distinct` exact threshold on negative, zero, and positive weights.
         let signed = guard(
-            ZSet::from_entries([(1u32, -5), (2u32, 0), (3u32, 4)])?,
+            ZSet::from_entries([(1u32, -5), (2u32, 0), (3u32, 4)], alloc)?,
             alloc,
         );
-        let dist = guard(signed.0.distinct(), alloc);
+        let dist = guard(signed.0.distinct(alloc), alloc);
         assert_eq!(dist.0.as_slice(), &[(3u32, 1)]);
     }
     Ok(())
@@ -461,7 +461,7 @@ fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbs
             0xD15_91A7,
         );
         let add_delta = [(display_foo, 1)];
-        let report = solver.0.apply_impl_delta(ImplDelta::from_slice(&add_delta))?;
+        let report = solver.0.apply_impl_delta(ImplDelta::from_slice(&add_delta), alloc)?;
         let recomputed = report.goals_recomputed;
         let untouched = report.goals_untouched;
         let dirty = <[DirtyAnswer; 1]>::try_from(report.dirty_answers.as_slice());
@@ -497,14 +497,14 @@ fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbs
             ImplFlags(ImplFlags::SCOPED),
             0x5C0_9ED1,
         );
-        let scoped = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(scoped_foo, 1)]))?;
+        let scoped = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(scoped_foo, 1)]), alloc)?;
         let counts = (scoped.goals_recomputed, scoped.goals_untouched);
         check_conflicts(scoped, [], alloc);
         assert_eq!(counts, (0, 1_000));
 
         // Cancelling net-zero batch does zero work.
         let noop = [(display_foo, -1), (display_foo, 1)];
-        let noop_report = solver.0.apply_impl_delta(ImplDelta::from_slice(&noop))?;
+        let noop_report = solver.0.apply_impl_delta(ImplDelta::from_slice(&noop), alloc)?;
         let counts = (noop_report.goals_recomputed, noop_report.goals_untouched);
         let clean = noop_report.dirty_answers.is_empty();
         noop_report.drop_with(alloc);
@@ -513,7 +513,7 @@ fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbs
 
         // Retracting `impl Display for Foo` again touches only 1 of 1,000 goals.
         let retract = [(display_foo, -1)];
-        let report = solver.0.apply_impl_delta(ImplDelta::from_slice(&retract))?;
+        let report = solver.0.apply_impl_delta(ImplDelta::from_slice(&retract), alloc)?;
         let counts = (report.goals_recomputed, report.goals_untouched);
         let dirty = <[DirtyAnswer; 1]>::try_from(report.dirty_answers.as_slice());
         report.drop_with(alloc);
@@ -556,7 +556,7 @@ fn auto_metadata_reclassifies_scoped_impls_on_root_and_descendants() -> Result<(
         let sub = ImplEntry { impl_id: imp(2), trait_id: tr(3), ..root };
         let edges = [(SuperTraitEdge::new(tr(2), tr(1)), 1), (SuperTraitEdge::new(tr(3), tr(2)), 1)];
         solver.0.apply_supertrait_delta(SuperTraitDelta::from_slice(&edges), alloc)?.drop_with(alloc);
-        solver.0.apply_impl_delta(ImplDelta::from_slice(&[(sub, 1), (root, 1)]))?.drop_with(alloc);
+        solver.0.apply_impl_delta(ImplDelta::from_slice(&[(sub, 1), (root, 1)]), alloc)?.drop_with(alloc);
         assert!(!solver.0.has_coherence_conflicts());
         let report = solver.0.register_trait(TraitMeta::new(tr(1), TraitFlags(TraitFlags::AUTO)), alloc)?;
         check_conflicts(report, [
@@ -623,20 +623,20 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
             ImplFlags(ImplFlags::SCOPED),
             1,
         );
-        let r = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(scoped_beh, 1)]))?;
+        let r = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(scoped_beh, 1)]), alloc)?;
         let recomputed = r.goals_recomputed;
         check_conflicts(r, [], alloc);
         assert_eq!(recomputed, 0);
         assert_eq!(solver.0.cached_answer(g_beh), Some(SolveOutcome::Unsatisfied));
 
         let global_beh = ImplEntry::new(imp(2), behavioral, foo, ImplPolarity::Positive, ImplFlags(0), 2);
-        let r2 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(global_beh, 1)]))?;
+        let r2 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(global_beh, 1)]), alloc)?;
         check_conflicts(r2, [], alloc);
         assert_eq!(solver.0.cached_answer(g_beh), Some(SolveOutcome::Proven { impl_id: imp(2) }));
 
         // Adding a second global impl on the same bucket produces an OverlappingImpls conflict.
         let global_beh2 = ImplEntry::new(imp(3), behavioral, foo, ImplPolarity::Positive, ImplFlags(0), 3);
-        let r3 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(global_beh2, 1)]))?;
+        let r3 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(global_beh2, 1)]), alloc)?;
         check_conflicts(
             r3,
             [CoherenceConflict::OverlappingImpls {
@@ -653,7 +653,7 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
         );
 
         // Retracting the duplicate resolves the conflict and restores Proven.
-        let r4 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(global_beh2, -1)]))?;
+        let r4 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(global_beh2, -1)]), alloc)?;
         check_conflicts(r4, [], alloc);
         assert_eq!(solver.0.cached_answer(g_beh), Some(SolveOutcome::Proven { impl_id: imp(2) }));
 
@@ -667,7 +667,7 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
             ImplFlags(ImplFlags::SCOPED),
             4,
         );
-        let r5 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(bad_scoped, 1)]))?;
+        let r5 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(bad_scoped, 1)]), alloc)?;
         check_conflicts(
             r5,
             [CoherenceConflict::ScopedCoherentTrait { trait_id: sub_of_coherent, impl_id: imp(4) }],
@@ -682,7 +682,7 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
             ImplFlags(ImplFlags::SCOPED),
             5,
         );
-        let r6 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(ok_scoped_sized_sub, 1)]))?;
+        let r6 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(ok_scoped_sized_sub, 1)]), alloc)?;
         check_conflicts(r6, [], alloc);
 
         // 3. Marker trait permits overlapping positive impls, reservation permits anything,
@@ -690,11 +690,11 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
         let m1 = ImplEntry::new(imp(6), marker_tr, foo, ImplPolarity::Positive, ImplFlags(0), 6);
         let m2 = ImplEntry::new(imp(7), marker_tr, SelfHeadKey::BLANKET, ImplPolarity::Positive, ImplFlags(0), 7);
         let m_res = ImplEntry::new(imp(8), marker_tr, foo, ImplPolarity::Reservation, ImplFlags(0), 8);
-        let r7 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(m1, 1), (m2, 1), (m_res, 1)]))?;
+        let r7 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(m1, 1), (m2, 1), (m_res, 1)]), alloc)?;
         check_conflicts(r7, [], alloc);
 
         let m_neg = ImplEntry::new(imp(9), marker_tr, foo, ImplPolarity::Negative, ImplFlags(0), 9);
-        let r8 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(m_neg, 1)]))?;
+        let r8 = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(m_neg, 1)]), alloc)?;
         check_conflicts(
             r8,
             [
@@ -719,7 +719,7 @@ fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
         let e = ImplEntry::new(imp(10), tr(0), foo, ImplPolarity::Positive, ImplFlags(0), 10);
 
         // Multiplicity 0 -> 2 activates the impl once.
-        let r_add = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, 2)]))?;
+        let r_add = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, 2)]), alloc)?;
         let recomputed = r_add.goals_recomputed;
         r_add.drop_with(alloc);
         assert_eq!(solver.0.impl_weight(&e), 2);
@@ -727,7 +727,7 @@ fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
         assert_eq!(solver.0.cached_answer(g), Some(SolveOutcome::Proven { impl_id: imp(10) }));
 
         // Multiplicity 2 -> 1 stays active with zero invalidation.
-        let r_dec = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, -1)]))?;
+        let r_dec = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, -1)]), alloc)?;
         let recomputed = r_dec.goals_recomputed;
         let clean = r_dec.dirty_answers.is_empty();
         r_dec.drop_with(alloc);
@@ -737,7 +737,7 @@ fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
         assert_eq!(solver.0.cached_answer(g), Some(SolveOutcome::Proven { impl_id: imp(10) }));
 
         // Invalid batch (negative resulting weight) leaves state completely untouched.
-        match solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, -2)])) {
+        match solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, -2)]), alloc) {
             Err(TraitDbspError::NegativeWeight { impl_id }) => assert_eq!(impl_id, imp(10)),
             Err(other) => panic!("expected NegativeWeight, got {other:?}"),
             Ok(report) => {
@@ -757,7 +757,7 @@ fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
             ImplFlags(0),
             11,
         );
-        match solver.0.apply_impl_delta(ImplDelta::from_slice(&[(bad_head, 1)])) {
+        match solver.0.apply_impl_delta(ImplDelta::from_slice(&[(bad_head, 1)]), alloc) {
             Err(TraitDbspError::InvalidImplHead { impl_id, .. }) => assert_eq!(impl_id, imp(11)),
             Err(other) => panic!("expected InvalidImplHead, got {other:?}"),
             Ok(report) => {
@@ -767,7 +767,7 @@ fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
         }
 
         // Multiplicity 1 -> 0 retracts the impl and updates the goal.
-        let r_ret = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, -1)]))?;
+        let r_ret = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, -1)]), alloc)?;
         let recomputed = r_ret.goals_recomputed;
         r_ret.drop_with(alloc);
         assert_eq!(solver.0.impl_weight(&e), 0);
@@ -936,7 +936,7 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
         reference.apply_impl_changes(&init_impls);
         solver
             .0
-            .apply_impl_delta_with_plant(ImplDelta::from_slice(&init_impls), plant)
+            .apply_impl_delta_with_plant(ImplDelta::from_slice(&init_impls), plant, alloc)
             .map_err(harness)?
             .drop_with(alloc);
 
@@ -966,7 +966,7 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
         let step0_report = guard(
             solver
                 .0
-                .apply_impl_delta_with_plant(ImplDelta::from_slice(&step0_delta), plant)
+                .apply_impl_delta_with_plant(ImplDelta::from_slice(&step0_delta), plant, alloc)
                 .map_err(harness)?,
             alloc,
         );
@@ -1033,7 +1033,7 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
                 let report = guard(
                     solver
                         .0
-                        .apply_impl_delta_with_plant(ImplDelta::from_slice(&changes), plant)
+                        .apply_impl_delta_with_plant(ImplDelta::from_slice(&changes), plant, alloc)
                         .map_err(harness)?,
                     alloc,
                 );

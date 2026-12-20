@@ -1032,15 +1032,15 @@ fn wide_signatures_bound_rehash_work_and_rollback_the_whole_path() -> Result<(),
         table.0.explain_term(&left.0, &mut labels.0, alloc)?;
         table.0.explain_term(&right.0, &mut labels.0, alloc)?;
         assert!(labels.0.contains(&17));
-        table.0.rollback(mark);
+        table.0.rollback(mark, alloc);
         assert!(!table.0.equiv(x, y));
         assert_eq!(table.0.intern_canon_term(&right.0, alloc)?, (y, true));
         let fresh = table.0.checkpoint();
         table.0.merge_proven(a, b, CongruencePlant::None, 18, alloc)?;
-        table.0.rollback(mark);
+        table.0.rollback(mark, alloc);
         assert!(table.0.equiv(x, y));
         assert_eq!(table.0.merged_classes_since(mark).count(), 0);
-        table.0.rollback(fresh);
+        table.0.rollback(fresh, alloc);
         assert!(!table.0.equiv(x, y));
     }
     Ok(())

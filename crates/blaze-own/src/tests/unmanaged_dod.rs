@@ -108,13 +108,14 @@ fn cap_soa_drop_panic_safety_and_zero_leaks() {
                     BoomDrop { drops: &drops, val: i, panic_on_drop: i == 3 },
                     u64::from(i) * 100,
                     BoomDrop { drops: &drops, val: 100 + i, panic_on_drop: false },
-                ));
+                ),
+                alloc);
             }
             // Single slab allocation at all times.
             assert_eq!(counting.live(), 1);
             assert_eq!(soa.column::<0>(), &[0, 1, 2, 3, 4, 5, 6, 7]);
             assert_eq!(soa.column::<2>(), &[0, 100, 200, 300, 400, 500, 600, 700]);
-            soa.free();
+            soa.free(alloc);
         }
     }));
     assert!(panicked.is_err());
@@ -131,24 +132,24 @@ fn cap_soa_reuses_slab_after_draining_linear_rows() {
     { let alloc = erased.handle();
         let mut table = cap::Soa::new();
         for i in 0..6u32 {
-            let mut s = cap::String::from_str("row-");
-            s.push(char::from(b'0' + u8::try_from(i).unwrap()));
-            table.push((i, s));
+            let mut s = cap::String::from_str("row-", alloc);
+            s.push(char::from(b'0' + u8::try_from(i).unwrap()), alloc);
+            table.push((i, s), alloc);
         }
         assert_eq!(table.len(), 6);
         assert_eq!(table.column::<1>()[4].as_str(), "row-4");
         let cap_before = table.capacity();
         while let Some((_, s)) = table.pop() {
-            s.free();
+            s.free(alloc);
         }
         assert_eq!(table.capacity(), cap_before);
         assert_eq!(counting.live(), 1);
-        table.push((10, cap::String::from_str("reused")));
+        table.push((10, cap::String::from_str("reused", alloc)), alloc);
         let (id, text) = table.pop().expect("one reused row");
         assert_eq!(id, 10);
         assert_eq!(text.as_str(), "reused");
-        text.free();
-        table.free();
+        text.free(alloc);
+        table.free(alloc);
     }
     counting.assert_empty();
 }
@@ -158,13 +159,13 @@ fn cap_soa_zst_and_every_failure_zero_leaks() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
-        let mut zst = cap::Soa::<((), [u64; 0])>::from_elem(((), []), 50);
+        let mut zst = cap::Soa::<((), [u64; 0])>::from_elem(((), []), 50, alloc);
         for _ in 50..120 {
-            zst.push(((), []));
+            zst.push(((), []), alloc);
         }
         assert_eq!(zst.len(), 120);
         assert_eq!(counting.allocations(), 0);
-        zst.free();
+        zst.free(alloc);
     }
     counting.assert_empty();
 
@@ -173,9 +174,9 @@ fn cap_soa_zst_and_every_failure_zero_leaks() {
         { let alloc = erased.handle();
             let mut soa = cap::Soa::<(u64, u8, u32)>::new();
             let run = (|| -> Result<(), AllocFailure> {
-                soa.try_reserve(3)?;
+                soa.try_reserve(3, alloc)?;
                 for i in 0..12u32 {
-                    if let Err(refused) = soa.try_push((u64::from(i), u8::try_from(i).unwrap(), i * 2)) {
+                    if let Err(refused) = soa.try_push((u64::from(i), u8::try_from(i).unwrap(), i * 2), alloc) {
                         return Err(refused.why);
                     }
                 }
@@ -183,10 +184,10 @@ fn cap_soa_zst_and_every_failure_zero_leaks() {
                 assert_eq!(copy.column::<0>(), soa.column::<0>());
                 assert_eq!(copy.column::<1>(), soa.column::<1>());
                 assert_eq!(copy.column::<2>(), soa.column::<2>());
-                copy.free();
+                copy.free(alloc);
                 Ok(())
             })();
-            soa.free();
+            soa.free(alloc);
             run
         }
     });
@@ -207,7 +208,7 @@ fn cap_soa_matches_model_under_blaze_sim() {
                     match t.index(8, "op") {
                         0..=2 => {
                             let row = (t.int::<u64>("a"), t.int::<u8>("b"), t.int::<u16>("c"));
-                            soa.push(row);
+                            soa.push(row, alloc);
                             model.push(row);
                         }
                         3 => {
@@ -236,7 +237,7 @@ fn cap_soa_matches_model_under_blaze_sim() {
                         6 => {
                             let idx = t.index(model.len() + 1, "ins_idx");
                             let row = (t.int::<u64>("a"), t.int::<u8>("b"), t.int::<u16>("c"));
-                            soa.insert_shift(idx, row);
+                            soa.insert_shift(idx, row, alloc);
                             model.insert(idx, row);
                         }
                         _ => {
@@ -256,7 +257,7 @@ fn cap_soa_matches_model_under_blaze_sim() {
                 }
                 Ok(())
             })();
-            soa.free();
+            soa.free(alloc);
             run
         };
         counting.assert_empty();
@@ -277,7 +278,7 @@ fn branded_indexing_works_with_unmanaged_soa_and_bit_col() {
             6,
         );
         let erased = Erased::new(&counting);
-        let mut active = { let alloc = erased.handle(); cap::BitCol::from_elem(false, 6) };
+        let mut active = { let alloc = erased.handle(); cap::BitCol::from_elem(false, 6, alloc) };
 
         // The length brand shared by both columns is independent of the allocator brand.
         let sum = with_shared_len(nodes.len(), |len| -> Result<_, LenMismatch> {
@@ -304,7 +305,7 @@ fn branded_indexing_works_with_unmanaged_soa_and_bit_col() {
 
         // `with_soa_branded` & `with_soa_branded_mut` directly on `cap::Soa`.
         let mut raw_soa = { let alloc = erased.handle();
-            cap::Soa::<(u32, u64)>::from_elem((2, 100), 4)
+            cap::Soa::<(u32, u64)>::from_elem((2, 100), 4, alloc)
         };
         with_soa_branded_mut(&mut raw_soa, |len, mut cols| {
             let (mut a, mut b) = cols.columns_mut();
@@ -360,7 +361,7 @@ fn cap_buckets_single_allocation_and_drop_safety() {
         counts.add(0, 2);
         counts.add(3, 3);
         counts.add(6, 1);
-        let mut writer = cap::BucketWriter::begin(counts);
+        let mut writer = cap::BucketWriter::begin(counts, alloc);
         assert_eq!(counting.allocations(), 1);
         assert_eq!(counting.live(), 1);
         writer.push(3, Item(&drops, 30));
@@ -370,7 +371,7 @@ fn cap_buckets_single_allocation_and_drop_safety() {
         writer.push(0, Item(&drops, 2));
         writer.push(3, Item(&drops, 32));
         assert!(writer.is_complete());
-        let buckets = writer.finish();
+        let buckets = writer.finish(alloc);
         assert_eq!(counting.allocations(), 1, "two-pass scatter must allocate exactly once");
         assert_eq!(counting.live(), 1);
         assert_eq!(buckets.bucket(0).len(), 2);
@@ -381,22 +382,22 @@ fn cap_buckets_single_allocation_and_drop_safety() {
         assert_eq!([buckets.bucket(3)[0].1, buckets.bucket(3)[1].1, buckets.bucket(3)[2].1], [30, 31, 32]);
         assert_eq!(buckets.bucket(6).len(), 1);
         assert_eq!(buckets.bucket(6)[0].1, 60);
-        buckets.free();
+        buckets.free(alloc);
         assert_eq!(drops.load(Relaxed), 6);
 
         // Aborted partial writer drops every written item and frees the slab with zero leaks.
-        let mut partial = cap::BucketWriter::begin(counts);
+        let mut partial = cap::BucketWriter::begin(counts, alloc);
         partial.push(0, Item(&drops, 100));
         partial.push(3, Item(&drops, 200));
         assert!(!partial.is_complete());
         let partial = match partial.try_finish() {
             Ok(done) => {
-                done.free();
+                done.free(alloc);
                 panic!("incomplete writer must not seal");
             }
             Err(partial) => partial,
         };
-        partial.abort();
+        partial.abort(alloc);
         assert_eq!(drops.load(Relaxed), 8);
 
         // Path 2: One-pass arena-scratch `BucketBuilder` -> 1 exact-size heap allocation!
@@ -409,7 +410,7 @@ fn cap_buckets_single_allocation_and_drop_safety() {
         builder.push(&arena, 0, Item(&drops, 10));
         builder.push(&arena, 2, Item(&drops, 21));
         builder.push(&arena, 3, Item(&drops, 30));
-        let built = builder.finish();
+        let built = builder.finish(alloc);
         assert_eq!(
             counting.allocations() - allocs_before,
             1,
@@ -422,7 +423,7 @@ fn cap_buckets_single_allocation_and_drop_safety() {
         assert_eq!([built.bucket(2)[0].1, built.bucket(2)[1].1], [20, 21]);
         assert_eq!(built.bucket(3).len(), 1);
         assert_eq!(built.bucket(3)[0].1, 30);
-        built.free();
+        built.free(alloc);
         assert_eq!(drops.load(Relaxed), 12);
     };
     counting.assert_empty();
@@ -439,7 +440,7 @@ fn cap_buckets_every_failure_and_blaze_sim() {
             assert_eq!(b.bucket(1), &[]);
             assert_eq!(b.bucket(2), &[10, 30]);
             assert_eq!(b.bucket(3), &[40]);
-            b.free();
+            b.free(alloc);
             Ok(())
         }
     });
@@ -460,26 +461,26 @@ fn cap_buckets_every_failure_and_blaze_sim() {
                     model[b].push(v);
                 }
                 let allocs_before = counting.allocations();
-                let buckets = builder.finish();
+                let buckets = builder.finish(alloc);
                 let expected_allocs = usize::from(n > 0);
                 if counting.allocations() - allocs_before != expected_allocs {
-                    buckets.free();
+                    buckets.free(alloc);
                     return Err(Broke::Oracle("cap::Buckets allocated more than once".into()));
                 }
                 for (k, exp) in model.iter().enumerate() {
                     if buckets.bucket(k) != exp.as_slice() {
-                        buckets.free();
+                        buckets.free(alloc);
                         return Err(Broke::Oracle(format!("bucket {k} mismatch")));
                     }
                 }
                 let rev_collected: StdVec<&[u64]> = buckets.iter_buckets().rev().collect();
                 for (i, exp) in model.iter().rev().enumerate() {
                     if rev_collected[i] != exp.as_slice() {
-                        buckets.free();
+                        buckets.free(alloc);
                         return Err(Broke::Oracle("iter_buckets().rev() mismatch".into()));
                     }
                 }
-                buckets.free();
+                buckets.free(alloc);
                 Ok(())
             })
         };
@@ -499,7 +500,7 @@ fn cap_buckets_every_failure_and_blaze_sim() {
                 builder.push(&arena, b, v);
                 model[b].push(v);
             }
-            let buckets = { let alloc = arena.alloc(); builder.finish() };
+            let buckets = { let alloc = arena.alloc(); builder.finish(alloc) };
             for (k, exp) in model.iter().enumerate() {
                 if buckets.bucket(k) != exp.as_slice() {
                     buckets.drop_with(arena);
@@ -520,18 +521,18 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
-        let mut a = cap::BitCol::from_elem(true, 65);
+        let mut a = cap::BitCol::from_elem(true, 65, alloc);
         assert_eq!(a.words(), &[!0u64, 1u64]);
         assert_eq!(a.count_ones(), 65);
-        let mut b = cap::BitCol::from_elem(false, 65);
+        let mut b = cap::BitCol::from_elem(false, 65, alloc);
         b.set(0, true);
         b.set(64, true);
         a.and_with(&b);
         assert_eq!(a.count_ones(), 2);
         let ones: StdVec<usize> = a.iter_ones().collect();
         assert_eq!(ones, std::vec![0, 64]);
-        a.free();
-        b.free();
+        a.free(alloc);
+        b.free(alloc);
     }
     counting.assert_empty();
 
@@ -550,8 +551,8 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
                         0..=2 => {
                             let b = t.bool("bit");
                             let tag = t.int::<u8>("tag") & 0x0F;
-                            bits.push(b);
-                            tags.push(tag);
+                            bits.push(b, alloc);
+                            tags.push(tag, alloc);
                             model_bits.push(b);
                             model_tags.push(tag);
                         }
@@ -592,8 +593,8 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
                 }
                 Ok(())
             })();
-            bits.free();
-            tags.free();
+            bits.free(alloc);
+            tags.free(alloc);
             run
         };
         counting.assert_empty();
@@ -604,16 +605,16 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
     in_counting_arena(|arena| {
         let (mut t1, mut t2, mut t4) = { let alloc = arena.alloc();
             (
-                cap::SmallTagCol::<1>::with_capacity(70),
-                cap::SmallTagCol::<2>::with_capacity(70),
-                cap::SmallTagCol::<4>::with_capacity(70),
+                cap::SmallTagCol::<1>::with_capacity(70, alloc),
+                cap::SmallTagCol::<2>::with_capacity(70, alloc),
+                cap::SmallTagCol::<4>::with_capacity(70, alloc),
             )
         };
         { let alloc = arena.alloc();
             for i in 0..70u8 {
-                t1.push(i & 1);
-                t2.push(i & 3);
-                t4.push(i & 15);
+                t1.push(i & 1, alloc);
+                t2.push(i & 3, alloc);
+                t4.push(i & 15, alloc);
             }
         };
         for i in 0..70usize {
@@ -643,18 +644,18 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
     let erased = Erased::new(&counting);
     let handle = erased.handle();
     { let alloc = handle;
-        let mut v = cap::Vec::from_slice(&[10u32, 20, 30, 40, 50]);
+        let mut v = cap::Vec::from_slice(&[10u32, 20, 30, 40, 50], alloc);
         assert_eq!(v.remove_shift(1), 20);
         assert_eq!(v.as_slice(), &[10, 30, 40, 50]);
         assert_eq!(v.remove_shift(0), 10);
         assert_eq!(v.as_slice(), &[30, 40, 50]);
         assert_eq!(v.remove_shift(2), 50);
         assert_eq!(v.as_slice(), &[30, 40]);
-        v.free();
+        v.free(alloc);
 
         let mut nested = cap::Vec::new();
         for name in ["one", "two", "three", "four"] {
-            nested.push(cap::String::from_str(name));
+            nested.push(cap::String::from_str(name, alloc), alloc);
         }
         let mut seen = 0usize;
         let panicked = catch_unwind(AssertUnwindSafe(|| {

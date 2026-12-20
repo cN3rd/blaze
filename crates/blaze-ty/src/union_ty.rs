@@ -1755,16 +1755,16 @@ mod tests {
     fn tags_use_every_u16_value_once_after_deduplication() -> Result<(), UnionError> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut cx = TyCx::new_in(alloc);
-        let mut storage = guard({ cap::Vec::try_with_capacity(65_538) }?, alloc);
+        let mut storage = guard({ cap::Vec::try_with_capacity(65_538, alloc) }?, alloc);
         let raw = &mut storage.0;
         for id in 0..65_536u32 {
-            ({ raw.try_push(cx.tys.adt(Def(id), List::EMPTY)) })?;
+            ({ raw.try_push(cx.tys.adt(Def(id), List::EMPTY), alloc) })?;
         }
         let last = raw[65_535];
-        ({ raw.try_push(last) })?;
+        ({ raw.try_push(last, alloc) })?;
         let full = UnionTy::from_members(&mut cx, raw, alloc)?;
         assert_eq!(full.tag_of_key(last), Some(u16::MAX));
-        ({ raw.try_push(cx.tys.adt(Def(65_536), List::EMPTY)) })?;
+        ({ raw.try_push(cx.tys.adt(Def(65_536), List::EMPTY), alloc) })?;
         assert_eq!(
             UnionTy::from_members(&mut cx, raw, alloc).unwrap_err(),
             UnionError::TooManyMembers { count: 65_537 }

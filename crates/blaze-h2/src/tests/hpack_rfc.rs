@@ -64,7 +64,7 @@ fn sequence(name: &str, strings: Strings, max: u32, steps: &[Step<'_>]) {
             step.fields.iter().map(|(n, v)| Field::new(n.as_bytes(), v.as_bytes())).collect();
         { let alloc = alloc();
             let mut out = cap::Vec::new();
-            ok(encoder.encode(fields.iter().copied(), &mut out), "encode");
+            ok(encoder.encode(fields.iter().copied(), &mut out, alloc), "encode");
             assert_eq!(bytes(out.as_slice()), step.block, "{name} block {}: the encoder's bytes differ from the RFC's", k + 1);
         }
         let mut got = Fields::new_in(alloc());
@@ -85,7 +85,7 @@ fn c1_integers() {
     for (value, n, want) in cases {
         { let alloc = alloc();
             let mut out = cap::Vec::new();
-            ok(put_int(&mut out, 0, n, value), "put");
+            ok(put_int(&mut out, 0, n, value, alloc), "put");
             assert_eq!(bytes(out.as_slice()), want, "{value} with a {n}-bit prefix");
         }
         let mut at = 0;
@@ -137,7 +137,7 @@ fn c2_3_literal_never_indexed() {
     let mut encoder = Encoder::agreed(4096, Strings::Raw, alloc());
     { let alloc = alloc();
         let mut out = cap::Vec::new();
-        ok(encoder.encode([Field::sensitive(b"password", b"secret")].into_iter(), &mut out), "encode");
+        ok(encoder.encode([Field::sensitive(b"password", b"secret")].into_iter(), &mut out, alloc), "encode");
         assert_eq!(bytes(out.as_slice()), block);
     }
     let mut decoder = Decoder::new(4096, alloc());
@@ -328,10 +328,10 @@ fn every_byte_round_trips_through_huffman() {
     let all: Vec<u8> = (0..=255).collect();
     { let alloc = alloc();
         let mut coded = cap::Vec::new();
-        ok(huffman::encode(&all, &mut coded), "encode");
+        ok(huffman::encode(&all, &mut coded, alloc), "encode");
         assert_eq!(coded.as_slice().len(), huffman::encoded_len(&all));
         let mut back = cap::Vec::new();
-        ok(huffman::decode(coded.as_slice(), &mut back), "decode");
+        ok(huffman::decode(coded.as_slice(), &mut back, alloc), "decode");
         assert_eq!(bytes(back.as_slice()), all);
     }
 }
@@ -343,7 +343,7 @@ fn bad_huffman_is_refused() {
     let refused = |input: &[u8]| {
         { let alloc = alloc();
             let mut out = cap::Vec::new();
-            huffman::decode(input, &mut out).err()
+            huffman::decode(input, &mut out, alloc).err()
         }
     };
     // '0' is 00000; padded with zeros, not EOS's ones.
@@ -416,10 +416,10 @@ fn integer_boundaries_and_redundant_groups() {
     for n in 1..=8 {
         { let alloc = alloc();
             let mut out = cap::Vec::new();
-            ok(put_int(&mut out, 0, n, u32::MAX), "maximum");
+            ok(put_int(&mut out, 0, n, u32::MAX, alloc), "maximum");
             assert_eq!(get_int(out.as_slice(), &mut 0, n), Ok(u32::MAX));
             let mut flagged = cap::Vec::new();
-            ok(put_int(&mut flagged, 0xff, n, 0), "flagged zero");
+            ok(put_int(&mut flagged, 0xff, n, 0, alloc), "flagged zero");
             assert_eq!(flagged.as_slice(), &[!(u8::MAX >> (8 - n))]);
             assert_eq!(get_int(flagged.as_slice(), &mut 0, n), Ok(0));
         }
@@ -427,7 +427,7 @@ fn integer_boundaries_and_redundant_groups() {
     for n in [0, 9, 32, 255] {
         { let alloc = alloc();
             let mut out = cap::Vec::new();
-            assert!(put_int(&mut out, 0, n, 1).is_err());
+            assert!(put_int(&mut out, 0, n, 1, alloc).is_err());
         }
         assert_eq!(get_int(&[1], &mut 0, n), Err(HpackFault::IntegerOverflow));
     }
@@ -483,7 +483,7 @@ fn a_large_list_budget_does_not_lift_the_decoded_field_limit() -> Result<(), cra
             { let alloc = alloc();
                 let mut block = cap::Vec::new();
                 let fields = [Field::new(b"x", &value), Field::new(b"y", b"z")];
-                encoder.encode(fields.into_iter(), &mut block)?;
+                encoder.encode(fields.into_iter(), &mut block, alloc)?;
                 let mut decoder = Decoder::new(4096, super::alloc());
                 let mut got = Fields::new_in(super::alloc());
                 let decoded = decoder.decode(block.as_slice(), &mut got, u32::MAX)?;

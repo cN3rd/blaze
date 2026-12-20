@@ -2223,9 +2223,9 @@ goal <?f0 as Pointee>::Metadata == () => yes
         let alloc = blaze_own::testing::heap().alloc();
         let mut decls = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
         {
-            decls.0.reserve(file.decls.len());
+            decls.0.reserve(file.decls.len(), alloc);
             for (line, decl) in &file.decls {
-                decls.0.push((*line, decl));
+                decls.0.push((*line, decl), alloc);
             }
         }
         let world = match World::build(&decls.0) {

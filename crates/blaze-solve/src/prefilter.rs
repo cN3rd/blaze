@@ -773,7 +773,7 @@ mod head_byte_tests {
 
         let mut keep = guard(cap::Vec::new(), alloc);
         {
-            filter_n::<LANES, _>(&gfp, columns, |i| keep.0.try_push(i).map_err(|e| SolveError::Allocation(e.why)))?;
+            filter_n::<LANES, _>(&gfp, columns, |i| keep.0.try_push(i, alloc).map_err(|e| SolveError::Allocation(e.why)))?;
         }
         assert_eq!(keep.0.as_slice(), &[512, 650], "deep ground hash must keep only U512 and wildcard UInt<U, B>");
 

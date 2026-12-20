@@ -81,7 +81,7 @@ pub fn walk_with<T>(
         let text = universal_newlines(String::from_utf8_lossy(&bytes).into_owned());
         let found = tests.of(&text);
         let file = File { parts: &parts, text: &text, tests: &found };
-        let is_skipped = test_path(&parts) || found.whole || skip(&file, alloc);
+        let is_skipped = test_path(&parts) || found.whole || skip(&file);
         if is_skipped {
             skipped.insert(path.clone());
         }

@@ -128,16 +128,16 @@ fn entries(tape: &Tape, shape: Shape) -> Entries {
 
 impl crate::write::Output for (&mut Vec<u8>, Alloc<'_>) {
     fn room(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        { let alloc = self.1; self.0.try_reserve(additional) }
+        { let alloc = self.1; self.0.try_reserve(additional, alloc) }
     }
 
     fn extend_reserved(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes) }
+        { let alloc = self.1; self.0.extend_from_slice(bytes, alloc) }
     }
 
     fn pad(&mut self, size: u64) {
         let padded = self.0.len() + usize::from(crate::read::padding(size));
-        { let alloc = self.1; self.0.resize(padded, 0) }
+        { let alloc = self.1; self.0.resize(padded, 0, alloc) }
     }
 }
 
@@ -224,9 +224,9 @@ impl TripPlant {
 
 fn round_trip(tape: &Tape, plant: impl Planted<TarPlant>, alloc: Alloc<'_>) -> Result<(), Broken<TripBroken>> {
     let entries = entries(tape, ROUND_TRIP);
-    let archive = write_all(&entries, plant);
+    let archive = write_all(&entries, plant, alloc);
     {
-        let repeated = write_all(&entries, plant);
+        let repeated = write_all(&entries, plant, alloc);
         if archive.as_slice() != repeated.as_slice() {
             return Err(Broken::Oracle(TripBroken::NotDeterministic));
         }
@@ -263,13 +263,13 @@ fn round_trip(tape: &Tape, plant: impl Planted<TarPlant>, alloc: Alloc<'_>) -> R
 
 #[test]
 fn read_of_write_is_the_entries() {
-    check(Config::cases(128), |tape| { let alloc = heap(); round_trip(tape, NoPlant) });
+    check(Config::cases(128), |tape| { let alloc = heap(); round_trip(tape, NoPlant, alloc) });
 }
 
 #[test]
 fn every_round_trip_plant_is_caught_by_its_invariant() {
     controls(Config::cases(128), |tape, plant: TripPlant| {
-        { let alloc = heap(); round_trip(tape, plant.planted()) }
+        { let alloc = heap(); round_trip(tape, plant.planted(), alloc) }
     });
 }
 
@@ -882,7 +882,7 @@ const BOUNDS: Shape = Shape { most_entries: 4, most_depth: 2, most_bytes: 1200 }
 fn bounds(tape: &Tape, alloc: Alloc<'_>) -> Result<(), Broken<BoundBroken>> {
     let limits: Limits = tape.limits();
     let entries = entries(tape, BOUNDS);
-    let archive = write_all(&entries, NoPlant);
+    let archive = write_all(&entries, NoPlant, alloc);
     let hs = headers(&archive);
     let files = |upto: usize| hs[..upto].iter().filter(|h| h.0 == b'0').map(|h| h.1);
     // A path as the reader sees it: a directory's with its trailing `/`.
@@ -967,6 +967,6 @@ fn bounds(tape: &Tape, alloc: Alloc<'_>) -> Result<(), Broken<BoundBroken>> {
 #[test]
 fn each_bound_refuses_at_itself_and_nowhere_else() {
     check(Config::cases(1024).must_reach_points(<BoundPoint as Point>::IDS), |tape| {
-        { let alloc = heap(); bounds(tape) }
+        { let alloc = heap(); bounds(tape, alloc) }
     });
 }

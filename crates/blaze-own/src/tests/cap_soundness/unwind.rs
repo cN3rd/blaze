@@ -20,7 +20,8 @@ fn vec_keeps_the_initialized_prefix_and_unvisited_suffix() {
             values.extend_from_iter((0..10).map(|i| {
                 assert_ne!(i, 8, "iterator panic");
                 Token::new(i)
-            }));
+            }),
+            alloc);
         }
     }));
     assert!(values.iter().map(|t| t.value).eq(0u64..8));
@@ -59,11 +60,11 @@ fn clone_unwind_commits_only_successful_clones() {
     let erased = Erased::new(&counting);
     let cx = erased.handle();
     let source = [Token::new(1), Token::new(2), Token::new(3)];
-    let mut values = { let alloc = cx; cap::Vec::from_slice(&source) };
+    let mut values = { let alloc = cx; cap::Vec::from_slice(&source, alloc) };
     tokens::panic_on_clone(3);
     require_success(panics(|| {
         { let alloc = cx;
-            values.clone_in(alloc).free();
+            values.clone_in(alloc).free(alloc);
         }
     }));
     assert_eq!(counting.live(), 1);
@@ -72,7 +73,7 @@ fn clone_unwind_commits_only_successful_clones() {
     tokens::panic_on_clone(3);
     require_success(panics(|| {
         { let alloc = cx;
-            require_success(values.try_extend_from_slice(&source));
+            require_success(values.try_extend_from_slice(&source, alloc));
         }
     }));
     assert!(values.iter().map(|t| t.value).eq([1u64, 2, 3, 1, 2]));
@@ -80,7 +81,7 @@ fn clone_unwind_commits_only_successful_clones() {
     tokens::panic_on_clone(4);
     require_success(panics(|| {
         { let alloc = cx;
-            values.resize(10, Token::new(4));
+            values.resize(10, Token::new(4), alloc);
         }
     }));
     assert_eq!(values.len(), 5);
@@ -89,7 +90,7 @@ fn clone_unwind_commits_only_successful_clones() {
     tokens::panic_on_clone(5);
     require_success(panics(|| {
         { let alloc = cx;
-            cap::Vec::from_elem(Token::new(5), 4).free();
+            cap::Vec::from_elem(Token::new(5), 4, alloc).free(alloc);
         }
     }));
     require_success(tokens::check(3));
@@ -112,7 +113,7 @@ fn soa_unwind_drops_partial_rows_and_restores_the_compacted_tail() {
     let mut rows = { let alloc = cx;
         let mut rows = cap::Soa::new();
         for i in 0..5 {
-            rows.push((Token::new(i), i, Token::new(10 + i)));
+            rows.push((Token::new(i), i, Token::new(10 + i)), alloc);
         }
         rows
     };
@@ -120,7 +121,7 @@ fn soa_unwind_drops_partial_rows_and_restores_the_compacted_tail() {
     tokens::panic_on_clone(12);
     require_success(panics(|| {
         { let alloc = cx;
-            rows.clone_in(alloc).free();
+            rows.clone_in(alloc).free(alloc);
         }
     }));
     require_success(tokens::check(10));
@@ -130,7 +131,8 @@ fn soa_unwind_drops_partial_rows_and_restores_the_compacted_tail() {
             rows.retain(|_, i| {
                 assert_ne!(i, 3, "predicate panic");
                 i % 2 == 1
-            });
+            },
+            alloc);
         }
     }));
     assert_eq!(rows.column::<1>(), &[0, 1, 2, 3, 4]);
@@ -139,7 +141,7 @@ fn soa_unwind_drops_partial_rows_and_restores_the_compacted_tail() {
     tokens::panic_on_drop(2);
     require_success(panics(|| {
         { let alloc = cx;
-            rows.retain(|_, i| i % 2 == 1);
+            rows.retain(|_, i| i % 2 == 1, alloc);
         }
     }));
     assert_eq!(rows.column::<1>(), &[1, 3, 4]);
@@ -179,7 +181,7 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
         { let alloc = cx;
             let mut row = lists.open_row();
             for i in 1..4 {
-                row.push(Token::new(i));
+                row.push(Token::new(i), alloc);
             }
             drop(row);
         }
@@ -192,7 +194,7 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
     counting.assert_empty();
 
     let mut writer = { let alloc = cx;
-        cap::BucketWriter::begin(BucketCounts::from_array([3, 2, 3]))
+        cap::BucketWriter::begin(BucketCounts::from_array([3, 2, 3]), alloc)
     };
     writer.push(2, Token::new(8));
     writer.push(0, Token::new(1));
@@ -206,7 +208,7 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
     tokens::panic_on_clone(2);
     require_success(panics(|| {
         { let alloc = cx;
-            cap::Buckets::<Token, 3>::from_tagged_slice(&pairs, alloc).free();
+            cap::Buckets::<Token, 3>::from_tagged_slice(&pairs, alloc).free(alloc);
         }
     }));
     require_success(tokens::check(3));
@@ -221,7 +223,7 @@ fn linear_guard_disarms_once_and_nested_drop_with_resumes() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let cx = erased.handle();
-    let owner = { let alloc = cx; cap::Box::new(Token::new(0)) };
+    let owner = { let alloc = cx; cap::Box::new(Token::new(0), alloc) };
     let guard = LinearGuard::new(owner, |owner| owner.drop_with(cx));
     let owner = LinearGuard::dismiss(guard);
     assert_eq!(counting.live(), 1);
@@ -236,7 +238,7 @@ fn linear_guard_disarms_once_and_nested_drop_with_resumes() {
     let mut pairs = cap::Vec::new();
     { let alloc = cx;
         for i in 0..4 {
-            pairs.push((cap::Box::new(Token::new(i)), cap::Box::new(Token::new(10 + i))));
+            pairs.push((cap::Box::new(Token::new(i), alloc), cap::Box::new(Token::new(10 + i), alloc)), alloc);
         }
     };
     tokens::panic_on_drop(2);

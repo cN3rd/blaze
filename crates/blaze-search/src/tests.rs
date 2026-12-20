@@ -17,7 +17,7 @@ fn collect_tokens(text: &str) -> LinearGuard<cap::Vec<cap::String>, impl FnOnce(
     let a = heap();
     let mut out = LinearGuard::new(cap::Vec::<cap::String>::new(), move |v| v.drop_with_alloc_elems(a));
     for_each_token(text, |tok, _, _, _| { let alloc = a;
-        out.push(cap::String::from_str(tok));
+        out.push(cap::String::from_str(tok, alloc), alloc);
     });
     out
 }
@@ -505,7 +505,7 @@ fn frecency_exponential_decay_and_bsg1_roundtrip_and_checksum_rejection() {
 
     // Bit-flip corruption must fail BLAKE3 checksum
     { let alloc = a;
-        let mut bytes = cap::Vec::from_slice(encoded.as_slice());
+        let mut bytes = cap::Vec::from_slice(encoded.as_slice(), alloc);
         if let Some(byte) = bytes.get_mut(16) {
             *byte ^= 0x01;
         }
@@ -528,7 +528,7 @@ fn frecency_exponential_decay_and_bsg1_roundtrip_and_checksum_rejection() {
             Some(LedgerError::Truncated)
         );
         bytes.as_mut_slice().copy_from_slice(encoded.as_slice());
-        bytes.push(0xFF);
+        bytes.push(0xFF, alloc);
         assert_eq!(
             SignalLedger::decode_bsg1(bytes.as_slice(), a).err(),
             Some(LedgerError::TrailingBytes)

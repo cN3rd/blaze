@@ -338,7 +338,7 @@ mod tests {
                 Err(AllocFailure::CapacityOverflow { .. }) => {}
                 Err(other) => panic!("expected layout overflow, got {other:?}"),
                 Ok(slots) => {
-                    { let alloc = erased.handle(); slots.free() };
+                    { let alloc = erased.handle(); slots.free(alloc) };
                     panic!("oversized layout accepted");
                 }
             }

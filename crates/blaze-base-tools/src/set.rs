@@ -154,7 +154,7 @@ impl core::error::Error for WrongMachine<'_> {}
 fn concat(parts: &[&str], alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let mut out = guard(String::new(), alloc);
     for part in parts {
-        out.try_push_str(part)?;
+        out.try_push_str(part, alloc)?;
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -189,7 +189,7 @@ impl<'t> BaseSet<'t> {
                 return Err(invalid(value, PinsWhy::BadName));
             }
         }
-        let programs = guard(row.programs().map_err(BaseSetError::Memory)?, alloc);
+        let programs = guard(row.programs(alloc).map_err(BaseSetError::Memory)?, alloc);
         for (&program, &next) in programs.iter().zip(programs.iter().skip(1)) {
             if program == next {
                 return Err(BaseSetError::TwoPrograms { platform, program });
@@ -208,7 +208,7 @@ impl<'t> BaseSet<'t> {
     /// `platform`'s set in `file`.
     pub fn from_file(file: &PinsFile<'t, '_>, platform: Platform, alloc: Alloc<'_>) -> Result<Self, BaseSetError<'t>> {
         let row = file.row(platform).ok_or(BaseSetError::NoRow { platform })?;
-        BaseSet::from_row(row)
+        BaseSet::from_row(row, alloc)
     }
 
     /// The program named `name`, if the set holds it. Crate-private: a step reaches a program
@@ -255,7 +255,7 @@ impl<'t> BaseSet<'t> {
     /// The set's folder's name on the toolchain shelf: `base-tools-<digest>`, so two sets never
     /// share one and the name says which bytes are in it.
     pub fn folder_name(&self, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
-        concat(&["base-tools-", blaze_hex::encode_array_str(&self.digest.0, &mut [0; 64])])
+        concat(&["base-tools-", blaze_hex::encode_array_str(&self.digest.0, &mut [0; 64])], alloc)
     }
 
     /// A step's use of the set on `os`: refused when `os` is not the set's platform's kind.
@@ -290,12 +290,12 @@ impl<'s> Program<'s> {
     /// Its path as the step's key and records spell it: `/tools/bin/<name>`, the same on every
     /// machine (rule 25).
     pub fn guest_path(&self, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
-        concat(&[GUEST_BIN, "/", self.name])
+        concat(&[GUEST_BIN, "/", self.name], alloc)
     }
 
     /// Its path on this machine, which the sandbox starts: `<root>/bin/<name>`.
     pub fn host_path(&self, root: &HostRoot<'_>, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
-        concat(&[root.path(), "/bin/", self.name])
+        concat(&[root.path(), "/bin/", self.name], alloc)
     }
 }
 

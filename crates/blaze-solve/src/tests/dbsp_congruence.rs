@@ -666,26 +666,26 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
     let mut broken = term_words(&tys, new_parent)?;
     let mut table = guard(CongruenceTable::new(), alloc);
     {
-        broken.0.push(u32::MAX);
+        broken.0.push(u32::MAX, alloc);
         let (left, _) = table.0.intern_canon_term(&left_words.0, alloc).map_err(harness)?;
         let (right, _) = table.0.intern_canon_term(&right_words.0, alloc).map_err(harness)?;
         let (alias, _) = table.0.intern_canon_term(&term_words(&tys, alias)?.0, alloc).map_err(harness)?;
         let (value, _) = table.0.intern_canon_term(&term_words(&tys, value)?.0, alloc).map_err(harness)?;
         oracle(left != right, || "test requires two distinct outer classes".into())?;
         let mark = table.0.checkpoint();
-        table.0.merge(alias, value).map_err(harness)?;
+        table.0.merge(alias, value, alloc).map_err(harness)?;
         let merged = table.0.class_id(left);
         oracle(merged == table.0.class_id(right), || {
             "merge did not propagate through both enclosing types".into()
         })?;
-        table.0.rollback(mark);
+        table.0.rollback(mark, alloc);
         let left_hit = table.0.intern_canon_term(&left_words.0, alloc).map_err(harness)?;
         let right_hit = table.0.intern_canon_term(&right_words.0, alloc).map_err(harness)?;
         oracle(
             !table.0.equiv(alias, value) && left_hit == (left, true) && right_hit == (right, true),
             || format!("rollback changed prior classes or hash-cons entries: {left_hit:?}, {right_hit:?}"),
         )?;
-        table.0.merge(alias, value).map_err(harness)?;
+        table.0.merge(alias, value, alloc).map_err(harness)?;
         oracle(
             table.0.class_id(left) == merged && table.0.class_id(right) == merged,
             || "rollback changed the representative or removed parent links needed by remerge".into(),

@@ -103,7 +103,7 @@ mod scratch {
         #[cfg(all(test, feature = "h3"))]
         pub(super) fn from_iter_in(iter: impl IntoIterator<Item = T>, grant: SharedAlloc<'a>) -> Self {
             let mut result = Self::new(grant);
-            { let alloc = grant.local(); result.values.extend_from_iter(iter) };
+            { let alloc = grant.local(); result.values.extend_from_iter(iter, alloc) };
             result
         }
 

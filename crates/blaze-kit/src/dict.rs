@@ -289,7 +289,7 @@ fn colliding_keys_survive_a_full_probe_and_growth() {
         dict.values.push(Key(raw));
         dict.codes.push(raw);
         let erased = Erased::new(&dict.slots.alloc);
-        { let alloc = erased.handle(); dict.slots.words.push((u64::from(hash) << 32) | u64::from(raw)) };
+        { let alloc = erased.handle(); dict.slots.words.push((u64::from(hash) << 32) | u64::from(raw), alloc) };
     }
     assert_eq!(dict.code_of(&Key(8)), None);
     assert_eq!(dict.push(Key(8)), 8);

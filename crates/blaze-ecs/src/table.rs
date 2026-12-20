@@ -28,7 +28,7 @@ pub(crate) struct ArchetypeKey(pub(crate) cap::Vec<Id>);
 
 impl ArchetypeKey {
     pub(crate) fn from_slice(ids: &[Id], alloc: Alloc<'_>) -> Result<Self, EcsError> {
-        Ok(Self(cap::Vec::try_from_slice(ids)?))
+        Ok(Self(cap::Vec::try_from_slice(ids, alloc)?))
     }
 }
 
@@ -110,7 +110,7 @@ impl<'a> Table<'a> {
                 let col = meta.create_column(alloc)?;
                 columns
                     .0
-                    .try_push(TableColumn { id: cid, col })
+                    .try_push(TableColumn { id: cid, col }, alloc)
                     .map_err(|r| EcsError::Alloc(r.why))?;
             }
         }
@@ -595,7 +595,7 @@ impl<'a> Table<'a> {
 
     /// A decoded destination-only component may already have been staged at the new row.
     pub(crate) fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.entities.try_reserve(1)?;
+        self.entities.try_reserve(1, alloc)?;
         let row = self.len();
         for entry in self.columns.as_mut_slice() {
             if entry.col.len() == row {
@@ -677,7 +677,7 @@ pub(crate) fn move_row_between_tables<'a>(
     let _: Entity = src.entities.remove_swap(src_row);
     let moved_in_src = src.entities.as_slice().get(src_row).copied();
     let dst_row = dst.entities.len();
-    dst.entities.try_push(entity).map_err(|r| EcsError::Alloc(r.why))?;
+    dst.entities.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
     Ok((dst_row, moved_in_src))
 }
 

@@ -651,15 +651,15 @@ fn allocation_refusal_keeps_complete_fields_only() {
     let erased = Erased::new(&inline);
     { let alloc = erased.handle();
         let mut bytes = Vec::<u8>::new();
-        assert_eq!(bytes.try_reserve(64), Ok(()));
-        bytes.put_u8(42);
+        assert_eq!(bytes.try_reserve(64, alloc), Ok(()));
+        bytes.put_u8(42, alloc);
         assert!(matches!(
-            bytes.put_bytes_u32(&[1; 64]),
+            bytes.put_bytes_u32(&[1; 64], alloc),
             Err(PutError::Allocation(AllocFailure::Refused { .. }))
         ));
         assert_eq!(bytes.as_slice(), &[42]);
         assert!(matches!(
-            bytes.put_cstr(&[1; 63]),
+            bytes.put_cstr(&[1; 63], alloc),
             Err(PutError::Allocation(AllocFailure::Refused { .. }))
         ));
         assert_eq!(bytes.as_slice(), &[42]);
@@ -675,11 +675,11 @@ fn capability_writes_round_trip_and_failed_padding_keeps_the_bytes() {
     let erased = Erased::new(&inline);
     { let alloc = erased.handle();
         let mut bytes = Vec::<u8>::new();
-        bytes.put_uleb(u64::MAX);
-        bytes.put_sleb(i64::MIN);
-        assert_eq!(bytes.put_bytes_u32(b"abc"), Ok(()));
+        bytes.put_uleb(u64::MAX, alloc);
+        bytes.put_sleb(i64::MIN, alloc);
+        assert_eq!(bytes.put_bytes_u32(b"abc", alloc), Ok(()));
         assert!(matches!(
-            bytes.pad_to(128),
+            bytes.pad_to(128, alloc),
             Err(PutError::Allocation(AllocFailure::Refused { .. }))
         ));
         let mut reader = Reader::new(bytes.as_slice());

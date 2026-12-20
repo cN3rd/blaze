@@ -735,13 +735,13 @@ mod tests {
         let heap = blaze_own::testing::heap().alloc();
         let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap));
         { let alloc = heap;
-            write_call(&Call::Args, &mut out, limits).unwrap();
+            write_call(&Call::Args, &mut out, limits, alloc).unwrap();
             for call in [
                 Call::Rename { from: b"a", to: b"bb" },
                 Call::TrackEnv { name: b"v", value: Some(b"xx") },
                 Call::Random { len: 2 },
             ] {
-                assert!(matches!(write_call(&call, &mut out, limits), Err(WireError::Cbor(_))));
+                assert!(matches!(write_call(&call, &mut out, limits, alloc), Err(WireError::Cbor(_))));
             }
             for answer in [
                 Answer::Random { bytes: b"xx" },

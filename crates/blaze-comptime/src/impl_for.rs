@@ -748,7 +748,7 @@ mod tests {
         let alloc = test_alloc();
         {
             let mut bytes = CapVec::new();
-            bytes.try_extend_from_slice(b"before").unwrap();
+            bytes.try_extend_from_slice(b"before", alloc).unwrap();
             let too_many = [IdentSegment::Literal("a"); MAX_TEMPLATE_SEGMENTS + 1];
             assert!(matches!(
                 interpolate_and_validate_ident(&too_many, "x", 0, &mut bytes, alloc),
@@ -759,7 +759,7 @@ mod tests {
                 alloc,
             ).is_err());
             assert_eq!(bytes.as_slice(), b"before");
-            bytes.free();
+            bytes.free(alloc);
         }
     }
 

@@ -399,9 +399,9 @@ mod tests {
         { let alloc = blaze_own::testing::heap().alloc();
             let mut rows = cap::Vec::<WaitRow>::new();
             for thread in 1..4096 {
-                rows.push(row(thread, 0, Some(thread + 1)));
+                rows.push(row(thread, 0, Some(thread + 1)), alloc);
             }
-            rows.push(row(4096, 0, Some(4095)));
+            rows.push(row(4096, 0, Some(4095)), alloc);
             let stalls = analyze_in(rows.as_slice(), 1, 1, TestHeap)?;
             let [Stall::Deadlock { cycle }] = stalls.as_slice() else {
                 panic!("expected one cycle");

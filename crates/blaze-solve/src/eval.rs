@@ -4315,13 +4315,13 @@ mod env_tests {
         let clauses = &mut rows.0;
         {
             for i in 0..MAX_ENV {
-                clauses.push(Clause { pred: Pred::DynCompatible(Def(u128::from(crate::len64(i)))), bound: 0 });
+                clauses.push(Clause { pred: Pred::DynCompatible(Def(u128::from(crate::len64(i)))), bound: 0 }, alloc);
             }
             let duplicate = clauses[0];
-            clauses.push(duplicate);
+            clauses.push(duplicate, alloc);
             let env = solver.env(&mut tys, &world, clauses, &mut reads)?;
             assert_eq!(solver.env_clauses(env).len(), MAX_ENV);
-            clauses.push(Clause { pred: Pred::DynCompatible(Def(u128::from(crate::len64(MAX_ENV)))), bound: 0 });
+            clauses.push(Clause { pred: Pred::DynCompatible(Def(u128::from(crate::len64(MAX_ENV)))), bound: 0 }, alloc);
         }
         assert_eq!(solver.env(&mut tys, &world, clauses, &mut reads), Err(Stop::Error(SolveError::Limit(Limit::Table))));
         Ok(())

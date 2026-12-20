@@ -700,12 +700,12 @@ mod tests {
     fn message_batch<'a>(count: u8, first: u8, alloc: Alloc<'a>) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a>
     {
         let capacity = usize::from(count) * BATCH_MESSAGE;
-        let mut bytes = LinearGuard::new(cap::Vec::<u8>::with_capacity(capacity), move |v| v.drop_with(alloc));
+        let mut bytes = LinearGuard::new(cap::Vec::<u8>::with_capacity(capacity, alloc), move |v| v.drop_with(alloc));
         let prefix = crate::ok(u32::try_from(BATCH_BODY)).to_be_bytes();
         for idx in 0..count {
-            bytes.extend_from_slice(&prefix);
+            bytes.extend_from_slice(&prefix, alloc);
             let end = bytes.len() + BATCH_BODY;
-            bytes.resize(end, idx.wrapping_add(first));
+            bytes.resize(end, idx.wrapping_add(first), alloc);
         }
         bytes
     }
@@ -749,7 +749,7 @@ mod tests {
         let mut parent_inbox = blaze_own::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
         let mut child_inbox = blaze_own::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
         let received = |len| {
-            LinearGuard::new(cap::Vec::<u8>::with_capacity(len), move |v| v.drop_with(alloc))
+            LinearGuard::new(cap::Vec::<u8>::with_capacity(len, alloc), move |v| v.drop_with(alloc))
         };
         let mut parent_got = received(expected_child_len);
         let mut child_got = received(expected_parent_len);
@@ -788,7 +788,7 @@ mod tests {
             if parent_got.len() < expected_child_len {
                 match crate::ok(parent.recv_message(&mut parent_inbox, 128 * 1024, Deadline::PASSED, &clock)) {
                     Message::Whole { len } => {
-                        { parent_got.extend_from_slice(&parent_inbox[..len]) };
+                        { parent_got.extend_from_slice(&parent_inbox[..len], alloc) };
                         parent_inbox.drain(..len);
                     }
                     Message::Deadline => {}
@@ -798,7 +798,7 @@ mod tests {
             if child_got.len() < expected_parent_len {
                 match crate::ok(child.recv_message(&mut child_inbox, 128 * 1024, Deadline::PASSED, &clock)) {
                     Message::Whole { len } => {
-                        { child_got.extend_from_slice(&child_inbox[..len]) };
+                        { child_got.extend_from_slice(&child_inbox[..len], alloc) };
                         child_inbox.drain(..len);
                     }
                     Message::Deadline => {}

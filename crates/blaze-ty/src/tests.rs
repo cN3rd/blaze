@@ -54,10 +54,10 @@ impl Drop for Model {
 fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> Guard<'static, Vec<T>> {
     let items = items.into_iter();
     let alloc = heap().alloc();
-    let mut out = guard({ Vec::with_capacity(items.size_hint().0) }, alloc);
+    let mut out = guard({ Vec::with_capacity(items.size_hint().0, alloc) }, alloc);
     {
         for item in items {
-            out.0.push(item);
+            out.0.push(item, alloc);
         }
     }
     out
@@ -65,7 +65,7 @@ fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> Guard<'static, Vec<T>> 
 
 impl Model {
     fn push(&mut self, m: M) -> usize {
-        { let alloc = heap().alloc(); self.nodes.push(m); }
+        { let alloc = heap().alloc(); self.nodes.push(m, alloc); }
         self.nodes.len() - 1
     }
 
@@ -206,7 +206,7 @@ fn model_unify(m: &Model, a: usize, b: usize, sub: &mut [Option<usize>]) -> bool
                     return false;
                 }
                 for pair in p.iter().copied().zip(q.iter().copied()) {
-                    { let alloc = heap().alloc(); work.0.push(pair); }
+                    { let alloc = heap().alloc(); work.0.push(pair, alloc); }
                 }
             }
             (M::Adt(d, p), M::Adt(e, q)) => {
@@ -214,10 +214,10 @@ fn model_unify(m: &Model, a: usize, b: usize, sub: &mut [Option<usize>]) -> bool
                     return false;
                 }
                 for pair in p.iter().copied().zip(q.iter().copied()) {
-                    { let alloc = heap().alloc(); work.0.push(pair); }
+                    { let alloc = heap().alloc(); work.0.push(pair, alloc); }
                 }
             }
-            (M::Ref(p), M::Ref(q)) | (M::Slice(p), M::Slice(q)) => { let alloc = heap().alloc(); work.0.push((*p, *q)) },
+            (M::Ref(p), M::Ref(q)) | (M::Slice(p), M::Slice(q)) => { let alloc = heap().alloc(); work.0.push((*p, *q), alloc) },
             (p, q) => {
                 if p != q {
                     return false;
@@ -244,8 +244,8 @@ fn occurs(m: &Model, v: usize, t: usize, sub: &[Option<usize>]) -> bool {
         let x = walk(m, x, sub);
         match &m.nodes[x] {
             M::Var(w) if *w == v => return true,
-            M::Tuple(k) | M::Adt(_, k) => { let alloc = heap().alloc(); work.0.extend_from_slice(k) },
-            M::Ref(k) | M::Slice(k) => { let alloc = heap().alloc(); work.0.push(*k) },
+            M::Tuple(k) | M::Adt(_, k) => { let alloc = heap().alloc(); work.0.extend_from_slice(k, alloc) },
+            M::Ref(k) | M::Slice(k) => { let alloc = heap().alloc(); work.0.push(*k, alloc) },
             M::Bool | M::I32 | M::U8 | M::Param(_) | M::Var(_) => {}
         }
     }
@@ -391,8 +391,8 @@ fn reaches(m: &Model, from: usize, to: usize) -> bool {
             return true;
         }
         match &m.nodes[x] {
-            M::Tuple(k) | M::Adt(_, k) => { let alloc = heap().alloc(); work.0.extend_from_slice(k) },
-            M::Ref(k) | M::Slice(k) => { let alloc = heap().alloc(); work.0.push(*k) },
+            M::Tuple(k) | M::Adt(_, k) => { let alloc = heap().alloc(); work.0.extend_from_slice(k, alloc) },
+            M::Ref(k) | M::Slice(k) => { let alloc = heap().alloc(); work.0.push(*k, alloc) },
             M::Bool | M::I32 | M::U8 | M::Param(_) | M::Var(_) => {}
         }
     }
@@ -641,7 +641,7 @@ fn every_var(cx: &TyCx<'_>) -> Guard<'static, Vec<(crate::VarId, Node)>> {
         for i in 0..cx.vars.var_count(kind) {
             let Ok(index) = u32::try_from(i) else { panic!("variable index exceeds u32") };
             let row = cx.var_row(tag, k, index);
-            { let alloc = heap().alloc(); out.0.push((crate::VarId { kind, index }, Node((row << 2) | tag))); }
+            { let alloc = heap().alloc(); out.0.push((crate::VarId { kind, index }, Node((row << 2) | tag)), alloc); }
         }
     }
     out

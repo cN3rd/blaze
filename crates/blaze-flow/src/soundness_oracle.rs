@@ -2907,15 +2907,15 @@ mod tests {
         let counting = blaze_own::testing::Counting::new(crate::test_alloc());
         let erased = blaze_own::Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut nodes = guard(Vec::new());
-            let mut hashes = guard(BTreeMap::new());
+            let mut nodes = guard(Vec::new(), alloc);
+            let mut hashes = guard(BTreeMap::new(), alloc);
             let causes = [ConflictCause::NONE; MAX_TRACKED_LOANS];
             let step = TraceStep { stmt: flow.entry(), index_choice: None, branch_target: None };
             enqueue_unique(&mut nodes.0, &mut hashes.0, 4, &a, &causes, 0, step, alloc);
             // Force both states into the same chain, then probe its head and tail.
-            hashes.0.insert(b.fingerprint(), 0);
+            hashes.0.insert(b.fingerprint(), 0, alloc);
             enqueue_unique(&mut nodes.0, &mut hashes.0, 4, &b, &causes, 0, step, alloc);
-            hashes.0.insert(a.fingerprint(), 1);
+            hashes.0.insert(a.fingerprint(), 1, alloc);
             for state in [&a, &b] {
                 enqueue_unique(&mut nodes.0, &mut hashes.0, 4, state, &causes, 0, step, alloc);
             }

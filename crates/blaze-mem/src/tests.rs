@@ -984,10 +984,10 @@ fn frame_arena_vectors_extend_only_the_newest_block() {
     let other = ok(Frame::new(Tag::Infer));
     let (arena, elsewhere) = (frame.arena(), other.arena());
     let mut v = blaze_own::cap::Vec::<u64>::new();
-    { let alloc = arena.alloc(); v.push(0) };
+    { let alloc = arena.alloc(); v.push(0, alloc) };
     let first = v.as_ptr();
     for i in 1..10_000u64 {
-        { let alloc = arena.alloc(); v.push(i) };
+        { let alloc = arena.alloc(); v.push(i, alloc) };
     }
     assert_eq!(v.as_ptr(), first, "the newest block grows where it lies");
     assert!(v.iter().copied().eq(0..10_000));
@@ -995,7 +995,7 @@ fn frame_arena_vectors_extend_only_the_newest_block() {
     let fence = arena.put(7u64);
     let cap = v.capacity();
     while v.capacity() == cap {
-        { let alloc = arena.alloc(); v.push(1) };
+        { let alloc = arena.alloc(); v.push(1, alloc) };
     }
     assert_ne!(v.as_ptr(), first, "an older block moves");
     assert_eq!(*fence, 7, "the block after it is untouched");

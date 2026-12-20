@@ -49,19 +49,19 @@ impl QuerySpec {
     /// Require entities matching `id` (component, tag, exact pair, wildcard pair, or `Any` pair).
     pub fn with(#[blaze::consumes] self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
 {
-        self.push_term(QueryTerm::With(id))
+        self.push_term(QueryTerm::With(id), alloc)
     }
 
     /// Exclude entities matching `id`.
     pub fn without(#[blaze::consumes] self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
 {
-        self.push_term(QueryTerm::Without(id))
+        self.push_term(QueryTerm::Without(id), alloc)
     }
 
     fn push_term(#[blaze::consumes] mut self, term: QueryTerm, alloc: Alloc<'_>) -> Result<Self, EcsError>
 {
-        if let Err(r) = self.terms.try_push(term) {
-            self.free();
+        if let Err(r) = self.terms.try_push(term, alloc) {
+            self.free(alloc);
             return Err(EcsError::Alloc(r.why));
         }
         Ok(self)
@@ -71,28 +71,28 @@ impl QuerySpec {
     #[inline]
     pub fn with_component(#[blaze::consumes] self, cid: ComponentId, alloc: Alloc<'_>) -> Result<Self, EcsError>
 {
-        self.with(Id::Component(cid))
+        self.with(Id::Component(cid), alloc)
     }
 
     /// Exclude data-bearing component `cid`.
     #[inline]
     pub fn without_component(#[blaze::consumes] self, cid: ComponentId, alloc: Alloc<'_>) -> Result<Self, EcsError>
 {
-        self.without(Id::Component(cid))
+        self.without(Id::Component(cid), alloc)
     }
 
     /// Require tag `tag`.
     #[inline]
     pub fn with_tag(#[blaze::consumes] self, tag: Entity, alloc: Alloc<'_>) -> Result<Self, EcsError>
 {
-        self.with(Id::Tag(tag))
+        self.with(Id::Tag(tag), alloc)
     }
 
     /// Exclude tag `tag`.
     #[inline]
     pub fn without_tag(#[blaze::consumes] self, tag: Entity, alloc: Alloc<'_>) -> Result<Self, EcsError>
 {
-        self.without(Id::Tag(tag))
+        self.without(Id::Tag(tag), alloc)
     }
 
     /// Require pair `(relation, target)` — either side may be `world.wildcard()` or `world.any()`.
@@ -104,7 +104,7 @@ impl QuerySpec {
         alloc: Alloc<'_>,
     ) -> Result<Self, EcsError>
 {
-        self.with(Id::Pair(relation, target))
+        self.with(Id::Pair(relation, target), alloc)
     }
 
     /// Exclude pair `(relation, target)`.
@@ -116,7 +116,7 @@ impl QuerySpec {
         alloc: Alloc<'_>,
     ) -> Result<Self, EcsError>
 {
-        self.without(Id::Pair(relation, target))
+        self.without(Id::Pair(relation, target), alloc)
     }
 
     /// Enable topological parent-before-child cascade traversal over pair relation `relation`
@@ -302,7 +302,7 @@ impl CachedQuery {
         let scanned = new_tables.len();
         for table in new_tables {
             if self.spec.matches_table(table, prefab_tag, wildcard, any) {
-                self.matched_tables.try_push(table.id()).map_err(|r| EcsError::Alloc(r.why))?;
+                self.matched_tables.try_push(table.id(), alloc).map_err(|r| EcsError::Alloc(r.why))?;
             }
             // Commit each inspected table so retries cannot append duplicate matches.
             self.last_table_count += 1;

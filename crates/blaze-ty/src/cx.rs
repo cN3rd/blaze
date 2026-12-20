@@ -470,15 +470,15 @@ fn nested_drains_preserve_the_outputs_of_each_open_snapshot() {
     let p = cx.tys.pred_region_outlives(a, b);
     let q = cx.tys.pred_region_outlives(b, a);
     {
-        cx.rel.goals.push(p);
-        cx.rel.outlives.push(first);
+        cx.rel.goals.push(p, alloc);
+        cx.rel.outlives.push(first, alloc);
     }
     let outer = cx.snapshot();
     cx.take_goals(&mut taken);
     cx.clear_outlives();
     {
-        cx.rel.goals.push(q);
-        cx.rel.outlives.push(second);
+        cx.rel.goals.push(q, alloc);
+        cx.rel.outlives.push(second, alloc);
     }
     let inner = cx.snapshot();
     cx.take_goals(&mut taken);
@@ -494,8 +494,8 @@ fn nested_drains_preserve_the_outputs_of_each_open_snapshot() {
     let third = Outlives { longer: Region::STATIC, shorter: a };
     let r = cx.tys.pred_region_outlives(third.longer, third.shorter);
     {
-        cx.rel.goals.push(r);
-        cx.rel.outlives.push(third);
+        cx.rel.goals.push(r, alloc);
+        cx.rel.outlives.push(third, alloc);
     }
     cx.commit(inner);
     assert_eq!(cx.goals(), &[r]);

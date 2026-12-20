@@ -55,7 +55,7 @@ fn get(url: &str) -> Request<'static> {
 fn ios(client: &mut Client<'static>, alloc: Alloc<'_>) -> Vec<Io<'static>> {
     let mut out = Vec::new();
     while let Some(io) = client.next_io() {
-        out.push(io);
+        out.push(io, alloc);
     }
     out
 }
@@ -63,7 +63,7 @@ fn ios(client: &mut Client<'static>, alloc: Alloc<'_>) -> Vec<Io<'static>> {
 fn events(client: &mut Client<'static>, alloc: Alloc<'_>) -> Vec<Event<'static>> {
     let mut out = Vec::new();
     while let Some(event) = client.next_event() {
-        out.push(event);
+        out.push(event, alloc);
     }
     out
 }
@@ -77,7 +77,7 @@ fn sent(client: &mut Client<'static>, conn: ConnId, alloc: Alloc<'_>) -> Vec<u8>
         while let Some(io) = client.next_io() {
             if let Io::Send { conn: on, bytes } = io {
                 assert_eq!(on, conn, "a send on another connection");
-                written.extend_from_slice(bytes.as_slice());
+                written.extend_from_slice(bytes.as_slice(), alloc);
                 any = true;
             }
         }
@@ -95,7 +95,7 @@ fn open(client: &mut Client<'static>, id: u64, request: Request<'static>, alloc:
     must_ok(client.request(RequestId(id), request), "submit request");
     let Some(Io::Connect { conn, .. }) = client.next_io() else { panic!("no connect asked") };
     client.complete(Completion::Connected { conn });
-    let written = sent(client, conn);
+    let written = sent(client, conn, alloc);
     (conn, written)
 }
 
@@ -111,7 +111,7 @@ fn answer(events: &[Event<'static>], alloc: Alloc<'_>) -> (u16, Vec<u8>, bool) {
     for event in events {
         match event {
             Event::Head { status: it, .. } => status = *it,
-            Event::Body { bytes, .. } => body.extend_from_slice(bytes),
+            Event::Body { bytes, .. } => body.extend_from_slice(bytes, alloc),
             Event::Done { .. } => done = true,
             Event::Failed { error, .. } => panic!("failed: {error:?}"),
         }
@@ -121,7 +121,7 @@ fn answer(events: &[Event<'static>], alloc: Alloc<'_>) -> (u16, Vec<u8>, bool) {
 
 /// `events` answered `status` with `body`, whole.
 fn assert_answer(events: &[Event<'static>], status: u16, body: &[u8], alloc: Alloc<'_>) {
-    let (got_status, got_body, done) = answer(events);
+    let (got_status, got_body, done) = answer(events, alloc);
     assert_eq!(got_status, status, "{events:?}");
     assert_eq!(got_body.as_slice(), body, "{events:?}");
     assert!(done, "{events:?}");
@@ -149,19 +149,19 @@ fn a_chunked_body_is_read_whole_however_it_is_cut() {
             4;ext=1\r\nWiki\r\n6\r\npedia \r\nE\r\nin \r\n\r\nchunks.\r\n0\r\nX-Checksum: x\r\n\r\n";
         for cut in 1..=answer_bytes.len() {
             let mut client = client();
-            let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
+            let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
             for piece in answer_bytes.chunks(cut) {
                 received(&mut client, conn, piece);
             }
-            let got = events(&mut client);
-            let (status, body, done) = answer(&got);
+            let got = events(&mut client, alloc);
+            let (status, body, done) = answer(&got, alloc);
             assert_eq!((status, body.as_slice(), done), (200, &b"Wikipedia in \r\n\r\nchunks."[..], true), "cut every {cut} bytes");
         }
 
         let mut client = client();
-        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
+        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
         received(&mut client, conn, b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         let error = failed(&got);
         let Kind::Io { step: Step::Body, host, port: 80, why } = &error.kind else { panic!("{error:?}") };
         assert_eq!(host, "example.test");
@@ -179,13 +179,13 @@ fn a_chunked_body_is_read_whole_however_it_is_cut() {
 fn a_kept_alive_connection_is_reused_until_it_idles_out() {
     { let alloc = shared().local();
         let mut client = client();
-        let (conn, written) = open(&mut client, 1, get("http://example.test/a?x=1"));
+        let (conn, written) = open(&mut client, 1, get("http://example.test/a?x=1"), alloc);
         assert_eq!(
             text(&written),
             "GET /a?x=1 HTTP/1.1\r\nHost: example.test\r\nuser-agent: blaze-test\r\naccept-encoding: gzip\r\n\r\n"
         );
         received(&mut client, conn, b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_answer(&got, 200, b"ok", alloc);
         while client.next_io().is_some() {}
 
@@ -199,7 +199,7 @@ fn a_kept_alive_connection_is_reused_until_it_idles_out() {
         assert!(bytes.as_slice().starts_with(b"GET /b HTTP/1.1\r\n"));
         client.complete(Completion::Sent { conn });
         received(&mut client, conn, b"HTTP/1.1 204 No Content\r\n\r\n");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_answer(&got, 204, b"", alloc);
 
         must_ok(client.request(RequestId(3), get("http://other.test:8080/")), "submit request");
@@ -231,13 +231,13 @@ fn surplus_bytes_close_and_an_unfinished_chunk_never_reenters_the_pool() {
             &b"HTTP/1.1 200 OK\r\nConnection: keep-alive, CLOSE\r\nContent-Length: 1\r\n\r\nx"[..],
         ] {
             let mut client = client();
-            let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
+            let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
             received(&mut client, conn, response);
             let asked = ios(&mut client, alloc);
             if response.ends_with(b"\r") {
                 assert!(!asked.contains(&Io::Close { conn }));
                 received(&mut client, conn, b"");
-                let got = events(&mut client);
+                let got = events(&mut client, alloc);
                 assert!(matches!(failed(&got).kind, Kind::Io { step: Step::Body, .. }));
                 let asked = ios(&mut client, alloc);
                 assert!(asked.contains(&Io::Close { conn }));
@@ -264,7 +264,7 @@ fn a_response_before_send_completion_cannot_release_the_socket_for_reuse() {
         assert!(asked.iter().any(|it| matches!(it, Io::Send { conn: on, .. } if *on == conn)));
         assert!(asked.contains(&Io::Recv { conn }));
         received(&mut client, conn, b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_answer(&got, 413, b"", alloc);
         let asked = ios(&mut client, alloc);
         assert!(asked.contains(&Io::Close { conn }));
@@ -279,9 +279,9 @@ fn a_response_before_send_completion_cannot_release_the_socket_for_reuse() {
 fn zero_idle_time_closes_on_completion() {
     { let alloc = shared().local();
         let mut client = Client::new(Config { idle_for: Duration::ZERO, ..config(no_roots()) });
-        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
+        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
         received(&mut client, conn, b"HTTP/1.1 204 No Content\r\n\r\n");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_answer(&got, 204, b"", alloc);
         let asked = ios(&mut client, alloc);
         assert!(asked.contains(&Io::Close { conn }));
@@ -293,11 +293,11 @@ fn zero_idle_time_closes_on_completion() {
 /// the pool), its bytes as written.
 fn on_a_pooled_connection(request: Request<'static>, alloc: Alloc<'_>) -> (Client<'static>, ConnId, Vec<u8>) {
     let mut client = client();
-    let (first, _flight) = open(&mut client, 1, get("http://example.test/a"));
+    let (first, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
     received(&mut client, first, b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
     while client.next_event().is_some() {}
     must_ok(client.request(RequestId(2), request), "submit request");
-    let written = sent(&mut client, first);
+    let written = sent(&mut client, first, alloc);
     (client, first, written)
 }
 
@@ -318,10 +318,10 @@ fn a_request_its_pooled_connection_closed_under_is_asked_again() {
         };
         assert_eq!(client.retries().idempotent, 1);
         client.complete(Completion::Connected { conn: second });
-        let written = sent(&mut client, second);
+        let written = sent(&mut client, second, alloc);
         assert!(written.starts_with(b"GET /b HTTP/1.1\r\n"));
         received(&mut client, second, b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 1\r\n\r\nk");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_answer(&got, 200, b"k", alloc);
         let asked = ios(&mut client, alloc);
         assert!(asked.contains(&Io::Close { conn: second }));
@@ -342,9 +342,9 @@ fn a_get_is_retried_once_and_counted() {
         };
         assert_eq!(client.retries().idempotent, 1);
         client.complete(Completion::Connected { conn: second });
-        let _written = sent(&mut client, second);
+        let _written = sent(&mut client, second, alloc);
         received(&mut client, second, b"");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         let error = failed(&got);
         assert!(
             matches!(&error.kind, Kind::Io { step: Step::Head, why: IoWhy::ClosedBeforeAnswer, .. }),
@@ -368,7 +368,7 @@ fn a_post_its_pooled_connection_closed_under_is_not_asked_again() {
         received(&mut client, first, b"");
         let asked = ios(&mut client, alloc);
         assert!(asked.contains(&Io::Close { conn: first }) && !any_connect(&asked), "{asked:?}");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         let error = failed(&got);
         assert!(
             matches!(&error.kind, Kind::Io { step: Step::Head, why: IoWhy::ClosedBeforeAnswer, .. }),
@@ -385,9 +385,9 @@ fn a_post_its_pooled_connection_closed_under_is_not_asked_again() {
 fn a_redirect_is_followed_and_its_connection_kept() {
     { let alloc = shared().local();
         let mut client = client();
-        let (one, _flight) = open(&mut client, 1, get("http://one.test/a"));
+        let (one, _flight) = open(&mut client, 1, get("http://one.test/a"), alloc);
         received(&mut client, one, b"HTTP/1.1 302 Found\r\nLocation: http://two.test/b?sig=1\r\nContent-Length: 5\r\n\r\nmoved");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert!(got.is_empty());
         let asked = ios(&mut client, alloc);
         let Some(Io::Connect { conn: two, host, port: 80 }) = asked.iter().find(|it| matches!(it, Io::Connect { .. })).cloned() else {
@@ -395,10 +395,10 @@ fn a_redirect_is_followed_and_its_connection_kept() {
         };
         assert_eq!(host, "two.test");
         client.complete(Completion::Connected { conn: two });
-        let written = sent(&mut client, two);
+        let written = sent(&mut client, two, alloc);
         assert!(written.starts_with(b"GET /b?sig=1 HTTP/1.1\r\nHost: two.test\r\n"));
         received(&mut client, two, b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndone");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         let Some(Event::Head { url, .. }) = got.first() else { panic!("{got:?}") };
         assert_eq!(url, "http://two.test/b?sig=1");
         assert_answer(&got, 200, b"done", alloc);
@@ -414,9 +414,9 @@ fn a_redirect_is_followed_and_its_connection_kept() {
 fn conflicting_locations_fail_without_following_either_target() {
     { let alloc = shared().local();
         let mut client = client();
-        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
+        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
         received(&mut client, conn, b"HTTP/1.1 302 Found\r\nLocation: /b\r\nlOcAtIoN: /c\r\nContent-Length: 0\r\n\r\n");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert!(matches!(
             &failed(&got).kind,
             Kind::Io { step: Step::Head, why: IoWhy::Answer(blaze_h1::Error { why: blaze_h1::Why::Location, .. }), .. }
@@ -437,7 +437,7 @@ fn post_redirects_rewrite_only_for_301_302_and_303() {
             post.headers.push((s("ConTent-TyPe"), s("text/plain")));
             post.headers.push((s("Content-ENCODING"), s("identity")));
             post.headers.push((s("aUtHoRiZaTiOn"), s("Bearer retained")));
-            let (conn, _flight) = open(&mut client, 1, post);
+            let (conn, _flight) = open(&mut client, 1, post, alloc);
             let response = blaze_own::text::format(
                 shared(),
                 core::format_args!(
@@ -445,7 +445,7 @@ fn post_redirects_rewrite_only_for_301_302_and_303() {
                 ),
             );
             received(&mut client, conn, response.as_bytes());
-            let sent = sent(&mut client, conn);
+            let sent = sent(&mut client, conn, alloc);
             let wire = text(&sent);
             assert!(wire.contains("Bearer retained"));
             if matches!(status, 307 | 308) {
@@ -469,7 +469,7 @@ fn self_redirects_and_cycles_stop_at_the_hard_limit() {
     { let alloc = shared().local();
         for cycle in [false, true] {
             let mut client = Client::new(Config { redirects: usize::MAX, ..config(no_roots()) });
-            let (conn, _flight) = open(&mut client, 1, get("http://one.test/a"));
+            let (conn, _flight) = open(&mut client, 1, get("http://one.test/a"), alloc);
             for hop in 0..=crate::REDIRECTS {
                 let path = if cycle && hop % 2 == 0 { "/b" } else { "/a" };
                 let response = blaze_own::text::format(
@@ -479,10 +479,10 @@ fn self_redirects_and_cycles_stop_at_the_hard_limit() {
                     ),
                 );
                 received(&mut client, conn, response.as_bytes());
-                let written = sent(&mut client, conn);
+                let written = sent(&mut client, conn, alloc);
                 assert_eq!(written.is_empty(), hop == crate::REDIRECTS);
             }
-            let got = events(&mut client);
+            let got = events(&mut client, alloc);
             assert_eq!(failed(&got).kind, Kind::Redirects { most: crate::REDIRECTS });
         }
     }
@@ -520,7 +520,7 @@ fn a_port_change_strips_credentials_and_see_other_drops_the_post_body() {
             post.headers.push((s(name), s("private-value")));
         }
         post.headers.push((s("x-test"), s("keep")));
-        let (one, first) = open(&mut client, 1, post);
+        let (one, first) = open(&mut client, 1, post, alloc);
         assert!(first.ends_with(b"private-data"));
         received(&mut client, one, b"HTTP/1.1 303 See Other\r\nLocation: http://example.test:8080/b\r\nContent-Length: 0\r\n\r\n");
         let asked = ios(&mut client, alloc);
@@ -528,7 +528,7 @@ fn a_port_change_strips_credentials_and_see_other_drops_the_post_body() {
             panic!("{asked:?}")
         };
         client.complete(Completion::Connected { conn });
-        let second = sent(&mut client, conn);
+        let second = sent(&mut client, conn, alloc);
         assert!(second.starts_with(b"GET /b HTTP/1.1\r\nHost: example.test:8080\r\n"));
         assert!(second.ends_with(b"\r\n\r\n"));
         assert!(text(&second).contains("x-test: keep\r\n"));
@@ -543,7 +543,7 @@ fn bodyless_answers_do_not_decode_or_bound_the_selected_representation() {
         for (method, status, length) in [(Method::Head, 200, 900), (Method::Get, 304, 900), (Method::Get, 205, 0)] {
             let mut client = client();
             let request = Request { method, most: 0, ..get("http://example.test/a") };
-            let (conn, _flight) = open(&mut client, 1, request);
+            let (conn, _flight) = open(&mut client, 1, request, alloc);
             let head = blaze_own::text::format(
                 shared(),
                 core::format_args!(
@@ -551,7 +551,7 @@ fn bodyless_answers_do_not_decode_or_bound_the_selected_representation() {
                 ),
             );
             received(&mut client, conn, head.as_bytes());
-            let got = events(&mut client);
+            let got = events(&mut client, alloc);
             assert_answer(&got, status, b"", alloc);
         }
     }
@@ -561,9 +561,9 @@ fn bodyless_answers_do_not_decode_or_bound_the_selected_representation() {
 fn repeated_content_encodings_are_not_decoded_as_one_gzip_layer() {
     { let alloc = shared().local();
         let mut client = client();
-        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
+        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
         received(&mut client, conn, b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\ncontent-encoding: br\r\nContent-Length: 3\r\n\r\nraw");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_answer(&got, 200, b"raw", alloc);
     }
 }
@@ -573,11 +573,11 @@ fn repeated_content_encodings_are_not_decoded_as_one_gzip_layer() {
 fn a_request_past_its_redirects_fails() {
     { let alloc = shared().local();
         let mut client = Client::new(Config { redirects: 1, ..config(no_roots()) });
-        let (one, _flight) = open(&mut client, 1, get("http://one.test/a"));
+        let (one, _flight) = open(&mut client, 1, get("http://one.test/a"), alloc);
         received(&mut client, one, b"HTTP/1.1 301 Moved\r\nLocation: /b\r\nContent-Length: 0\r\n\r\n");
-        let _written = sent(&mut client, one);
+        let _written = sent(&mut client, one, alloc);
         received(&mut client, one, b"HTTP/1.1 301 Moved\r\nLocation: /c\r\nContent-Length: 0\r\n\r\n");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_eq!(*failed(&got), Error { url: s("http://one.test/b"), kind: Kind::Redirects { most: 1 } });
     }
 }
@@ -615,30 +615,30 @@ fn an_https_redirect_to_plain_http_is_always_refused() {
 fn a_request_with_no_answer_fails_at_its_deadline() {
     { let alloc = shared().local();
         let mut client = client();
-        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
+        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
         assert_eq!(client.next_deadline(), Some(TIMEOUT));
         client.advance_clock(TIMEOUT - Duration::from_millis(1));
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert!(got.is_empty());
         client.advance_clock(TIMEOUT);
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         let kind = Kind::NoAnswer { after: TIMEOUT, host: s("example.test"), port: 80 };
         assert_eq!(*failed(&got), Error { url: s("http://example.test/a"), kind });
         let asked = ios(&mut client, alloc);
         assert!(asked.contains(&Io::Close { conn }));
 
-        let (conn, _flight) = open(&mut client, 2, get("http://example.test/b"));
+        let (conn, _flight) = open(&mut client, 2, get("http://example.test/b"), alloc);
         received(&mut client, conn, b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc");
         let at = TIMEOUT + Duration::from_secs(5);
         client.advance_clock(at);
         received(&mut client, conn, b"de");
         client.advance_clock(at + TIMEOUT);
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert!(matches!(&failed(&got).kind, Kind::Stalled { after, .. } if *after == TIMEOUT), "{got:?}");
         let mut bodies = Vec::new();
         for event in got.iter() {
             if let Event::Body { bytes, .. } = event {
-                bodies.extend_from_slice(bytes);
+                bodies.extend_from_slice(bytes, alloc);
             }
         }
         assert_eq!(bodies.as_slice(), b"abcde");
@@ -653,9 +653,9 @@ fn a_request_with_no_answer_fails_at_its_deadline() {
 fn a_malformed_answer_fails_naming_the_host_and_step() {
     { let alloc = shared().local();
         let mut client = client();
-        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
+        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
         received(&mut client, conn, b"HTTP/1.1 2x0 OK\r\n\r\n");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         let error = failed(&got);
         assert!(matches!(&error.kind, Kind::Io { step: Step::Head, .. }), "{error:?}");
         let said = said(error);
@@ -677,7 +677,7 @@ fn gzip_is_decoded_where_asked_and_bodies_are_held_to_their_bound() {
     { let alloc = shared().local();
         let mut plain = Vec::new();
         for _ in 0..100 {
-            plain.extend_from_slice(b"hello ");
+            plain.extend_from_slice(b"hello ", alloc);
         }
         // The deflate encoder requires an allocator-backed output vector.
         let mut zipped = blaze_own::Vec::new_in(shared());
@@ -690,36 +690,36 @@ fn gzip_is_decoded_where_asked_and_bodies_are_held_to_their_bound() {
             ),
         );
         let mut answered = Vec::new();
-        answered.extend_from_slice(head.as_bytes());
-        answered.extend_from_slice(&zipped);
+        answered.extend_from_slice(head.as_bytes(), alloc);
+        answered.extend_from_slice(&zipped, alloc);
 
         let mut client = client();
-        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
+        let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
         for piece in answered.chunks(7) {
             received(&mut client, conn, piece);
         }
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_answer(&got, 200, &plain, alloc);
 
         let raw = Request { gzip: false, ..get("http://example.test/a") };
         must_ok(client.request(RequestId(2), raw), "submit request");
-        let written = sent(&mut client, conn);
+        let written = sent(&mut client, conn, alloc);
         assert!(!text(&written).contains("accept-encoding"));
         received(&mut client, conn, &answered);
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_answer(&got, 200, &zipped, alloc);
 
         let bounded = Request { most: 100, ..get("http://example.test/a") };
         must_ok(client.request(RequestId(3), bounded), "submit request");
-        let _written = sent(&mut client, conn);
+        let _written = sent(&mut client, conn, alloc);
         received(&mut client, conn, &answered);
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_eq!(failed(&got).kind, Kind::TooBig { most: 100, said: None, decoded: true });
 
         let mut client = self::client();
-        let (conn, _flight) = open(&mut client, 1, Request { most: 3, ..get("http://example.test/a") });
+        let (conn, _flight) = open(&mut client, 1, Request { most: 3, ..get("http://example.test/a") }, alloc);
         received(&mut client, conn, b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_eq!(failed(&got).kind, Kind::TooBig { most: 3, said: Some(4), decoded: false });
     }
 }
@@ -731,15 +731,15 @@ fn gzip_requires_an_exact_and_valid_trailer_before_reuse() {
         let mut zipped = blaze_own::Vec::new_in(shared());
         must_ok(blaze_deflate::gzip(b"payload", blaze_deflate::Level::Default, shared(), &mut zipped), "gzip payload");
         let end = zipped.len();
-        let mut bad_crc = Vec::from_slice(&zipped);
+        let mut bad_crc = Vec::from_slice(&zipped, alloc);
         bad_crc[end - 8] ^= 1;
-        let mut bad_size = Vec::from_slice(&zipped);
+        let mut bad_size = Vec::from_slice(&zipped, alloc);
         bad_size[end - 4] ^= 1;
-        let mut extra = Vec::from_slice(&zipped);
-        extra.push(0);
+        let mut extra = Vec::from_slice(&zipped, alloc);
+        extra.push(0, alloc);
         for body in [bad_crc.as_slice(), bad_size.as_slice(), &zipped[..end - 1], extra.as_slice()] {
             let mut client = client();
-            let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
+            let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
             let head = blaze_own::text::format(
                 shared(),
                 core::format_args!(
@@ -751,7 +751,7 @@ fn gzip_requires_an_exact_and_valid_trailer_before_reuse() {
             for piece in body.chunks(1) {
                 received(&mut client, conn, piece);
             }
-            let got = events(&mut client);
+            let got = events(&mut client, alloc);
             assert!(matches!(&failed(&got).kind, Kind::Gzip(_)), "{got:?}");
             let asked = ios(&mut client, alloc);
             assert!(asked.contains(&Io::Close { conn }));
@@ -765,9 +765,9 @@ fn gzip_requires_an_exact_and_valid_trailer_before_reuse() {
 fn a_slow_asker_holds_the_transfer_back() {
     { let alloc = shared().local();
         let mut client = client();
-        let (conn, _flight) = open(&mut client, 1, get("http://example.test/big"));
+        let (conn, _flight) = open(&mut client, 1, get("http://example.test/big"), alloc);
         let mut piece = Vec::new();
-        piece.resize(crate::WINDOW, b'x');
+        piece.resize(crate::WINDOW, b'x', alloc);
         let head = blaze_own::text::format(
             shared(),
             core::format_args!(
@@ -782,14 +782,14 @@ fn a_slow_asker_holds_the_transfer_back() {
         assert!(!asked.contains(&Io::Recv { conn }), "asked for more past the window");
         assert_eq!(client.next_deadline(), None);
         client.advance_clock(TIMEOUT * 10);
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert!(!got.iter().any(|it| matches!(it, Event::Failed { .. })));
         client.consumed(RequestId(1), crate::WINDOW);
         let asked = ios(&mut client, alloc);
         assert!(asked.contains(&Io::Recv { conn }));
         assert_eq!(client.next_deadline(), Some(TIMEOUT * 11));
         received(&mut client, conn, &piece);
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert!(matches!(got.last(), Some(Event::Done { .. })), "{got:?}");
     }
 }
@@ -858,7 +858,7 @@ fn tls_response(
         let mut plain = [0u8; 4096];
         let n = server.read_plaintext(&mut plain);
         if n > 0 {
-            asked.extend_from_slice(&plain[..n]);
+            asked.extend_from_slice(&plain[..n], alloc);
         }
         if !answered && asked.windows(4).any(|it| it == b"\r\n\r\n") {
             let resp: &[u8] = if close.is_some() {
@@ -887,7 +887,7 @@ fn tls_response(
             }
         }
         while let Some(event) = client.next_event() {
-            got.push(event);
+            got.push(event, alloc);
         }
         if got.iter().any(Event::ends) {
             return (got, asked);
@@ -915,7 +915,7 @@ fn h2_only_server_rejects_client_hello_before_http11_request() {
             blaze_tls::TlsServerConnection::new(&server_cfg, blaze_tls::ServerEntropy::from_seed([0x6b; 64]));
         let tls = must_ok(crate::roots::with_der([der.as_slice()].into_iter()), "DER root");
         let mut client = Client::new(config(tls));
-        let (conn, flight) = open(&mut client, 1, get("https://localhost/secret"));
+        let (conn, flight) = open(&mut client, 1, get("https://localhost/secret"), alloc);
         // The server stops at the rejected ClientHello. Check for trailing records here.
         let len = usize::from(u16::from_be_bytes([flight[3], flight[4]]));
         assert_eq!(flight.len(), blaze_tls::RECORD_HEADER_LEN + len);
@@ -928,7 +928,7 @@ fn h2_only_server_rejects_client_hello_before_http11_request() {
             })
         ));
         assert_eq!(server.plaintext_bytes_available(), 0);
-        let written = sent(&mut client, conn);
+        let written = sent(&mut client, conn, alloc);
         assert!(written.is_empty());
     }
 }
@@ -1058,18 +1058,18 @@ fn redirects_reselect_the_proxy_by_port_and_strip_caller_credentials() {
         }
         must_ok(client.request(RequestId(1), request), "submit request");
         let first = connected(&mut client, "proxy.test", 3128, alloc);
-        let written = sent(&mut client, first);
+        let written = sent(&mut client, first, alloc);
         assert_eq!(text(&written).matches("private-value").count(), 3);
         received(&mut client, first, b"HTTP/1.1 307 Redirect\r\nLocation: http://two.test/b\r\nContent-Length: 0\r\n\r\n");
         assert_eq!(client.next_io(), Some(Io::Recv { conn: first }));
         let second = connected(&mut client, "proxy.test", 3128, alloc);
-        let wire = sent(&mut client, second);
+        let wire = sent(&mut client, second, alloc);
         assert!(wire.starts_with(b"GET http://two.test/b "));
         assert!(!text(&wire).contains("private-value"));
         received(&mut client, second, b"HTTP/1.1 307 Redirect\r\nLocation: http://two.test:8080/c\r\nContent-Length: 0\r\n\r\n");
         assert_eq!(client.next_io(), Some(Io::Recv { conn: second }));
         let direct = connected(&mut client, "two.test", 8080, alloc);
-        let written = sent(&mut client, direct);
+        let written = sent(&mut client, direct, alloc);
         assert!(written.starts_with(b"GET /c "));
     }
 }
@@ -1083,7 +1083,7 @@ fn an_http_origin_through_an_http_proxy_is_asked_in_absolute_form() {
         let mut client = proxied(Proxies { http: Some(through), ..Proxies::none(shared()) });
         must_ok(client.request(RequestId(1), get("http://example.test/a?x=1#frag")), "submit request");
         let conn = connected(&mut client, "proxy.test", 3128, alloc);
-        let written = sent(&mut client, conn);
+        let written = sent(&mut client, conn, alloc);
         assert!(
             text(&written).starts_with(
                 "GET http://example.test/a?x=1 HTTP/1.1\r\nHost: example.test\r\nproxy-authorization: Basic dTpw\r\n"
@@ -1092,7 +1092,7 @@ fn an_http_origin_through_an_http_proxy_is_asked_in_absolute_form() {
             text(&written)
         );
         received(&mut client, conn, b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_answer(&got, 200, b"ok", alloc);
     }
 }
@@ -1106,20 +1106,20 @@ fn an_address_the_client_does_not_ask_fails_by_name_before_any_io() {
         let mut client = client();
         fn refused(client: &mut Client<'static>, request: Request<'static>, alloc: Alloc<'_>) -> Error<'static> {
             must_ok(client.request(RequestId(1), request), "submit request");
-            let got = events(client);
+            let got = events(client, alloc);
             let asked = ios(client, alloc);
             assert!(asked.is_empty(), "no IO for a refused address");
             failed(&got).clone()
         }
-        let error = refused(&mut client, get("https://user:hunter2@example.test/a"));
+        let error = refused(&mut client, get("https://user:hunter2@example.test/a"), alloc);
         assert!(matches!(error.kind, Kind::Url(_)), "{error:?}");
         let message = said(&error);
         assert!(!message.contains("hunter2") && !error.url.contains("hunter2"), "{message}");
         for url in ["https://example.test\\@evil.test/", "https://bücher.test/", "https://example.test/ä", "ftp://example.test/"] {
-            let error = refused(&mut client, get(url));
+            let error = refused(&mut client, get(url), alloc);
             assert!(matches!(error.kind, Kind::Url(_)), "{url}: {error:?}");
         }
-        let error = refused(&mut client, Request { https_only: true, ..get("http://example.test/a") });
+        let error = refused(&mut client, Request { https_only: true, ..get("http://example.test/a") }, alloc);
         assert_eq!(error.kind, Kind::NotHttps);
     }
 }
@@ -1177,21 +1177,21 @@ fn an_https_origin_tunnels_through_connect() {
         let mut client = proxied(Proxies { https: Some(through.clone()), ..Proxies::none(shared()) });
         must_ok(client.request(RequestId(1), get("https://example.test/a")), "submit request");
         let conn = connected(&mut client, "proxy.test", 3128, alloc);
-        let connect = sent(&mut client, conn);
+        let connect = sent(&mut client, conn, alloc);
         assert_eq!(
             text(&connect),
             "CONNECT example.test:443 HTTP/1.1\r\nhost: example.test:443\r\n\r\n"
         );
         received(&mut client, conn, b"HTTP/1.1 200 Connection established\r\n\r\n");
-        let hello = sent(&mut client, conn);
+        let hello = sent(&mut client, conn, alloc);
         assert_eq!(hello.first(), Some(&0x16), "TLS's first record, a handshake: {hello:?}");
 
         let mut client = proxied(Proxies { https: Some(through), ..Proxies::none(shared()) });
         must_ok(client.request(RequestId(1), get("https://example.test/a")), "submit request");
         let conn = connected(&mut client, "proxy.test", 3128, alloc);
-        let _written = sent(&mut client, conn);
+        let _written = sent(&mut client, conn, alloc);
         received(&mut client, conn, b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         let error = failed(&got);
         let Kind::Io { step: Step::Proxy, host, port: 443, why } = &error.kind else { panic!("{error:?}") };
         assert_eq!(host, "example.test");
@@ -1212,23 +1212,23 @@ fn socks5_opens_a_tunnel_by_name_or_by_address() {
         let mut client = proxied(Proxies { http: Some(through), ..Proxies::none(shared()) });
         must_ok(client.request(RequestId(1), get("http://example.test/a")), "submit request");
         let conn = connected(&mut client, "127.0.0.1", 1080, alloc);
-        let written = sent(&mut client, conn);
+        let written = sent(&mut client, conn, alloc);
         assert_eq!(written.as_slice(), [5u8, 2, 0, 2]);
         received(&mut client, conn, &[5, 2]);
-        let written = sent(&mut client, conn);
+        let written = sent(&mut client, conn, alloc);
         assert_eq!(written.as_slice(), [1, 1, b'u', 1, b'p']);
         received(&mut client, conn, &[1, 0]);
         let mut asked = Vec::new();
-        asked.extend_from_slice(&[5, 1, 0, 3, 12]);
-        asked.extend_from_slice(b"example.test");
-        asked.extend_from_slice(&[0, 80]);
-        let written = sent(&mut client, conn);
+        asked.extend_from_slice(&[5, 1, 0, 3, 12], alloc);
+        asked.extend_from_slice(b"example.test", alloc);
+        asked.extend_from_slice(&[0, 80], alloc);
+        let written = sent(&mut client, conn, alloc);
         assert_eq!(written, asked);
         received(&mut client, conn, &[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
-        let written = sent(&mut client, conn);
+        let written = sent(&mut client, conn, alloc);
         assert!(written.starts_with(b"GET /a HTTP/1.1\r\nHost: example.test\r\n"));
         received(&mut client, conn, b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
-        let got = events(&mut client);
+        let got = events(&mut client, alloc);
         assert_answer(&got, 200, b"ok", alloc);
 
         let through = proxy(ProxyKind::Socks5 { remote_dns: false }, "127.0.0.1", 1080, None);
@@ -1241,10 +1241,10 @@ fn socks5_opens_a_tunnel_by_name_or_by_address() {
         addresses.push(must_ok("10.0.0.1".parse(), "IP address"));
         client.complete(Completion::Resolved { conn, addresses });
         assert_eq!(connected(&mut client, "127.0.0.1", 1080, alloc), conn);
-        let written = sent(&mut client, conn);
+        let written = sent(&mut client, conn, alloc);
         assert_eq!(written.as_slice(), [5u8, 1, 0]);
         received(&mut client, conn, &[5, 0]);
-        let written = sent(&mut client, conn);
+        let written = sent(&mut client, conn, alloc);
         assert_eq!(written.as_slice(), [5u8, 1, 0, 1, 10, 0, 0, 1, 0, 80]);
     }
 }

@@ -64,7 +64,7 @@ fn build_test_elf64<'a>(
     let code = INSN_SVC_0.to_le_bytes();
     let total_len = code_off.checked_add(code.len()).expect("ELF fixture length");
 
-    let mut image = GuardedVec::from_elem(0u8, total_len).expect("ELF image");
+    let mut image = GuardedVec::from_elem(0u8, total_len, alloc).expect("ELF image");
     let out = image.as_mut_slice();
     out[0..4].copy_from_slice(&ELF_MAGIC);
     out[4] = ELFCLASS64;
@@ -111,7 +111,7 @@ fn build_test_elf64<'a>(
 }
 
 fn write_str(guest: &mut SimGuest<'static>, va: u64, s: &str) {
-    let mut bytes = { let alloc = heap(); GuardedVec::from_slice(s.as_bytes()) };
+    let mut bytes = { let alloc = heap(); GuardedVec::from_slice(s.as_bytes(), alloc) };
     bytes.push(0);
     guest
         .sentry

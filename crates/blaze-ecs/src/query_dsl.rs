@@ -761,7 +761,7 @@ pub fn parse_ecs_query<'a>(dsl: &'a str, alloc: Alloc<'_>) -> Result<EcsQueryAst
         if ast.terms.len() >= MAX_DSL_TERMS {
             return Err(EcsQueryError::TooManyTerms { max: MAX_DSL_TERMS, span: first_term.span });
         }
-        ast.terms.try_push(first_term)?;
+        ast.terms.try_push(first_term, alloc)?;
 
         if cur.eat_two(b'|', b'|') {
             validate_or_branch(first_term)?;
@@ -786,17 +786,17 @@ pub fn parse_ecs_query<'a>(dsl: &'a str, alloc: Alloc<'_>) -> Result<EcsQueryAst
                         span: branch.span,
                     });
                 }
-                ast.terms.try_push(branch)?;
+                ast.terms.try_push(branch, alloc)?;
                 count = count.saturating_add(1);
                 if !cur.eat_two(b'|', b'|') {
                     break;
                 }
             }
             ast.clauses
-                .try_push(EcsQueryClause::OrGroup { start: first_idx, len: count })?;
+                .try_push(EcsQueryClause::OrGroup { start: first_idx, len: count }, alloc)?;
         } else {
             ast.clauses
-                .try_push(EcsQueryClause::Single(first_idx))?;
+                .try_push(EcsQueryClause::Single(first_idx), alloc)?;
         }
 
         cur.finish_clause("`,` or `||` or end of query")?;
@@ -1240,7 +1240,7 @@ fn intern_text(text: &mut cap::Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<Tex
         return Err(EcsQueryError::AllocFailed);
     };
     start.checked_add(len).ok_or(EcsQueryError::AllocFailed)?;
-    text.try_extend_from_slice(s.as_bytes())?;
+    text.try_extend_from_slice(s.as_bytes(), alloc)?;
     Ok(TextSpan { start, len })
 }
 
@@ -1364,17 +1364,17 @@ impl EcsSchema {
         }
         let saved_text = self.text.len();
         let name_span = intern_text(&mut self.text, name, alloc)?;
-        if self.names.try_push(name_span).is_err() {
+        if self.names.try_push(name_span, alloc).is_err() {
             self.text.truncate(saved_text);
             return Err(EcsQueryError::AllocFailed);
         }
-        if self.kinds.try_push(kind).is_err() {
+        if self.kinds.try_push(kind, alloc).is_err() {
             let _ = self.names.pop();
             self.text.truncate(saved_text);
             return Err(EcsQueryError::AllocFailed);
         }
         let index = self.names.len() - 1;
-        if self.by_name.try_insert(TypeKey::of_named(name), index).is_err() {
+        if self.by_name.try_insert(TypeKey::of_named(name), index, alloc).is_err() {
             let _ = self.kinds.pop();
             let _ = self.names.pop();
             self.text.truncate(saved_text);
@@ -1610,7 +1610,7 @@ fn collect_bound_vars<'a>(
                                 span: term.span,
                             });
                         }
-                        vars.try_push(BoundVar { name: v, depth: next_depth })?;
+                        vars.try_push(BoundVar { name: v, depth: next_depth }, alloc)?;
                         progress = true;
                     }
                 }
@@ -1767,7 +1767,8 @@ pub fn validate_ecs_query(schema: &EcsSchema, ast: &EcsQueryAst<'_>, alloc: Allo
                             component: name,
                             mutable: is_mut,
                             span: term.span,
-                        })?;
+                        },
+                        alloc)?;
                 }
             }
             TermPred::Pair { rel, target } => {
@@ -1906,7 +1907,7 @@ pub fn synthesize_ecs_query_row(
         {
             continue;
         }
-        seen_comp_fields.try_push((term.subject, comp_name))?;
+        seen_comp_fields.try_push((term.subject, comp_name), alloc)?;
 
         let lo = name_buf.len();
         push_component_field_name(&mut name_buf, term.subject, comp_name, alloc)?;
@@ -1924,7 +1925,8 @@ pub fn synthesize_ecs_query_row(
                     mutable: term.access.is_mutable(),
                     optional,
                 },
-            })?;
+            },
+            alloc)?;
     }
 
     for var in bound_vars.as_slice() {
@@ -1937,7 +1939,8 @@ pub fn synthesize_ecs_query_row(
                 name_hi: hi,
                 span: DslSpan::EMPTY,
                 kind: PlannedRowFieldKind::VarEntity,
-            })?;
+            },
+            alloc)?;
     }
 
     let buf_slice = name_buf.as_slice();
@@ -1980,23 +1983,23 @@ pub fn synthesize_ecs_query_row(
         let field_ty = match field.kind {
             PlannedRowFieldKind::Component { type_key, rust_type, mutable, optional } => {
                 let rust_type_str = schema.rust_type_str(rust_type);
-                let base_ty = arena.named(type_key, rust_type_str)?;
+                let base_ty = arena.named(type_key, rust_type_str, alloc)?;
                 let ref_ty = arena.ref_of(mutable, base_ty, alloc)?;
                 if optional { arena.option_of(ref_ty, alloc)? } else { ref_ty }
             }
             PlannedRowFieldKind::VarEntity => match entity_ty {
                 Some(ty) => ty,
                 None => {
-                    let ty = arena.named(ecs_entity_type_key(), "Entity")?;
+                    let ty = arena.named(ecs_entity_type_key(), "Entity", alloc)?;
                     entity_ty = Some(ty);
                     ty
                 }
             },
         };
-        descs.try_push(ComptimeFieldDesc::new(fname, field_ty, FieldVis::Pub))?;
+        descs.try_push(ComptimeFieldDesc::new(fname, field_ty, FieldVis::Pub), alloc)?;
     }
 
-    let schema_arg_ty = arena.named(schema.schema_key(), "EcsSchema")?;
+    let schema_arg_ty = arena.named(schema.schema_key(), "EcsSchema", alloc)?;
     let row_ty = arena.struct_from(
         ecs_query_row_fn_key(),
         &[schema_arg_ty],
@@ -2030,12 +2033,12 @@ fn push_component_field_name(
         TermSubject::This => {}
         TermSubject::Var(v) => {
             push_snake_bytes(out, v, alloc)?;
-            out.try_push(b'_')?;
+            out.try_push(b'_', alloc)?;
         }
         TermSubject::Entity(e) => {
             let short_e = e.rsplit("::").next().unwrap_or(e);
             push_snake_bytes(out, short_e, alloc)?;
-            out.try_push(b'_')?;
+            out.try_push(b'_', alloc)?;
         }
     }
     // Use the trailing segment if `comp_name` is a `::`-scoped path.
@@ -2049,11 +2052,11 @@ fn push_component_field_name(
         .and_then(|bytes| core::str::from_utf8(bytes).ok())
         .unwrap_or("");
     if matches!(written, "crate" | "self" | "Self" | "super" | "_") {
-        out.try_extend_from_slice(b"_comp")?;
+        out.try_extend_from_slice(b"_comp", alloc)?;
     } else if is_rust_keyword(written) {
-        out.try_reserve(2)?;
-        out.try_insert_shift(start, b'#')?;
-        out.try_insert_shift(start, b'r')?;
+        out.try_reserve(2, alloc)?;
+        out.try_insert_shift(start, b'#', alloc)?;
+        out.try_insert_shift(start, b'r', alloc)?;
     }
     Ok(())
 }
@@ -2066,13 +2069,13 @@ fn push_escaped_ident(
 ) -> Result<(), EcsQueryError>
 {
     if matches!(ident, "crate" | "self" | "Self" | "super" | "_") {
-        out.try_extend_from_slice(ident.as_bytes())?;
-        out.try_extend_from_slice(unescapable_suffix.as_bytes())?;
+        out.try_extend_from_slice(ident.as_bytes(), alloc)?;
+        out.try_extend_from_slice(unescapable_suffix.as_bytes(), alloc)?;
     } else if is_rust_keyword(ident) {
-        out.try_extend_from_slice(b"r#")?;
-        out.try_extend_from_slice(ident.as_bytes())?;
+        out.try_extend_from_slice(b"r#", alloc)?;
+        out.try_extend_from_slice(ident.as_bytes(), alloc)?;
     } else {
-        out.try_extend_from_slice(ident.as_bytes())?;
+        out.try_extend_from_slice(ident.as_bytes(), alloc)?;
     }
     Ok(())
 }
@@ -2090,12 +2093,12 @@ fn push_snake_bytes(out: &mut cap::Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result
                         || p.is_ascii_digit()
                         || (p.is_ascii_uppercase() && next.is_ascii_lowercase()));
                 if boundary {
-                    out.try_push(b'_')?;
+                    out.try_push(b'_', alloc)?;
                 }
             }
-            out.try_push(b.to_ascii_lowercase())?;
+            out.try_push(b.to_ascii_lowercase(), alloc)?;
         } else {
-            out.try_push(b)?;
+            out.try_push(b, alloc)?;
         }
         prev = Some(b);
     }
@@ -2123,73 +2126,73 @@ fn format_row_type_bounded(
 ) -> Result<(), AllocFailure>
 {
     if depth >= 32 {
-        return out.try_extend_from_slice(b"...");
+        return out.try_extend_from_slice(b"...", alloc);
     }
     let Some(kind) = arena.kind_of(ty) else {
-        return out.try_extend_from_slice(b"<unknown>");
+        return out.try_extend_from_slice(b"<unknown>", alloc);
     };
     match kind {
-        TypeExprKind::Primitive(p) => out.try_extend_from_slice(p.as_str().as_bytes()),
+        TypeExprKind::Primitive(p) => out.try_extend_from_slice(p.as_str().as_bytes(), alloc),
         TypeExprKind::Named { name, .. } => {
-            out.try_extend_from_slice(arena.str_at(name).as_bytes())
+            out.try_extend_from_slice(arena.str_at(name).as_bytes(), alloc)
         }
         TypeExprKind::OptionOf(inner) => {
-            out.try_extend_from_slice(b"Option<")?;
+            out.try_extend_from_slice(b"Option<", alloc)?;
             format_row_type_bounded(arena, inner, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b">")
+            out.try_extend_from_slice(b">", alloc)
         }
         TypeExprKind::VecOf(inner) => {
-            out.try_extend_from_slice(b"Vec<")?;
+            out.try_extend_from_slice(b"Vec<", alloc)?;
             format_row_type_bounded(arena, inner, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b">")
+            out.try_extend_from_slice(b">", alloc)
         }
         TypeExprKind::SliceOf(inner) => {
-            out.try_extend_from_slice(b"[")?;
+            out.try_extend_from_slice(b"[", alloc)?;
             format_row_type_bounded(arena, inner, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b"]")
+            out.try_extend_from_slice(b"]", alloc)
         }
         TypeExprKind::RefOf { mutable, inner } => {
-            out.try_extend_from_slice(if mutable { b"&mut " } else { b"&" })?;
+            out.try_extend_from_slice(if mutable { b"&mut " } else { b"&" }, alloc)?;
             format_row_type_bounded(arena, inner, out, depth + 1, alloc)
         }
         TypeExprKind::ArrayOf { elem, len } => {
-            out.try_extend_from_slice(b"[")?;
+            out.try_extend_from_slice(b"[", alloc)?;
             format_row_type_bounded(arena, elem, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b"; ")?;
+            out.try_extend_from_slice(b"; ", alloc)?;
             push_u64_decimal(out, len, alloc)?;
-            out.try_extend_from_slice(b"]")
+            out.try_extend_from_slice(b"]", alloc)
         }
         TypeExprKind::GenericApp { ctor_name, args_start, args_len, .. } => {
-            out.try_extend_from_slice(arena.str_at(ctor_name).as_bytes())?;
-            out.try_extend_from_slice(b"<")?;
+            out.try_extend_from_slice(arena.str_at(ctor_name).as_bytes(), alloc)?;
+            out.try_extend_from_slice(b"<", alloc)?;
             for (i, &arg) in arena.generic_args_of(args_start, args_len).iter().enumerate() {
                 if i > 0 {
-                    out.try_extend_from_slice(b", ")?;
+                    out.try_extend_from_slice(b", ", alloc)?;
                 }
                 format_row_type_bounded(arena, arg, out, depth + 1, alloc)?;
             }
-            out.try_extend_from_slice(b">")
+            out.try_extend_from_slice(b">", alloc)
         }
         TypeExprKind::Synthesized(key) => {
             let Some(entry) = arena.get_synthesized(key) else {
-                return out.try_extend_from_slice(b"{}");
+                return out.try_extend_from_slice(b"{}", alloc);
             };
             let fields = arena.synthesized_fields(entry);
             if fields.is_empty() {
-                return out.try_extend_from_slice(b"{}");
+                return out.try_extend_from_slice(b"{}", alloc);
             }
-            out.try_extend_from_slice(b"{ ")?;
+            out.try_extend_from_slice(b"{ ", alloc)?;
             for (i, field) in fields.iter().enumerate() {
                 if i > 0 {
-                    out.try_extend_from_slice(b", ")?;
+                    out.try_extend_from_slice(b", ", alloc)?;
                 }
-                out.try_extend_from_slice(arena.str_at(field.name).as_bytes())?;
-                out.try_extend_from_slice(b": ")?;
+                out.try_extend_from_slice(arena.str_at(field.name).as_bytes(), alloc)?;
+                out.try_extend_from_slice(b": ", alloc)?;
                 format_row_type_bounded(arena, field.ty, out, depth + 1, alloc)?;
             }
-            out.try_extend_from_slice(b" }")
+            out.try_extend_from_slice(b" }", alloc)
         }
-        TypeExprKind::PendingSelf(_) => out.try_extend_from_slice(b"<pending>"),
+        TypeExprKind::PendingSelf(_) => out.try_extend_from_slice(b"<pending>", alloc),
     }
 }
 
@@ -2198,7 +2201,7 @@ fn push_u64_decimal(out: &mut cap::Vec<u8>, mut v: u64, alloc: Alloc<'_>) -> Res
     let mut digits = [0u8; 20];
     let mut len = 0usize;
     if v == 0 {
-        return out.try_extend_from_slice(b"0");
+        return out.try_extend_from_slice(b"0", alloc);
     }
     while v > 0 {
         let d = u8::try_from(v % 10).unwrap_or(0);
@@ -2211,7 +2214,7 @@ fn push_u64_decimal(out: &mut cap::Vec<u8>, mut v: u64, alloc: Alloc<'_>) -> Res
     while len > 0 {
         len -= 1;
         if let Some(&ch) = digits.get(len) {
-            out.try_extend_from_slice(&[ch])?;
+            out.try_extend_from_slice(&[ch], alloc)?;
         }
     }
     Ok(())
@@ -2428,7 +2431,7 @@ pub fn plan_ecs_query(
     alloc: Alloc<'_>,
 ) -> Result<EcsQueryPlan, EcsQueryError>
 {
-    plan_ecs_query_with_estimator(schema, ast, |_, tier| static_estimate_for_tier(tier))
+    plan_ecs_query_with_estimator(schema, ast, |_, tier| static_estimate_for_tier(tier), alloc)
 }
 
 fn term_required_depth(term: EcsQueryTerm<'_>, vars: &[BoundVar<'_>]) -> u8 {
@@ -2466,7 +2469,7 @@ where
 
     for var in bound_vars.as_slice() {
         let span = intern_text(&mut plan.text, var.name, alloc)?;
-        plan.var_names.try_push(span)?;
+        plan.var_names.try_push(span, alloc)?;
     }
 
     for (clause_i, &clause) in ast.clauses().iter().enumerate() {
@@ -2515,7 +2518,8 @@ where
                 join_depth,
                 estimated_tables,
                 estimated_rows,
-            })?;
+            },
+            alloc)?;
     }
 
     // Deterministic dependency-safe cost sort:
@@ -2876,7 +2880,7 @@ impl CachedDslQuery {
                 && table_passes_static_steps(table, &self.compiled, wildcard)
             {
                 self.matched_tables
-                    .try_push(table.id())?;
+                    .try_push(table.id(), alloc)?;
             }
             self.last_table_count += 1;
         }
@@ -3028,7 +3032,8 @@ fn compile_parsed_ecs_query(
                 Some(_) | None => static_estimate_for_tier(tier),
             },
             EcsQueryClause::OrGroup { .. } => static_estimate_for_tier(tier),
-        })?,
+        },
+        alloc)?,
         alloc,
     );
 
@@ -3037,7 +3042,7 @@ fn compile_parsed_ecs_query(
     for i in 0..plan.var_count() {
         if let Some(name) = plan.var_name(i) {
             let span = intern_text(&mut compiled.var_text, name, alloc)?;
-            compiled.var_names.try_push(span)?;
+            compiled.var_names.try_push(span, alloc)?;
         }
     }
 
@@ -3110,7 +3115,8 @@ fn compile_parsed_ecs_query(
                                             can_write: false,
                                             optional: term.oper == TermOper::Optional,
                                             traversed_slot: Some(slot),
-                                        })?;
+                                        },
+                                        alloc)?;
                                 }
 
                                 let mode = match term.oper {
@@ -3134,7 +3140,8 @@ fn compile_parsed_ecs_query(
                                         estimated_tables: step.estimated_tables,
                                         estimated_rows: step.estimated_rows,
                                         op,
-                                    })?;
+                                    },
+                                    alloc)?;
                             }
                             TermTraversal::SelfOnly | TermTraversal::Cascade { .. } => {
                                 if let (Id::Component(cid), true) =
@@ -3149,7 +3156,8 @@ fn compile_parsed_ecs_query(
                                             can_write: term.access.is_mutable(),
                                             optional: term.oper == TermOper::Optional,
                                             traversed_slot: None,
-                                        })?;
+                                        },
+                                        alloc)?;
                                 }
 
                                 let is_sparse_comp = match id {
@@ -3183,7 +3191,8 @@ fn compile_parsed_ecs_query(
                                         estimated_tables: step.estimated_tables,
                                         estimated_rows: step.estimated_rows,
                                         op,
-                                    })?;
+                                    },
+                                    alloc)?;
                             }
                         }
                     }
@@ -3273,7 +3282,8 @@ fn compile_parsed_ecs_query(
                                 estimated_tables: step.estimated_tables,
                                 estimated_rows: step.estimated_rows,
                                 op,
-                            })?;
+                            },
+                            alloc)?;
                     }
                 }
             }
@@ -3310,7 +3320,8 @@ fn compile_parsed_ecs_query(
                                             can_write: false,
                                             optional: true,
                                             traversed_slot: None,
-                                        })?;
+                                        },
+                                        alloc)?;
                                 }
                             }
                             let branch = match term.traversal {
@@ -3345,7 +3356,7 @@ fn compile_parsed_ecs_query(
                             };
                             compiled
                                 .or_branches
-                                .try_push(branch)?;
+                                .try_push(branch, alloc)?;
                             len = len.saturating_add(1);
                         }
                         TermPred::Pair { rel, target } => {
@@ -3383,7 +3394,7 @@ fn compile_parsed_ecs_query(
                             };
                             compiled
                                 .or_branches
-                                .try_push(branch)?;
+                                .try_push(branch, alloc)?;
                             len = len.saturating_add(1);
                         }
                     }
@@ -3397,7 +3408,8 @@ fn compile_parsed_ecs_query(
                         estimated_tables: step.estimated_tables,
                         estimated_rows: step.estimated_rows,
                         op: CompiledOp::OrGroup { start, len, all_this_archetype },
-                    })?;
+                    },
+                    alloc)?;
             }
         }
     }
@@ -3717,7 +3729,7 @@ impl<'a> World<'a> {
             last_exec_tick: 0,
             table_sync_hits: 0,
         };
-        if let Err(err) = cached.sync(self) {
+        if let Err(err) = cached.sync(self, alloc) {
             cached.drop_with(alloc);
             return Err(err);
         }
@@ -3748,7 +3760,7 @@ impl<'a> World<'a> {
     where
         F: FnMut(&mut DslRow<'_, 'a>) -> Result<(), EcsError>,
     {
-        cached.sync(self)?;
+        cached.sync(self, alloc)?;
         let since = cached.last_exec_tick;
         let res = self.exec_compiled_query_on_tables(
             &cached.compiled,
@@ -3857,10 +3869,10 @@ impl<'a> World<'a> {
                 cur_vars.clear();
                 cur_trav.clear();
                 for _ in 0..var_count {
-                    cur_vars.try_push(Entity::NULL)?;
+                    cur_vars.try_push(Entity::NULL, alloc)?;
                 }
                 for _ in 0..trav_count {
-                    cur_trav.try_push(Entity::NULL)?;
+                    cur_trav.try_push(Entity::NULL, alloc)?;
                 }
                 let mut frame_count = 1usize;
 
@@ -3882,8 +3894,8 @@ impl<'a> World<'a> {
 
                         match step.op {
                             CompiledOp::OptionalCheck => {
-                                next_vars.try_extend_from_slice(frame_v)?;
-                                next_trav.try_extend_from_slice(frame_t)?;
+                                next_vars.try_extend_from_slice(frame_v, alloc)?;
+                                next_trav.try_extend_from_slice(frame_t, alloc)?;
                                 next_frame_count += 1;
                             }
                             CompiledOp::NotId {
@@ -3907,8 +3919,8 @@ impl<'a> World<'a> {
                                     wildcard,
                                     alloc,
                                 )? {
-                                    next_vars.try_extend_from_slice(frame_v)?;
-                                    next_trav.try_extend_from_slice(frame_t)?;
+                                    next_vars.try_extend_from_slice(frame_v, alloc)?;
+                                    next_trav.try_extend_from_slice(frame_t, alloc)?;
                                     next_frame_count += 1;
                                 }
                             }
@@ -3946,8 +3958,8 @@ impl<'a> World<'a> {
                                     wildcard,
                                     alloc,
                                 )? {
-                                    next_vars.try_extend_from_slice(frame_v)?;
-                                    next_trav.try_extend_from_slice(frame_t)?;
+                                    next_vars.try_extend_from_slice(frame_v, alloc)?;
+                                    next_trav.try_extend_from_slice(frame_t, alloc)?;
                                     next_frame_count += 1;
                                 }
                             }
@@ -3998,8 +4010,8 @@ impl<'a> World<'a> {
                                     }
                                 };
                                 if matched_id {
-                                    next_vars.try_extend_from_slice(frame_v)?;
-                                    next_trav.try_extend_from_slice(frame_t)?;
+                                    next_vars.try_extend_from_slice(frame_v, alloc)?;
+                                    next_trav.try_extend_from_slice(frame_t, alloc)?;
                                     next_frame_count += 1;
                                 }
                             }
@@ -4037,8 +4049,8 @@ impl<'a> World<'a> {
                                     }
                                 }
                                 if any_ok {
-                                    next_vars.try_extend_from_slice(frame_v)?;
-                                    next_trav.try_extend_from_slice(frame_t)?;
+                                    next_vars.try_extend_from_slice(frame_v, alloc)?;
+                                    next_trav.try_extend_from_slice(frame_t, alloc)?;
                                     next_frame_count += 1;
                                 }
                             }
@@ -4070,9 +4082,9 @@ impl<'a> World<'a> {
                                 if !keep {
                                     continue;
                                 }
-                                next_vars.try_extend_from_slice(frame_v)?;
+                                next_vars.try_extend_from_slice(frame_v, alloc)?;
                                 let out_t_start = next_trav.len();
-                                next_trav.try_extend_from_slice(frame_t)?;
+                                next_trav.try_extend_from_slice(frame_t, alloc)?;
                                 if let Some(slot) = next_trav
                                     .get_mut(out_t_start.saturating_add(usize::from(traversed_slot)))
                                 {
@@ -4107,9 +4119,11 @@ impl<'a> World<'a> {
 
                     matched_vars.try_extend_from_slice(
                         cur_vars.as_slice().get(v_lo..v_hi).ok_or(EcsQueryError::AllocFailed)?,
+                        alloc,
                     )?;
                     matched_traversed.try_extend_from_slice(
                         cur_trav.as_slice().get(t_lo..t_hi).ok_or(EcsQueryError::AllocFailed)?,
+                        alloc,
                     )?;
 
                     let cascade_depth = match compiled.cascade_rel {
@@ -4148,7 +4162,8 @@ impl<'a> World<'a> {
                             frame,
                             cascade_depth,
                             order_tick,
-                        })?;
+                        },
+                        alloc)?;
                 }
             }
         }
@@ -4525,8 +4540,8 @@ fn eval_bind_pair_step(
         }
         let out_v_start = next_vars.len();
         {
-            next_vars.try_extend_from_slice(frame_v)?;
-            next_trav.try_extend_from_slice(frame_t)?;
+            next_vars.try_extend_from_slice(frame_v, alloc)?;
+            next_trav.try_extend_from_slice(frame_t, alloc)?;
         }
         for (idx, val) in [rel_bind, tgt_bind].into_iter().flatten() {
             let index = out_v_start.checked_add(idx).ok_or(EcsQueryError::AllocFailed)?;
@@ -4586,8 +4601,8 @@ fn find_component_up(
 {
     let mut queue = query_guard(cap::Vec::<Entity>::new(), alloc);
     let mut visited = query_guard(blaze_own::cap::BTreeSet::new(), alloc);
-    visited.try_insert(start).map_err(|r| EcsError::Alloc(r.why))?;
-    queue.try_push(start)?;
+    visited.try_insert(start, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+    queue.try_push(start, alloc)?;
     let step_cap = world.live_count().saturating_add(1).min(MAX_TRAVERSAL_DEPTH);
     let mut head = 0usize;
     let mut steps = 0usize;
@@ -4611,8 +4626,8 @@ fn find_component_up(
             }
         }
         for next in world.relation_targets(cur, rel)? {
-            if visited.try_insert(next).map_err(|r| EcsError::Alloc(r.why))? {
-                queue.try_push(next)?;
+            if visited.try_insert(next, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+                queue.try_push(next, alloc)?;
             }
         }
     }
@@ -4668,11 +4683,11 @@ mod tests {
 
     fn demo_schema(alloc: Alloc<'_>) -> Result<EcsSchema, EcsQueryError> {
         let mut s = query_guard(EcsSchema::with_builtins(alloc)?, alloc);
-        s.register_component_typed::<Position>("Position")?;
-        s.register_component_typed::<Velocity>("Velocity")?;
-        s.register_component_typed::<Health>("Health")?;
-        s.register_component_typed::<Transform>("Transform")?;
-        s.register_component_typed::<Color>("Color")?;
+        s.register_component_typed::<Position>("Position", alloc)?;
+        s.register_component_typed::<Velocity>("Velocity", alloc)?;
+        s.register_component_typed::<Health>("Health", alloc)?;
+        s.register_component_typed::<Transform>("Transform", alloc)?;
+        s.register_component_typed::<Color>("Color", alloc)?;
         s.register_tag("Disabled", alloc)?;
         s.register_tag("Active", alloc)?;
         s.register_relation("Likes", false, false, alloc)?;
@@ -4922,43 +4937,43 @@ mod tests {
     fn live_world_exec_dsl_query_end_to_end_physics_and_parent_bindings() -> Result<(), EcsQueryError> {
         let a = test_alloc();
         { let alloc = a;
-            let mut world = query_guard(World::new()?, a);
-            let pos_cid = world.register_copy::<Position>()?;
-            let _ = world.register_copy::<Velocity>()?;
-            let _ = world.register_copy::<Health>()?;
-            let disabled_tag = world.tag_entity::<Disabled>()?;
+            let mut world = query_guard(World::new(alloc)?, a);
+            let pos_cid = world.register_copy::<Position>(alloc)?;
+            let _ = world.register_copy::<Velocity>(alloc)?;
+            let _ = world.register_copy::<Health>(alloc)?;
+            let disabled_tag = world.tag_entity::<Disabled>(alloc)?;
             let child_of = world.child_of();
 
             // Spawn two parent entities.
             let parent_a = world.spawn_named("ParentA", alloc)?;
-            world.set(parent_a, Position { x: 100, y: 0 })?;
+            world.set(parent_a, Position { x: 100, y: 0 }, alloc)?;
             let parent_b = world.spawn_named("ParentB", alloc)?;
-            world.set(parent_b, Position { x: 200, y: 0 })?;
+            world.set(parent_b, Position { x: 200, y: 0 }, alloc)?;
 
             // e1: child of parent_a, has Position + Velocity + Health (MATCHES, Some(Health))
-            let e1 = world.spawn()?;
-            world.set(e1, Position { x: 1, y: 2 })?;
-            world.set(e1, Velocity { dx: 10, dy: 20 })?;
-            world.set(e1, Health(80))?;
+            let e1 = world.spawn(alloc)?;
+            world.set(e1, Position { x: 1, y: 2 }, alloc)?;
+            world.set(e1, Velocity { dx: 10, dy: 20 }, alloc)?;
+            world.set(e1, Health(80), alloc)?;
             world.add_pair(e1, child_of, parent_a, alloc)?;
 
             // e2: child of parent_b, has Position + Velocity, NO Health (MATCHES, None Health)
-            let e2 = world.spawn()?;
-            world.set(e2, Position { x: 3, y: 4 })?;
-            world.set(e2, Velocity { dx: 30, dy: 40 })?;
+            let e2 = world.spawn(alloc)?;
+            world.set(e2, Position { x: 3, y: 4 }, alloc)?;
+            world.set(e2, Velocity { dx: 30, dy: 40 }, alloc)?;
             world.add_pair(e2, child_of, parent_b, alloc)?;
 
             // e3: child of parent_a, has Position + Velocity + Disabled (EXCLUDED by !Disabled)
-            let e3 = world.spawn()?;
-            world.set(e3, Position { x: 5, y: 6 })?;
-            world.set(e3, Velocity { dx: 50, dy: 60 })?;
+            let e3 = world.spawn(alloc)?;
+            world.set(e3, Position { x: 5, y: 6 }, alloc)?;
+            world.set(e3, Velocity { dx: 50, dy: 60 }, alloc)?;
             world.add_tag(e3, disabled_tag, alloc)?;
             world.add_pair(e3, child_of, parent_a, alloc)?;
 
             // e4: orphan (no ChildOf pair) with Position + Velocity (EXCLUDED by (ChildOf, $parent))
-            let e4 = world.spawn()?;
-            world.set(e4, Position { x: 7, y: 8 })?;
-            world.set(e4, Velocity { dx: 70, dy: 80 })?;
+            let e4 = world.spawn(alloc)?;
+            world.set(e4, Position { x: 7, y: 8 }, alloc)?;
+            world.set(e4, Velocity { dx: 70, dy: 80 }, alloc)?;
 
             let dsl = "[in] Position, [inout] Velocity, !Disabled, ?Health, (ChildOf, $parent)";
 
@@ -5026,20 +5041,20 @@ mod tests {
     fn live_world_cascade_and_up_traversal_and_var_subject_execution() -> Result<(), EcsQueryError> {
         let a = test_alloc();
         { let alloc = a;
-            let mut world = query_guard(World::new()?, a);
-            let _ = world.register_copy::<Transform>()?;
-            let _ = world.register_copy::<Position>()?;
-            let _ = world.register_copy::<Color>()?;
+            let mut world = query_guard(World::new(alloc)?, a);
+            let _ = world.register_copy::<Transform>(alloc)?;
+            let _ = world.register_copy::<Position>(alloc)?;
+            let _ = world.register_copy::<Color>(alloc)?;
             let child_of = world.child_of();
             let is_a = world.is_a();
 
-            let leaf = world.spawn()?;
-            let mid = world.spawn()?;
-            let root = world.spawn()?;
+            let leaf = world.spawn(alloc)?;
+            let mid = world.spawn(alloc)?;
+            let root = world.spawn(alloc)?;
 
-            world.set(root, Transform { world_x: 10 })?;
-            world.set(mid, Transform { world_x: 5 })?;
-            world.set(leaf, Transform { world_x: 2 })?;
+            world.set(root, Transform { world_x: 10 }, alloc)?;
+            world.set(mid, Transform { world_x: 5 }, alloc)?;
+            world.set(leaf, Transform { world_x: 2 }, alloc)?;
 
             world.add_pair(mid, child_of, root, alloc)?;
             world.add_pair(leaf, child_of, mid, alloc)?;
@@ -5064,10 +5079,10 @@ mod tests {
             assert_eq!(world.get::<Transform>(leaf)?, Some(&Transform { world_x: 4 }));
 
             let prefab = world.spawn_prefab("EnemyPrefab", alloc)?;
-            world.set(prefab, Color(0xFF00AA))?;
+            world.set(prefab, Color(0xFF00AA), alloc)?;
 
-            let unit = world.spawn()?;
-            world.set(unit, Position { x: 1, y: 1 })?;
+            let unit = world.spawn(alloc)?;
+            world.set(unit, Position { x: 1, y: 1 }, alloc)?;
             world.add_pair(unit, is_a, prefab, alloc)?;
             world.add_pair(unit, child_of, root, alloc)?;
 
@@ -5096,14 +5111,14 @@ mod tests {
     fn live_world_or_and_read_only_access_enforcement() -> Result<(), EcsQueryError> {
         let a = test_alloc();
         { let alloc = a;
-            let mut world = query_guard(World::new()?, a);
-            let pos_cid = world.register_copy::<Position>()?;
-            let _ = world.register_copy::<Velocity>()?;
+            let mut world = query_guard(World::new(alloc)?, a);
+            let pos_cid = world.register_copy::<Position>(alloc)?;
+            let _ = world.register_copy::<Velocity>(alloc)?;
 
-            let e_pos = world.spawn()?;
-            world.set(e_pos, Position { x: 9, y: 0 })?;
-            let e_vel = world.spawn()?;
-            world.set(e_vel, Velocity { dx: 4, dy: 0 })?;
+            let e_pos = world.spawn(alloc)?;
+            world.set(e_pos, Position { x: 9, y: 0 }, alloc)?;
+            let e_vel = world.spawn(alloc)?;
+            world.set(e_vel, Velocity { dx: 4, dy: 0 }, alloc)?;
 
             let mut found_pos = 0i32;
             let mut found_vel = 0i32;
@@ -5154,23 +5169,23 @@ mod tests {
     fn live_world_mixed_tier_chained_join_and_negated_traversal() -> Result<(), EcsQueryError> {
         let a = test_alloc();
         { let alloc = a;
-            let mut world = query_guard(World::new()?, a);
-            let _ = world.register_copy::<Position>()?;
-            let _ = world.register_copy::<Color>()?;
+            let mut world = query_guard(World::new(alloc)?, a);
+            let _ = world.register_copy::<Position>(alloc)?;
+            let _ = world.register_copy::<Color>(alloc)?;
             let child_of = world.child_of();
 
             let grandparent = world.spawn_named("Grandparent", alloc)?;
-            world.set(grandparent, Color(0x112233))?;
+            world.set(grandparent, Color(0x112233), alloc)?;
 
             let parent = world.spawn_named("Parent", alloc)?;
             world.add_pair(parent, child_of, grandparent, alloc)?;
 
-            let child = world.spawn()?;
-            world.set(child, Position { x: 1, y: 2 })?;
+            let child = world.spawn(alloc)?;
+            world.set(child, Position { x: 1, y: 2 }, alloc)?;
             world.add_pair(child, child_of, parent, alloc)?;
 
-            let orphan = world.spawn()?;
-            world.set(orphan, Position { x: 3, y: 4 })?;
+            let orphan = world.spawn(alloc)?;
+            world.set(orphan, Position { x: 3, y: 4 }, alloc)?;
 
             let mut seen_rel = None;
             let mut seen_parent = None;
@@ -5206,30 +5221,30 @@ mod tests {
     fn live_world_cardinality_reordering_and_bound_var_negation() -> Result<(), EcsQueryError> {
         let a = test_alloc();
         { let alloc = a;
-            let mut world = query_guard(World::new()?, a);
-            let _ = world.register_copy::<Position>()?;
-            let _ = world.register_copy::<Velocity>()?;
-            let _ = world.register_copy::<Health>()?;
+            let mut world = query_guard(World::new(alloc)?, a);
+            let _ = world.register_copy::<Position>(alloc)?;
+            let _ = world.register_copy::<Velocity>(alloc)?;
+            let _ = world.register_copy::<Health>(alloc)?;
             let likes = world.spawn_named("Likes", alloc)?;
             let child_of = world.child_of();
 
             let parent = world.spawn_named("Boss", alloc)?;
             for i in 0..5 {
-                let e = world.spawn()?;
-                world.set(e, Position { x: i, y: 0 })?;
+                let e = world.spawn(alloc)?;
+                world.set(e, Position { x: i, y: 0 }, alloc)?;
             }
-            let with_health = world.spawn()?;
-            world.set(with_health, Position { x: 10, y: 0 })?;
-            world.set(with_health, Health(50))?;
+            let with_health = world.spawn(alloc)?;
+            world.set(with_health, Position { x: 10, y: 0 }, alloc)?;
+            world.set(with_health, Health(50), alloc)?;
 
-            let rare = world.spawn()?;
-            world.set(rare, Position { x: 99, y: 1 })?;
-            world.set(rare, Velocity { dx: 1, dy: 2 })?;
+            let rare = world.spawn(alloc)?;
+            world.set(rare, Position { x: 99, y: 1 }, alloc)?;
+            world.set(rare, Velocity { dx: 1, dy: 2 }, alloc)?;
             world.add_pair(rare, child_of, parent, alloc)?;
 
-            let traitor = world.spawn()?;
-            world.set(traitor, Position { x: 42, y: 2 })?;
-            world.set(traitor, Velocity { dx: 3, dy: 4 })?;
+            let traitor = world.spawn(alloc)?;
+            world.set(traitor, Position { x: 42, y: 2 }, alloc)?;
+            world.set(traitor, Velocity { dx: 3, dy: 4 }, alloc)?;
             world.add_pair(traitor, child_of, parent, alloc)?;
             world.add_pair(traitor, likes, parent, alloc)?;
 
@@ -5259,22 +5274,22 @@ mod tests {
     fn live_world_cached_dsl_query_changed_and_group_by() -> Result<(), EcsQueryError> {
         let a = test_alloc();
         { let alloc = a;
-            let mut world = query_guard(World::new()?, a);
-            let _ = world.register_copy::<Position>()?;
+            let mut world = query_guard(World::new(alloc)?, a);
+            let _ = world.register_copy::<Position>(alloc)?;
             let faction = world.spawn_named("Faction", alloc)?;
             let red = world.spawn_named("Red", alloc)?;
             let blue = world.spawn_named("Blue", alloc)?;
 
-            let e1 = world.spawn()?;
-            world.set(e1, Position { x: 1, y: 0 })?;
+            let e1 = world.spawn(alloc)?;
+            world.set(e1, Position { x: 1, y: 0 }, alloc)?;
             world.add_pair(e1, faction, blue, alloc)?;
 
-            let e2 = world.spawn()?;
-            world.set(e2, Position { x: 2, y: 0 })?;
+            let e2 = world.spawn(alloc)?;
+            world.set(e2, Position { x: 2, y: 0 }, alloc)?;
             world.add_pair(e2, faction, red, alloc)?;
 
-            let e3 = world.spawn()?;
-            world.set(e3, Position { x: 3, y: 0 })?;
+            let e3 = world.spawn(alloc)?;
+            world.set(e3, Position { x: 3, y: 0 }, alloc)?;
             world.add_pair(e3, faction, blue, alloc)?;
 
             let mut cached = query_guard(
@@ -5285,7 +5300,7 @@ mod tests {
             let mut groups = query_guard(cap::Vec::<Option<Entity>>::new(), a);
             let first = world
                 .exec_cached_dsl_query(&mut cached, |row| {
-                    groups.try_push(row.group_id()).map_err(|r| EcsError::Alloc(r.why))?;
+                    groups.try_push(row.group_id(), alloc).map_err(|r| EcsError::Alloc(r.why))?;
                     Ok(())
                 },
                 alloc)?;
@@ -5300,7 +5315,7 @@ mod tests {
 
             // Mutate only e2 -> third run visits ONLY e2!
             world.advance_tick();
-            world.set(e2, Position { x: 99, y: 0 })?;
+            world.set(e2, Position { x: 99, y: 0 }, alloc)?;
             let mut seen = Entity::NULL;
             let third = world
                 .exec_cached_dsl_query(&mut cached, |row| {

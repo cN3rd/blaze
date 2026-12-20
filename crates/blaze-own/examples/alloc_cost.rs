@@ -165,9 +165,9 @@ fn per_box<A: Allocator + Copy, const BYTES: usize>(alloc: A) -> f64 {
 fn per_cap_box<const BYTES: usize>(alloc: Alloc<'_>) -> f64 {
     let start = Instant::now();
     for _ in 0..BOXES {
-        let b = cap::Box::new(black_box([7u8; BYTES]));
+        let b = cap::Box::new(black_box([7u8; BYTES]), alloc);
         black_box(&*b);
-        b.free();
+        b.free(alloc);
     }
     per_n(start, BOXES)
 }
@@ -298,55 +298,55 @@ fn fast_paths() {
         row(
             "cap::Vec from_slice, u32",
             best(|| per_value(|| {
-                let copy = cap::Vec::from_slice(black_box(&words));
+                let copy = cap::Vec::from_slice(black_box(&words), alloc);
                 black_box(copy.as_slice());
-                copy.free();
+                copy.free(alloc);
             })),
             best(|| per_value(|| {
-                let copy = cap::Vec::from_slice(black_box(&plain_words));
+                let copy = cap::Vec::from_slice(black_box(&plain_words), alloc);
                 black_box(copy.as_slice());
-                copy.free();
+                copy.free(alloc);
             })),
         );
         let text = core::str::from_utf8(&bytes).expect("the byte workload is ASCII");
         row(
             "cap::String copy vs push, ASCII",
             best(|| per_value(|| {
-                let copy = cap::String::from_str(black_box(text));
+                let copy = cap::String::from_str(black_box(text), alloc);
                 black_box(copy.as_str());
-                copy.free();
+                copy.free(alloc);
             })),
             best(|| per_value(|| {
-                let mut copy = cap::String::with_capacity(VALUES);
+                let mut copy = cap::String::with_capacity(VALUES, alloc);
                 for ch in black_box(text).chars() {
-                    copy.push(ch);
+                    copy.push(ch, alloc);
                 }
                 black_box(copy.as_str());
-                copy.free();
+                copy.free(alloc);
             })),
         );
         let mut fast_rows: cap::Soa<(u8, u32)> = cap::Soa::new();
         let mut plain_rows: cap::Soa<(Plain<u8>, u32)> = cap::Soa::new();
         for k in 0..values {
             let byte = k.to_le_bytes()[0];
-            fast_rows.push((byte, k));
-            plain_rows.push((Plain(byte), k));
+            fast_rows.push((byte, k), alloc);
+            plain_rows.push((Plain(byte), k), alloc);
         }
         row(
             "cap::Soa<(u8, u32)> clone_in",
             best(|| per_value(|| {
                 let copy = black_box(&fast_rows).clone_in(alloc);
                 black_box(&copy);
-                copy.free();
+                copy.free(alloc);
             })),
             best(|| per_value(|| {
                 let copy = black_box(&plain_rows).clone_in(alloc);
                 black_box(&copy);
-                copy.free();
+                copy.free(alloc);
             })),
         );
-        fast_rows.free();
-        plain_rows.free();
+        fast_rows.free(alloc);
+        plain_rows.free(alloc);
     }
     let ring = std::cell::RefCell::new((VecDeque::with_capacity_in(VALUES, Global), VecDeque::with_capacity_in(VALUES, Global)));
     ring.borrow_mut().0.extend(words.iter().copied());
@@ -406,21 +406,21 @@ fn main() {
     };
     row(16, [
         best(|| per_box::<_, 16>(&bump)),
-        best(|| { let alloc = bump_handle; per_cap_box::<16>() }),
+        best(|| { let alloc = bump_handle; per_cap_box::<16>(alloc) }),
         best(|| per_box::<_, 16>(Global)),
-        best(|| { let alloc = global_handle; per_cap_box::<16>() }),
+        best(|| { let alloc = global_handle; per_cap_box::<16>(alloc) }),
     ]);
     row(128, [
         best(|| per_box::<_, 128>(&bump)),
-        best(|| { let alloc = bump_handle; per_cap_box::<128>() }),
+        best(|| { let alloc = bump_handle; per_cap_box::<128>(alloc) }),
         best(|| per_box::<_, 128>(Global)),
-        best(|| { let alloc = global_handle; per_cap_box::<128>() }),
+        best(|| { let alloc = global_handle; per_cap_box::<128>(alloc) }),
     ]);
     row(1024, [
         best(|| per_box::<_, 1024>(&bump)),
-        best(|| { let alloc = bump_handle; per_cap_box::<1024>() }),
+        best(|| { let alloc = bump_handle; per_cap_box::<1024>(alloc) }),
         best(|| per_box::<_, 1024>(Global)),
-        best(|| { let alloc = global_handle; per_cap_box::<1024>() }),
+        best(|| { let alloc = global_handle; per_cap_box::<1024>(alloc) }),
     ]);
 
     fast_paths();

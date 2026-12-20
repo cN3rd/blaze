@@ -1061,7 +1061,7 @@ fn vector_helpers_bound_extreme_arguments() {
 #[test]
 fn deflate_is_deterministic_across_runs() {
     // Equal input and level, equal bytes: the record keys of compressed records rest on it.
-    let data = Vec::from_iter_in((0..300_000u32).map(|i| (i.wrapping_mul(i) >> 7).to_le_bytes()[0]), heap(), alloc);
+    let data = Vec::from_iter_in((0..300_000u32).map(|i| (i.wrapping_mul(i) >> 7).to_le_bytes()[0]), heap());
     for level in [Level::Store, Level::Fast, Level::Default] {
         let a = compress(&data, level, &[], NoPlant);
         let b = compress(&data, level, &[1, 2, 3, 65_536, 100_000], NoPlant);

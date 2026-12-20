@@ -31,18 +31,18 @@ fn vector_layout<T: Copy + Debug + Eq, I: LenIdx>(a: T, b: T) {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
-        let mut v = cap::VecIdx::<T, I>::from_slice(&[a, b]);
+        let mut v = cap::VecIdx::<T, I>::from_slice(&[a, b], alloc);
         aligned(v.as_ptr());
-        v.reserve_exact(5);
+        v.reserve_exact(5, alloc);
         aligned(v.as_mut_ptr());
-        v.push(a);
-        v.insert_shift(1, b);
+        v.push(a, alloc);
+        v.insert_shift(1, b, alloc);
         assert_eq!(v.remove_shift(0), a);
         assert_eq!(v.remove_swap(1), b);
         assert_eq!(v.as_slice(), &[b, a]);
-        v.extend_from_slice(&[a, b]);
-        v.resize(19, a);
-        v.reserve(40);
+        v.extend_from_slice(&[a, b], alloc);
+        v.resize(19, a, alloc);
+        v.reserve(40, alloc);
         aligned(v.as_ptr());
         let mut keep = false;
         v.retain_mut(|_| {
@@ -53,18 +53,18 @@ fn vector_layout<T: Copy + Debug + Eq, I: LenIdx>(a: T, b: T) {
         let copy = v.clone_in(alloc);
         aligned(copy.as_ptr());
         assert_eq!(copy.as_slice(), v.as_slice());
-        copy.free();
-        v.clear_and_free();
+        copy.free(alloc);
+        v.clear_and_free(alloc);
         aligned(v.as_ptr());
         if size_of::<T>() == 0 {
             assert_eq!(v.capacity(), I::MAX_USIZE);
-            v.reserve_exact(I::MAX_USIZE);
-            v.push(a);
-            assert!(v.try_reserve(I::MAX_USIZE).is_err());
-            assert!(v.try_reserve_exact(I::MAX_USIZE).is_err());
+            v.reserve_exact(I::MAX_USIZE, alloc);
+            v.push(a, alloc);
+            assert!(v.try_reserve(I::MAX_USIZE, alloc).is_err());
+            assert!(v.try_reserve_exact(I::MAX_USIZE, alloc).is_err());
             assert_eq!(v.pop(), Some(a));
         }
-        v.free();
+        v.free(alloc);
     }
     counting.assert_empty();
     if size_of::<T>() == 0 {
@@ -98,52 +98,52 @@ fn owner_layout<T: Copy + Debug + Eq>(a: T, b: T) {
 
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
-        let mut raw = cap::RawBuf::<T>::with_capacity(3);
+        let mut raw = cap::RawBuf::<T>::with_capacity(3, alloc);
         aligned(raw.ptr());
-        raw.reserve(3, 14);
+        raw.reserve(3, 14, alloc);
         aligned(raw.ptr());
-        require_success(raw.try_shrink_to(2));
+        require_success(raw.try_shrink_to(2, alloc));
         aligned(raw.ptr());
-        raw.shrink_to(0);
+        raw.shrink_to(0, alloc);
         aligned(raw.ptr());
         assert_eq!(raw.capacity(), if size_of::<T>() == 0 { usize::MAX } else { 0 });
-        raw.free();
+        raw.free(alloc);
 
-        let boxed = cap::Box::new(a);
+        let boxed = cap::Box::new(a, alloc);
         aligned::<T>(&*boxed);
-        assert_eq!(boxed.into_inner(), a);
+        assert_eq!(boxed.into_inner(alloc), a);
 
-        let mut rows = cap::Soa::from_elem(((), a, Z), 3);
+        let mut rows = cap::Soa::from_elem(((), a, Z), 3, alloc);
         aligned(rows.column::<1>().as_ptr());
         aligned(rows.column::<2>().as_ptr());
-        rows.insert_shift(1, ((), b, Z));
-        rows.reserve_exact(23);
+        rows.insert_shift(1, ((), b, Z), alloc);
+        rows.reserve_exact(23, alloc);
         assert_eq!(rows.remove_shift(2), ((), a, Z));
-        rows.shrink_to_fit();
+        rows.shrink_to_fit(alloc);
         aligned(rows.column_mut::<1>().as_mut_ptr());
         aligned(rows.column_mut::<2>().as_mut_ptr());
         assert_eq!(rows.column::<1>(), &[a, b, a]);
         rows.clear();
-        rows.shrink_to_fit();
+        rows.shrink_to_fit(alloc);
         aligned(rows.column::<2>().as_ptr());
-        rows.free();
+        rows.free(alloc);
 
         let buckets = cap::Buckets::<T, 3>::from_tagged_slice(&[(2, a), (0, a), (2, b)], alloc);
         aligned(buckets.bucket(1).as_ptr());
         aligned(buckets.bucket(2).as_ptr());
         assert_eq!(buckets.bucket(2), &[a, b]);
-        buckets.free();
+        buckets.free(alloc);
         if size_of::<T>() == 0 {
             assert_eq!(counting.allocations(), 0);
         }
 
         // Even for zero-byte elements Lists needs its nonempty row-end buffer.
         let mut lists = cap::Lists::new();
-        assert_eq!(lists.push_slice(&[a]), 0);
+        assert_eq!(lists.push_slice(&[a], alloc), 0);
         let mut row = lists.open_row();
-        row.push(b);
-        row.extend_from_slice(&[a; 16]);
-        assert_eq!(row.finish(), 1);
+        row.push(b, alloc);
+        row.extend_from_slice(&[a; 16], alloc);
+        assert_eq!(row.finish(alloc), 1);
         aligned(lists.row(1).as_ptr());
         assert_eq!(lists.row(0), &[a]);
         assert_eq!(lists.row(1).first(), Some(&b));
@@ -151,7 +151,7 @@ fn owner_layout<T: Copy + Debug + Eq>(a: T, b: T) {
         if size_of::<T>() == 0 {
             assert_eq!(counting.live(), 1);
         }
-        lists.free();
+        lists.free(alloc);
     }
     counting.assert_empty();
 }
@@ -169,26 +169,26 @@ fn cap_width_and_byte_limits_refuse_before_allocating() {
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
         let limit = usize::from(u16::MAX);
-        let mut full = cap::SmallVec::from_elem(Z, limit);
-        assert!(full.try_push(Z).is_err());
-        assert!(full.try_insert_shift(0, Z).is_err());
+        let mut full = cap::SmallVec::from_elem(Z, limit, alloc);
+        assert!(full.try_push(Z, alloc).is_err());
+        assert!(full.try_insert_shift(0, Z, alloc).is_err());
         assert_eq!(full.len(), limit);
         assert_eq!(full.pop(), Some(Z));
-        full.push(Z);
-        full.free();
+        full.push(Z, alloc);
+        full.free(alloc);
 
-        let mut compact = cap::CompactVec::from_elem((), 1);
-        assert!(compact.try_reserve_exact(<u32 as LenIdx>::MAX_USIZE).is_err());
-        compact.free();
+        let mut compact = cap::CompactVec::from_elem((), 1, alloc);
+        assert!(compact.try_reserve_exact(<u32 as LenIdx>::MAX_USIZE, alloc).is_err());
+        compact.free(alloc);
 
         // This many Wide elements fit in usize bytes but exceed isize::MAX.
         let too_many = (usize::MAX / 2) / size_of::<Wide>() + 1;
         let mut v = cap::Vec::<Wide>::new();
-        assert!(v.try_reserve_exact(too_many).is_err());
-        v.free();
+        assert!(v.try_reserve_exact(too_many, alloc).is_err());
+        v.free(alloc);
         let mut raw = cap::RawBuf::<Wide>::new();
-        assert!(raw.try_reserve_exact(0, too_many).is_err());
-        raw.free();
+        assert!(raw.try_reserve_exact(0, too_many, alloc).is_err());
+        raw.free(alloc);
     }
     assert_eq!(counting.allocations(), 0);
     counting.assert_empty();
@@ -211,14 +211,14 @@ fn cap_aligned_zst_drops_once_per_logical_slot() {
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
         let mut v = cap::SmallVec::new();
-        v.extend_from_iter([Token, Token, Token]);
+        v.extend_from_iter([Token, Token, Token], alloc);
         v.truncate(1);
         assert_eq!(DROPS.load(Relaxed) - start, 2);
-        v.free();
-        cap::Box::new(Token).free();
+        v.free(alloc);
+        cap::Box::new(Token, alloc).free(alloc);
         let mut rows = cap::Soa::new();
-        rows.push((Token, Token));
-        rows.free();
+        rows.push((Token, Token), alloc);
+        rows.free(alloc);
     }
     BrandedAlloc::scope(&counting, |cx| {
         cap::BrandedBox::new(cx, Token).free(cx);

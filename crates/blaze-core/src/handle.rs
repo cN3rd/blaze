@@ -844,7 +844,7 @@ mod tests {
                                         ));
                                         return;
                                     }
-                                    { live.push((task, hdl, val)); }
+                                    { live.push((task, hdl, val), alloc); }
                                 }
                                 Err(HandleError::TableFull { .. }) => {}
                                 Err(e) => {
@@ -859,7 +859,7 @@ mod tests {
                                 let idx = tape.index(live.len(), "close_idx");
                                 let (owner, hdl, val) = live.remove_swap(idx);
                                 match table.remove(hdl, owner) {
-                                    Ok(got) if got == val => { dead.push(hdl) },
+                                    Ok(got) if got == val => { dead.push(hdl, alloc) },
                                     Ok(got) => {
                                         result = Err(Broke::Oracle(format!(
                                             "close returned {got}, expected {val}"
@@ -883,7 +883,7 @@ mod tests {
                                     return true;
                                 }
                                 expected_reclaimed += 1;
-                                { dead.push(*hdl); }
+                                { dead.push(*hdl, alloc); }
                                 false
                             });
                             let mut actual = 0u32;
@@ -905,7 +905,7 @@ mod tests {
                                     return true;
                                 }
                                 task_owned += 1;
-                                { dead.push(*hdl); }
+                                { dead.push(*hdl, alloc); }
                                 false
                             });
                             let res = table.reclaim_task(task, ExitKind::Normal, |_| {});

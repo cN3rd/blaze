@@ -286,7 +286,7 @@ fn coincident_labels_keep_their_shared_column() {
 fn maximum_counters_never_claim_success_or_wrap_time() {
     let mut counts = Counts { errors: u32::MAX, warnings: 1, fixable: u32::MAX, ..Counts::default() };
     let mut out = Buffer::new(blaze_own::testing::heap().alloc());
-    closing(&mut out, &Closing { counts, nanos: u64::MAX, ..Closing::default() }, Caps::LINES, alloc);
+    closing(&mut out, &Closing { counts, nanos: u64::MAX, ..Closing::default() }, Caps::LINES);
     assert!(!out.as_str().contains("ok"), "{out}");
     assert!(out.as_str().contains("18446744073 s"), "{out}");
     counts.add(Severity::Error, true);
@@ -364,7 +364,7 @@ fn goldens() {
     for (_, caps) in levels().into_iter().chain([("lines", Caps::LINES)]) {
         for end in [failed, clean, mixed] {
             let mut out = Buffer::new(blaze_own::testing::heap().alloc());
-            closing(&mut out, &end, caps, alloc);
+            closing(&mut out, &end, caps);
             ends.push_str(out.as_str());
         }
     }
@@ -745,10 +745,10 @@ fn the_owners_case_says_why_b_and_draws_the_line_before_and_after() {
     let hole = at(text, "c }", 0);
     let b = super::index_of(at(text, "b:", 0));
     let mut words = Buffer::new(blaze_own::testing::heap().alloc());
-    must_ok(help_words(&mut words, HelpKind::NeverUsed, &["b", "u32"], alloc), "two arguments");
+    must_ok(help_words(&mut words, HelpKind::NeverUsed, &["b", "u32"]), "two arguments");
     let fix = Edit { start: hole, end: hole + 1, insert: &text[b..b + 1] };
     let mut out = Buffer::new(blaze_own::testing::heap().alloc());
-    must_ok(help(&mut out, words.as_str(), text.as_bytes(), Some(fix), Caps { width: 80, ..Caps::FRAMES }, alloc), "the fix is on one line");
+    must_ok(help(&mut out, words.as_str(), text.as_bytes(), Some(fix), Caps { width: 80, ..Caps::FRAMES }), "the fix is on one line");
     let want = "help: `b` is in scope, is a `u32`, and is never used\n\
                 1 - fn add(a: u32, b: u32) -> u32 { a + c }\n\
                 1 + fn add(a: u32, b: u32) -> u32 { a + b }\n";
@@ -846,7 +846,7 @@ fn fix_box_renders_rounded_unicode_ascii_lines_and_handles_hostile_bytes() {
 
     // 1. UTF-8 rich TTY: rounded box with ANSI styling and symmetrical borders.
     let mut rich = Buffer::new(alloc);
-    fix_box(&mut rich, &box_, Caps { width: 100, ..Caps::RICH }, alloc);
+    fix_box(&mut rich, &box_, Caps { width: 100, ..Caps::RICH });
     let r = rich.as_str();
     assert!(r.contains('\x1b'), "Caps::RICH fix_box must emit ANSI styling:\n{r}");
     let r_plain = strip(r);
@@ -866,7 +866,7 @@ fn fix_box_renders_rounded_unicode_ascii_lines_and_handles_hostile_bytes() {
 
     // 2. ASCII fallback: crisp +-/-| borders, no Unicode box chars, no ANSI escapes when plain.
     let mut ascii = Buffer::new(alloc);
-    fix_box(&mut ascii, &box_, Caps { width: 100, unicode: false, ..Caps::FRAMES }, alloc);
+    fix_box(&mut ascii, &box_, Caps { width: 100, unicode: false, ..Caps::FRAMES });
     let a = ascii.as_str();
     assert!(!a.contains('\x1b'), "\n{a}");
     assert!(a.contains("+- fix -"), "\n{a}");
@@ -875,7 +875,7 @@ fn fix_box_renders_rounded_unicode_ascii_lines_and_handles_hostile_bytes() {
 
     // 3. Form::Lines: zero box-drawing chars, zero ANSI escapes.
     let mut lines = Buffer::new(alloc);
-    fix_box(&mut lines, &box_, Caps::LINES, alloc);
+    fix_box(&mut lines, &box_, Caps::LINES);
     let l = lines.as_str();
     assert!(!l.contains('\x1b'), "\n{l}");
     assert!(!l.contains('╭') && !l.contains('│') && !l.contains("+-"), "\n{l}");
@@ -884,7 +884,7 @@ fn fix_box_renders_rounded_unicode_ascii_lines_and_handles_hostile_bytes() {
 
     // 4. Narrow terminal: copy-paste command stays intact (never truncated with ellipsis).
     let mut narrow = Buffer::new(alloc);
-    fix_box(&mut narrow, &box_, Caps { width: 40, ..Caps::FRAMES }, alloc);
+    fix_box(&mut narrow, &box_, Caps { width: 40, ..Caps::FRAMES });
     assert!(narrow.as_str().contains("blaze check --allow-unsafe"), "\n{}", narrow.as_str());
 
     // 5. Hostile bytes never reach the terminal unescaped.
@@ -895,7 +895,7 @@ fn fix_box_renders_rounded_unicode_ascii_lines_and_handles_hostile_bytes() {
         code_lines: &[],
     }];
     let mut evil = Buffer::new(alloc);
-    fix_box(&mut evil, &FixBox { title: "fix", options: &evil_opt }, Caps { width: 80, ..Caps::FRAMES }, alloc);
+    fix_box(&mut evil, &FixBox { title: "fix", options: &evil_opt }, Caps { width: 80, ..Caps::FRAMES });
     assert!(!evil.as_str().contains('\x1b'), "hostile escape leaked:\n{:?}", evil.as_str());
     assert!(!evil.as_str().contains('\u{202e}'), "hostile bidi leaked:\n{:?}", evil.as_str());
 }
@@ -1386,7 +1386,7 @@ fn fix_rows_close_at_the_same_column_for_every_terminal_width() {
             let caps = Caps { width, ..base };
             let mut out = Buffer::new(alloc);
             let title = if width < 32 { "Long title 界 for a narrow terminal" } else { "fix" };
-            fix_box(&mut out, &FixBox { title, options: &options }, caps, alloc);
+            fix_box(&mut out, &FixBox { title, options: &options }, caps);
             let out = out.as_str();
             let plain = strip(out);
             let count = plain.lines().count();
@@ -1424,7 +1424,7 @@ fn fix_keeps_whole_words_and_reopens_colour_inside_each_rail() {
         code_lines: &[],
     }];
     let mut out = Buffer::new(alloc);
-    fix_box(&mut out, &FixBox { title: "fix", options: &options }, Caps { width: 20, ..Caps::RICH }, alloc);
+    fix_box(&mut out, &FixBox { title: "fix", options: &options }, Caps { width: 20, ..Caps::RICH });
     let plain = strip(out.as_str());
     let body: Vec<_> = plain
         .lines()
@@ -1445,7 +1445,7 @@ fn fix_keeps_whole_words_and_reopens_colour_inside_each_rail() {
     // Even in a wide terminal, a short fix uses exactly its text plus the box margins.
     let short = [FixOption { label: "", command: "rg 界", ..options[0] }];
     out.clear();
-    fix_box(&mut out, &FixBox { title: "fix", options: &short }, Caps::ANSI, alloc);
+    fix_box(&mut out, &FixBox { title: "fix", options: &short }, Caps::ANSI);
     assert!(strip(out.as_str()).lines().all(|line| blaze_unicode::str_width(line) == 13));
 }
 
@@ -1498,12 +1498,12 @@ fn tiny_terminals_fit_labels_and_graphemes_wider_than_the_row() {
         let caps = Caps { width, ..Caps::RICH };
         out.clear();
         message(&mut out, Severity::Warning, "run \u{17d8}", &["界"], caps);
-        fix_box(&mut out, &FixBox { title: "fix", options: &options }, caps, alloc);
+        fix_box(&mut out, &FixBox { title: "fix", options: &options }, caps);
         assert!(out.as_str().lines().all(|line| visible_width(line) <= usize::from(width)), "width={width}\n{out}");
         assert_eq!(out.as_str().contains('╭'), width >= 5);
     }
     out.clear();
     let guidance = must_some(lint_fix_box("unproven-unsafe"), "proof guidance");
-    fix_box(&mut out, &guidance, Caps::RICH, alloc);
+    fix_box(&mut out, &guidance, Caps::RICH);
     assert!(!out.as_str().contains('`'), "{out}");
 }

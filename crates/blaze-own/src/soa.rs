@@ -1983,7 +1983,7 @@ macro_rules! soa {
                 capacity: usize,
             ) -> $Vec<'id> {
                 $Vec {
-                    raw: $crate::soa!(@with_alloc alloc, $crate::cap::Soa::with_capacity(capacity)),
+                    raw: $crate::soa!(@with_alloc alloc, $crate::cap::Soa::with_capacity(capacity, alloc)),
                     _brand: ::core::marker::PhantomData,
                 }
             }
@@ -1994,7 +1994,7 @@ macro_rules! soa {
                 capacity: usize,
             ) -> ::core::result::Result<$Vec<'id>, $crate::AllocFailure> {
                 ::core::result::Result::Ok($Vec {
-                    raw: $crate::soa!(@with_alloc alloc, $crate::cap::Soa::try_with_capacity(capacity))?,
+                    raw: $crate::soa!(@with_alloc alloc, $crate::cap::Soa::try_with_capacity(capacity, alloc))?,
                     _brand: ::core::marker::PhantomData,
                 })
             }
@@ -2021,7 +2021,7 @@ macro_rules! soa {
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 additional: usize,
             ) {
-                $crate::soa!(@with_alloc alloc, self.raw.reserve(additional));
+                $crate::soa!(@with_alloc alloc, self.raw.reserve(additional, alloc));
             }
 
             #[inline]
@@ -2030,7 +2030,7 @@ macro_rules! soa {
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 additional: usize,
             ) -> ::core::result::Result<(), $crate::AllocFailure> {
-                $crate::soa!(@with_alloc alloc, self.raw.try_reserve(additional))
+                $crate::soa!(@with_alloc alloc, self.raw.try_reserve(additional, alloc))
             }
 
             #[inline]
@@ -2040,7 +2040,7 @@ macro_rules! soa {
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 #[blaze::consumes] row: $Row,
             ) {
-                $crate::soa!(@with_alloc alloc, self.raw.push(row.__into_columns()));
+                $crate::soa!(@with_alloc alloc, self.raw.push(row.__into_columns(), alloc));
             }
 
             #[inline]
@@ -2049,7 +2049,7 @@ macro_rules! soa {
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 #[blaze::consumes] row: $Row,
             ) -> ::core::result::Result<(), $crate::Refused<$Row>> {
-                $crate::soa!(@with_alloc alloc, self.raw.try_push(row.__into_columns())).map_err(|refused| $crate::Refused {
+                $crate::soa!(@with_alloc alloc, self.raw.try_push(row.__into_columns(), alloc)).map_err(|refused| $crate::Refused {
                     value: $Row::__from_columns(refused.value),
                     why: refused.why,
                 })
@@ -2087,7 +2087,7 @@ macro_rules! soa {
                 row: usize,
                 #[blaze::consumes] new: $Row,
             ) {
-                $crate::soa!(@with_alloc alloc, self.raw.insert_shift(row, new.__into_columns()));
+                $crate::soa!(@with_alloc alloc, self.raw.insert_shift(row, new.__into_columns(), alloc));
             }
 
             #[track_caller]
@@ -2118,7 +2118,8 @@ macro_rules! soa {
             ) {
                 $crate::soa!(@with_alloc alloc, self.raw.retain(|rows, row| {
                     rows.get(row).is_some_and(|columns| keep($Ref::__from_columns(columns)))
-                }));
+                },
+                alloc));
             }
 
             pub fn sort_by_key<K: Ord, A: $crate::soa::Allocator>(
@@ -2128,7 +2129,8 @@ macro_rules! soa {
             ) {
                 $crate::soa!(@with_alloc alloc, self.raw.sort_by_key(|rows, row| {
                     rows.get(row).map(|columns| key($Ref::__from_columns(columns)))
-                }));
+                },
+                alloc));
             }
 
             pub fn iter(
@@ -2155,7 +2157,7 @@ macro_rules! soa {
             #[inline]
             #[blaze::consumes]
             pub fn free<A: $crate::soa::Allocator>(self, alloc: &$crate::BrandedAlloc<'id, A>) {
-                $crate::soa!(@with_alloc alloc, self.raw.free());
+                $crate::soa!(@with_alloc alloc, self.raw.free(alloc));
             }
 
             #[track_caller]
@@ -2891,7 +2893,7 @@ mod tests {
                     Err(AllocFailure::CapacityOverflow { .. })
                 ));
                 slab.set_len(0);
-                assert_eq!(slab.try_shrink_to(FIELDS, 0), Ok(()));
+                assert_eq!(slab.try_shrink_to(FIELDS, 0, alloc), Ok(()));
                 slab.free_slab(FIELDS, alloc);
             }
         }
@@ -2938,19 +2940,19 @@ mod tests {
         let counting = Counting::new(crate::testing::heap().alloc());
         let erased = crate::Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut rows = crate::cap::Soa::from_elem((2u8, 0u32), 2);
-            rows.resize(5, (1, 0));
+            let mut rows = crate::cap::Soa::from_elem((2u8, 0u32), 2, alloc);
+            rows.resize(5, (1, 0), alloc);
             rows.column_mut::<1>().copy_from_slice(&[0, 1, 2, 3, 4]);
-            rows.sort_by_key(|table, row| table.column::<0>()[row]);
+            rows.sort_by_key(|table, row| table.column::<0>()[row], alloc);
             assert_eq!(rows.column::<1>(), &[2, 3, 4, 0, 1]);
-            rows.retain(|table, row| table.column::<1>()[row] % 2 == 0);
+            rows.retain(|table, row| table.column::<1>()[row] % 2 == 0, alloc);
             assert_eq!(rows.column::<1>(), &[2, 4, 0]);
             assert_eq!(counting.live(), 1);
             let mut order = 0;
             rows.clear_with(|(_, id)| order = 10 * order + id);
             assert_eq!(order, 42);
             assert!(rows.is_empty());
-            rows.free();
+            rows.free(alloc);
         }
         counting.assert_empty();
     }
@@ -3034,7 +3036,7 @@ mod tests {
                     }
                 }
                 owned.push((3, Marker, 5));
-                { let alloc = arena.alloc(); rows.push((3, Marker, 5)); }
+                { let alloc = arena.alloc(); rows.push((3, Marker, 5), alloc); }
             }
             crate::DropWith::drop_with(rows, arena);
         });
@@ -3113,7 +3115,7 @@ mod tests {
         let erased = crate::Erased::new(&inline);
         let arena = crate::Arena::of_frame(&erased);
         let mut entries = Entries::from_elem_in(Entry { big: 10, tag: 2, unit: () }, 5, &inline);
-        let mut active = { let alloc = arena.alloc(); crate::cap::BitCol::from_elem(false, 5) };
+        let mut active = { let alloc = arena.alloc(); crate::cap::BitCol::from_elem(false, 5, alloc) };
 
         let updated: Result<usize, LenMismatch> = with_shared_len(entries.len(), |len| {
             let mut es = (&mut entries).bind_to(len)?;

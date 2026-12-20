@@ -49,7 +49,7 @@ impl<'a> FromValue<Alloc<'a>> for Run<'a> {
                 Some(field) if !field.is_null() => { let alloc = *c.alloc();
                     let mut ids = cap::Vec::new();
                     for index in 0..field.list()?.len() {
-                        ids.push(field.index(index)?.get::<u64>()?);
+                        ids.push(field.index(index)?.get::<u64>()?, alloc);
                     }
                     Some(ids)
                 },
@@ -101,8 +101,8 @@ fn typed_shortcuts_read_strictly_and_write() {
     let run = ok(read(br#"{"suite": "unit", "timeout": 30}"#));
     let a = heap();
     { let alloc = a;
-        let compact = ok(crate::to_string(&run));
-        let pretty = ok(crate::to_string_pretty(&run));
+        let compact = ok(crate::to_string(&run, alloc));
+        let pretty = ok(crate::to_string_pretty(&run, alloc));
         assert_eq!(compact.as_str(), ok(to_string_of_in(&run, WriteOptions::COMPACT, a)).as_str());
         assert_eq!(pretty.as_str(), ok(to_string_of_in(&run, WriteOptions::PRETTY, a)).as_str());
     };
@@ -452,7 +452,7 @@ fn what_json_cannot_say_is_refused_by_path() {
     let error = err(to_string_in(&v, WriteOptions::COMPACT, heap()));
     assert_eq!((error.path(), error.what), ("a[1]", Unwritable::Bytes));
     let a = heap();
-    let result = { let alloc = a; crate::to_string(&v) };
+    let result = { let alloc = a; crate::to_string(&v, alloc) };
     match result {
         Err(error) => assert_eq!((error.path(), error.what), ("a[1]", Unwritable::Bytes)),
         Ok(text) => {
@@ -488,7 +488,7 @@ fn the_reader_streams_events() {
                     blaze_own::text::format(heap(), core::format_args!("{}:{:?}", item.at, item.event))
                 }
             };
-            seen.push(shown);
+            seen.push(shown, alloc);
         }
         assert_eq!(
             seen.as_slice(),

@@ -49,13 +49,13 @@ fn ssh_commit_requires_a_single_complete_signature() {
     let alloc = test_alloc();
     {
         let key = Ed25519SigningKey::from_seed([42; 32]);
-        let mut signed = Scratch::new();
+        let mut signed = Scratch::new(alloc);
         sign_git_commit_ssh(b"tree 0123456789012345678901234567890123456789\n\nmessage", &key, &mut signed, alloc)
             .expect("sign");
         assert_eq!(verify_git_commit_ssh(&signed, alloc), Ok(*key.public_key()));
-        let mut altered = Scratch::new();
-        altered.extend_from_slice(b"gpgsig \n");
-        altered.extend_from_slice(&signed);
+        let mut altered = Scratch::new(alloc);
+        altered.extend_from_slice(b"gpgsig \n", alloc);
+        altered.extend_from_slice(&signed, alloc);
         assert_eq!(verify_git_commit_ssh(&altered, alloc), Err(SshKeyError::Malformed));
         assert_eq!(sign_git_commit_ssh(&signed, &key, &mut altered, alloc), Err(SshKeyError::Malformed));
         // Replacing the final base64 pad with a zero sextet appends one
@@ -64,7 +64,7 @@ fn ssh_commit_requires_a_single_complete_signature() {
         signed[pad] = b'A';
         assert_eq!(verify_git_commit_ssh(&signed, alloc), Err(SshKeyError::Malformed));
         signed[pad] = b'=';
-        signed.push(b'!');
+        signed.push(b'!', alloc);
         assert_eq!(verify_git_commit_ssh(&signed, alloc), Err(SshKeyError::CheckFailed));
     }
 }
@@ -78,7 +78,7 @@ fn openssh_private_key_checks_outer_public_key_and_envelope() {
         let key = Ed25519SigningKey::from_seed([42; 32]);
         let pem = key.encode_openssh_private_key("test", 1, alloc).expect("encode test key");
         let mut bytes = Scratch::from_slice_in(pem.as_str().as_bytes(), alloc);
-        bytes.push(b'!');
+        bytes.push(b'!', alloc);
         assert_eq!(Ed25519SigningKey::parse_openssh_private_key(&bytes, alloc), Err(SshKeyError::Malformed));
         // Base64 symbol 84 encodes the second byte of the outer public key
         // (byte 63), after a 70-column line break.
@@ -101,7 +101,7 @@ fn mk_blob<'a>(store: &mut MemStore<'a>, data: &[u8]) -> Oid {
 
 fn mk_tree<'a>(store: &mut MemStore<'a>, entries: &[TreeBuildEntry<'_>], alloc: Alloc<'a>) -> Oid {
     {
-        let mut buf = Scratch::new();
+        let mut buf = Scratch::new(alloc);
         encode_tree_into(entries, &mut buf, alloc).expect("encode tree");
         store.write_object(ObjectKind::Tree, &buf).expect("write tree")
     }
@@ -117,7 +117,7 @@ fn mk_commit<'a>(
 ) -> Oid {
     let s = Signature { timestamp: ts, ..sig() };
     {
-        let mut buf = Scratch::new();
+        let mut buf = Scratch::new(alloc);
         encode_commit_into(tree, parents, s, s, msg, &mut buf, alloc);
         store.write_object(ObjectKind::Commit, &buf).expect("write commit")
     }
@@ -139,7 +139,7 @@ fn run_slab_roundtrip_and_corruption<P: Planted<GitEnginePlant>>(plant: P) {
             SlabCompression::AutoZstd
         };
         let mut writer = SlabWriter::new(0, mode, alloc).unwrap();
-        let mut expected = { Scratch::with_capacity(count) };
+        let mut expected = { Scratch::with_capacity(count, alloc) };
 
         for i in 0..count {
             let kind = match tape.below(4, "kind") {
@@ -151,17 +151,17 @@ fn run_slab_roundtrip_and_corruption<P: Planted<GitEnginePlant>>(plant: P) {
             let len = tape.int_in(0usize..=600, "len");
             let repeat = tape.coin("compressible");
             {
-                let mut body = Scratch::with_capacity(len);
+                let mut body = Scratch::with_capacity(len, alloc);
                 for j in 0..len {
                     let b = if repeat {
                         b'A' + u8::try_from((j / 32) % 4).expect("two bits")
                     } else {
                         (i * 31 + j * 17).to_le_bytes()[0]
                     };
-                    body.push(b);
+                    body.push(b, alloc);
                 }
                 let entry = writer.append(kind, &body).expect("append");
-                expected.push((entry.oid, kind, body));
+                expected.push((entry.oid, kind, body), alloc);
             }
         }
 
@@ -511,7 +511,7 @@ fn merge_blobs_ort_trees_lca_renames_and_crisscross() {
 
     // Verify merged tree has merged main.rs, renamed new.txt with theirs content, and untouched tree!
     let tree_buf = {
-        let mut buf = Scratch::new();
+        let mut buf = Scratch::new(alloc);
         assert_eq!(store.read_object_into(&merged.tree, &mut buf, alloc).unwrap(), Some(ObjectKind::Tree));
         buf
     };
@@ -530,7 +530,7 @@ fn merge_blobs_ort_trees_lca_renames_and_crisscross() {
     assert_eq!(found_untouched, Some(untouched_tree));
     assert_eq!(found_new, Some(ren_theirs));
     {
-        let mut main_out = Scratch::new();
+        let mut main_out = Scratch::new(alloc);
         store.read_object_into(&found_main.unwrap(), &mut main_out, alloc).unwrap();
         assert_eq!(main_out.as_slice(), b"fn a_ours() {}\nfn b() {}\nfn c_theirs() {}\n");
     }
@@ -578,9 +578,9 @@ fn run_pack_and_wire_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
     let b2 = mk_blob(&mut server, b"hello world from blaze git engine!\nrepeat line 1\nMODIFIED line 2\nrepeat line 3\nrepeat line 4\n");
     // Verify delta encoder compresses b1 -> b2 cleanly!
     {
-        let mut delta = Scratch::new();
-        let mut b1_bytes = Scratch::new();
-        let mut b2_bytes = Scratch::new();
+        let mut delta = Scratch::new(alloc);
+        let mut b1_bytes = Scratch::new(alloc);
+        let mut b2_bytes = Scratch::new(alloc);
         server.read_object_into(&b1, &mut b1_bytes, alloc).unwrap();
         server.read_object_into(&b2, &mut b2_bytes, alloc).unwrap();
         assert!(encode_delta(&b1_bytes, &b2_bytes, &mut delta, alloc).unwrap());
@@ -596,7 +596,7 @@ fn run_pack_and_wire_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
 
     // 1. PACK v2 + .idx v2 generation & validation by blaze-git-fetch::store::Idx!
     let oids = {
-        let mut oids = Scratch::new();
+        let mut oids = Scratch::new(alloc);
         server.list_oids_into(&mut oids, alloc).unwrap();
         // A second listing must leave the first run intact.
         let count = oids.len();
@@ -762,13 +762,14 @@ fn run_pack_and_wire_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
     // 4. Smart HTTP chunked request parsing & routing!
     let hex_len = format_scratch(alloc, format_args!("{:x}\r\n", ls_req.len()));
     let http_raw = {
-        let mut raw = Scratch::new();
+        let mut raw = Scratch::new(alloc);
         raw.extend_from_slice(
             b"POST /repo.git/git-upload-pack HTTP/1.1\r\nHost: localhost\r\nGit-Protocol: version=2\r\nTransfer-Encoding: chunked\r\n\r\n",
+            alloc,
         );
-        raw.extend_from_slice(hex_len.0.as_bytes());
-        raw.extend_from_slice(&ls_req);
-        raw.extend_from_slice(b"\r\n0\r\n\r\n");
+        raw.extend_from_slice(hex_len.0.as_bytes(), alloc);
+        raw.extend_from_slice(&ls_req, alloc);
+        raw.extend_from_slice(b"\r\n0\r\n\r\n", alloc);
         raw
     };
 
@@ -784,7 +785,7 @@ fn run_pack_and_wire_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
     assert!(req.git_protocol_v2);
     assert_eq!(req.body.as_slice(), ls_req.as_slice());
     {
-        let mut http_resp = Scratch::new();
+        let mut http_resp = Scratch::new(alloc);
         handle_smart_http(&req, &mut server, WireLimits::SHIPPED, PackWriteOpts::FAST, &mut http_resp, alloc)
             .unwrap();
         assert!(http_resp.starts_with(b"HTTP/1.1 200 OK\r\n"));
@@ -904,7 +905,7 @@ fn wire_graph_accounts_for_tree_tips_blobs_and_shorter_parent_paths() {
     let invalid = mk_tree(&mut store, &[TreeBuildEntry { mode: 0o100644, name: b"file", oid: tree }], alloc);
     {
         let limits = WireLimits::SHIPPED;
-        let mut out = Scratch::new();
+        let mut out = Scratch::new(alloc);
         crate::wire::collect_closure(&store, &[blob], &[tree], None, limits, &mut out, alloc).unwrap();
         assert!(out.is_empty());
         let tiny = WireLimits { most_objects: 1, ..limits };
@@ -1010,16 +1011,16 @@ fn parallel_slab_records_and_chunked_pack_match_reference() {
     let alloc = test_alloc();
     let mut store = MemStore::new(alloc);
     let mut oids = {
-        let mut oids = Scratch::with_capacity(24);
-        let mut body = Scratch::new();
+        let mut oids = Scratch::with_capacity(24, alloc);
+        let mut body = Scratch::new(alloc);
         for i in 0..24u8 {
             body.clear();
             for _ in 0..20 {
-                body.extend_from_slice(b"compressible line repeated for zstd + delta testing ");
-                body.push(b'a' + i);
-                body.push(b'\n');
+                body.extend_from_slice(b"compressible line repeated for zstd + delta testing ", alloc);
+                body.push(b'a' + i, alloc);
+                body.push(b'\n', alloc);
             }
-            oids.push(store.write_object(ObjectKind::Blob, &body).unwrap());
+            oids.push(store.write_object(ObjectKind::Blob, &body).unwrap(), alloc);
         }
         oids
     };
@@ -1085,8 +1086,8 @@ fn parallel_slab_records_and_chunked_pack_match_reference() {
     .unwrap();
     assert_eq!(crate::index32(stats.objects_unpacked), oids.len());
     {
-        let mut a_buf = Scratch::new();
-        let mut b_buf = Scratch::new();
+        let mut a_buf = Scratch::new(alloc);
+        let mut b_buf = Scratch::new(alloc);
         for &oid in oids.iter() {
             assert_eq!(
                 store.read_object_into(&oid, &mut a_buf, alloc).unwrap(),
@@ -1221,7 +1222,7 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
     let (link_ino, link_attr) = vfs.lookup(ROOT_INO, "doc-link", &store).unwrap();
     assert_eq!(link_attr.kind, VfsKind::Symlink);
     {
-        let mut link_out = Scratch::new();
+        let mut link_out = Scratch::new(alloc);
         vfs.readlink(link_ino, &store, &mut link_out, alloc).unwrap();
         assert_eq!(link_out.as_slice(), b"README.md");
     }
@@ -1284,7 +1285,7 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
     bgov[10] ^= 0xff;
     let end = bgov.len() - 4;
     {
-        bgov.insert_shift(end, 0);
+        bgov.insert_shift(end, 0, alloc);
     }
     let crc = blaze_deflate::crc32(&bgov[..end + 1]);
     bgov[end + 1..].copy_from_slice(&crc.to_le_bytes());
@@ -1294,7 +1295,7 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
     let new_root = vfs.write_tree(&mut store).unwrap();
     assert_ne!(new_root, root_tree);
     let new_root_raw = {
-        let mut buf = Scratch::new();
+        let mut buf = Scratch::new(alloc);
         assert_eq!(store.read_object_into(&new_root, &mut buf, alloc).unwrap(), Some(ObjectKind::Tree));
         buf
     };
@@ -1309,17 +1310,17 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
 
     // 6. SunRPC/XDR + MOUNTv3 + NFSv3 wire protocol round-trip over fragmented TCP (7-byte chunks).
     let mut conn = Nfs3Conn::new(alloc);
-    let mut rpc_req = { Scratch::new() };
+    let mut rpc_req = { Scratch::new(alloc) };
     let mut push_call = |xid: u32, prog: u32, vers: u32, proc_id: u32, args: &[u8]| {
         {
-            let mut body = Scratch::new();
+            let mut body = Scratch::new(alloc);
             for w in [xid, 0u32, 2, prog, vers, proc_id, 0, 0, 0, 0] {
-                body.extend_from_slice(&w.to_be_bytes());
+                body.extend_from_slice(&w.to_be_bytes(), alloc);
             }
-            body.extend_from_slice(args);
+            body.extend_from_slice(args, alloc);
             let rm = 0x8000_0000u32 | u32::try_from(body.len()).expect("small RPC message");
-            rpc_req.extend_from_slice(&rm.to_be_bytes());
-            rpc_req.extend_from_slice(&body);
+            rpc_req.extend_from_slice(&rm.to_be_bytes(), alloc);
+            rpc_req.extend_from_slice(&body, alloc);
         }
     };
 

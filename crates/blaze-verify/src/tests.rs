@@ -1406,7 +1406,8 @@ fn brute_force_all_valid_box3<'id>(
                         ModelBinding { key: ModelKey::Var(vars[0]), value: x },
                         ModelBinding { key: ModelKey::Var(vars[1]), value: y },
                         ModelBinding { key: ModelKey::Var(vars[2]), value: z },
-                    ])
+                    ],
+                    alloc)
                 };
                 let m = Model::from_bindings(b, CompactVec::new());
                 let ok = ir.eval_pred(formula, &m) == Some(true);
@@ -1517,7 +1518,7 @@ fn sim_unbounded_soundness_oracle_256_cases() {
                             key: ModelKey::Var(var),
                             value: i128::from(tape.int_in(-100..=100i32, "sample val")),
                         });
-                        let b = { let alloc = *alloc.alloc(); CompactVec::from_slice(&values) };
+                        let b = { let alloc = *alloc.alloc(); CompactVec::from_slice(&values, alloc) };
                         let m = Model::from_bindings(b, CompactVec::new());
                         let eval = ir.eval_pred(formula, &m);
                         m.free(alloc);

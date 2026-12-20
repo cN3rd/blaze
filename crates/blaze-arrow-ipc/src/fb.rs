@@ -44,7 +44,7 @@ impl<A: Allocator> Builder<A> {
         let erased = Erased::new(&self.storage);
         { let alloc = erased.handle();
             while (self.rev.len() + extra) % align != 0 {
-                self.rev.push(0);
+                self.rev.push(0, alloc);
             }
         }
     }
@@ -53,7 +53,7 @@ impl<A: Allocator> Builder<A> {
     fn raw(&mut self, bytes: &[u8]) {
         let erased = Erased::new(&self.storage);
         { let alloc = erased.handle();
-            self.rev.extend_from_iter(bytes.iter().rev().copied());
+            self.rev.extend_from_iter(bytes.iter().rev().copied(), alloc);
         }
     }
 

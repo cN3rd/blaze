@@ -325,12 +325,12 @@ pub fn json_message(report: &Report, alloc: Alloc<'_>) -> cap::String {
 // The JSON writer still produces its own allocator-bound string.
 fn json_text(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> cap::String {
     match blaze_json::to_string_in(value, JSON, alloc) {
-        Ok(text) => cap::String::from_str(text.as_str()),
+        Ok(text) => cap::String::from_str(text.as_str(), alloc),
         Err(error) => {
             use blaze_text::Writes;
             let mut line = crate::frame::Buffer::new(alloc);
             line.str(r#"{"reason":"blaze-report-error","error":"#).json_str(&error.to_string()).str("}");
-            cap::String::from_str(line.as_str())
+            cap::String::from_str(line.as_str(), alloc)
         }
     }
 }
@@ -453,7 +453,8 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
                 wrap_preserving_spaces(label.trim_start(), cols, |row, _| {
                     painted(out, caps, DIM, row);
                     out.push('\n');
-                });
+                },
+                alloc);
             }
             first = false;
         } else {
@@ -496,7 +497,8 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
                         }
                         out.push_str(row);
                         continuation = true;
-                    });
+                    },
+                    alloc);
                 }
             } else {
                 patch_line(out, patch, caps, roots);

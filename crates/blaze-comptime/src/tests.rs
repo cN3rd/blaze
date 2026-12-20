@@ -854,7 +854,7 @@ fn every_call_and_answer_round_trips_the_wire() {
     let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap()));
     for call in calls {
         out.clear();
-        { let alloc = heap(); write_call(&call, &mut out, limits).unwrap(); }
+        { let alloc = heap(); write_call(&call, &mut out, limits, alloc).unwrap(); }
         let (body, _) = split_frame(&out, limits).unwrap().unwrap();
         assert_eq!(read_call(body, limits), Ok(call));
     }
@@ -881,7 +881,7 @@ fn every_call_and_answer_round_trips_the_wire() {
     // Every length is capped before anything is sized by it.
     let small = crate::WireLimits { most_name: 3, ..limits };
     out.clear();
-    { let alloc = heap(); write_call(&Call::Env { name: b"LONG" }, &mut out, limits).unwrap(); }
+    { let alloc = heap(); write_call(&Call::Env { name: b"LONG" }, &mut out, limits, alloc).unwrap(); }
     let (body, _) = split_frame(&out, limits).unwrap().unwrap();
     assert!(matches!(read_call(body, small), Err(crate::WireError::Cbor(_))));
     assert!(matches!(split_frame(&[0xff, 0xff, 0xff, 0xff], limits), Err(crate::WireError::Frame { .. })));

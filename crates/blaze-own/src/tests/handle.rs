@@ -201,13 +201,13 @@ fn a_vector_over_a_shared_handle_crosses_threads() -> Result<(), Broke> {
 fn the_global_handle_allocates() -> Result<(), Broke> {
     { let alloc = Alloc::global();
         let mut v = cap::Vec::<u32>::new();
-        v.extend_from_iter(0..10_000);
+        v.extend_from_iter(0..10_000, alloc);
         let mut text = cap::String::new();
-        text.push_str("global");
-        let sum = cap::Box::new(v.iter().map(|&n| u64::from(n)).sum::<u64>());
-        let correct = sum.into_inner() == 49_995_000 && text.as_str() == "global";
-        text.free();
-        v.free();
+        text.push_str("global", alloc);
+        let sum = cap::Box::new(v.iter().map(|&n| u64::from(n)).sum::<u64>(), alloc);
+        let correct = sum.into_inner(alloc) == 49_995_000 && text.as_str() == "global";
+        text.free(alloc);
+        v.free(alloc);
         if !correct {
             return Err(Broke::Oracle(String::from("the global handle's collections read wrong")));
         }
@@ -224,11 +224,11 @@ fn heap_is_the_global_allocator() {
     assert!(tests.alloc().same(Alloc::global()), "a test's heap is not the global allocator");
     let mut v = cap::Vec::<u32>::new();
     { let alloc = tests.alloc();
-        v.extend_from_slice(&[1, 2, 3]);
+        v.extend_from_slice(&[1, 2, 3], alloc);
     }
     { let alloc = tests.shared().local();
         assert_eq!(v.as_slice(), &[1, 2, 3]);
-        v.free();
+        v.free(alloc);
     }
     std::println!("heap: one allocator");
 }

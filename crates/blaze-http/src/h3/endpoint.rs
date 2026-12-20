@@ -1341,7 +1341,7 @@ impl<'a> Endpoint<'a> {
             let mut stream = Stream::new(Kind::Request, conn.alloc);
             stream.out.extend_from_slice(bytes);
             stream.fin = fin;
-            { let alloc = conn.alloc.local(); conn.streams.insert(id, stream); }
+            { let alloc = conn.alloc.local(); conn.streams.insert(id, stream, alloc); }
             conn.flush(id, cx);
             Ok(id)
         }), "send raw request")

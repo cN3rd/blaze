@@ -50,10 +50,10 @@ fn round_trip(v: &V) -> String<Alloc<'static>> {
     let text = ok(write(v, heap()));
     { let alloc = heap();
         let mut appended = cap::String::new();
-        appended.push_str("prefix:");
-        ok(crate::write_into(v, &mut appended, WriteOptions::COMPACT));
+        appended.push_str("prefix:", alloc);
+        ok(crate::write_into(v, &mut appended, WriteOptions::COMPACT, alloc));
         assert_eq!(appended.as_str().strip_prefix("prefix:"), Some(text.as_str()));
-        appended.free();
+        appended.free(alloc);
     };
     let back = ok(read(text.as_bytes(), Limits::SHIPPED, heap()));
     assert_eq!(&back, v, "compact round-trip mismatch; text:\n{}", text.as_str());
@@ -424,7 +424,8 @@ fn typed_api_round_trip_and_strict_errors() {
             message: String::from_str_in("mismatched types", a),
             code: Some(String::from_str_in("E0308", a)),
             suggestion: None,
-        });
+        },
+        alloc);
         list.push(Diagnostic {
             kind: String::from_str_in("warning", a),
             file: String::from_str_in("src/read.rs", a),
@@ -433,13 +434,14 @@ fn typed_api_round_trip_and_strict_errors() {
             message: String::from_str_in("unused variable", a),
             code: None,
             suggestion: Some(String::from_str_in("prefix with `_`", a)),
-        });
+        },
+        alloc);
 
         let compact = ok(write_typed(list.as_slice(), a));
         let pretty = ok(write_typed_pretty(list.as_slice(), alloc));
         assert!(compact.as_str().starts_with("[["));
         assert!(pretty.as_str().contains('\n'));
-        pretty.free();
+        pretty.free(alloc);
         let shallow = WriteOptions { most_depth: 1, ..WriteOptions::COMPACT };
         match crate::write_typed_with(list.as_slice(), shallow, alloc) {
             Err(err) => assert_eq!(err.what, WriteWhat::TooDeep { most: 1 }),
@@ -449,7 +451,7 @@ fn typed_api_round_trip_and_strict_errors() {
             }
         }
 
-        list.free();
+        list.free(alloc);
         let Diagnostics([error, warning]) = ok(read_typed(compact.as_bytes(), Limits::SHIPPED, a));
         assert_eq!(error.code.as_ref().map(String::as_str), Some("E0308"));
         assert!(error.suggestion.is_none());

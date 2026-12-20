@@ -460,8 +460,8 @@ fn reject_invalid_shell_paths_and_ambiguous_previous_keys() {
         assert!(compute_shell_delta(&opts, arena).is_err());
     }
     { let alloc = arena.alloc();
-        prev.applied_vars.append(EnvVar { key: "EDITOR", value: "one" }).expect("first");
-        prev.applied_vars.append(EnvVar { key: "EDITOR", value: "two" }).expect("second");
+        prev.applied_vars.append(EnvVar { key: "EDITOR", value: "one" }, alloc).expect("first");
+        prev.applied_vars.append(EnvVar { key: "EDITOR", value: "two" }, alloc).expect("second");
     }
     let opts = EnvDeltaOpts {
         blaze_home: "/home/dev/.blaze/",

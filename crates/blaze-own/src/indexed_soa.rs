@@ -1686,7 +1686,7 @@ mod tests {
             let inline = Inline::<2048>::new();
             let erased = crate::Erased::new(&inline);
             let arena = crate::Arena::of_frame(&erased);
-            let mut flags = { let alloc = arena.alloc(); cap::BitCol::from_elem(false, n) };
+            let mut flags = { let alloc = arena.alloc(); cap::BitCol::from_elem(false, n, alloc) };
             let mut vals = Vec::from_elem_in(0u32, n, &inline);
 
             let set_count = with_shared_len(n, |len| -> Result<_, LenMismatch> {
@@ -1735,7 +1735,7 @@ mod tests {
         let inline = Inline::<256>::new();
         let erased = crate::Erased::new(&inline);
         let arena = crate::Arena::of_frame(&erased);
-        let mut short_bits = { let alloc = arena.alloc(); cap::BitCol::from_elem(true, 3) };
+        let mut short_bits = { let alloc = arena.alloc(); cap::BitCol::from_elem(true, 3, alloc) };
         let vals = [1u32, 2, 3, 4];
         let mismatch_ro = with_shared_len(vals.len(), |len| {
             (&short_bits).bind_to(len).map(|bits| bits.len())

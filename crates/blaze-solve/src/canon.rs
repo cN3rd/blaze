@@ -1554,7 +1554,7 @@ mod tests {
         assert!(d.run(&mut tys, &[T_CANON, MAX_VARS, 0]).is_err());
         assert!(d.stacks.slots.is_empty());
         assert!(d.run(&mut tys, &[T_RE_PLACEHOLDER, u32::MAX, 0]).is_err());
-        { d.stacks.slots.extend_from_slice(&[a, b]); }
+        { d.stacks.slots.extend_from_slice(&[a, b], alloc); }
         assert!(d.run(&mut tys, &[T_CANON, 1, var_kind_word(VarKind::Region)]).is_err());
         Ok(())
     }

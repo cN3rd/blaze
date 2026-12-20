@@ -170,7 +170,7 @@ impl<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -> Out> AnyTemplateApply<'a>
         alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
 {
-        let Some(prop_ref) = world.get_inherited::<Prop>(root)? else {
+        let Some(prop_ref) = world.get_inherited::<Prop>(root, alloc)? else {
             return Ok(());
         };
         let computed = (self.compute)(prop_ref);
@@ -216,7 +216,7 @@ pub(crate) fn push_template_rule<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -
     alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
 {
-    let name = guard(CapString::try_from_str(slot_name)?, alloc);
+    let name = guard(CapString::try_from_str(slot_name, alloc)?, alloc);
     let boxed: OwnBox<TypedTemplateApply<Prop, Out, F>, Alloc<'a>> =
         OwnBox::try_new_in(TypedTemplateApply { compute, _marker: PhantomData }, alloc)
             .map_err(|r| EcsError::Alloc(r.why))?;

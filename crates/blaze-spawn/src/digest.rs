@@ -96,9 +96,9 @@ mod tests {
         {
             for (path, bytes) in files {
                 let len = u32::try_from(path.len()).expect("fixture path length fits in u32");
-                want.extend_from_slice(&len.to_le_bytes());
-                want.extend_from_slice(path);
-                want.extend_from_slice(&ContentId::of("blaze v2 spawn file 1", bytes).0);
+                want.extend_from_slice(&len.to_le_bytes(), alloc);
+                want.extend_from_slice(path, alloc);
+                want.extend_from_slice(&ContentId::of("blaze v2 spawn file 1", bytes).0, alloc);
             }
         }
         assert_eq!(got, ContentId::of("blaze v2 spawn tree 1", want.as_slice()));

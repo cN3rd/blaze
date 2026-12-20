@@ -207,7 +207,7 @@ fn zero_width_ids_have_at_most_one_distinct_value() {
     let mut bytes = buffer();
     for n in [0, 3] {
         bytes.clear();
-        ({ let alloc = global(); encode_ids::<0>(&[[]; 3][..n], &mut bytes) }).unwrap();
+        ({ let alloc = global(); encode_ids::<0>(&[[]; 3][..n], &mut bytes, alloc) }).unwrap();
         let view = IdView::<0>::open(&bytes).unwrap();
         assert_eq!(view.len(), n);
         assert_eq!(view.table().len(), n.min(1));

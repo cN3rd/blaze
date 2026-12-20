@@ -124,7 +124,7 @@ fn schema_table<A: Allocator + Clone>(
     let erased = Erased::new(storage);
     let mut ids = dictionary_fields(fields).peekable();
     let mut tables = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(storage, drop));
-    { let alloc = erased.handle(); tables.reserve(fields.len().min(256)); }
+    { let alloc = erased.handle(); tables.reserve(fields.len().min(256), alloc); }
     for (at, field) in fields.iter().enumerate() {
         let id = ids.next_if(|it| it.0 == at).map(|it| it.1);
         let table = match field.ty {
@@ -134,7 +134,7 @@ fn schema_table<A: Allocator + Clone>(
                 field_table(b, field.name(), field.nullable, None, Some(item))
             }
         };
-        { let alloc = erased.handle(); tables.push(table); }
+        { let alloc = erased.handle(); tables.push(table, alloc); }
     }
     let fields = b.offsets(&tables);
     tables.clear();
@@ -143,7 +143,7 @@ fn schema_table<A: Allocator + Clone>(
         let mut t = b.start();
         b.offset(&mut t, 0, key);
         b.offset(&mut t, 1, value);
-        { let alloc = erased.handle(); tables.push(b.end(t)); }
+        { let alloc = erased.handle(); tables.push(b.end(t), alloc); }
     }
     let metadata = b.offsets(&tables);
     let mut t = b.start();
@@ -189,8 +189,8 @@ impl<A: Allocator + Clone> Body<A> {
     fn node(&mut self, rows: usize, nulls: usize) {
         let erased = Erased::new(&self.storage);
         { let alloc = erased.handle();
-            self.nodes.extend_from_slice(&rows.widen_to::<u64>().to_le_bytes());
-            self.nodes.extend_from_slice(&nulls.widen_to::<u64>().to_le_bytes());
+            self.nodes.extend_from_slice(&rows.widen_to::<u64>().to_le_bytes(), alloc);
+            self.nodes.extend_from_slice(&nulls.widen_to::<u64>().to_le_bytes(), alloc);
         }
         self.node_count += 1;
     }
@@ -202,11 +202,11 @@ impl<A: Allocator + Clone> Body<A> {
         fill(&mut self.bytes, erased.handle());
         { let alloc = erased.handle();
             let len = self.bytes.len() - start;
-            self.buffers.extend_from_slice(&start.widen_to::<u64>().to_le_bytes());
-            self.buffers.extend_from_slice(&len.widen_to::<u64>().to_le_bytes());
+            self.buffers.extend_from_slice(&start.widen_to::<u64>().to_le_bytes(), alloc);
+            self.buffers.extend_from_slice(&len.widen_to::<u64>().to_le_bytes(), alloc);
             self.buffer_count += 1;
             while self.bytes.len() % 8 != 0 {
-                self.bytes.push(0);
+                self.bytes.push(0, alloc);
             }
         }
     }
@@ -216,7 +216,7 @@ impl<A: Allocator + Clone> Body<A> {
             { let alloc = storage;
                 for chunk in bits.chunks(8) {
                     let byte = chunk.iter().enumerate().fold(0u8, |byte, (i, bit)| byte | (u8::from(*bit) << i));
-                    out.push(byte);
+                    out.push(byte, alloc);
                 }
             }
         });
@@ -226,7 +226,7 @@ impl<A: Allocator + Clone> Body<A> {
         self.buffer(|out, storage| {
             { let alloc = storage;
                 for &value in values {
-                    out.extend_from_slice(&encode(value));
+                    out.extend_from_slice(&encode(value), alloc);
                 }
             }
         });
@@ -250,7 +250,7 @@ impl<A: Allocator + Clone> Body<A> {
         let start = offsets.first().map_or(0, |it| it.widen_to::<usize>());
         let bytes = texts.text().as_bytes().get(start..).ok_or(bad)?;
         self.buffer(|out, storage| {
-            { let alloc = storage; out.extend_from_slice(bytes); }
+            { let alloc = storage; out.extend_from_slice(bytes, alloc); }
         });
         Ok(())
     }
@@ -418,7 +418,7 @@ impl<A: Allocator + Clone> Dict<A> {
             field, id, values: Texts::new_in(alloc.clone()), slots: cap::Vec::new(), storage: alloc.clone(), sent: None,
         };
         let erased = Erased::new(&dict.storage);
-        { let alloc = erased.handle(); dict.slots.resize(16, EMPTY); }
+        { let alloc = erased.handle(); dict.slots.resize(16, EMPTY, alloc); }
         dict
     }
 
@@ -458,7 +458,7 @@ impl<A: Allocator + Clone> Dict<A> {
             let storage = &self.storage;
             let erased = Erased::new(storage);
             let mut slots = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(storage, drop));
-            { let alloc = erased.handle(); slots.try_resize(capacity, EMPTY)?; }
+            { let alloc = erased.handle(); slots.try_resize(capacity, EMPTY, alloc)?; }
             for key in 0..self.values.len() {
                 let slot = Dict::place(&mut slots, &self.values, self.values.get(key))?;
                 let Ok(key) = u32::try_from(key) else { return Err(full) };
@@ -479,13 +479,13 @@ impl<A: Allocator + Clone> Dict<A> {
         let erased = Erased::new(storage);
         let mut ours = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(storage, drop));
         { let alloc = erased.handle();
-            ours.try_resize(values.len(), EMPTY)?;
-            out.try_reserve(keys.len().min(4096))?;
+            ours.try_resize(values.len(), EMPTY, alloc)?;
+            out.try_reserve(keys.len().min(4096), alloc)?;
         }
         for (row, key) in keys.iter().enumerate() {
             if let Some(bits) = valid {
                 if !*bits.get(row).ok_or(IpcError::FieldsDiffer)? {
-                    { let alloc = erased.handle(); out.try_push(0).map_err(|r| r.why)?; }
+                    { let alloc = erased.handle(); out.try_push(0, alloc).map_err(|r| r.why)?; }
                     continue;
                 }
             }
@@ -494,7 +494,7 @@ impl<A: Allocator + Clone> Dict<A> {
             if *mapped == EMPTY {
                 *mapped = self.key(values.get(key), field)?;
             }
-            { let alloc = erased.handle(); out.try_push(*mapped).map_err(|r| r.why)?; }
+            { let alloc = erased.handle(); out.try_push(*mapped, alloc).map_err(|r| r.why)?; }
         }
         Ok(())
     }
@@ -534,9 +534,9 @@ impl<A: Allocator + Clone> StreamWriter<A> {
         });
         let dicts = dictionary_fields(fields).map(|(at, id)| Dict::new(at, id, storage));
         { let alloc = erased.handle();
-            writer.fields.extend_from_iter(fields.iter().cloned());
-            writer.metadata.extend_from_iter(pairs);
-            writer.dicts.extend_from_iter(dicts);
+            writer.fields.extend_from_iter(fields.iter().cloned(), alloc);
+            writer.metadata.extend_from_iter(pairs, alloc);
+            writer.dicts.extend_from_iter(dicts, alloc);
         }
         writer
     }
@@ -633,10 +633,10 @@ pub fn stream<A: Allocator + Clone>(
 }
 
 fn block_bytes(block: Block, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), IpcError> {
-    out.try_extend_from_slice(&block.offset.widen_to::<u64>().to_le_bytes())?;
-    out.try_extend_from_slice(&block.metadata.to_le_bytes())?;
-    out.try_extend_from_slice(&[0; 4])?;
-    out.try_extend_from_slice(&block.body.widen_to::<u64>().to_le_bytes())?;
+    out.try_extend_from_slice(&block.offset.widen_to::<u64>().to_le_bytes(), alloc)?;
+    out.try_extend_from_slice(&block.metadata.to_le_bytes(), alloc)?;
+    out.try_extend_from_slice(&[0; 4], alloc)?;
+    out.try_extend_from_slice(&block.body.widen_to::<u64>().to_le_bytes(), alloc)?;
     Ok(())
 }
 
@@ -666,13 +666,13 @@ pub fn file<A: Allocator + Clone>(
     let mut bytes = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(storage, drop));
     for dict in writer.dicts.iter() {
         let block = dictionary_message(&mut out, dict.id, false, &dict.values, 0, dict.field, storage)?;
-        { let alloc = erased.handle(); block_bytes(block, &mut bytes)?; }
+        { let alloc = erased.handle(); block_bytes(block, &mut bytes, alloc)?; }
     }
     let records_start = bytes.len();
     let mut keys = keyed.as_slice();
     for batch in batches {
         let block = record_message(&mut out, batch, &mut keys, storage)?;
-        { let alloc = erased.handle(); block_bytes(block, &mut bytes)?; }
+        { let alloc = erased.handle(); block_bytes(block, &mut bytes, alloc)?; }
     }
     out.try_extend_from_slice(&END)?;
     let mut b = Builder::new_in(alloc.clone());

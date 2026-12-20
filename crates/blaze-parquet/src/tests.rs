@@ -1042,7 +1042,7 @@ fn lz4_round_trips_and_refuses_what_lies() -> Result<(), blaze_own::AllocFailure
     let cases: [&[u8]; 7] = [b"", b"a", b"abcdefghijkl", &sevens, &patterned, &repeated, &random];
     for case in cases {
         let mut packed = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(storage.handle()));
-        { let alloc = storage.handle(); lz4::compress(case, &mut packed)?; }
+        { let alloc = storage.handle(); lz4::compress(case, &mut packed, alloc)?; }
         assert!(packed.len() <= lz4::bound(case.len()));
         let mut back = vec_in![TestHeap; 0; case.len()];
         assert_eq!(lz4::decompress(&packed, &mut back), Ok(()));
@@ -1054,7 +1054,7 @@ fn lz4_round_trips_and_refuses_what_lies() -> Result<(), blaze_own::AllocFailure
         }
     }
     let mut repeat = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(storage.handle()));
-    { let alloc = storage.handle(); lz4::compress(&sevens, &mut repeat)?; }
+    { let alloc = storage.handle(); lz4::compress(&sevens, &mut repeat, alloc)?; }
     assert!(repeat.len() < 500, "{} bytes for 100 000 sevens", repeat.len());
     // An offset before the start.
     assert!(lz4::decompress(&[0x10, b'a', 0x05, 0x00], &mut [0; 5]).is_err());

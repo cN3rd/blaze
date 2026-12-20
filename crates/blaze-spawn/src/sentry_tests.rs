@@ -55,16 +55,16 @@ fn tool_rpc_releases_partial_and_complete_frames() {
     let erased = blaze_own::Erased::new(&counting);
     { let alloc = erased.handle();
         // The argument list and cwd are live when the last input byte is missing.
-        assert!(GuestRpcMsg::decode(&frame.as_slice()[..frame.len() - 1]).is_err());
+        assert!(GuestRpcMsg::decode(&frame.as_slice()[..frame.len() - 1], alloc).is_err());
         assert!(counting.allocations() > 0);
         counting.assert_empty();
-        let decoded = GuestRpcMsg::decode(frame.as_slice()).expect("complete tool request");
+        let decoded = GuestRpcMsg::decode(frame.as_slice(), alloc).expect("complete tool request");
         assert!(counting.live() > 0);
         drop(decoded);
         counting.assert_empty();
         // Trailing bytes reject a fully constructed message.
         frame.push(0);
-        assert!(matches!(GuestRpcMsg::decode(frame.as_slice()), Err(crate::Malformed::Trailing(1))));
+        assert!(matches!(GuestRpcMsg::decode(frame.as_slice(), alloc), Err(crate::Malformed::Trailing(1))));
         counting.assert_empty();
 
         // Empty strings fit the byte budget even when the argument count is excessive.
@@ -76,7 +76,7 @@ fn tool_rpc_releases_partial_and_complete_frames() {
         frame.clear();
         msg.encode(&mut frame).expect("encode guest RPC");
         assert!(matches!(
-            GuestRpcMsg::decode(frame.as_slice()),
+            GuestRpcMsg::decode(frame.as_slice(), alloc),
             Err(crate::Malformed::NotCanonical { field: "args" })
         ));
         counting.assert_empty();
@@ -190,7 +190,7 @@ fn run_guest_workload(
     }));
 
     // 6. Capture ReadLog & output digests from the trap sequence before RPC resets.
-    let read_log_digest = { sentry.read_log().digest().expect("read log digest") };
+    let read_log_digest = { sentry.read_log().digest(alloc).expect("read log digest") };
     let output_digest = sentry.output_digest(alloc);
 
     // 7. Persistent pooled worker RPCs (`MacroExpandRpc` + `SpawnToolRpc`) over `RpcRing`.
@@ -213,7 +213,7 @@ fn run_guest_workload(
         .try_pop_frame(&mut scratch)
         .expect("pop macro rpc")
         .expect("macro frame present");
-    let decoded_req = { GuestRpcMsg::decode(&scratch[..popped_len]) }.expect("decode macro rpc");
+    let decoded_req = { GuestRpcMsg::decode(&scratch[..popped_len], alloc) }.expect("decode macro rpc");
     let macro_reply = sentry.handle_rpc(&decoded_req);
     let mut macro_reply_bytes = GuardedVec::new_in(alloc);
     macro_reply.encode(&mut macro_reply_bytes).expect("encode guest RPC");
@@ -237,7 +237,7 @@ fn run_guest_workload(
         .try_pop_frame(&mut scratch)
         .expect("pop tool rpc")
         .expect("tool frame present");
-    let decoded_req = { GuestRpcMsg::decode(&scratch[..popped_len]) }.expect("decode tool rpc");
+    let decoded_req = { GuestRpcMsg::decode(&scratch[..popped_len], alloc) }.expect("decode tool rpc");
     let tool_reply = sentry.handle_rpc(&decoded_req);
     let mut tool_reply_bytes = GuardedVec::new_in(alloc);
     tool_reply.encode(&mut tool_reply_bytes).expect("encode guest RPC");
@@ -787,7 +787,7 @@ fn pooled_vm_1024_invocations_over_rpc_ring_with_clean_ephemeral_reset() {
             .try_pop_frame(&mut decode_scratch)
             .expect("ring pop")
             .expect("frame present");
-        let wire_msg = { GuestRpcMsg::decode(&decode_scratch[..n]) }.expect("decode rpc");
+        let wire_msg = { GuestRpcMsg::decode(&decode_scratch[..n], alloc) }.expect("decode rpc");
         let reply = sentry.handle_rpc(&wire_msg);
 
         // After handle_rpc (which calls reset_ephemeral_state), `/tmp/leak_check.txt` MUST be gone!
@@ -929,6 +929,7 @@ fn sentry_from_spawn_request_integrates_with_spawn_answer() {
             list([]),
             sentry.collect_written(alloc).expect("written files"),
             sentry.read_log().canonical_entries(alloc).expect("read log entries"),
+            alloc,
         )
     }
     .expect("canonical SpawnAnswer from Sentry outputs and ReadLog");

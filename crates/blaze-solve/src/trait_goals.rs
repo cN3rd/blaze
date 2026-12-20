@@ -578,7 +578,7 @@ fn object_candidate_cannot_hide_a_competing_impl() -> Result<(), Stop> {
     let mut m = Merger { resps: &mut resps, vars: 0, bail: None };
     let mut rows = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
     for source in [Source::Builtin(BuiltinSource::Object), Source::Impl(Def(1))] {
-        { rows.0.push(Done { cand: Cand::new(source, crate::assembly::Rule::Certain(Certainty::Yes)), resp }); }
+        { rows.0.push(Done { cand: Cand::new(source, crate::assembly::Rule::Certain(Certainty::Yes)), resp }, alloc); }
     }
     let Some((answer, via)) = merge(&mut m, TypingMode::Analysis, &State::NEW, &mut rows.0, &mut |_, _| Ok(false))? else {
         panic!("expected a merged answer");

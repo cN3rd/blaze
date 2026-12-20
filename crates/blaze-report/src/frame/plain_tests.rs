@@ -80,8 +80,8 @@ fn closing_of(errors: u32, fixes: &[&str], coverage: Option<Coverage<'_>>, as_js
     let mut out = Buffer::new(blaze_own::testing::heap().alloc());
     let closing = PlainClosing { counts: Counts { errors, ..Counts::default() }, fixes, coverage, command: "blaze check" };
     match as_json {
-        false => agent_closing(&mut out, &closing, alloc),
-        true => json_closing(&mut out, &closing, alloc),
+        false => agent_closing(&mut out, &closing),
+        true => json_closing(&mut out, &closing),
     }
     out.as_str().to_string()
 }
@@ -213,13 +213,13 @@ fn closing_commands_and_ids_stay_in_one_record() {
         coverage: None,
         command: "a\"b\\c",
     };
-    json_closing(&mut out, &closing, alloc);
+    json_closing(&mut out, &closing);
     assert_eq!(
         out.as_str(),
         "{\"errors\":0,\"warnings\":0,\"fixes\":1,\"command\":\"a\\\"b\\\\c --fix bad\\n\\\"id\",\"not_checked\":[]}\n"
     );
     out.clear();
-    agent_closing(&mut out, &closing, alloc);
+    agent_closing(&mut out, &closing);
     assert_eq!(out.as_str(), "0 errors, 1 fix: a\"b\\c --fix bad \"id\n");
 }
 
@@ -274,7 +274,7 @@ fn evidence_and_patches_follow_the_finding_in_both_views() {
                 "       patch: replace `add` with `sum` (1:4-1:7): rename\n",
             )
         );
-        lines.free();
+        lines.free(alloc);
 
         let mut data = blaze_own::cap::String::new();
         assert_eq!(json_report(&mut data, &report, alloc), Ok(()));
@@ -290,7 +290,7 @@ fn evidence_and_patches_follow_the_finding_in_both_views() {
             r#""patches":[{"start_line":1,"start_col":4,"end_line":1,"end_col":7,"#,
             r#""replace":"add","with":"sum","reason":"rename"}]}"#, "\n",
         )));
-        data.free();
+        data.free(alloc);
     }
 }
 
@@ -302,7 +302,7 @@ fn a_bad_later_patch_leaves_both_outputs_untouched() {
     let plain = Plain { text: Some("é".as_bytes()), start: 0, end: 2, ..syntax() };
     let valid = PatchRef { start: 0, end: 2, with: "e", reason: "normalize" };
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut out = blaze_own::cap::String::from_str("prior\n");
+        let mut out = blaze_own::cap::String::from_str("prior\n", alloc);
         for (start, end) in [(1, 1), (2, 1), (0, 3)] {
             let report = PlainReport { plain, witness: &[], patches: &[valid, PatchRef { start, end, ..valid }] };
             let bad = PlainError::OutOfText { start, end, len: 2 };
@@ -310,7 +310,7 @@ fn a_bad_later_patch_leaves_both_outputs_untouched() {
             assert_eq!(json_report(&mut out, &report, alloc), Err(bad));
             assert_eq!(out.as_str(), "prior\n");
         }
-        out.free();
+        out.free(alloc);
     }
 }
 
@@ -320,7 +320,7 @@ fn colliding_edits_leave_both_outputs_untouched() {
     use crate::PatchRef;
 
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut out = blaze_own::cap::String::from_str("prior\n");
+        let mut out = blaze_own::cap::String::from_str("prior\n", alloc);
         for (first_start, first_end, second_start, second_end) in [(1, 4, 3, 5), (2, 2, 2, 2), (1, 4, 2, 2)] {
             let first = PatchRef { start: first_start, end: first_end, with: "a", reason: "first" };
             let second = PatchRef { start: second_start, end: second_end, with: "b", reason: "second" };
@@ -336,7 +336,7 @@ fn colliding_edits_leave_both_outputs_untouched() {
                 assert_eq!(out.as_str(), "prior\n");
             }
         }
-        out.free();
+        out.free(alloc);
     }
 }
 
@@ -371,7 +371,7 @@ fn out_of_order_patches_keep_their_order_and_character_columns() {
             "       patch: replace `éa` with `y` (1:1-1:3): first\n",
             "       patch: insert `w` (2:1-2:1): boundary\n",
         ));
-        lines.free();
+        lines.free(alloc);
 
         let mut data = blaze_own::cap::String::new();
         assert_eq!(json_report(&mut data, &report, alloc), Ok(()));
@@ -381,7 +381,7 @@ fn out_of_order_patches_keep_their_order_and_character_columns() {
             r#"{"start_line":1,"start_col":1,"end_line":1,"end_col":3,"replace":"éa","with":"y","reason":"first"},"#,
             r#"{"start_line":2,"start_col":1,"end_line":2,"end_col":1,"replace":"","with":"w","reason":"boundary"}]}"#, "\n",
         )));
-        data.free();
+        data.free(alloc);
     }
 }
 
@@ -411,6 +411,6 @@ fn agent_patches_distinguish_newlines_from_spaces_and_literal_escapes() {
                 "       patch: insert `\\t\\r\\u{1b}\\\\n` (1:3-1:3): escapes\n",
             )
         );
-        lines.free();
+        lines.free(alloc);
     }
 }

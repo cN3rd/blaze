@@ -78,7 +78,7 @@ fn round_trip(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let mut got = Fields::new_in(alloc());
         { let alloc = alloc();
             let mut block = cap::Vec::new();
-            encoder.encode(fields.iter().copied(), &mut block)
+            encoder.encode(fields.iter().copied(), &mut block, alloc)
                 .map_err(|e| Broke::Harness(format!("encode: {e}")))?;
             decoder
                 .decode(block.as_slice(), &mut got, u32::MAX)

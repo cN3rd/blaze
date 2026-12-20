@@ -109,19 +109,19 @@ struct BinWriter<'a> {
 
 impl BinWriter<'_> {
     fn u8(&mut self, v: u8, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.out.try_push(v).map_err(|r| EcsError::Alloc(r.why))
+        self.out.try_push(v, alloc).map_err(|r| EcsError::Alloc(r.why))
     }
 
     fn u32(&mut self, v: u32, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.out.try_extend_from_slice(&v.to_le_bytes()).map_err(EcsError::Alloc)
+        self.out.try_extend_from_slice(&v.to_le_bytes(), alloc).map_err(EcsError::Alloc)
     }
 
     fn u64(&mut self, v: u64, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.out.try_extend_from_slice(&v.to_le_bytes()).map_err(EcsError::Alloc)
+        self.out.try_extend_from_slice(&v.to_le_bytes(), alloc).map_err(EcsError::Alloc)
     }
 
     fn count(&mut self, len: usize, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.u32(usize_to_u32(len).ok_or(EcsError::EntityCapacityExceeded)?)
+        self.u32(usize_to_u32(len).ok_or(EcsError::EntityCapacityExceeded)?, alloc)
     }
 
     fn components(
@@ -132,13 +132,13 @@ impl BinWriter<'_> {
         alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
 {
-        self.count(records.len())?;
+        self.count(records.len(), alloc)?;
         for &(ent_code, cid, tick, enabled, start, end) in records {
-            self.u32(ent_code)?;
-            self.str(world.component_meta(cid).ok_or(EcsError::UnknownComponent(cid))?.name())?;
-            self.u64(tick)?;
-            self.u8(u8::from(enabled))?;
-            self.bytes(blob.get(start..end).ok_or(EcsError::InvalidSnapshot { reason: "payload range out of bounds" })?)?;
+            self.u32(ent_code, alloc)?;
+            self.str(world.component_meta(cid).ok_or(EcsError::UnknownComponent(cid))?.name(), alloc)?;
+            self.u64(tick, alloc)?;
+            self.u8(u8::from(enabled), alloc)?;
+            self.bytes(blob.get(start..end).ok_or(EcsError::InvalidSnapshot { reason: "payload range out of bounds" })?, alloc)?;
         }
         Ok(())
     }
@@ -146,12 +146,12 @@ impl BinWriter<'_> {
     fn bytes(&mut self, data: &[u8], alloc: Alloc<'_>) -> Result<(), EcsError> {
         let len = usize_to_u32(data.len())
             .ok_or(EcsError::InvalidSnapshot { reason: "byte slice exceeds u32" })?;
-        self.u32(len)?;
-        self.out.try_extend_from_slice(data).map_err(EcsError::Alloc)
+        self.u32(len, alloc)?;
+        self.out.try_extend_from_slice(data, alloc).map_err(EcsError::Alloc)
     }
 
     fn str(&mut self, s: &str, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.bytes(s.as_bytes())
+        self.bytes(s.as_bytes(), alloc)
     }
 }
 
@@ -232,46 +232,46 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
             .and_then(|n| n.checked_add(1))
             .filter(|&n| n < BUILTIN_FLAG)
             .ok_or(EcsError::EntityCapacityExceeded)?;
-        user_entities.0.try_push(ent).map_err(|r| EcsError::Alloc(r.why))?;
-        let _ = user_map.0.try_insert(ent, code).map_err(|r| EcsError::Alloc(r.why))?;
+        user_entities.0.try_push(ent, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = user_map.0.try_insert(ent, code, alloc).map_err(|r| EcsError::Alloc(r.why))?;
     }
 
     let mut out = guard(cap::Vec::<u8>::new(), alloc);
-    out.0.try_extend_from_slice(SNAPSHOT_MAGIC)?;
+    out.0.try_extend_from_slice(SNAPSHOT_MAGIC, alloc)?;
     {
         let mut w = BinWriter { out: &mut out.0 };
         let scoped = world.one_of_scopes().any(|(rel, scope)| rel != scope);
-        w.u32(if scoped { SCOPED_VERSION } else { SNAPSHOT_VERSION })?;
-        w.u64(world.tick())?;
+        w.u32(if scoped { SCOPED_VERSION } else { SNAPSHOT_VERSION }, alloc)?;
+        w.u64(world.tick(), alloc)?;
 
         // Section 1: Component traits metadata (`name`, `on_instantiate`, `is_sparse`, `can_toggle`).
         let comps = world.components();
         let comp_count = usize_to_u32(comps.len()).ok_or(EcsError::ComponentCapacityExceeded)?;
-        w.u32(comp_count)?;
+        w.u32(comp_count, alloc)?;
         for meta in comps {
             if world.component_id_by_name(meta.name()) != Some(meta.id) {
                 return Err(EcsError::InvalidSnapshot { reason: "ambiguous component name" });
             }
-            w.str(meta.name())?;
+            w.str(meta.name(), alloc)?;
             let inst_tag: u8 = match meta.on_instantiate {
                 OnInstantiate::Copy => 0,
                 OnInstantiate::Inherit => 1,
                 OnInstantiate::DontInherit => 2,
             };
-            w.u8(inst_tag)?;
-            w.u8(u8::from(meta.is_sparse))?;
-            w.u8(u8::from(meta.can_toggle))?;
+            w.u8(inst_tag, alloc)?;
+            w.u8(u8::from(meta.is_sparse), alloc)?;
+            w.u8(u8::from(meta.can_toggle), alloc)?;
         }
 
         // Section 2: User entities & optional names.
-        w.count(user_entities.0.len())?;
+        w.count(user_entities.0.len(), alloc)?;
         for &ent in user_entities.0.as_slice() {
             match world.entity_name(ent) {
                 Some(name) => {
-                    w.u8(1)?;
-                    w.str(name)?;
+                    w.u8(1, alloc)?;
+                    w.str(name, alloc)?;
                 }
-                None => w.u8(0)?,
+                None => w.u8(0, alloc)?,
             }
         }
 
@@ -298,7 +298,7 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                         return Err(EcsError::InvalidSnapshot { reason: "component lacks a snapshot codec or reflection" });
                     }
                     let start = dense_blob.0.len();
-                    dense_blob.0.try_extend_from_slice(payload.0.as_slice())?;
+                    dense_blob.0.try_extend_from_slice(payload.0.as_slice(), alloc)?;
                     let end = dense_blob.0.len();
                     dense_records
                         .0
@@ -309,12 +309,13 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                             col_entry.col.is_row_enabled(row),
                             start,
                             end,
-                        ))
+                        ),
+                        alloc)
                         .map_err(|r| EcsError::Alloc(r.why))?;
                 }
             }
         }
-        w.components(world, dense_records.0.as_slice(), dense_blob.0.as_slice())?;
+        w.components(world, dense_records.0.as_slice(), dense_blob.0.as_slice(), alloc)?;
 
         // Section 4: Sparse components.
         let mut sparse_records = guard(cap::Vec::<ComponentRecord>::new(), alloc);
@@ -334,7 +335,7 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                     return Err(EcsError::InvalidSnapshot { reason: "component lacks a snapshot codec or reflection" });
                 }
                 let start = sparse_blob.0.len();
-                sparse_blob.0.try_extend_from_slice(payload.0.as_slice())?;
+                sparse_blob.0.try_extend_from_slice(payload.0.as_slice(), alloc)?;
                 let end = sparse_blob.0.len();
                 sparse_records
                     .0
@@ -345,11 +346,12 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                         col.is_entity_enabled(ent),
                         start,
                         end,
-                    ))
+                    ),
+                    alloc)
                     .map_err(|r| EcsError::Alloc(r.why))?;
             }
         }
-        w.components(world, sparse_records.0.as_slice(), sparse_blob.0.as_slice())?;
+        w.components(world, sparse_records.0.as_slice(), sparse_blob.0.as_slice(), alloc)?;
 
         // Section 5: Tags (archetype + sparse DontFragment tags).
         let mut tag_records = guard(cap::Vec::<(u32, u32)>::new(), alloc);
@@ -364,7 +366,7 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                         let tag_code = encode_entity_ref(tag, &builtins, &user_map.0)?;
                         tag_records
                             .0
-                            .try_push((ent_code, tag_code))
+                            .try_push((ent_code, tag_code), alloc)
                             .map_err(|r| EcsError::Alloc(r.why))?;
                     }
                 }
@@ -376,14 +378,14 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                 let ent_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
                 tag_records
                     .0
-                    .try_push((ent_code, tag_code))
+                    .try_push((ent_code, tag_code), alloc)
                     .map_err(|r| EcsError::Alloc(r.why))?;
             }
         }
-        w.count(tag_records.0.len())?;
+        w.count(tag_records.0.len(), alloc)?;
         for &(e_code, t_code) in tag_records.0.as_slice() {
-            w.u32(e_code)?;
-            w.u32(t_code)?;
+            w.u32(e_code, alloc)?;
+            w.u32(t_code, alloc)?;
         }
 
         // Section 6: Pairs (archetype + sparse DontFragment pairs).
@@ -400,7 +402,7 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                         let t_code = encode_entity_ref(tgt, &builtins, &user_map.0)?;
                         pair_records
                             .0
-                            .try_push((ent_code, r_code, t_code))
+                            .try_push((ent_code, r_code, t_code), alloc)
                             .map_err(|r| EcsError::Alloc(r.why))?;
                     }
                 }
@@ -417,7 +419,7 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                 let t_code = encode_entity_ref(tgt, &builtins, &user_map.0)?;
                 pair_records
                     .0
-                    .try_push((ent_code, r_code, t_code))
+                    .try_push((ent_code, r_code, t_code), alloc)
                     .map_err(|r| EcsError::Alloc(r.why))?;
             }
         }
@@ -427,11 +429,11 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
             .0
             .as_mut_slice()
             .sort_unstable_by_key(|&(e, r, t)| (r != child_of_code, r, e, t));
-        w.count(pair_records.0.len())?;
+        w.count(pair_records.0.len(), alloc)?;
         for &(e_code, r_code, t_code) in pair_records.0.as_slice() {
-            w.u32(e_code)?;
-            w.u32(r_code)?;
-            w.u32(t_code)?;
+            w.u32(e_code, alloc)?;
+            w.u32(r_code, alloc)?;
+            w.u32(t_code, alloc)?;
         }
 
         // Section 7: Flecs 4.2 `Parent` hierarchy links (`(child, parent)` in depth-ascending order).
@@ -443,15 +445,15 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                 let depth = world.parent_depth_of(ent)?;
                 parent_links
                     .0
-                    .try_push((depth, c_code, p_code))
+                    .try_push((depth, c_code, p_code), alloc)
                     .map_err(|r| EcsError::Alloc(r.why))?;
             }
         }
         parent_links.0.as_mut_slice().sort_unstable_by_key(|&(d, c, _)| (d, c));
-        w.count(parent_links.0.len())?;
+        w.count(parent_links.0.len(), alloc)?;
         for &(_, c_code, p_code) in parent_links.0.as_slice() {
-            w.u32(c_code)?;
-            w.u32(p_code)?;
+            w.u32(c_code, alloc)?;
+            w.u32(p_code, alloc)?;
         }
 
         // Section 8: Data-bearing `(Component, Target)` pairs.
@@ -470,7 +472,7 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                     return Err(EcsError::InvalidSnapshot { reason: "component lacks a snapshot codec or reflection" });
                 }
                 let start = dp_blob.0.len();
-                dp_blob.0.try_extend_from_slice(payload.0.as_slice())?;
+                dp_blob.0.try_extend_from_slice(payload.0.as_slice(), alloc)?;
                 let end = dp_blob.0.len();
                 dp_records
                     .0
@@ -482,25 +484,26 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                         col.is_entity_enabled(ent),
                         start,
                         end,
-                    ))
+                    ),
+                    alloc)
                     .map_err(|r| EcsError::Alloc(r.why))?;
             }
         }
-        w.count(dp_records.0.len())?;
+        w.count(dp_records.0.len(), alloc)?;
         for &(e_code, cid, t_code, tick, enabled, start, end) in dp_records.0.as_slice() {
             let name = world.component_meta(cid).ok_or(EcsError::UnknownComponent(cid))?.name();
-            w.u32(e_code)?;
-            w.str(name)?;
-            w.u32(t_code)?;
-            w.u64(tick)?;
-            w.u8(u8::from(enabled))?;
-            w.bytes(dp_blob.0.as_slice().get(start..end).ok_or(EcsError::InvalidSnapshot { reason: "payload range out of bounds" })?)?;
+            w.u32(e_code, alloc)?;
+            w.str(name, alloc)?;
+            w.u32(t_code, alloc)?;
+            w.u64(tick, alloc)?;
+            w.u8(u8::from(enabled), alloc)?;
+            w.bytes(dp_blob.0.as_slice().get(start..end).ok_or(EcsError::InvalidSnapshot { reason: "payload range out of bounds" })?, alloc)?;
         }
         if scoped {
-            w.count(world.one_of_scopes().count())?;
+            w.count(world.one_of_scopes().count(), alloc)?;
             for (&rel, &scope) in world.one_of_scopes() {
-                w.u32(encode_entity_ref(rel, &builtins, &user_map.0)?)?;
-                w.u32(encode_entity_ref(scope, &builtins, &user_map.0)?)?;
+                w.u32(encode_entity_ref(rel, &builtins, &user_map.0)?, alloc)?;
+                w.u32(encode_entity_ref(scope, &builtins, &user_map.0)?, alloc)?;
             }
         }
     }
@@ -556,7 +559,7 @@ pub(crate) fn restore_world_snapshot<'a>(
                 return Err(EcsError::InvalidSnapshot { reason: "incompatible component traits" });
             }
         }
-        let old = traits.0.try_insert(name, (cid, policy, sparse, toggle))
+        let old = traits.0.try_insert(name, (cid, policy, sparse, toggle), alloc)
             .map_err(|e| EcsError::Alloc(e.why))?;
         if old.is_some() {
             return Err(EcsError::InvalidSnapshot { reason: "duplicate component metadata" });
@@ -573,7 +576,7 @@ pub(crate) fn restore_world_snapshot<'a>(
     for _ in 0..count {
         let name = if r.flag()? {
             let s = r.str()?;
-            if !unique_names.0.try_insert(s).map_err(|e| EcsError::Alloc(e.why))?
+            if !unique_names.0.try_insert(s, alloc).map_err(|e| EcsError::Alloc(e.why))?
                 || world.entity_by_name(s).is_some_and(|e| builtins.contains(&e) || world.is_pair_relation(e))
             {
                 return Err(EcsError::DuplicateEntityName);
@@ -582,7 +585,7 @@ pub(crate) fn restore_world_snapshot<'a>(
         } else {
             None
         };
-        names.0.try_push(name).map_err(|e| EcsError::Alloc(e.why))?;
+        names.0.try_push(name, alloc).map_err(|e| EcsError::Alloc(e.why))?;
     }
     drop(unique_names);
 
@@ -618,7 +621,7 @@ pub(crate) fn restore_world_snapshot<'a>(
                     {
                         return Err(EcsError::InvalidSnapshot { reason: "wrong component section" });
                     }
-                    if !seen.0.try_insert((e, cid, target)).map_err(|err| EcsError::Alloc(err.why))? {
+                    if !seen.0.try_insert((e, cid, target), alloc).map_err(|err| EcsError::Alloc(err.why))? {
                         return Err(EcsError::InvalidSnapshot { reason: "duplicate component record" });
                     }
                     let tick = r.u64()?;
@@ -639,16 +642,16 @@ pub(crate) fn restore_world_snapshot<'a>(
                     // A parent must precede all its children in section 7. A node
                     // already seen as a parent cannot acquire a parent later.
                     if e == p || has_children.0.contains(&e)
-                        || !parents.0.try_insert(e).map_err(|err| EcsError::Alloc(err.why))?
+                        || !parents.0.try_insert(e, alloc).map_err(|err| EcsError::Alloc(err.why))?
                     {
                         return Err(EcsError::InvalidSnapshot { reason: "invalid parent order or cycle" });
                     }
-                    let _ = has_children.0.try_insert(p).map_err(|err| EcsError::Alloc(err.why))?;
+                    let _ = has_children.0.try_insert(p, alloc).map_err(|err| EcsError::Alloc(err.why))?;
                     Record::ParentLink(e, p)
                 }
                 _ => return Err(EcsError::InvalidSnapshot { reason: "invalid snapshot section" }),
             };
-            records.0.try_push(record).map_err(|err| EcsError::Alloc(err.why))?;
+            records.0.try_push(record, alloc).map_err(|err| EcsError::Alloc(err.why))?;
         }
     }
     let mut scopes = guard(BTreeMap::new(), alloc);
@@ -656,7 +659,7 @@ pub(crate) fn restore_world_snapshot<'a>(
         for _ in 0..r.u32()? {
             let rel = check(r.u32()?, true)?;
             let scope = check(r.u32()?, false)?;
-            let old = scopes.0.try_insert(rel, scope).map_err(|e| EcsError::Alloc(e.why))?;
+            let old = scopes.0.try_insert(rel, scope, alloc).map_err(|e| EcsError::Alloc(e.why))?;
             if old.is_some() {
                 return Err(EcsError::InvalidSnapshot { reason: "duplicate OneOf scope" });
             }
@@ -665,7 +668,7 @@ pub(crate) fn restore_world_snapshot<'a>(
     if r.pos != bytes.len() {
         return Err(EcsError::InvalidSnapshot { reason: "trailing snapshot data" });
     }
-    let mut user_entities = guard(cap::Vec::<Entity>::try_with_capacity(names.0.len())?, alloc);
+    let mut user_entities = guard(cap::Vec::<Entity>::try_with_capacity(names.0.len(), alloc)?, alloc);
     for (_, &(cid, policy, sparse, toggle)) in traits.0.iter() {
         if let Some(id) = cid {
             world.set_on_instantiate_by_id(id, policy)?;
@@ -680,9 +683,9 @@ pub(crate) fn restore_world_snapshot<'a>(
     for &name in names.0.as_slice() {
         let ent = match name {
             Some(s) => world.spawn_named(s, alloc)?,
-            None => world.spawn()?,
+            None => world.spawn(alloc)?,
         };
-        user_entities.0.try_push(ent).map_err(|e| EcsError::Alloc(e.why))?;
+        user_entities.0.try_push(ent, alloc).map_err(|e| EcsError::Alloc(e.why))?;
     }
     let decode = |code| decode_entity_ref(code, &builtins, user_entities.0.as_slice());
     world.set_tick_raw(saved_tick);
@@ -730,7 +733,7 @@ fn replay_relations<'a>(
     }
     for record in records {
         if let Record::ParentLink(e, p) = *record {
-            dst.set_parent(decode(e)?, decode(p)?)?;
+            dst.set_parent(decode(e)?, decode(p)?, alloc)?;
         }
     }
     let mut exclusive = guard(BTreeSet::new(), alloc);
@@ -740,7 +743,7 @@ fn replay_relations<'a>(
                 let relation = decode(rel)?;
                 if (relation == dst.child_of()) == child_of {
                     if (dst.has_tag(relation, dst.exclusive())? || dst.has_tag(relation, dst.union_rel())?)
-                        && !exclusive.0.try_insert((e, rel)).map_err(|err| EcsError::Alloc(err.why))?
+                        && !exclusive.0.try_insert((e, rel), alloc).map_err(|err| EcsError::Alloc(err.why))?
                     {
                         return Err(EcsError::InvalidSnapshot { reason: "duplicate exclusive relation" });
                     }

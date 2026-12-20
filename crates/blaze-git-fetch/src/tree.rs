@@ -435,10 +435,10 @@ mod tests {
             let mut child = crate::scratch::<u8>(heap);
             let mut root = crate::scratch::<u8>(heap);
             { let alloc = heap;
-                child.extend_from_slice(head);
-                child.extend_from_slice(&[1; 20]);
-                root.extend_from_slice(b"40000 src\0");
-                root.extend_from_slice(&oid_of(Kind::Tree, child.as_slice()).0);
+                child.extend_from_slice(head, alloc);
+                child.extend_from_slice(&[1; 20], alloc);
+                root.extend_from_slice(b"40000 src\0", alloc);
+                root.extend_from_slice(&oid_of(Kind::Tree, child.as_slice()).0, alloc);
             }
             let body = std::format!("tree {}\n", oid_of(Kind::Tree, root.as_slice()));
             walk_with(
@@ -479,8 +479,8 @@ mod tests {
         let mut tree = crate::scratch::<u8>(heap);
         { let alloc = heap;
             for head in [&b"120000 Link\0"[..], b"100644 other\0", b"40000 link\0"] {
-                tree.extend_from_slice(head);
-                tree.extend_from_slice(&[1; 20]);
+                tree.extend_from_slice(head, alloc);
+                tree.extend_from_slice(&[1; 20], alloc);
             }
         }
         let root = oid_of(Kind::Tree, tree.as_slice());
@@ -514,8 +514,8 @@ mod tests {
         let mut unicode = crate::scratch::<u8>(heap);
         { let alloc = heap;
             for head in ["100644 CAFÉ\0", "100644 café\0"] {
-                unicode.extend_from_slice(head.as_bytes());
-                unicode.extend_from_slice(&[1; 20]);
+                unicode.extend_from_slice(head.as_bytes(), alloc);
+                unicode.extend_from_slice(&[1; 20], alloc);
             }
         }
         let body = std::format!("tree {}\n", oid_of(Kind::Tree, unicode.as_slice()));
@@ -525,8 +525,8 @@ mod tests {
         let mut dirs = crate::scratch::<u8>(heap);
         { let alloc = heap;
             for name in [b"40000 a\0", b"40000 b\0"] {
-                dirs.extend_from_slice(name);
-                dirs.extend_from_slice(&oid_of(Kind::Tree, b"").0);
+                dirs.extend_from_slice(name, alloc);
+                dirs.extend_from_slice(&oid_of(Kind::Tree, b"").0, alloc);
             }
         }
         let body = std::format!("tree {}\n", oid_of(Kind::Tree, dirs.as_slice()));

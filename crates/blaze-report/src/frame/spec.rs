@@ -89,10 +89,10 @@ fn caller_owned_output_appends_the_same_frame() {
     let input = Input { findings: &[problem], sources: &[source], link: LINK_FILE, fixes: Fixes::ByHand, ids: &[] };
     let expected = draw("Cargo.toml", "", MANIFEST, problem, ansi(80));
     {
-        let mut out = blaze_own::cap::String::from_str("before\n");
-        let result = super::render(&mut out, &input, ansi(80));
+        let mut out = blaze_own::cap::String::from_str("before\n", alloc);
+        let result = super::render(&mut out, &input, ansi(80), alloc);
         let appended = out.as_str().strip_prefix("before\n") == Some(expected.as_str());
-        out.free();
+        out.free(alloc);
         must_ok(result, "valid finding");
         assert!(appended, "render must append the frame after the existing prefix");
     }

@@ -5768,21 +5768,21 @@ pub(crate) mod tests {
 
         fn check<I: crate::LenIdx>(alloc: Alloc<'_>) {
             let mut refs = VecIdx::<&'static &'static u8, I>::new();
-            refs.push(&&7);
+            refs.push(&&7, alloc);
             assert_eq!(**shorten(&refs)[0], 7);
-            refs.free();
+            refs.free(alloc);
 
             let mut aligned = VecIdx::<Aligned, I>::new();
             assert_eq!(aligned.as_ptr().addr() % core::mem::align_of::<Aligned>(), 0);
-            aligned.push(Aligned);
+            aligned.push(Aligned, alloc);
             assert_eq!(aligned.as_ptr().addr() % core::mem::align_of::<Aligned>(), 0);
-            aligned.free();
+            aligned.free(alloc);
         }
 
         { let alloc = heap().alloc();
-            check::<u16>();
-            check::<u32>();
-            check::<usize>();
+            check::<u16>(alloc);
+            check::<u32>(alloc);
+            check::<usize>(alloc);
         }
     }
 
@@ -5797,13 +5797,13 @@ pub(crate) mod tests {
         let erased = Erased::new(&counting);
         let handle = erased.handle();
         { let alloc = handle;
-            let entries = CompactVec::from_slice(&[(1, 10), (3, 30)]);
+            let entries = CompactVec::from_slice(&[(1, 10), (3, 30)], alloc);
             let mut map = match FlatMap::from_sorted(entries, alloc) {
                 Ok(map) => map,
                 Err(error) => panic!("{error}"),
             };
-            assert_eq!(require_success(map.try_insert(2, 20)), None);
-            assert_eq!(map.insert(2, 21), Some(20));
+            assert_eq!(require_success(map.try_insert(2, 20, alloc)), None);
+            assert_eq!(map.insert(2, 21, alloc), Some(20));
             let Some(value) = map.get_mut(&1) else { panic!("missing key 1") };
             *value += 1;
             assert_eq!(map.range(1..3).last(), Some((&2, &21)));
@@ -5813,32 +5813,32 @@ pub(crate) mod tests {
             });
             assert_eq!(map.as_slice(), &[(1, 12), (3, 31)]);
             assert_eq!(map.pop_first(), Some((1, 12)));
-            map.into_vec().free();
+            map.into_vec().free(alloc);
 
-            let mut set = FlatSet::with_capacity(2);
-            assert!(require_success(set.try_insert(3)));
-            assert!(set.insert(1));
-            assert!(set.insert(2));
-            assert!(!set.insert(2));
+            let mut set = FlatSet::with_capacity(2, alloc);
+            assert!(require_success(set.try_insert(3, alloc)));
+            assert!(set.insert(1, alloc));
+            assert!(set.insert(2, alloc));
+            assert!(!set.insert(2, alloc));
             assert_eq!(set.range(2..=3).next(), Some(&2));
             assert!(set.remove(&1));
             assert_eq!(set.pop_last(), Some(3));
             assert_eq!(set.as_slice(), &[2]);
             set.drop_with(handle);
 
-            let entries = CompactVec::from_slice(&[(2, 20), (1, 10)]);
+            let entries = CompactVec::from_slice(&[(2, 20), (1, 10)], alloc);
             match FlatMap::from_sorted(entries, alloc) {
                 Err(error) => assert_eq!(error.at, 1),
                 Ok(map) => {
-                    map.free();
+                    map.free(alloc);
                     panic!("out-of-order map entries were accepted");
                 }
             }
-            let values = CompactVec::from_slice(&[1, 1]);
+            let values = CompactVec::from_slice(&[1, 1], alloc);
             match FlatSet::from_sorted(values, alloc) {
                 Err(error) => assert_eq!(error.at, 1),
                 Ok(set) => {
-                    set.free();
+                    set.free(alloc);
                     panic!("duplicate set values were accepted");
                 }
             }
@@ -5856,11 +5856,11 @@ pub(crate) mod tests {
             let bump = erased.bump();
             let map = { let alloc = erased.handle();
                 let mut map = FlatMap::new();
-                assert_eq!(map.insert(3, 5), None);
+                assert_eq!(map.insert(3, 5, alloc), None);
                 map
             };
             let set = { let alloc = erased.handle();
-                match FlatSet::from_sorted(CompactVec::from_slice(&[2, 4]), alloc) {
+                match FlatSet::from_sorted(CompactVec::from_slice(&[2, 4], alloc), alloc) {
                     Ok(set) => set,
                     Err(error) => panic!("{error}"),
                 }
@@ -5879,35 +5879,35 @@ pub(crate) mod tests {
         let erased = Erased::new(&counting);
         let handle = erased.handle();
         { let alloc = handle;
-            let mut bits = BitCol::from_elem(true, 130);
+            let mut bits = BitCol::from_elem(true, 130, alloc);
             assert_eq!(bits.words(), &[u64::MAX, u64::MAX, 3]);
             bits.truncate(65);
             bits.set(63, false);
-            bits.reserve(64);
+            bits.reserve(64, alloc);
             assert!(bits.capacity() >= 129);
-            bits.push(false);
-            bits.push(true);
+            bits.push(false, alloc);
+            bits.push(true, alloc);
             assert!(bits.ones().eq((0..63).chain([64, 66])));
             assert_eq!(bits.count_ones(), 65);
             assert_eq!(bits.pop(), Some(true));
             assert_eq!(bits.get(66), None);
             bits.drop_with(handle);
 
-            let mut tags = SmallTagCol::<2>::with_capacity(33);
+            let mut tags = SmallTagCol::<2>::with_capacity(33, alloc);
             for i in 0u8..33 {
-                tags.push(i % 4);
+                tags.push(i % 4, alloc);
             }
             tags.set(32, 3);
             assert_eq!(tags.words()[1], 3);
-            tags.reserve(33);
+            tags.reserve(33, alloc);
             assert!(tags.capacity() >= 66);
             tags.truncate(31);
-            tags.push(0);
+            tags.push(0, alloc);
             assert_eq!(tags.get(31), Some(0));
             assert_eq!(tags.pop(), Some(0));
             tags.clear();
             assert!(tags.words().is_empty());
-            tags.free();
+            tags.free(alloc);
         };
         counting.assert_empty();
     }
@@ -5920,9 +5920,9 @@ pub(crate) mod tests {
         {
             let erased = Erased::new(&inline);
             let (bits, tags) = { let alloc = erased.handle();
-                let bits = BitCol::from_elem(false, 65);
+                let bits = BitCol::from_elem(false, 65, alloc);
                 let mut tags = SmallTagCol::<4>::new();
-                tags.push(15);
+                tags.push(15, alloc);
                 (bits, tags)
             };
             bits.drop_with(erased.bump());
@@ -5945,34 +5945,34 @@ pub(crate) mod tests {
             assert_eq!(buckets.iter().next_back(), Some(&[4, 5][..]));
             buckets.bucket_mut(2)[0] = 3;
             assert_eq!(buckets.as_slice(), &[1, 3, 5]);
-            buckets.free();
+            buckets.free(alloc);
 
-            let mut writer = BucketWriter::begin(BucketCounts::from_array([1, 0, 2]));
+            let mut writer = BucketWriter::begin(BucketCounts::from_array([1, 0, 2]), alloc);
             writer.push(2, 5);
             let mut writer = match writer.try_finish() {
                 Err(writer) => writer,
                 Ok(buckets) => {
-                    buckets.free();
+                    buckets.free(alloc);
                     panic!("incomplete writer was sealed");
                 }
             };
             writer.push(0, 1);
             writer.push(2, 6);
             assert!(writer.is_complete());
-            let buckets = writer.finish();
+            let buckets = writer.finish(alloc);
             assert_eq!(buckets.bucket(2), &[5, 6]);
-            buckets.free();
+            buckets.free(alloc);
 
-            let mut writer = BucketWriter::begin(BucketCounts::from_array([2, 2]));
+            let mut writer = BucketWriter::begin(BucketCounts::from_array([2, 2]), alloc);
             writer.push(0, CountDrop(&drops));
             writer.push(1, CountDrop(&drops));
-            writer.abort();
+            writer.abort(alloc);
 
             match BucketWriter::<u8, 2>::try_begin(BucketCounts::from_array([u32::MAX, 1]), alloc) {
                 Err(crate::AllocFailure::CapacityOverflow { .. }) => {}
                 Err(failure) => panic!("unexpected failure: {failure:?}"),
                 Ok(writer) => {
-                    writer.abort();
+                    writer.abort(alloc);
                     panic!("overflowing bucket counts were accepted");
                 }
             }
@@ -5993,7 +5993,7 @@ pub(crate) mod tests {
             let bump = erased.bump();
             let (buckets, writer) = { let alloc = erased.handle();
                 let buckets = Buckets::<_, 2>::from_tagged_slice(&[(1, 42u64)], alloc);
-                let mut writer = BucketWriter::begin(BucketCounts::from_array([1, 2]));
+                let mut writer = BucketWriter::begin(BucketCounts::from_array([1, 2]), alloc);
                 writer.push(1, CountDrop(&drops));
                 (buckets, writer)
             };
@@ -6005,38 +6005,38 @@ pub(crate) mod tests {
     }
 
     fn build_msg(alloc: Alloc<'_>) -> Vec<u8> {
-        let mut v = Vec::with_capacity(64);
-        v.push(1);
-        v.push(2);
-        v.extend_from_slice(&[3, 4, 5]);
+        let mut v = Vec::with_capacity(64, alloc);
+        v.push(1, alloc);
+        v.push(2, alloc);
+        v.extend_from_slice(&[3, 4, 5], alloc);
         v
     }
 
     fn build_greeting(who: &str, alloc: Alloc<'_>) -> String {
-        let mut s = String::with_capacity(16);
-        s.push_str("hello, ");
-        s.push_str(who);
-        s.push('!');
+        let mut s = String::with_capacity(16, alloc);
+        s.push_str("hello, ", alloc);
+        s.push_str(who, alloc);
+        s.push('!', alloc);
         s
     }
 
     fn run_vec_roundtrip(alloc: Alloc<'_>) -> (bool, bool, bool, bool, u8) {
         let mut v = build_msg(alloc);
         let ok0 = v.as_slice() == [1, 2, 3, 4, 5];
-        v.insert_shift(0, 0);
+        v.insert_shift(0, 0, alloc);
         let ok1 = v.as_slice() == [0, 1, 2, 3, 4, 5];
         let removed = v.remove_shift(1);
         let ok2 = v.as_slice() == [0, 2, 3, 4, 5];
-        v.resize(8, 9);
+        v.resize(8, 9, alloc);
         let ok3 = v.as_slice() == [0, 2, 3, 4, 5, 9, 9, 9];
-        v.free();
+        v.free(alloc);
         (ok0, ok1, ok2, ok3, removed)
     }
 
     fn run_vec_clone_roundtrip(alloc: Alloc<'_>) -> bool {
-        let v = Vec::from_slice(&[10u32, 20, 30]);
+        let v = Vec::from_slice(&[10u32, 20, 30], alloc);
         let ok = v.as_slice() == [10, 20, 30];
-        v.free();
+        v.free(alloc);
         ok
     }
 
@@ -6045,21 +6045,21 @@ pub(crate) mod tests {
         let ok0 = s.as_str() == "hello, blaze!";
         s.truncate(5);
         let ok1 = s.as_str() == "hello";
-        s.free();
+        s.free(alloc);
         (ok0, ok1)
     }
 
     fn run_box_roundtrip(alloc: Alloc<'_>) -> (u64, u64) {
-        let b = Box::new(42u64);
+        let b = Box::new(42u64, alloc);
         let deref_val = *b;
-        let inner = b.into_inner();
+        let inner = b.into_inner(alloc);
         (deref_val, inner)
     }
 
     fn run_inline_arena_growth(alloc: Alloc<'_>) -> (usize, u8, u8) {
         let mut v = build_msg(alloc);
         for i in 6u8..=40 {
-            v.push(i);
+            v.push(i, alloc);
         }
         let summary = (v.len(), v[0], v[39]);
         v.drop_in_bump();
@@ -6068,18 +6068,18 @@ pub(crate) mod tests {
 
     fn run_fallible_growth(alloc: Alloc<'_>) -> Result<usize, crate::AllocFailure> {
         let mut v = Vec::<u32>::new();
-        if let Err(why) = v.try_reserve_exact(4) {
-            v.free();
+        if let Err(why) = v.try_reserve_exact(4, alloc) {
+            v.free(alloc);
             return Err(why);
         }
         for i in 0..32u32 {
-            if let Err(r) = v.try_push(i) {
-                v.free();
+            if let Err(r) = v.try_push(i, alloc) {
+                v.free(alloc);
                 return Err(r.why);
             }
         }
         let n = v.len();
-        v.free();
+        v.free(alloc);
         Ok(n)
     }
 
@@ -6109,14 +6109,14 @@ pub(crate) mod tests {
             let mut names = CompactVec::<&str>::new();
             names.dedup();
             assert!(names.is_empty());
-            names.extend_from_slice(&["a", "a", "b", "a"]);
+            names.extend_from_slice(&["a", "a", "b", "a"], alloc);
             names.dedup();
             assert_eq!(names.as_slice(), &["a", "b", "a"]);
-            names.free();
+            names.free(alloc);
 
             let mut values = Vec::<String>::new();
             for name in ["a", "a", "b", "b", "b", "a", "c", "c"] {
-                values.push(String::from_str(name));
+                values.push(String::from_str(name, alloc), alloc);
             }
             values.dedup_with(|value| value.drop_with(cx));
             assert_eq!(values.len(), 4);
@@ -6261,29 +6261,29 @@ pub(crate) mod tests {
     }
 
     fn build_nested_vec_u32(alloc: Alloc<'_>) -> VecIdx<VecIdx<u32, usize>, usize> {
-        let mut outer: Vec<Vec<u32>> = Vec::with_capacity(4);
+        let mut outer: Vec<Vec<u32>> = Vec::with_capacity(4, alloc);
         for row in 0..4u32 {
-            let mut inner: Vec<u32> = Vec::with_capacity(8);
+            let mut inner: Vec<u32> = Vec::with_capacity(8, alloc);
             for col in 0..=row {
-                inner.push(row * 10 + col);
+                inner.push(row * 10 + col, alloc);
             }
-            outer.push(inner);
+            outer.push(inner, alloc);
         }
         outer
     }
 
     fn build_nested_strings(alloc: Alloc<'_>) -> CompactVec<String> {
-        let mut names: CompactVec<String> = CompactVec::with_capacity(3);
-        names.push(String::from_str("alpha"));
-        names.push(String::from_str("beta"));
-        names.push(String::from_str("gamma"));
+        let mut names: CompactVec<String> = CompactVec::with_capacity(3, alloc);
+        names.push(String::from_str("alpha", alloc), alloc);
+        names.push(String::from_str("beta", alloc), alloc);
+        names.push(String::from_str("gamma", alloc), alloc);
         names
     }
 
     fn build_nested_boxes(alloc: Alloc<'_>) -> Vec<Box<u64>> {
         let mut items: Vec<Box<u64>> = Vec::new();
         for k in 1..=3u64 {
-            items.push(Box::new(k * 10));
+            items.push(Box::new(k * 10, alloc), alloc);
         }
         items
     }
@@ -6296,10 +6296,10 @@ pub(crate) mod tests {
     }
 
     fn run_box_of_vec_into_inner(alloc: Alloc<'_>) -> u32 {
-        let inner = Vec::from_slice(&[3u32, 6, 9]);
-        let b = Box::new(inner);
+        let inner = Vec::from_slice(&[3u32, 6, 9], alloc);
+        let b = Box::new(inner, alloc);
         let sum: u32 = b.iter().copied().sum();
-        b.into_inner().free();
+        b.into_inner(alloc).free(alloc);
         sum
     }
 
@@ -6308,14 +6308,14 @@ pub(crate) mod tests {
         for row in 0..3u32 {
             let mut inner: Vec<u32> = Vec::new();
             for col in 0..4u32 {
-                if let Err(r) = inner.try_push(row * 10 + col) {
-                    inner.free();
+                if let Err(r) = inner.try_push(row * 10 + col, alloc) {
+                    inner.free(alloc);
                     outer.drop_with_alloc_elems(alloc);
                     return Err(r.why);
                 }
             }
-            if let Err(r) = outer.try_push(inner) {
-                r.value.free();
+            if let Err(r) = outer.try_push(inner, alloc) {
+                r.value.free(alloc);
                 outer.drop_with_alloc_elems(alloc);
                 return Err(r.why);
             }
@@ -6341,10 +6341,10 @@ pub(crate) mod tests {
     }
 
     fn run_custom_handles_drop_with_fn(registry: &mut HandleRegistry, alloc: Alloc<'_>) -> usize {
-        let mut handles: Vec<CustomLinearHandle> = Vec::with_capacity(4);
-        handles.push(CustomLinearHandle::new(10));
-        handles.push(CustomLinearHandle::new(20));
-        handles.push(CustomLinearHandle::new(30));
+        let mut handles: Vec<CustomLinearHandle> = Vec::with_capacity(4, alloc);
+        handles.push(CustomLinearHandle::new(10), alloc);
+        handles.push(CustomLinearHandle::new(20), alloc);
+        handles.push(CustomLinearHandle::new(30), alloc);
         let n = handles.len();
         handles.drop_with_fn(alloc, |elem| elem.drop_with(&mut *registry));
         n
@@ -6352,9 +6352,9 @@ pub(crate) mod tests {
 
     fn run_shared_handles_drop_with_each(log: &SharedLog, alloc: Alloc<'_>) {
         let mut handles: SmallVec<SharedLinearHandle> = SmallVec::new();
-        handles.push(SharedLinearHandle::new(1));
-        handles.push(SharedLinearHandle::new(2));
-        handles.push(SharedLinearHandle::new(3));
+        handles.push(SharedLinearHandle::new(1), alloc);
+        handles.push(SharedLinearHandle::new(2), alloc);
+        handles.push(SharedLinearHandle::new(3), alloc);
         handles.drop_with_each(alloc, log);
     }
 
@@ -6364,7 +6364,7 @@ pub(crate) mod tests {
 
         let mut zsts: Vec<LinearZst> = Vec::new();
         for _ in 0..3 {
-            if let Err(r) = zsts.try_push(LinearZst) {
+            if let Err(r) = zsts.try_push(LinearZst, alloc) {
                 r.value.drop_with(zst_drops);
             }
         }
@@ -6464,20 +6464,20 @@ pub(crate) mod tests {
         let counting = Counting::new(heap().alloc());
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut lists = Lists::with_capacity(2, 4);
-            assert_eq!(lists.push_slice(&[1u32, 2]), 0);
+            let mut lists = Lists::with_capacity(2, 4, alloc);
+            assert_eq!(lists.push_slice(&[1u32, 2], alloc), 0);
             assert_eq!(lists.push_row([], alloc), 1);
             {
                 let mut row = lists.open_row();
                 assert!(row.is_empty());
-                require_success(row.try_push(3));
-                row.extend_from_slice(&[4, 5]);
+                require_success(row.try_push(3, alloc));
+                row.extend_from_slice(&[4, 5], alloc);
                 assert_eq!(row.len(), 3);
-                assert_eq!(require_success(row.try_finish()), 2);
+                assert_eq!(require_success(row.try_finish(alloc)), 2);
             }
             {
                 let mut unfinished = lists.open_row();
-                unfinished.push(6);
+                unfinished.push(6, alloc);
             }
             assert_eq!(lists.ends(), &[2, 2, 5]);
             assert_eq!(lists.row(0), &[1, 2]);
@@ -6488,16 +6488,16 @@ pub(crate) mod tests {
             lists.clear();
             assert!(lists.is_empty());
             assert!(lists.items().is_empty());
-            lists.free();
+            lists.free(alloc);
 
             let mut nested = Lists::new();
             let mut row = nested.open_row();
-            row.push(CompactVec::from_slice(&[7u32, 8]));
-            assert_eq!(row.finish(), 0);
+            row.push(CompactVec::from_slice(&[7u32, 8], alloc), alloc);
+            assert_eq!(row.finish(alloc), 0);
             assert_eq!(nested.row(0)[0].as_slice(), &[7, 8]);
             let Lists { items, ends } = nested;
             items.drop_with_alloc_elems(alloc);
-            ends.free();
+            ends.free(alloc);
         };
         counting.assert_empty();
     }
@@ -6509,12 +6509,12 @@ pub(crate) mod tests {
         let events = require_success(every_failure(&heap().alloc(), |allocator| {
             let erased = Erased::new(allocator);
             { let alloc = erased.handle();
-                let mut lists = Lists::try_with_capacity(1, 1)?;
+                let mut lists = Lists::try_with_capacity(1, 1, alloc)?;
                 lists.push_row([1u32], alloc);
                 let result = {
                     let mut row = lists.open_row();
-                    match row.try_extend_from_slice(&[2, 3, 4]) {
-                        Ok(()) => row.try_finish(),
+                    match row.try_extend_from_slice(&[2, 3, 4], alloc) {
+                        Ok(()) => row.try_finish(alloc),
                         Err(failure) => Err(failure),
                     }
                 };
@@ -6523,7 +6523,7 @@ pub(crate) mod tests {
                     assert_eq!(lists.items(), &[1]);
                     assert_eq!(lists.ends(), &[1]);
                 }
-                lists.free();
+                lists.free(alloc);
                 result
             }
         }));
@@ -6541,7 +6541,7 @@ pub(crate) mod tests {
             let drops = core::cell::Cell::new(0);
             let (copy, dropping) = { let alloc = erased.handle();
                 let mut copy = Lists::new();
-                copy.push_slice(&[1u64, 2]);
+                copy.push_slice(&[1u64, 2], alloc);
                 let mut dropping = Lists::new();
                 dropping.push_row([CountDrop(&drops), CountDrop(&drops)], alloc);
                 (copy, dropping)
@@ -6557,13 +6557,13 @@ pub(crate) mod tests {
     }
 
     fn run_raw_buf_roundtrip(alloc: Alloc<'_>) -> (usize, usize) {
-        let mut buf = crate::cap::RawBuf::<u64>::with_capacity(4);
+        let mut buf = crate::cap::RawBuf::<u64>::with_capacity(4, alloc);
         let cap0 = buf.capacity();
-        buf.reserve(cap0, 12);
+        buf.reserve(cap0, 12, alloc);
         let cap1 = buf.capacity();
-        buf.shrink_to(8);
+        buf.shrink_to(8, alloc);
         let cap2 = buf.capacity();
-        buf.free();
+        buf.free(alloc);
         (cap0, cap1.min(cap2) + (cap1 - cap2))
     }
 
@@ -6582,7 +6582,7 @@ pub(crate) mod tests {
 
             // DropWith<Alloc> frees all bytes.
             let buf = { let alloc = handle;
-                crate::cap::RawBuf::<u32>::with_capacity(16)
+                crate::cap::RawBuf::<u32>::with_capacity(16, alloc)
             };
             assert!(counting.live() > 0);
             buf.drop_with(handle);
@@ -6595,7 +6595,7 @@ pub(crate) mod tests {
             let erased_bump = Erased::new(&inline);
             let bump = erased_bump.bump();
             let b = { let alloc = erased_bump.handle();
-                crate::cap::RawBuf::<u64>::with_capacity(8)
+                crate::cap::RawBuf::<u64>::with_capacity(8, alloc)
             };
             let used_before = inline.used();
             assert!(used_before >= 64);
@@ -6607,21 +6607,21 @@ pub(crate) mod tests {
     }
 
     fn run_soa_roundtrip(alloc: Alloc<'_>) -> (usize, u64, u32) {
-        let mut soa = crate::cap::Soa::<(u64, u32, u8)>::with_capacity(2);
+        let mut soa = crate::cap::Soa::<(u64, u32, u8)>::with_capacity(2, alloc);
         for i in 0u8..32 {
-            soa.push((u64::from(i) * 10, u32::from(i), i % 7));
+            soa.push((u64::from(i) * 10, u32::from(i), i % 7), alloc);
         }
-        soa.insert_shift(0, (999, 77, 1));
+        soa.insert_shift(0, (999, 77, 1), alloc);
         let popped = soa.remove_shift(0);
         assert_eq!(popped, (999, 77, 1));
         let col0_sum: u64 = soa.column::<0>().iter().copied().sum();
         let Some(&col1_last) = soa.column::<1>().last() else { panic!("empty SoA column") };
         let cloned = soa.clone_in(alloc);
         assert_eq!(cloned.len(), soa.len());
-        cloned.free();
-        soa.shrink_to_fit();
+        cloned.free(alloc);
+        soa.shrink_to_fit(alloc);
         let len = soa.len();
-        soa.free();
+        soa.free(alloc);
         (len, col0_sum, col1_last)
     }
 
@@ -6629,7 +6629,7 @@ pub(crate) mod tests {
     {
         let mut s = crate::cap::Soa::new();
         for i in 0..n {
-            s.push((i, CountDrop(drops)));
+            s.push((i, CountDrop(drops)), alloc);
         }
         s
     }
@@ -6666,7 +6666,7 @@ pub(crate) mod tests {
             let erased_bump = Erased::new(&inline);
             let bump = erased_bump.bump();
             let copy_soa = { let alloc = erased_bump.handle();
-                crate::cap::Soa::<(u64, u32)>::from_elem((7, 3), 16)
+                crate::cap::Soa::<(u64, u32)>::from_elem((7, 3), 16, alloc)
             };
             copy_soa.drop_with(bump);
 
@@ -6683,16 +6683,16 @@ pub(crate) mod tests {
     }
 
     fn run_deque_roundtrip(alloc: Alloc<'_>) -> (usize, i32, i32) {
-        let mut q = crate::cap::VecDeque::<i32>::with_capacity(2);
+        let mut q = crate::cap::VecDeque::<i32>::with_capacity(2, alloc);
         for i in 0..20 {
-            q.push_back(i);
-            q.push_front(-i - 1);
+            q.push_back(i, alloc);
+            q.push_front(-i - 1, alloc);
         }
         let Some(first) = q.pop_front() else { panic!("missing front element") };
         let Some(last) = q.pop_back() else { panic!("missing back element") };
         assert_eq!(q.iter().count(), q.len());
         let len = q.len();
-        q.free();
+        q.free(alloc);
         (len, first, last)
     }
 
@@ -6700,15 +6700,15 @@ pub(crate) mod tests {
     {
         let mut d = crate::cap::VecDeque::new();
         for _ in 0..pairs {
-            d.push_back(CountDrop(drops));
-            d.push_front(CountDrop(drops));
+            d.push_back(CountDrop(drops), alloc);
+            d.push_front(CountDrop(drops), alloc);
         }
         d
     }
 
     fn build_deque_u32(n: u32, alloc: Alloc<'_>) -> crate::cap::VecDeque<u32> {
         let mut d = crate::cap::VecDeque::new();
-        d.extend(0..n);
+        d.extend(0..n, alloc);
         d
     }
 
@@ -6759,36 +6759,36 @@ pub(crate) mod tests {
     fn run_btree_roundtrip(alloc: Alloc<'_>) -> (usize, usize, u32) {
         let mut map = crate::cap::BTreeMap::<u32, u32>::new();
         for i in (0..100u32).rev() {
-            assert_eq!(map.insert(i, i * 10), None);
+            assert_eq!(map.insert(i, i * 10, alloc), None);
         }
         assert_eq!(map.first_key_value(), Some((&0, &0)));
         assert_eq!(map.last_key_value(), Some((&99, &990)));
         assert_eq!(map.get(&42), Some(&420));
-        let Some(removed) = map.remove(&42) else { panic!("missing key 42") };
+        let Some(removed) = map.remove(&42, alloc) else { panic!("missing key 42") };
         let range_count = map.range(10..20).count();
         assert_eq!(range_count, 10);
         let cloned = map.clone_in(alloc);
         assert_eq!(cloned.len(), map.len());
-        cloned.free();
+        cloned.free(alloc);
         let map_len = map.len();
-        map.free();
+        map.free(alloc);
 
         let mut set = crate::cap::BTreeSet::<u32>::new();
         for i in 0..50u32 {
-            assert!(set.insert(i * 2));
+            assert!(set.insert(i * 2, alloc));
         }
-        assert!(!set.insert(10));
+        assert!(!set.insert(10, alloc));
         assert!(set.contains(&10));
-        assert!(set.remove(&10));
+        assert!(set.remove(&10, alloc));
         let set_len = set.len();
-        set.free();
+        set.free(alloc);
         (map_len, set_len, removed)
     }
 
     fn build_btree_u64(n: u32, alloc: Alloc<'_>) -> crate::cap::BTreeMap<u32, u64> {
         let mut m = crate::cap::BTreeMap::new();
         for i in 0..n {
-            m.insert(i, u64::from(i));
+            m.insert(i, u64::from(i), alloc);
         }
         m
     }
@@ -6797,7 +6797,7 @@ pub(crate) mod tests {
     {
         let mut m = crate::cap::BTreeMap::new();
         for i in 0..n {
-            m.insert(i, CountDrop(drops));
+            m.insert(i, CountDrop(drops), alloc);
         }
         m
     }
@@ -6854,7 +6854,7 @@ pub(crate) mod tests {
     ) -> bool {
         let mut ok = true;
         // Arc<T>
-        let mut a = crate::cap::Arc::new(42u64);
+        let mut a = crate::cap::Arc::new(42u64, alloc);
         ok &= a.strong_count() == 1;
         let Some(value) = a.get_mut() else { panic!("fresh Arc must be unique") };
         *value = 99;
@@ -6866,31 +6866,31 @@ pub(crate) mod tests {
         let unwrapped = match a.try_unwrap(alloc) {
             Ok(v) => v,
             Err(a) => {
-                a.free();
+                a.free(alloc);
                 0
             }
         };
         ok &= unwrapped == 123;
-        b.free();
+        b.free(alloc);
 
-        let d1 = crate::cap::Arc::new(CountDrop(arc_drops));
+        let d1 = crate::cap::Arc::new(CountDrop(arc_drops), alloc);
         let d2 = d1.share();
-        d1.free();
+        d1.free(alloc);
         ok &= arc_drops.get() == 0;
-        d2.free();
+        d2.free(alloc);
         ok &= arc_drops.get() == 1;
 
         // Rc<T>
-        let mut r1 = crate::cap::Rc::new(7u32);
+        let mut r1 = crate::cap::Rc::new(7u32, alloc);
         let r2 = r1.share();
         ok &= r1.strong_count() == 2;
         *r1.make_mut(alloc) = 8;
         ok &= *r1 == 8 && *r2 == 7;
-        r1.free();
-        r2.free();
+        r1.free(alloc);
+        r2.free(alloc);
 
-        let rd = crate::cap::Rc::new(CountDrop(rc_drops));
-        rd.free();
+        let rd = crate::cap::Rc::new(CountDrop(rc_drops), alloc);
+        rd.free(alloc);
         ok &= rc_drops.get() == 1;
 
         // ThinArc<H, T>, ThinArcSlice<T>, ThinStr
@@ -6898,24 +6898,24 @@ pub(crate) mod tests {
         ok &= *ta.header() == 11 && ta.slice() == [1, 2, 3, 4];
         let ta2 = ta.share();
         ok &= ta.strong_count() == 2;
-        ta.free();
+        ta.free(alloc);
         ok &= ta2.strong_count() == 1;
-        ta2.free();
+        ta2.free(alloc);
 
         let ts: crate::cap::ThinArcSlice<u16> =
             crate::cap::ThinArcSlice::from_header_and_slice((), &[9, 8, 7], alloc);
         ok &= ts.slice() == [9, 8, 7];
-        ts.free();
+        ts.free(alloc);
 
         let empty = crate::cap::ThinStr::empty();
         ok &= empty.is_empty() && empty.is_immortal();
-        empty.free();
+        empty.free(alloc);
 
-        let s1 = crate::cap::ThinStr::from_str("blaze-cap");
+        let s1 = crate::cap::ThinStr::from_str("blaze-cap", alloc);
         ok &= s1.as_str() == "blaze-cap";
         let s2 = s1.share();
-        s1.free();
-        s2.free();
+        s1.free(alloc);
+        s2.free(alloc);
         ok
     }
 
@@ -6933,13 +6933,13 @@ pub(crate) mod tests {
         counting.assert_empty();
 
         // Explicit DropWith<Alloc> on each handle type.
-        let a = { let alloc = handle; crate::cap::Arc::new(10u64) };
+        let a = { let alloc = handle; crate::cap::Arc::new(10u64, alloc) };
         a.drop_with(handle);
-        let r = { let alloc = handle; crate::cap::Rc::new(20u64) };
+        let r = { let alloc = handle; crate::cap::Rc::new(20u64, alloc) };
         r.drop_with(handle);
         let t = { let alloc = handle; crate::cap::ThinArc::from_header_and_slice(1u8, &[2u8, 3], alloc) };
         t.drop_with(handle);
-        let s = { let alloc = handle; crate::cap::ThinStr::from_str("drop-with") };
+        let s = { let alloc = handle; crate::cap::ThinStr::from_str("drop-with", alloc) };
         s.drop_with(handle);
         counting.assert_empty();
     }
@@ -6950,15 +6950,15 @@ pub(crate) mod tests {
         {
             let erased_bump = Erased::new(&inline);
             let bump = erased_bump.bump();
-            let a = { let alloc = erased_bump.handle(); crate::cap::Arc::new(5u64) };
+            let a = { let alloc = erased_bump.handle(); crate::cap::Arc::new(5u64, alloc) };
             a.drop_with(bump);
-            let r = { let alloc = erased_bump.handle(); crate::cap::Rc::new(6u64) };
+            let r = { let alloc = erased_bump.handle(); crate::cap::Rc::new(6u64, alloc) };
             r.drop_with(bump);
             let t = { let alloc = erased_bump.handle();
                 crate::cap::ThinArc::from_header_and_slice(1u8, &[2u8, 3, 4], alloc)
             };
             t.drop_with(bump);
-            let s = { let alloc = erased_bump.handle(); crate::cap::ThinStr::from_str("arena-str") };
+            let s = { let alloc = erased_bump.handle(); crate::cap::ThinStr::from_str("arena-str", alloc) };
             s.drop_with(bump);
         }
         inline.reset();
@@ -6968,29 +6968,29 @@ pub(crate) mod tests {
         // Heap4<T>
         let mut h = crate::cap::Heap4::<u32>::new();
         for &x in &[40u32, 10, 30, 5, 25, 15, 35, 20] {
-            h.push(x);
+            h.push(x, alloc);
         }
         assert_eq!(h.peek(), Some(&5));
         let mut out = Vec::<u32>::new();
         while let Some(v) = h.pop() {
-            out.push(v);
+            out.push(v, alloc);
         }
         assert_eq!(out.as_slice(), &[5, 10, 15, 20, 25, 30, 35, 40]);
-        out.free();
-        h.free();
+        out.free(alloc);
+        h.free(alloc);
 
         // Packed<T, K>
-        let mut p = crate::cap::Packed::<u32, 4>::with_capacity(64, 16);
+        let mut p = crate::cap::Packed::<u32, 4>::with_capacity(64, 16, alloc);
         for i in 0..16u32 {
-            p.push(&(i * 3));
+            p.push(&(i * 3), alloc);
         }
         assert_eq!(p.len(), 16);
         assert_eq!(p.byte_len(), 64);
         assert_eq!(p.seek(10).and_then(|mut iter| iter.next()), Some(30));
         let copy = p.clone_in(alloc);
         assert_eq!(copy.as_bytes(), p.as_bytes());
-        copy.free();
-        p.free();
+        copy.free(alloc);
+        p.free(alloc);
 
         // SharedSegs<T> + Appender
         let mut segs = crate::cap::SharedSegs::<u32>::new();
@@ -6998,7 +6998,7 @@ pub(crate) mod tests {
             let Some(mut app) = segs.appender() else { panic!("first appender unavailable") };
             assert!(segs.appender().is_none());
             for i in 0u8..40 {
-                let idx = app.push(u32::from(i) * 5);
+                let idx = app.push(u32::from(i) * 5, alloc);
                 assert_eq!(idx, usize::from(i));
             }
         }
@@ -7006,44 +7006,44 @@ pub(crate) mod tests {
         for i in 0u8..40 {
             assert_eq!(segs.get(usize::from(i)), Some(&(u32::from(i) * 5)));
         }
-        segs.clear_keep_first();
+        segs.clear_keep_first(alloc);
         assert!(segs.is_empty());
-        segs.free();
+        segs.free(alloc);
 
         // ByteCursor over cap::Vec<u8>
-        let mut buf = Vec::<u8>::with_capacity(4);
+        let mut buf = Vec::<u8>::with_capacity(4, alloc);
         {
             let mut cur = crate::cap::ByteCursor::new(&mut buf);
-            cur.write_slice(b"abc");
-            cur.reserve(16);
+            cur.write_slice(b"abc", alloc);
+            cur.reserve(16, alloc);
             assert!(cur.push_within_cap(b'd'));
             assert!(cur.copy_match_within_cap(4, 8));
-            require_success(cur.try_fill_bytes(b'!', 3));
+            require_success(cur.try_fill_bytes(b'!', 3, alloc));
         }
         assert_eq!(buf.as_slice(), b"abcdabcdabcd!!!");
-        buf.free();
+        buf.free(alloc);
     }
 
     fn build_heap_sample(alloc: Alloc<'_>) -> crate::cap::Heap4<u32> {
         let mut h = crate::cap::Heap4::new();
-        h.push(3);
-        h.push(1);
-        h.push(2);
+        h.push(3, alloc);
+        h.push(1, alloc);
+        h.push(2, alloc);
         h
     }
 
     fn build_packed_sample(alloc: Alloc<'_>) -> crate::cap::Packed<u16, 2> {
         let mut p = crate::cap::Packed::new();
-        p.push(&7);
-        p.push(&9);
+        p.push(&7, alloc);
+        p.push(&9, alloc);
         p
     }
 
     fn build_segs_sample(alloc: Alloc<'_>) -> crate::cap::SharedSegs<u64> {
         let s = crate::cap::SharedSegs::new();
         if let Some(mut app) = s.appender() {
-            app.push(100);
-            app.push(200);
+            app.push(100, alloc);
+            app.push(200, alloc);
         }
         s
     }
@@ -7090,10 +7090,10 @@ pub(crate) mod tests {
         let alloc = Counting::new(crate::testing::TestHeap);
         let erased = Erased::new(&alloc);
         let handle = erased.handle();
-        let mut buf = { let alloc = handle; crate::cap::RawBuf::<u32>::with_capacity(8) };
+        let mut buf = { let alloc = handle; crate::cap::RawBuf::<u32>::with_capacity(8, alloc) };
         crate::plant::expect_unwind_after_free(|| {
             { let alloc = handle;
-                let _ = buf.try_shrink_to(0);
+                let _ = buf.try_shrink_to(0, alloc);
             }
         });
         assert_eq!(buf.capacity(), 0);
@@ -7129,7 +7129,7 @@ pub(crate) mod tests {
         { let alloc = handle;
             let mut h = crate::cap::Heap4::<MutOrd<'_>>::new();
             for slot in &mut vals {
-                h.push(MutOrd(slot));
+                h.push(MutOrd(slot), alloc);
             }
             let mut prev = 0u32;
             while let Some(item) = h.pop() {
@@ -7137,7 +7137,7 @@ pub(crate) mod tests {
                 assert!(*item.0 > prev);
                 prev = *item.0;
             }
-            h.free();
+            h.free(alloc);
         };
         counting.assert_empty();
 
@@ -7175,7 +7175,7 @@ pub(crate) mod tests {
         let mut h = { let alloc = handle;
             let mut h = crate::cap::Heap4::<PanicCmp<'_>>::new();
             for k in [5u32, 1, 4, 2, 3, 6] {
-                h.push(PanicCmp { key: k, armed: &armed, drops: &drops });
+                h.push(PanicCmp { key: k, armed: &armed, drops: &drops }, alloc);
             }
             h
         };
@@ -7228,10 +7228,10 @@ pub(crate) mod tests {
         let map_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             { let alloc = handle;
                 let mut entries = CompactVec::new();
-                entries.push((PanicKey { id: 1, drops: &drops }, CountDrop(&drops)));
-                entries.push((PanicKey { id: 2, drops: &drops }, CountDrop(&drops)));
+                entries.push((PanicKey { id: 1, drops: &drops }, CountDrop(&drops)), alloc);
+                entries.push((PanicKey { id: 2, drops: &drops }, CountDrop(&drops)), alloc);
                 if let Ok(map) = FlatMap::from_sorted(entries, alloc) {
-                    map.free();
+                    map.free(alloc);
                 }
             }
         }));
@@ -7242,10 +7242,10 @@ pub(crate) mod tests {
         let set_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             { let alloc = handle;
                 let mut values = CompactVec::new();
-                values.push(PanicKey { id: 1, drops: &drops });
-                values.push(PanicKey { id: 2, drops: &drops });
+                values.push(PanicKey { id: 1, drops: &drops }, alloc);
+                values.push(PanicKey { id: 2, drops: &drops }, alloc);
                 if let Ok(set) = FlatSet::from_sorted(values, alloc) {
-                    set.free();
+                    set.free(alloc);
                 }
             }
         }));

@@ -75,7 +75,7 @@ impl FetchIds {
 
 fn push_unique_id(vec: &mut cap::Vec<Id>, id: Id, alloc: Alloc<'_>) -> Result<(), EcsError> {
     if !vec.as_slice().contains(&id) {
-        vec.try_push(id).map_err(|r| EcsError::Alloc(r.why))?;
+        vec.try_push(id, alloc).map_err(|r| EcsError::Alloc(r.why))?;
     }
     Ok(())
 }
@@ -90,7 +90,7 @@ fn add_spec_unique<const N: usize>(
     for (i, &cid) in cids.iter().enumerate() {
         let seen_before = cids.get(..i).is_some_and(|prefix| prefix.contains(&cid));
         if !seen_before {
-            out = out.with_component(cid)?;
+            out = out.with_component(cid, alloc)?;
         }
     }
     Ok(out)
@@ -359,12 +359,12 @@ where
         writes: &mut cap::Vec<Id>,
         alloc: Alloc<'a>,
     ) -> Result<(), EcsError> {
-        let access = [(world.component::<A::Component>()?, A::WRITE)];
+        let access = [(world.component::<A::Component>(alloc)?, A::WRITE)];
         register_ids(&access, reads, writes, alloc)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
-        let access = [(world.component::<A::Component>()?, A::WRITE)];
+        let access = [(world.component::<A::Component>(alloc)?, A::WRITE)];
         check_ids(&access)?;
         add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
     }
@@ -431,16 +431,16 @@ where
         alloc: Alloc<'a>,
     ) -> Result<(), EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
         ];
         register_ids(&access, reads, writes, alloc)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
         ];
         check_ids(&access)?;
         add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
@@ -527,18 +527,18 @@ where
         alloc: Alloc<'a>,
     ) -> Result<(), EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
-            (world.component::<C::Component>()?, C::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
+            (world.component::<C::Component>(alloc)?, C::WRITE),
         ];
         register_ids(&access, reads, writes, alloc)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
-            (world.component::<C::Component>()?, C::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
+            (world.component::<C::Component>(alloc)?, C::WRITE),
         ];
         check_ids(&access)?;
         add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
@@ -622,20 +622,20 @@ where
         alloc: Alloc<'a>,
     ) -> Result<(), EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
-            (world.component::<C::Component>()?, C::WRITE),
-            (world.component::<D::Component>()?, D::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
+            (world.component::<C::Component>(alloc)?, C::WRITE),
+            (world.component::<D::Component>(alloc)?, D::WRITE),
         ];
         register_ids(&access, reads, writes, alloc)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
-            (world.component::<C::Component>()?, C::WRITE),
-            (world.component::<D::Component>()?, D::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
+            (world.component::<C::Component>(alloc)?, C::WRITE),
+            (world.component::<D::Component>(alloc)?, D::WRITE),
         ];
         check_ids(&access)?;
         add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
@@ -995,7 +995,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     /// Exclude entities carrying component or typed tag `T`.
     pub fn without<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
-        self.without_component::<T>()?.without_tag::<T>()
+        self.without_component::<T>(alloc)?.without_tag::<T>(alloc)
     }
 
     /// Exclude entities carrying component `T`.
@@ -1003,7 +1003,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, mut spec, _marker } = self;
         if let Some(cid) = world.component_id::<T>() {
-            spec = spec.without_component(cid)?;
+            spec = spec.without_component(cid, alloc)?;
         }
         Ok(Self { world, spec, _marker })
     }
@@ -1013,7 +1013,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, mut spec, _marker } = self;
         if let Some(tag) = world.tag_entity_id::<T>() {
-            spec = spec.without_tag(tag)?;
+            spec = spec.without_tag(tag, alloc)?;
         }
         Ok(Self { world, spec, _marker })
     }
@@ -1023,8 +1023,8 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let cid = world.component::<T>()?;
-        let spec = dismiss(spec).with_component(cid)?;
+        let cid = world.component::<T>(alloc)?;
+        let spec = dismiss(spec).with_component(cid, alloc)?;
         Ok(Self { world, spec, _marker })
     }
 
@@ -1033,8 +1033,8 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let tag = world.tag_entity::<T>()?;
-        let spec = dismiss(spec).with_tag(tag)?;
+        let tag = world.tag_entity::<T>(alloc)?;
+        let spec = dismiss(spec).with_tag(tag, alloc)?;
         Ok(Self { world, spec, _marker })
     }
 
@@ -1047,8 +1047,8 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let rel = world.relation_entity::<R>()?;
-        let spec = dismiss(spec).with_pair(rel, target)?;
+        let rel = world.relation_entity::<R>(alloc)?;
+        let spec = dismiss(spec).with_pair(rel, target, alloc)?;
         Ok(Self { world, spec, _marker })
     }
 
@@ -1061,7 +1061,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, mut spec, _marker } = self;
         if let Some(rel) = world.relation_entity_id::<R>() {
-            spec = spec.without_pair(rel, target)?;
+            spec = spec.without_pair(rel, target, alloc)?;
         }
         Ok(Self { world, spec, _marker })
     }
@@ -1071,9 +1071,9 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let rel = world.relation_entity::<R>()?;
+        let rel = world.relation_entity::<R>(alloc)?;
         let wc = world.wildcard();
-        let spec = dismiss(spec).with_pair(rel, wc)?;
+        let spec = dismiss(spec).with_pair(rel, wc, alloc)?;
         Ok(Self { world, spec, _marker })
     }
 
@@ -1083,7 +1083,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
         let Self { world, mut spec, _marker } = self;
         if let Some(rel) = world.relation_entity_id::<R>() {
             let wc = world.wildcard();
-            spec = spec.without_pair(rel, wc)?;
+            spec = spec.without_pair(rel, wc, alloc)?;
         }
         Ok(Self { world, spec, _marker })
     }
@@ -1093,7 +1093,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let rel = world.relation_entity::<R>()?;
+        let rel = world.relation_entity::<R>(alloc)?;
         let spec = dismiss(spec).cascade(rel);
         Ok(Self { world, spec, _marker })
     }
@@ -1114,7 +1114,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let cid = world.component::<T>()?;
+        let cid = world.component::<T>(alloc)?;
         let spec = dismiss(spec).changed_since(cid, since_tick);
         Ok(Self { world, spec, _marker })
     }
@@ -1124,7 +1124,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let rel = world.relation_entity::<R>()?;
+        let rel = world.relation_entity::<R>(alloc)?;
         let spec = dismiss(spec).group_by(rel);
         Ok(Self { world, spec, _marker })
     }
@@ -1145,8 +1145,8 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
         for &term in spec.0.terms() {
             let cur = super::guarded::dismiss(full);
             let next = match term {
-                QueryTerm::With(id) => cur.with(id)?,
-                QueryTerm::Without(id) => cur.without(id)?,
+                QueryTerm::With(id) => cur.with(id, alloc)?,
+                QueryTerm::Without(id) => cur.without(id, alloc)?,
             };
             full = guard(next, alloc);
         }
@@ -1178,7 +1178,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
-        world.each_filtered::<Q>(&spec.0, f)
+        world.each_filtered::<Q>(&spec.0, f, alloc)
     }
 
     /// Iterate all matching non-empty archetype tables yielding contiguous SoA `Q::Chunk<'_>`.
@@ -1191,7 +1191,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
-        world.each_chunk_filtered::<Q>(&spec.0, f)
+        world.each_chunk_filtered::<Q>(&spec.0, f, alloc)
     }
 
     /// Iterate all matching enabled entities yielding `(Entity, Q::Item<'_>)`.
@@ -1204,7 +1204,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 {
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
-        world.each_with_entity_filtered::<Q>(&spec.0, f)
+        world.each_with_entity_filtered::<Q>(&spec.0, f, alloc)
     }
 
     /// Count matching live enabled entities.
@@ -1225,7 +1225,8 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
             if found.is_none() {
                 found = Some(ent);
             }
-        })?;
+        },
+        alloc)?;
         Ok(found)
     }
 
@@ -1234,6 +1235,6 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { spec, .. } = self;
-        spec.free();
+        spec.free(alloc);
     }
 }

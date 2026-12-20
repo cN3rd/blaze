@@ -3046,31 +3046,31 @@ mod tests {
     };
 
     fn run_map_roundtrip(alloc: Alloc<'_>) -> (bool, usize, u32) {
-        let mut map: Map<u64, u32> = Map::with_capacity(8);
+        let mut map: Map<u64, u32> = Map::with_capacity(8, alloc);
         for i in 0u64..128 {
-            assert_eq!(map.insert(i, bounded::<u32>(i * 3)), None);
+            assert_eq!(map.insert(i, bounded::<u32>(i * 3), alloc), None);
         }
         for i in 0u64..128 {
             assert_eq!(map.get(&i), Some(&bounded::<u32>(i * 3)));
             if i % 2 == 0 {
-                assert_eq!(map.insert(i, bounded::<u32>(i * 7)), Some(bounded::<u32>(i * 3)));
+                assert_eq!(map.insert(i, bounded::<u32>(i * 7), alloc), Some(bounded::<u32>(i * 3)));
             }
         }
         // Entry API: existing + vacant.
-        match map.entry(2) {
+        match map.entry(2, alloc) {
             Entry::Occupied(mut o) => {
                 assert_eq!(*o.get(), 14);
                 *o.get_mut() = 200;
             }
             Entry::Vacant(_) => panic!("key 2 must exist"),
         }
-        *map.entry(999).or_insert(555) += 1;
+        *map.entry(999, alloc).or_insert(555) += 1;
         assert_eq!(map.get(&999), Some(&556));
 
         // get_or_insert_with: hit + miss.
-        let v_hit = map.get_or_insert_with(&999, |&k| (k, 0));
+        let v_hit = map.get_or_insert_with(&999, |&k| (k, 0), alloc);
         assert_eq!(*v_hit, 556);
-        let v_miss = map.get_or_insert_with(&1000, |&k| (k, 777));
+        let v_miss = map.get_or_insert_with(&1000, |&k| (k, 777), alloc);
         assert_eq!(*v_miss, 777);
 
         for i in (0u64..128).step_by(3) {
@@ -3080,45 +3080,45 @@ mod tests {
         map.retain(|_, v| *v % 5 != 0);
         let cloned = map.clone_in(alloc);
         let eq = map.eq(&cloned);
-        cloned.free();
+        cloned.free(alloc);
 
-        map.shrink_to_fit();
+        map.shrink_to_fit(alloc);
         let len = map.len();
         let sum: u32 = map.values().copied().sum();
         map.clear();
         assert!(map.is_empty());
-        map.free();
+        map.free(alloc);
         (eq, len, sum)
     }
 
     fn run_set_roundtrip(alloc: Alloc<'_>) -> (bool, usize) {
-        let mut set: Set<u64> = Set::with_capacity(4);
+        let mut set: Set<u64> = Set::with_capacity(4, alloc);
         for i in 0u64..64 {
-            assert!(set.insert(i));
-            assert!(!set.insert(i));
+            assert!(set.insert(i, alloc));
+            assert!(!set.insert(i, alloc));
         }
-        assert_eq!(set.replace(10), Some(10));
+        assert_eq!(set.replace(10, alloc), Some(10));
         assert!(set.remove(&5));
         assert_eq!(set.take(&6), Some(6));
         set.retain(|&x| x % 2 == 0);
         let copy = set.clone_in(alloc);
         let eq = set.eq(&copy);
-        copy.free();
+        copy.free(alloc);
         let len = set.len();
-        set.free();
+        set.free(alloc);
         (eq, len)
     }
 
     fn run_fallible_growth(alloc: Alloc<'_>) -> Result<usize, AllocFailure> {
         let mut map: Map<u64, u32> = Map::new();
         for i in 0u64..48 {
-            if let Err(refused) = map.try_insert(i, bounded::<u32>(i)) {
-                map.free();
+            if let Err(refused) = map.try_insert(i, bounded::<u32>(i), alloc) {
+                map.free(alloc);
                 return Err(refused.why);
             }
         }
         let n = map.len();
-        map.free();
+        map.free(alloc);
         Ok(n)
     }
 
@@ -3144,27 +3144,27 @@ mod tests {
         let failing = FailAt::never(heap().alloc());
         let erased = Erased::new(&failing);
         { let alloc = erased.provide();
-            let mut cap: Set<Key> = Set::with_capacity(14);
+            let mut cap: Set<Key> = Set::with_capacity(14, alloc);
             let mut owned: crate::HashSet<Key, _> = crate::Set::with_capacity_in(14, &failing);
             let n = cap.capacity();
             assert_eq!(n, owned.capacity());
             for i in 0..n {
-                assert!(cap.insert(Key(i, false)));
+                assert!(cap.insert(Key(i, false), alloc));
                 assert!(owned.insert(Key(i, false)));
             }
             let next = failing.seen();
             failing.fail_at(next);
-            assert!(matches!(cap.try_replace(Key(0, true)), Ok(Some(Key(_, false)))));
+            assert!(matches!(cap.try_replace(Key(0, true), alloc), Ok(Some(Key(_, false)))));
             assert!(matches!(owned.replace(Key(0, true)), Some(Key(_, false))));
             assert_eq!(failing.seen(), next);
-            assert!(cap.try_replace(Key(n, true)).is_err());
+            assert!(cap.try_replace(Key(n, true), alloc).is_err());
             failing.fail_at(failing.seen());
             assert!(owned.try_replace(Key(n, true)).is_err());
             assert!(matches!(cap.get(&Key(0, false)), Some(Key(_, true))));
             assert!(matches!(owned.get(&Key(0, false)), Some(Key(_, true))));
             assert_eq!(cap.len(), n);
             assert_eq!(owned.len(), n);
-            cap.free();
+            cap.free(alloc);
         }
     }
 
@@ -3212,7 +3212,7 @@ mod tests {
             { let alloc = erased.handle();
                 let mut map: Map<u32, DropCount<'_>> = Map::new();
                 for i in 0..16u32 {
-                    map.insert(i, DropCount(&drops));
+                    map.insert(i, DropCount(&drops), alloc);
                 }
                 assert_eq!(drops.get(), 0);
                 map.drop_in_bump();
@@ -3230,9 +3230,9 @@ mod tests {
         let erased = Erased::new(&counting);
         let handle = erased.handle();
         let map = { let alloc = handle;
-            let mut m: Map<u64, u64> = Map::with_capacity(16);
+            let mut m: Map<u64, u64> = Map::with_capacity(16, alloc);
             for i in 0..20u64 {
-                m.insert(i, i * 2);
+                m.insert(i, i * 2, alloc);
             }
             m
         };
@@ -3279,34 +3279,34 @@ mod tests {
             let handle = erased.handle();
 
             { let alloc = handle;
-                let mut map = crate::cap::OrderMap::<u32, u32>::with_capacity(4);
+                let mut map = crate::cap::OrderMap::<u32, u32>::with_capacity(4, alloc);
                 let keys = [30u32, 10, 50, 20, 40];
                 for (idx, &k) in keys.iter().enumerate() {
-                    let (pos, old) = map.insert_full(k, k * 10);
+                    let (pos, old) = map.insert_full(k, k * 10, alloc);
                     assert_eq!(pos, idx);
                     assert_eq!(old, None);
                 }
                 // Updating an existing key preserves its original position.
-                assert_eq!(map.insert_full(10, 999), (1, Some(100)));
+                assert_eq!(map.insert_full(10, 999, alloc), (1, Some(100)));
                 assert_eq!(map.get(&10), Some(&999));
                 assert_eq!(map.get_index(1), Some((&10, &999)));
 
                 // Exact insertion order preserved.
                 let mut seen = blaze_own::cap::Vec::<u32>::new();
                 for (&k, _) in map.iter() {
-                    seen.push(k);
+                    seen.push(k, alloc);
                 }
                 assert_eq!(seen.as_slice(), &[30, 10, 50, 20, 40]);
-                seen.free();
+                seen.free(alloc);
 
                 // shift_remove preserves order of remaining keys.
                 assert_eq!(map.shift_remove(&50), Some(500));
                 let mut after_shift = blaze_own::cap::Vec::<u32>::new();
                 for (&k, _) in map.iter() {
-                    after_shift.push(k);
+                    after_shift.push(k, alloc);
                 }
                 assert_eq!(after_shift.as_slice(), &[30, 10, 20, 40]);
-                after_shift.free();
+                after_shift.free(alloc);
 
                 // swap_remove replaces removed slot with last entry in O(1).
                 assert_eq!(map.swap_remove(&30), Some(300));
@@ -3324,10 +3324,10 @@ mod tests {
 
                 // OrderSet roundtrip + DropWith.
                 let mut set = crate::cap::OrderSet::<u32>::new();
-                assert!(set.insert(3));
-                assert!(set.insert(1));
-                assert!(set.insert(2));
-                assert!(!set.insert(1));
+                assert!(set.insert(3, alloc));
+                assert!(set.insert(1, alloc));
+                assert!(set.insert(2, alloc));
+                assert!(!set.insert(1, alloc));
                 assert_eq!(set.get_index(0), Some(&3));
                 assert_eq!(set.get_index(1), Some(&1));
                 assert_eq!(set.get_index(2), Some(&2));
@@ -3349,7 +3349,7 @@ mod tests {
             { let alloc = erased_bump.handle();
                 let mut m = crate::cap::OrderMap::new();
                 for i in 0..12u32 {
-                    m.insert(i, DropCount(&drops));
+                    m.insert(i, DropCount(&drops), alloc);
                 }
                 m.drop_with(bump);
             };
@@ -3375,19 +3375,20 @@ mod tests {
             let handle = erased.handle();
 
             { let alloc = handle;
-                let map = crate::cap::shared::Map::<u64, u32>::with_capacity(128);
+                let map = crate::cap::shared::Map::<u64, u32>::with_capacity(128, alloc);
                 for i in 0u64..200 {
-                    assert_eq!(map.insert(i, bounded::<u32>(i * 4)), None);
+                    assert_eq!(map.insert(i, bounded::<u32>(i * 4), alloc), None);
                 }
                 assert_eq!(map.len(), 200);
                 assert_eq!(map.approx_len(), 200);
                 assert_eq!(map.get_cloned(&42), Some(168));
-                assert_eq!(map.insert(42, 999), Some(168));
+                assert_eq!(map.insert(42, 999, alloc), Some(168));
                 assert_eq!(map.get_with(&42, |&v| v + 1), Some(1000));
                 let val = map.get_or_insert_with(&777, |&k| (k, 50), |v| {
                     *v += 5;
                     *v
-                });
+                },
+                alloc);
                 assert_eq!(val, 55);
                 assert_eq!(map.remove(&42), Some(999));
                 assert!(!map.contains_key(&42));
@@ -3398,10 +3399,10 @@ mod tests {
                 map.drop_with(handle);
 
                 // shared::Set roundtrip + DropWith
-                let set = crate::cap::shared::Set::<u64>::new();
+                let set = crate::cap::shared::Set::<u64>::new(alloc);
                 for i in 0u64..100 {
-                    assert!(set.insert(i));
-                    assert!(!set.insert(i));
+                    assert!(set.insert(i, alloc));
+                    assert!(!set.insert(i, alloc));
                 }
                 assert_eq!(set.len(), 100);
                 assert!(set.contains(&50));
@@ -3413,11 +3414,12 @@ mod tests {
                 // shared::Map with BuildKeyHasher (replacing SharedByHash)
                 let by_hash = crate::cap::shared::Map::<[u8; 32], u32, BuildKeyHasher>::with_hasher(
                     BuildKeyHasher::default(),
+                    alloc,
                 );
                 let k = [7u8; 32];
-                assert_eq!(by_hash.insert(k, 123), None);
+                assert_eq!(by_hash.insert(k, 123, alloc), None);
                 assert_eq!(by_hash.get_cloned(&k), Some(123));
-                by_hash.free();
+                by_hash.free(alloc);
             };
             counting.assert_empty();
         }
@@ -3429,9 +3431,9 @@ mod tests {
             let erased_bump = Erased::new(&inline);
             let bump = erased_bump.bump();
             { let alloc = erased_bump.handle();
-                let map = crate::cap::shared::Map::new();
+                let map = crate::cap::shared::Map::new(alloc);
                 for i in 0u64..16 {
-                    map.insert(i, DropCount(&drops));
+                    map.insert(i, DropCount(&drops), alloc);
                 }
                 map.drop_with(bump);
             };

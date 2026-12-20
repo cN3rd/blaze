@@ -633,7 +633,7 @@ fn check_columns<R: Record>(
         let mut rows = CapVec::<WordTable>::new();
         R::columns(bytes, buffer, &mut |table: WordTable| {
             {
-                rows.try_push(table).map_err(|refused| ColumnError::Alloc(refused.why))
+                rows.try_push(table, alloc).map_err(|refused| ColumnError::Alloc(refused.why))
             }
         })?;
         assert_eq!(rows.as_slice(), expected);

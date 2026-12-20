@@ -64,7 +64,7 @@ fn sequence(out: &mut impl ByteSink, literals: &[u8], matched: Option<(usize, us
 
 /// Append one LZ4 block. A refused reservation leaves the original prefix intact.
 pub fn compress(input: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-    out.try_reserve(bound(input.len()))?;
+    out.try_reserve(bound(input.len()), alloc)?;
     encode(input, &mut (out, alloc))
 }
 

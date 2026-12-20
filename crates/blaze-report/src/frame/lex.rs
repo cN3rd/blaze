@@ -106,7 +106,7 @@ impl Highlighter for Toml {
             let Some(&byte) = tail.first() else { break };
             let start = frame_size(at);
             let run = |runs: &mut Vec<(u32, u32, Class)>, end: usize, class: Class| {
-                runs.push((start, frame_size(end), class));
+                runs.push((start, frame_size(end), class), alloc);
                 end
             };
             at = match byte {
@@ -123,19 +123,19 @@ impl Highlighter for Toml {
                 b'[' if key_side && containers.is_empty() && line_start(text, at) => {
                     // `[name]` or `[[name]]`: the brackets punctuation, the name a name.
                     header = true;
-                    classes.headers.push((frame_size(line), Some(start)));
+                    classes.headers.push((frame_size(line), Some(start)), alloc);
                     let Some(table) = tail.split(|&b| b == b'\n' || b == b'#').next() else { break };
                     let len = table.iter().rposition(|&b| b == b']').map_or(table.len(), |it| it + 1);
                     let Some(bracketed) = table.get(..len) else { break };
                     let close = at + len;
                     let open = at + bracketed.iter().take_while(|&&b| b == b'[').count();
                     let shut = close - bracketed.iter().rev().take_while(|&&b| b == b']').count();
-                    runs.push((start, frame_size(open), Class::Punct));
+                    runs.push((start, frame_size(open), Class::Punct), alloc);
                     if shut > open {
-                        runs.push((frame_size(open), frame_size(shut), Class::Type));
+                        runs.push((frame_size(open), frame_size(shut), Class::Type), alloc);
                     }
                     if close > shut {
-                        runs.push((frame_size(shut), frame_size(close), Class::Punct));
+                        runs.push((frame_size(shut), frame_size(close), Class::Punct), alloc);
                     }
                     close
                 }
@@ -149,7 +149,7 @@ impl Highlighter for Toml {
                     run(runs, at + 1, Class::Punct)
                 }
                 b'[' | b'{' => {
-                    containers.push(byte);
+                    containers.push(byte, alloc);
                     key_side = byte == b'{';
                     run(runs, at + 1, Class::Punct)
                 }
@@ -184,7 +184,7 @@ impl Highlighter for Toml {
                 _ => at + 1,
             };
         }
-        containers.free();
+        containers.free(alloc);
     }
 }
 
@@ -218,13 +218,13 @@ fn string_end(text: &[u8], at: usize, quote: u8, triple: bool) -> usize {
 impl Classes {
     pub(crate) fn of(kind: &dyn Highlighter, text: &[u8], alloc: Alloc<'_>) -> Classes {
         let mut classes = Classes { runs: Vec::new(), headers: Vec::new() };
-        kind.index(text.get(..index_of(u32::MAX)).unwrap_or(text), &mut classes);
+        kind.index(text.get(..index_of(u32::MAX)).unwrap_or(text), &mut classes, alloc);
         classes
     }
 
     pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.runs.free();
-        self.headers.free();
+        self.runs.free(alloc);
+        self.headers.free(alloc);
     }
 
     pub(crate) fn enclosing(&self, item: Option<u32>, byte: u32) -> Option<u32> {
@@ -248,7 +248,7 @@ impl Highlighter for Rust {
         let mut at = 0u32;
         for token in tokenize(source, FrontmatterAllowed::Yes, Cpu::BASELINE) {
             let Some(end) = at.checked_add(token.len) else { break };
-            tokens.push((at, end, token.kind));
+            tokens.push((at, end, token.kind), alloc);
             at = end;
         }
         let next_significant = |from: usize| {
@@ -271,7 +271,7 @@ impl Highlighter for Rust {
                         attribute = None;
                     }
                 }
-                classes.runs.push((start, end, Class::Attribute));
+                classes.runs.push((start, end, Class::Attribute), alloc);
                 continue;
             }
             let class = if kind == TokenKind::Whitespace {
@@ -326,14 +326,14 @@ impl Highlighter for Rust {
                 Class::Punct
             };
             if class != Class::Plain {
-                classes.runs.push((start, end, class));
+                classes.runs.push((start, end, class), alloc);
             }
             // Save the current innermost item even for ordinary blocks. Leaving a
             // block then restores it in constant time regardless of nesting depth.
             if matches!(kind, TokenKind::OpenBrace | TokenKind::CloseBrace | TokenKind::Semi) {
                 let previous = header;
                 if kind == TokenKind::OpenBrace {
-                    stack.push(header);
+                    stack.push(header, alloc);
                     if item {
                         header = statement;
                     }
@@ -341,7 +341,7 @@ impl Highlighter for Rust {
                     header = stack.pop().flatten();
                 }
                 if previous != header {
-                    classes.headers.push((end, header));
+                    classes.headers.push((end, header), alloc);
                 }
                 statement = None;
                 item = false;
@@ -349,8 +349,8 @@ impl Highlighter for Rust {
                 statement = statement.or(Some(start));
             }
         }
-        stack.free();
-        tokens.free();
+        stack.free(alloc);
+        tokens.free(alloc);
     }
 }
 
@@ -363,11 +363,11 @@ fn headers_follow_nested_items_and_tables() {
         let source = "impl Thing { #[attr] fn inner() { { x } } y } z";
         let byte = |word| super::tests::at(source, word, 0);
         let (x, y, z) = (byte("x"), byte("y"), byte("z"));
-        let classes = Classes::of(&Rust, source.as_bytes());
+        let classes = Classes::of(&Rust, source.as_bytes(), alloc);
         let x_header = classes.enclosing(None, x);
         let y_header = classes.enclosing(None, y);
         let z_header = classes.enclosing(None, z);
-        classes.free();
+        classes.free(alloc);
         assert_eq!(x_header, Some(byte("fn")));
         assert_eq!(y_header, Some(0));
         assert_eq!(z_header, None);
@@ -375,12 +375,12 @@ fn headers_follow_nested_items_and_tables() {
         let source = "[table]\na.b.c = { x = [1,2], y = true }\n[next]\nvalue = 2";
         let byte = |word| super::tests::at(source, word, 0);
         let (y, literal, value) = (byte("y"), byte("true"), byte("value"));
-        let classes = Classes::of(&Toml, source.as_bytes());
+        let classes = Classes::of(&Toml, source.as_bytes(), alloc);
         let key_class = classes.at(y);
         let literal_class = classes.at(literal);
         let literal_header = classes.enclosing(None, literal);
         let value_header = classes.enclosing(None, value);
-        classes.free();
+        classes.free(alloc);
         assert_eq!(key_class, Class::Function);
         assert_eq!(literal_class, Class::Keyword);
         assert_eq!(literal_header, Some(0));

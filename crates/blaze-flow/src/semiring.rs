@@ -372,16 +372,16 @@ mod tests {
         assert!(matrix.set(0, 1).is_err());
         assert!(matrix.as_view().row(1).is_err());
         { let alloc = test_alloc();
-            assert!(alloc_bit_matrix(usize::MAX, 64, alloc).map(|words| guarded(words)).is_err());
+            assert!(alloc_bit_matrix(usize::MAX, 64, alloc).map(|words| guarded(words, alloc)).is_err());
             assert!(solve_gen_kill_squaring(1, &[(0, 1)], &[0], &[0], 1, alloc)
-                .map(|(words, _)| guarded(words)).is_err());
+                .map(|(words, _)| guarded(words, alloc)).is_err());
         }
     }
 
     fn check_reachability(n: usize, edges: &[(usize, usize)]) {
         let alloc = test_alloc();
         let mut adj_data = {
-            guarded(crate::must_ok(alloc_bit_matrix(n, n, alloc), "bounded test graph"))
+            guarded(crate::must_ok(alloc_bit_matrix(n, n, alloc), "bounded test graph"), alloc)
         };
         let mut adj = crate::must_ok(BitMatrixMut::new(n, n, &mut adj_data), "zeroed adjacency");
         for &(b, s) in edges {
@@ -391,7 +391,7 @@ mod tests {
             { reflexive_transitive_closure(adj.as_view(), alloc) },
             "valid test graph",
         );
-        let closure = { guarded(closure) };
+        let closure = { guarded(closure, alloc) };
         assert!(stats.squaring_steps <= squaring_limit(n));
 
         let words = crate::bits::words_for(n);
@@ -402,7 +402,7 @@ mod tests {
         let (expected, _) = worklist(n, edges, &seeds, &vec![u64::MAX; seeds.len()], words);
         let actual = {
             let view = crate::must_ok(BitMatrixView::new(n, n, &closure), "square closure");
-            guarded(crate::must_ok(apply_closure_to_rows(view, &seeds, words, alloc), "one seed row per vertex"))
+            guarded(crate::must_ok(apply_closure_to_rows(view, &seeds, words, alloc), "one seed row per vertex"), alloc)
         };
         assert_eq!(actual.as_slice(), expected.as_slice());
     }
@@ -418,7 +418,7 @@ mod tests {
             { solve_gen_kill_squaring(n, edges, &seeds, &trans, 1, alloc) },
             "valid test graph",
         );
-        let actual = { guarded(actual) };
+        let actual = { guarded(actual, alloc) };
         let steps = stats.squaring_steps;
         assert_eq!(actual.as_slice(), expected.as_slice());
         assert_eq!((rounds, steps), (n, expected_steps), "{n} nodes: worklist {rounds}, squaring {steps}");
@@ -447,7 +447,7 @@ mod tests {
             { solve_gen_kill_squaring(n, edges, seeds, trans, words, alloc) },
             "valid test graph",
         );
-        let result = { guarded(result) };
+        let result = { guarded(result, alloc) };
         assert_eq!(result.as_slice(), expected.as_slice());
         assert!(stats.squaring_steps <= squaring_limit(n));
     }

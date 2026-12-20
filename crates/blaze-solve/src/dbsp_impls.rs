@@ -795,7 +795,7 @@ fn any_int_tracks_arbitrary_width_insertions_and_retractions() -> Result<(), ZSe
         ] {
             let before = index.0.bucket_impls(trait_id, Shape::AnyInt).digest;
             index.0.record_goal(42, &[Read { question: Question::Impls(trait_id, Shape::AnyInt), digest: before }], alloc);
-            let invalid = guard(index.0.apply_impl_delta(edits, &mut stats)?, alloc);
+            let invalid = guard(index.0.apply_impl_delta(edits, &mut stats, alloc)?, alloc);
             assert!(invalid.0.contains(&42u128));
             let after = index.0.bucket_impls(trait_id, Shape::AnyInt);
             assert_eq!(after.impls, expected);

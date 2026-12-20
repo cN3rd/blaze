@@ -375,7 +375,7 @@ impl<T: ReflectComponent> ReflectComponent for Option<T> {
 
     fn schema<'a>(alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, AllocFailure> {
         let mut map = schema_map(&[("kind", "option")], alloc)?;
-        let _: Option<_> = map.insert(OwnString::try_from_str_in("inner", alloc)?, T::schema()?);
+        let _: Option<_> = map.insert(OwnString::try_from_str_in("inner", alloc)?, T::schema(alloc)?);
         Ok(Value::Map(map))
     }
 }

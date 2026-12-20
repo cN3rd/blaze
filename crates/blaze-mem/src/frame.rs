@@ -3220,7 +3220,7 @@ mod tests {
         let arena = frame.arena();
         { let alloc = arena.alloc();
             let mut v = cap::Vec::<u64>::new();
-            let pushed = v.try_extend_from_iter(0..64);
+            let pushed = v.try_extend_from_iter(0..64, alloc);
             let ordered = v.iter().copied().eq(0..64);
             v.drop_with(arena);
             ok(pushed);
@@ -3237,7 +3237,7 @@ mod tests {
         let shared_arena = shared.arena();
         { let alloc = shared_arena.alloc();
             let mut s = cap::String::new();
-            let appended = s.try_push_str("shared");
+            let appended = s.try_push_str("shared", alloc);
             let matches = s.as_str() == "shared";
             s.drop_with(shared_arena);
             ok(appended);
@@ -3305,8 +3305,8 @@ mod tests {
             let mut a = cap::Vec::<u64>::new();
             let mut b = cap::Vec::<u64>::new();
             for i in 0..40_000u64 {
-                let pushed = match a.try_push(i) {
-                    Ok(()) => b.try_push(!i),
+                let pushed = match a.try_push(i, alloc) {
+                    Ok(()) => b.try_push(!i, alloc),
                     Err(refused) => Err(refused),
                 };
                 if let Err(refused) = pushed {

@@ -158,7 +158,7 @@ mod offsets {
 
         let alloc = blaze_own::testing::heap().alloc();
         let mut decoded = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-        let count = { decode(bytes, &mut decoded) }.unwrap();
+        let count = { decode(bytes, &mut decoded, alloc) }.unwrap();
         assert_eq!(count, values.len());
         assert_eq!(decoded.as_slice(), values);
 
@@ -186,7 +186,7 @@ mod offsets {
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
         // An unaligned section in a larger record, including the empty case.
-        { out.push(0xa5); }
+        { out.push(0xa5, alloc); }
         let written = { encode_u64_to(values, &mut out, alloc) }.unwrap();
         assert_eq!(out[0], 0xa5);
         assert_eq!(out.len(), written + 1);
@@ -248,8 +248,8 @@ mod offsets {
             values.clear();
             widened.clear();
             {
-                values.extend_from_iter((0u32..100_000).map(|i| i * stride));
-                widened.extend_from_iter(values.iter().copied().map(u64::from));
+                values.extend_from_iter((0u32..100_000).map(|i| i * stride), alloc);
+                widened.extend_from_iter(values.iter().copied().map(u64::from), alloc);
             }
             let written = { encode_u32_to(&values, &mut out, alloc) }.unwrap();
             assert_eq!(written, size);
@@ -266,8 +266,8 @@ mod offsets {
         let mut pos = 0u32;
         {
             for i in 0..100_000 {
-                values.push(pos);
-                widened.push(u64::from(pos));
+                values.push(pos, alloc);
+                widened.push(u64::from(pos), alloc);
                 pos += lengths[i % lengths.len()];
             }
         }

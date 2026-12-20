@@ -212,7 +212,7 @@ impl<'r, 'a> ReadCx<'r, 'a> {
 
     fn record_dep(&mut self, id: NodeId, epoch: u64) {
         { let alloc = self.alloc;
-            if let Err(r) = self.recorded.try_push((id, epoch)) {
+            if let Err(r) = self.recorded.try_push((id, epoch), alloc) {
                 self.error = Some(EcsError::Alloc(r.why));
             }
         }
@@ -302,7 +302,8 @@ impl<'a> ReactiveGraph<'a> {
             }
             *cur = value;
             true
-        })
+        },
+        alloc)
     }
 
     /// Mutate a [`Signal<T>`] in place; `f` returns `true` iff the value changed.
@@ -456,7 +457,7 @@ impl<'a> ReactiveGraph<'a> {
         let mut old_deps = guard(cap::Vec::<(NodeId, u64)>::new(), alloc);
         if let Some(node) = self.nodes.get_mut_at(idx) {
             swap_linear(&mut old_deps.0, &mut node.deps);
-            node.subs.clear();
+            node.subs.clear(alloc);
             node.cell = None;
             node.memo_fn = None;
             node.effect_fn = None;
@@ -465,7 +466,7 @@ impl<'a> ReactiveGraph<'a> {
         }
         for &(dep, _) in old_deps.0.as_slice() {
             if let Some(dn) = self.nodes.get_mut_at(u32_to_usize(dep.0)) {
-                dn.subs.remove(&id);
+                dn.subs.remove(&id, alloc);
             }
         }
     }
@@ -475,11 +476,11 @@ impl<'a> ReactiveGraph<'a> {
     // halfway through a write or disposal.
     fn reserve_propagation(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
         let bound = self.nodes.len().checked_add(1).ok_or(EcsError::EntityCapacityExceeded)?;
-        self.push_stack.try_reserve(bound)?;
+        self.push_stack.try_reserve(bound, alloc)?;
         let memos = self.pending_memos.len();
         let effects = self.pending_effects.len();
-        self.pending_memos.try_reserve(bound - memos)?;
-        self.pending_effects.try_reserve(bound - effects)?;
+        self.pending_memos.try_reserve(bound - memos, alloc)?;
+        self.pending_effects.try_reserve(bound - effects, alloc)?;
         Ok(())
     }
 
@@ -498,12 +499,12 @@ impl<'a> ReactiveGraph<'a> {
                     }
                     next.state.set(if direct { DirtyState::Dirty } else { DirtyState::Check });
                     if next.kind == NodeKind::Memo {
-                        self.push_stack.push(sub);
+                        self.push_stack.push(sub, alloc);
                         if !next.queued.replace(true) {
-                            self.pending_memos.push(sub);
+                            self.pending_memos.push(sub, alloc);
                         }
                     } else if next.kind == NodeKind::Effect && !next.queued.replace(true) {
-                        self.pending_effects.push(sub);
+                        self.pending_effects.push(sub, alloc);
                     }
                 }
             }
@@ -526,7 +527,7 @@ impl<'a> ReactiveGraph<'a> {
 
     fn ensure_fresh(&mut self, target: NodeId, alloc: Alloc<'a>) -> Result<(), EcsError> {
         self.eval_stack.clear();
-        self.eval_stack.try_push((target, 0)).map_err(|r| EcsError::Alloc(r.why))?;
+        self.eval_stack.try_push((target, 0), alloc).map_err(|r| EcsError::Alloc(r.why))?;
 
         let mut steps: usize = 0;
         let max_steps = self.nodes.len().saturating_mul(8).saturating_add(64);
@@ -558,8 +559,8 @@ impl<'a> ReactiveGraph<'a> {
                 }
             }
             if let Some((resume, dep)) = next {
-                self.eval_stack.try_push((nid, resume)).map_err(|r| EcsError::Alloc(r.why))?;
-                self.eval_stack.try_push((dep, 0)).map_err(|r| EcsError::Alloc(r.why))?;
+                self.eval_stack.try_push((nid, resume), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                self.eval_stack.try_push((dep, 0), alloc).map_err(|r| EcsError::Alloc(r.why))?;
                 continue;
             }
 
@@ -606,9 +607,9 @@ impl<'a> ReactiveGraph<'a> {
                 return Err(err);
             }
             if let Some(missing_dep) = deferred {
-                self.eval_stack.try_push((nid, usize::MAX)).map_err(|r| EcsError::Alloc(r.why))?;
+                self.eval_stack.try_push((nid, usize::MAX), alloc).map_err(|r| EcsError::Alloc(r.why))?;
                 self.eval_stack
-                    .try_push((missing_dep, 0))
+                    .try_push((missing_dep, 0), alloc)
                     .map_err(|r| EcsError::Alloc(r.why))?;
                 continue;
             }
@@ -660,7 +661,7 @@ impl<'a> ReactiveGraph<'a> {
                 deferred_dep: None,
                 error: None,
             };
-            effect_fn.run(&mut cx);
+            effect_fn.run(&mut cx, alloc);
             cx.error
         };
         if let Some(n) = self.nodes.get_mut_at(idx) {
@@ -705,7 +706,7 @@ impl<'a> ReactiveGraph<'a> {
         for &(dep, _) in self.deps_scratch.as_slice() {
             if kept.0.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
                 if let Some(dn) = self.nodes.get_mut_at(u32_to_usize(dep.0)) {
-                    if let Err(r) = dn.subs.try_insert(nid) {
+                    if let Err(r) = dn.subs.try_insert(nid, alloc) {
                         failure = Some(EcsError::Alloc(r.why));
                         break;
                     }
@@ -718,7 +719,7 @@ impl<'a> ReactiveGraph<'a> {
         for &(dep, _) in self.deps_scratch.as_slice() {
             if kept.0.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
                 if let Some(dn) = self.nodes.get_mut_at(u32_to_usize(dep.0)) {
-                    dn.subs.remove(&nid);
+                    dn.subs.remove(&nid, alloc);
                 }
             }
         }
@@ -803,13 +804,13 @@ impl<K: Ord + Copy> IncrementalCount<K> {
         if prev == matches && prev_opt.is_some() {
             return Ok(false);
         }
-        let _ = self.flags.try_insert(key, matches).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.flags.try_insert(key, matches, alloc).map_err(|r| EcsError::Alloc(r.why))?;
         match (prev, matches) {
             (false, true) => self.count = self.count.saturating_add(1),
             (true, false) => self.count = self.count.saturating_sub(1),
             (false, false) | (true, true) => return Ok(false),
         }
-        graph.set(self.signal, self.count)
+        graph.set(self.signal, self.count, alloc)
     }
 
     pub fn remove<'a>(
@@ -822,12 +823,12 @@ impl<K: Ord + Copy> IncrementalCount<K> {
         if graph.get(self.signal).is_none() {
             return Ok(false);
         }
-        let Some(prev) = self.flags.remove(&key) else {
+        let Some(prev) = self.flags.remove(&key, alloc) else {
             return Ok(false);
         };
         if prev {
             self.count = self.count.saturating_sub(1);
-            return graph.set(self.signal, self.count);
+            return graph.set(self.signal, self.count, alloc);
         }
         Ok(false)
     }
@@ -901,11 +902,11 @@ impl<K: Ord + Copy> IncrementalFilter<K> {
         let next_v = version.checked_add(1).ok_or(EcsError::EntityCapacityExceeded)?;
         if matches {
             let pos = self.matched.len();
-            self.matched.try_reserve(1)?;
-            let _ = self.pos_by_key.try_insert(key, pos).map_err(|r| EcsError::Alloc(r.why))?;
-            self.matched.push(key);
+            self.matched.try_reserve(1, alloc)?;
+            let _ = self.pos_by_key.try_insert(key, pos, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            self.matched.push(key, alloc);
         } else {
-            let Some(pos) = self.pos_by_key.remove(&key) else {
+            let Some(pos) = self.pos_by_key.remove(&key, alloc) else {
                 return Ok(false);
             };
             let _: K = self.matched.remove_swap(pos);
@@ -915,7 +916,7 @@ impl<K: Ord + Copy> IncrementalFilter<K> {
                 }
             }
         }
-        graph.set(self.version, next_v)
+        graph.set(self.version, next_v, alloc)
     }
 
     /// Free the backing buffers with the active allocator.

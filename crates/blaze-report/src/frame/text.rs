@@ -236,7 +236,7 @@ pub(crate) fn push_cells<'t>(
 ) -> u32 {
     let at_byte = |offset: usize| base.saturating_add(frame_size(offset));
     let push = |cells: &mut Vec<Cell<'t>>, col: &mut u32, byte: u32, show: Show<'t>, width: u32, class: Class| {
-        cells.push(Cell { byte, col: *col, width, show, class, diff, ink: Ink::None });
+        cells.push(Cell { byte, col: *col, width, show, class, diff, ink: Ink::None }, alloc);
         *col = col.saturating_add(match plant {
             Plant::WideOffByOne if width == 2 => 1,
             Plant::Clean | Plant::LoudNames | Plant::WideOffByOne => width,
@@ -309,7 +309,7 @@ pub(super) struct Sink<'s, 'a>(pub(super) &'s mut String, pub(super) Alloc<'a>);
 impl Put for Sink<'_, '_> {
     fn put_str(&mut self, text: &str) {
         { let alloc = self.1;
-            self.0.push_str(text);
+            self.0.push_str(text, alloc);
         }
     }
 }
@@ -358,7 +358,7 @@ impl<'a> Buffer<'a> {
 
     pub fn push_str(&mut self, text: &str) {
         { let alloc = self.inner.1;
-            self.inner.0.push_str(text);
+            self.inner.0.push_str(text, alloc);
         }
     }
 }
@@ -581,7 +581,8 @@ impl<'o, 'a> Pen<'o, 'a> {
             }
             first = false;
             self.put(Style::PLAIN, line, frame_size(cols));
-        });
+        },
+        alloc);
     }
 
     /// A fix may already contain colours. Admit only numeric SGR and strip OSC and cursor
@@ -689,7 +690,7 @@ pub(crate) fn is_sgr(part: &str) -> bool {
 /// Visible columns of rendered text. Strip controls before clustering, even when an SGR
 /// change occurs between two code points of one emoji.
 pub(crate) fn columns(text: &str, alloc: Alloc<'_>) -> usize {
-    measure(text, blaze_unicode::str_width)
+    measure(text, blaze_unicode::str_width, alloc)
 }
 
 /// Borrow columns from decorative margins only when a word needs them.
@@ -699,7 +700,8 @@ pub(crate) fn word_room(text: &str, preferred: usize, limit: usize, alloc: Alloc
     }
     measure(text, |plain| {
         plain.split_whitespace().map(blaze_unicode::str_width).max().unwrap_or(0).clamp(preferred, limit)
-    })
+    },
+    alloc)
 }
 
 fn measure(text: &str, width: impl FnOnce(&str) -> usize, alloc: Alloc<'_>) -> usize {
@@ -708,10 +710,10 @@ fn measure(text: &str, width: impl FnOnce(&str) -> usize, alloc: Alloc<'_>) -> u
     }
     let mut plain = String::new();
     for part in chunks(text).filter(|part| !part.starts_with('\x1b')) {
-        plain.push_str(part);
+        plain.push_str(part, alloc);
     }
     let result = width(&plain);
-    plain.free();
+    plain.free(alloc);
     result
 }
 
@@ -782,9 +784,9 @@ fn layout_rows(
     let mut controls = Vec::new();
     for part in chunks(text) {
         if part.starts_with('\x1b') {
-            controls.push((plain.len(), part));
+            controls.push((plain.len(), part), alloc);
         } else {
-            plain.push_str(part);
+            plain.push_str(part, alloc);
         }
     }
     let mut escapes = controls.iter().copied().peekable();
@@ -809,8 +811,8 @@ fn layout_rows(
         let end = start + len;
         let last = start + advance == plain.len();
         line.clear();
-        line.push_str(link);
-        line.push_str(&active);
+        line.push_str(link, alloc);
+        line.push_str(&active, alloc);
         // Preserve every control on its original row. Cap only replay, otherwise
         // an arbitrary SGR history or OSC payload multiplies by the row count.
         const MAX_STYLE: usize = 256;
@@ -820,8 +822,8 @@ fn layout_rows(
         while let Some((offset, seq)) = escapes.next_if(|&(offset, _)| offset < end || last) {
             let pos = offset.clamp(start, end);
             let Some(part) = plain.as_str().get(at..pos) else { break 'rows };
-            line.push_str(part);
-            line.push_str(seq);
+            line.push_str(part, alloc);
+            line.push_str(seq, alloc);
             at = pos;
             if seq.starts_with("\x1b[") && seq.ends_with('m') {
                 let reset = matches!(seq, "\x1b[m" | "\x1b[0m");
@@ -831,7 +833,7 @@ fn layout_rows(
                 }
                 if !reset && replay_style {
                     if active.len() + seq.len() <= MAX_STYLE {
-                        active.push_str(seq);
+                        active.push_str(seq, alloc);
                     } else {
                         active.clear();
                         replay_style = false;
@@ -842,12 +844,12 @@ fn layout_rows(
             }
         }
         let Some(part) = plain.as_str().get(at..end) else { break };
-        line.push_str(part);
+        line.push_str(part, alloc);
         if !active.is_empty() || !replay_style {
-            line.push_str("\x1b[0m");
+            line.push_str("\x1b[0m", alloc);
         }
         if !link.is_empty() {
-            line.push_str("\x1b]8;;\x1b\\");
+            line.push_str("\x1b]8;;\x1b\\", alloc);
             if link.len() > MAX_LINK {
                 link = "";
             }
@@ -867,7 +869,7 @@ fn layout_rows(
                         room = rest;
                         line.clear();
                     }
-                    line.push(c);
+                    line.push(c, alloc);
                 }
                 emit(&line, line.len());
             }
@@ -878,10 +880,10 @@ fn layout_rows(
         }
         start += advance;
     }
-    line.free();
-    active.free();
-    controls.free();
-    plain.free();
+    line.free(alloc);
+    active.free(alloc);
+    controls.free(alloc);
+    plain.free(alloc);
 }
 
 #[test]
@@ -900,7 +902,8 @@ fn wrapping_bounds_control_replay_and_honours_a_full_prefix() {
                 3.. => panic!("extra row"),
             }
             row += 1;
-        });
+        },
+        alloc);
         assert_eq!(row, 3);
     }
 }

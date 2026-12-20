@@ -180,13 +180,13 @@ fn shared_segs_clear_keep_first_panic_safe() -> Result<(), Broke> {
             {
                 let mut app = segs.appender().expect("cap appender");
                 for id in 0..10 {
-                    app.push(PanicDrop { id, panic_on: 1, drops: &drops });
+                    app.push(PanicDrop { id, panic_on: 1, drops: &drops }, alloc);
                 }
             }
             assert_eq!(cap_alloc.live(), 2, "10 elements must allocate segments 0 and 1");
             let caught = catch_unwind(AssertUnwindSafe(|| {
                 { let alloc = erased.handle();
-                    segs.clear_keep_first();
+                    segs.clear_keep_first(alloc);
                 }
             }));
             assert!(caught.is_err(), "planted drop panic in cap::SharedSegs must unwind");
@@ -202,10 +202,10 @@ fn shared_segs_clear_keep_first_panic_safe() -> Result<(), Broke> {
             }
             {
                 let mut app = segs.appender().expect("cap appender after clear");
-                app.push(PanicDrop { id: 10, panic_on: usize::MAX, drops: &drops });
-                app.push(PanicDrop { id: 11, panic_on: usize::MAX, drops: &drops });
+                app.push(PanicDrop { id: 10, panic_on: usize::MAX, drops: &drops }, alloc);
+                app.push(PanicDrop { id: 11, panic_on: usize::MAX, drops: &drops }, alloc);
             }
-            segs.free();
+            segs.free(alloc);
         }
         for id in 0..12 {
             assert_eq!(

@@ -585,7 +585,7 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
         let mut encoded = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
             v.drop_with(*alloc.alloc());
         });
-        let written = { let alloc = *alloc.alloc(); db.encode(&mut encoded) }
+        let written = { let alloc = *alloc.alloc(); db.encode(&mut encoded, alloc) }
             .unwrap_or_else(|_| panic!("proof database encoding failed"));
         assert_eq!(written, encoded.len());
 
@@ -612,7 +612,7 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
         let mut re_encoded = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
             v.drop_with(*alloc.alloc());
         });
-        ({ let alloc = *alloc.alloc(); decoded.encode(&mut re_encoded) })
+        ({ let alloc = *alloc.alloc(); decoded.encode(&mut re_encoded, alloc) })
             .unwrap_or_else(|_| panic!("proof database encoding failed"));
         assert_eq!(encoded.as_slice(), re_encoded.as_slice());
 
@@ -620,7 +620,7 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
         let mut corrupted = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
             v.drop_with(*alloc.alloc());
         });
-        { let alloc = *alloc.alloc(); corrupted.extend_from_slice(encoded.as_slice()); }
+        { let alloc = *alloc.alloc(); corrupted.extend_from_slice(encoded.as_slice(), alloc); }
         *some(corrupted.as_mut_slice().get_mut(20)) ^= 0x01;
         match ProofDb::decode(corrupted.as_slice(), ProofDbLimits::SMALLEST, alloc) {
             Ok(d) => {

@@ -294,10 +294,10 @@ mod tests {
             rows.capacity(),
             rows,
             |out, count| {
-                out.try_reserve(count)?;
+                out.try_reserve(count, alloc)?;
                 Ok(out.capacity())
             },
-            |out, row| { out.push(row) },
+            |out, row| { out.push(row, alloc) },
         )
     }
 
@@ -316,10 +316,10 @@ mod tests {
         let third = register(on, 3, 0, None, None, None);
         { let alloc = heap().alloc();
             let mut rows = Vec::new();
-            sample(&mut rows)?;
+            sample(&mut rows, alloc)?;
             assert!(rows.iter().any(|r| r.on == on && r.span == 2 && r.holder == Some(mark)));
             drop(second);
-            sample(&mut rows)?;
+            sample(&mut rows, alloc)?;
             assert!(!rows.iter().any(|r| r.on == on && r.span == 2));
             assert!(rows.iter().any(|r| r.on == on && r.span == 3));
         }
@@ -342,7 +342,7 @@ mod tests {
                 let _abandoned = core::mem::ManuallyDrop::new(register_lock(&meta, row));
                 for mark in [2, 0, 3, 1] {
                     meta.graph.publish(&meta, mark);
-                    sample(&mut rows)?;
+                    sample(&mut rows, alloc)?;
                     let Some(found) = rows.iter().find(|r| r.on == on) else {
                         panic!("live wait missing from snapshot");
                     };
@@ -350,7 +350,7 @@ mod tests {
                     assert_eq!(found.holder, expected.then_some(mark));
                 }
             }
-            sample(&mut rows)?;
+            sample(&mut rows, alloc)?;
             assert!(!rows.iter().any(|r| r.on == on));
         }
         Ok(())

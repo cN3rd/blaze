@@ -92,7 +92,7 @@ fn the_checked_in_file_is_the_spec_table_and_pending() {
     assert_eq!(platforms, Platform::ALL);
     for row in file.rows.iter() {
         assert_eq!((row.digest, row.size), (Pinned::Pending, Pinned::Pending), "{}", row.platform);
-        let programs = guard({ row.programs() }.expect("program storage"), alloc);
+        let programs = guard({ row.programs(alloc) }.expect("program storage"), alloc);
         assert_eq!(programs.as_slice(), spec_table(row.platform).as_slice(), "{}", row.platform);
         assert_eq!(row.answers.hostname, "localhost");
     }
@@ -102,7 +102,7 @@ fn the_checked_in_file_is_the_spec_table_and_pending() {
         answers.as_str(),
         "hostname=localhost\nuname.m=arm64\nuname.n=localhost\nuname.o=Darwin\nuname.p=arm\nuname.r=20.0.0\nuname.s=Darwin\nuname.v=Darwin Kernel Version 20.0.0\n"
     );
-    assert_eq!(guard({ mac.programs() }.expect("program storage"), alloc).len(), 62);
+    assert_eq!(guard({ mac.programs(alloc) }.expect("program storage"), alloc).len(), 62);
 
     let mut invalid = mac.answers;
     invalid.uname.v = "two\nlines";
@@ -116,11 +116,11 @@ fn the_checked_in_file_is_the_spec_table_and_pending() {
 #[test]
 fn a_pending_set_is_the_named_refusal() {
     let alloc = alloc();
-    let apple = guard({ BaseSet::checked_in(Platform::Aarch64AppleDarwin) }, alloc);
+    let apple = guard({ BaseSet::checked_in(Platform::Aarch64AppleDarwin, alloc) }, alloc);
     let error = *apple.as_ref().expect_err("the set is not built");
     assert_eq!(error, BaseSetError::NotBuilt { platform: Platform::Aarch64AppleDarwin });
     assert_eq!(error.to_string(), "the base tool set for aarch64-apple-darwin is not built yet: pins/base-tools.json");
-    let linux = guard({ BaseSet::checked_in(Platform::Aarch64UnknownLinuxGnu) }, alloc);
+    let linux = guard({ BaseSet::checked_in(Platform::Aarch64UnknownLinuxGnu, alloc) }, alloc);
     let linux = linux.as_ref().expect_err("not built");
     assert_eq!(linux.to_string(), "the base tool set for aarch64-unknown-linux-gnu is not built yet: pins/base-tools.json");
 
@@ -200,7 +200,7 @@ fn a_program_not_in_the_set_says_command_not_found() {
 fn the_profile_grants_the_set_and_no_os_tool() {
     let alloc = alloc();
     let root = HostRoot::new("/w/shelf/base-tools-aa").expect("a host folder");
-    let lines = guard({ profile_lines(&root) }.expect("profile rules"), alloc);
+    let lines = guard({ profile_lines(&root, alloc) }.expect("profile rules"), alloc);
     assert_eq!(
         lines.as_str(),
         "(allow process-exec (subpath \"/w/shelf/base-tools-aa\"))\n(allow file-read* (subpath \"/w/shelf/base-tools-aa\"))\n(allow file-read-metadata (literal \"/w\"))\n(allow file-read-metadata (literal \"/w/shelf\"))\n"
@@ -264,11 +264,11 @@ fn modified_rows_cannot_supply_paths() {
     let mut file = PinsFile::parse(&text, alloc).expect("valid row");
     let row = &mut file.rows[0];
     row.archive = "../archive";
-    let rejected = guard({ BaseSet::from_row(row) }, alloc);
+    let rejected = guard({ BaseSet::from_row(row, alloc) }, alloc);
     assert!(matches!(rejected.as_ref(), Err(BaseSetError::Pins(error)) if error.why == PinsWhy::BadName));
     row.archive = FAKE_A.archive;
     row.groups[0].programs.push("../tool");
-    let rejected = guard({ BaseSet::from_row(row) }, alloc);
+    let rejected = guard({ BaseSet::from_row(row, alloc) }, alloc);
     assert!(matches!(rejected.as_ref(), Err(BaseSetError::Pins(error)) if error.why == PinsWhy::BadName));
 }
 

@@ -73,7 +73,7 @@ fn deliver(
     alloc: Alloc<'_>,
 ) -> Result<(), EcsError> {
     if records.len() < max_events {
-        records.try_push(event).map_err(|r| EcsError::Alloc(r.why))?;
+        records.try_push(event, alloc).map_err(|r| EcsError::Alloc(r.why))?;
     } else {
         *dropped = dropped.saturating_add(1);
     }
@@ -131,6 +131,7 @@ impl<'a> Observer<'a> {
             &mut self.dropped_events,
             &mut self.callback,
             event,
+            alloc,
         )
     }
 }
@@ -189,13 +190,13 @@ impl<'a> Monitor<'a> {
         }
         // A failed allocation must leave membership unchanged for retries.
         if self.records.len() < self.max_events {
-            self.records.try_reserve(1)?;
+            self.records.try_reserve(1, alloc)?;
         }
         let kind = if now_matches {
-            let _ = self.matched.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.matched.try_insert(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
             EventKind::OnEnter
         } else {
-            let _: bool = self.matched.remove(&entity);
+            let _: bool = self.matched.remove(&entity, alloc);
             EventKind::OnLeave
         };
         deliver(
@@ -204,6 +205,7 @@ impl<'a> Monitor<'a> {
             &mut self.dropped_events,
             &mut self.callback,
             Event { kind, entity, id: Id::Tag(entity) },
+            alloc,
         )
     }
 }

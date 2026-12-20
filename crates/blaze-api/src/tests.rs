@@ -473,12 +473,12 @@ fn request_byte_limit_includes_whitespace_before_decoding() {
     let a = heap();
     let most = 1024 * 1024;
     { let alloc = a;
-        let mut text = LinearGuard::new(cap::String::from_str(r#"{"cmd":"check"}"#), |s| s.drop_with(a));
+        let mut text = LinearGuard::new(cap::String::from_str(r#"{"cmd":"check"}"#, alloc), |s| s.drop_with(a));
         for _ in text.as_str().len()..most {
-            text.push(' ');
+            text.push(' ', alloc);
         }
         must_ok(decode_request_json(text.as_str(), a), "exactly 1 MiB");
-        text.push(' ');
+        text.push(' ', alloc);
         let input = text.as_str();
         for error in [
             must_err(decode_request_json(input, a), "request"),
@@ -926,15 +926,15 @@ fn build_spec_rejects_unknown_keys_and_illegal_combinations() {
 fn tab_decoders_bound_expansion_before_rejecting_unknown_fields() {
     let a = heap();
     { let alloc = a;
-        let mut tab = LinearGuard::new(cap::String::from_str("{cmd:check extra:[["), |s| s.drop_with(a));
+        let mut tab = LinearGuard::new(cap::String::from_str("{cmd:check extra:[[", alloc), |s| s.drop_with(a));
         for _ in 0..1024 {
-            tab.push('x');
+            tab.push('x', alloc);
         }
-        tab.push_str("];");
+        tab.push_str("];", alloc);
         for _ in 0..65 {
-            tab.push_str(" [1]");
+            tab.push_str(" [1]", alloc);
         }
-        tab.push_str("]}");
+        tab.push_str("]}", alloc);
         for error in [
             must_err(decode_request_tab(tab.as_str(), a), "request"),
             must_err(decode_build_spec_tab(tab.as_str(), a), "build"),

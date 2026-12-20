@@ -958,7 +958,7 @@ mod tests {
         let world = crate::testing::world::World::build(&[])?;
         let mut reads = crate::readlog::ReadLog::new_in(alloc);
         let mut buffers = guard((cap::Vec::new(), cap::Vec::new()), alloc);
-        { buffers.0.0.push(Ty::NONE); }
+        { buffers.0.0.push(Ty::NONE, alloc); }
         let args = List { start: 0, len: u32::MAX };
         let result = orphan_walk(&tys, &Ask::new(&world), &mut reads, &mut buffers, Ty::NONE, args, InCrate::Local);
         assert_eq!(result, Err(Stop::Error(SolveError::Limit(Limit::Walk))));

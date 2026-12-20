@@ -565,14 +565,14 @@ fn quoted_strings_borrow_unless_escaped() {
             Ok((unquoted, rest)) => {
                 assert!(unquoted.is_borrowed());
                 assert_eq!((unquoted.as_str(), rest), ("abc", "!"));
-                unquoted.free();
+                unquoted.free(alloc);
             }
             Err(_) => panic!("refused"),
         }
         match parse_quoted("\"a\\n\\u{e9}\\x41\\\"z\" tail", alloc) {
             Ok((Unquoted::Owned(owned), rest)) => {
                 assert_eq!((owned.as_str(), rest), ("a\néA\"z", " tail"));
-                owned.free();
+                owned.free(alloc);
             }
             Ok((Unquoted::Borrowed(_), _)) => panic!("expected owned"),
             Err(_) => panic!("not unescaped"),
@@ -580,7 +580,7 @@ fn quoted_strings_borrow_unless_escaped() {
         match parse_quoted("\"é\\u{10_FF__FF_}\\x7f\"尾", alloc) {
             Ok((unquoted, rest)) => {
                 assert_eq!((unquoted.as_str(), rest), ("é\u{10ffff}\x7f", "尾"));
-                unquoted.free();
+                unquoted.free(alloc);
             }
             Err(_) => panic!("valid Unicode escape refused"),
         }
@@ -599,7 +599,7 @@ fn quoted_strings_borrow_unless_escaped() {
             match parse_quoted(input, alloc) {
                 Err(ParseIn::Invalid(error)) => assert_eq!(error.at, at),
                 Ok((u, _)) => {
-                    u.free();
+                    u.free(alloc);
                     panic!("a bad escape read");
                 }
                 Err(ParseIn::Refused(_)) => panic!("allocation refused"),
@@ -611,10 +611,10 @@ fn quoted_strings_borrow_unless_escaped() {
         match parse_quoted(&written, alloc) {
             Ok((unquoted, "")) => {
                 assert_eq!(unquoted.as_str(), original);
-                unquoted.free();
+                unquoted.free(alloc);
             }
             Ok((unquoted, _)) => {
-                unquoted.free();
+                unquoted.free(alloc);
                 panic!("{written:?} left trailing text");
             }
             Err(_) => panic!("{written:?} did not read back"),
@@ -711,7 +711,7 @@ fn human_units() {
 fn check_vec<T>(items: impl IntoIterator<Item = T>, check: impl FnOnce(&cap::Vec<T>)) {
     let cx = heap();
     let mut v = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<T>| v.drop_with(cx));
-    { let alloc = cx; v.extend_from_iter(items) };
+    { let alloc = cx; v.extend_from_iter(items, alloc) };
     check(&v);
 }
 
