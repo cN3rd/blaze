@@ -43,11 +43,11 @@ pub struct OwnedLits<'a> {
 impl Drop for OwnedLits<'_> {
     fn drop(&mut self) {
         blaze_own::replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
-        { let alloc = self.alloc;
-            self.expr_ids.clear_and_free(alloc);
-            self.expr_ranges.clear_and_free(alloc);
-            self.pat_ids.clear_and_free(alloc);
-            self.pat_ranges.clear_and_free(alloc);
+        {
+            self.expr_ids.clear_and_free(self.alloc);
+            self.expr_ranges.clear_and_free(self.alloc);
+            self.pat_ids.clear_and_free(self.alloc);
+            self.pat_ranges.clear_and_free(self.alloc);
         }
     }
 }
@@ -171,7 +171,7 @@ impl<'a> CheckedBodyEntry<'a> {
         let hash = ContentId::of("blaze-bootstrap body text 1", text.as_bytes());
         // Count and extract in one pass. Only the exact column lengths and spelling
         // bytes survive in the body arena, including for sparse literal tables.
-        let rows = { let alloc = scratch; OwnedLits::from_body(&zir, &tc_body, alloc) }?;
+        let rows = { OwnedLits::from_body(&zir, &tc_body, scratch) }?;
         let mut lits = OwnedLits::empty(alloc);
         {
             // Keep completed columns guarded even if a later allocation fails.
@@ -202,7 +202,7 @@ impl<'a> CheckedBodyEntry<'a> {
         {
             use blaze_typeck::{CoroutineWitness, InteriorIs};
 
-            let exec = { let alloc = scratch; blaze_typeck::project_exec(&bv, &checked, alloc) }
+            let exec = { blaze_typeck::project_exec(&bv, &checked, scratch) }
                 .map_err(BuildError::Erasure)?;
             if let Some(exec) = exec {
                 let exec_body = exec.body();

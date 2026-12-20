@@ -529,7 +529,7 @@ impl Write for CapStringWriter<'_, '_> {
         if self.failure.is_some() {
             return Err(fmt::Error);
         }
-        let result = { let alloc = self.alloc; self.buf.try_push_str(text, alloc) };
+        let result = { self.buf.try_push_str(text, self.alloc) };
         result.map_err(|error| {
             self.failure = Some(error);
             fmt::Error

@@ -217,7 +217,7 @@ impl<'a> TyProperties<'a> {
             return false;
         }
         let Some(id) = row(self.edges.len()) else { panic!("blaze-ty: property edge overflow") };
-        { let alloc = self.planes.1; self.edges.push((parent, *head), alloc); }
+        { self.edges.push((parent, *head), self.planes.1); }
         *head = id;
         true
     }

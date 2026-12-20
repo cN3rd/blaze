@@ -506,9 +506,9 @@ impl ImageSink for PeVecImageSink<'_, '_> {
         len: usize,
         write: impl FnOnce(&mut [u8]) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        { let alloc = self.alloc;
+        {
             self.out.clear();
-            self.out.try_reserve_exact(len, alloc).map_err(PeEmitError::Alloc)?;
+            self.out.try_reserve_exact(len, self.alloc).map_err(PeEmitError::Alloc)?;
         }
         match VecImageSink::new(self.out, self.alloc).write_image(len, write) {
             Ok(image) => Ok(image),

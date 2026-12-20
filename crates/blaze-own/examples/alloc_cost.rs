@@ -406,21 +406,21 @@ fn main() {
     };
     row(16, [
         best(|| per_box::<_, 16>(&bump)),
-        best(|| { let alloc = bump_handle; per_cap_box::<16>(alloc) }),
+        best(|| { per_cap_box::<16>(bump_handle) }),
         best(|| per_box::<_, 16>(Global)),
-        best(|| { let alloc = global_handle; per_cap_box::<16>(alloc) }),
+        best(|| { per_cap_box::<16>(global_handle) }),
     ]);
     row(128, [
         best(|| per_box::<_, 128>(&bump)),
-        best(|| { let alloc = bump_handle; per_cap_box::<128>(alloc) }),
+        best(|| { per_cap_box::<128>(bump_handle) }),
         best(|| per_box::<_, 128>(Global)),
-        best(|| { let alloc = global_handle; per_cap_box::<128>(alloc) }),
+        best(|| { per_cap_box::<128>(global_handle) }),
     ]);
     row(1024, [
         best(|| per_box::<_, 1024>(&bump)),
-        best(|| { let alloc = bump_handle; per_cap_box::<1024>(alloc) }),
+        best(|| { per_cap_box::<1024>(bump_handle) }),
         best(|| per_box::<_, 1024>(Global)),
-        best(|| { let alloc = global_handle; per_cap_box::<1024>(alloc) }),
+        best(|| { per_cap_box::<1024>(global_handle) }),
     ]);
 
     fast_paths();

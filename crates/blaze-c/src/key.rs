@@ -509,9 +509,9 @@ pub(crate) struct ReadsBuilder<'a> {
 
 impl Drop for ReadsBuilder<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.text.clear_and_free(alloc);
-            self.entries.clear_and_free(alloc);
+        {
+            self.text.clear_and_free(self.alloc);
+            self.entries.clear_and_free(self.alloc);
         }
     }
 }
@@ -522,13 +522,13 @@ impl<'a> ReadsBuilder<'a> {
     }
 
     pub(crate) fn push(&mut self, place: Place<'_>, bytes: Option<&[u8]>) -> Result<(), ReadsError> {
-        { let alloc = self.alloc;
+        {
             let start = narrow(self.text.len()).ok_or(ReadsError::TooMany)?;
             let path = place.path.as_str().as_bytes();
             let end = self.text.len().checked_add(path.len()).and_then(narrow).ok_or(ReadsError::TooMany)?;
             narrow(self.entries.len()).ok_or(ReadsError::TooMany)?;
-            self.text.extend_from_slice(path, alloc);
-            self.entries.push(Entry { root: place.root, start, end, digest: bytes.map(crate::model::content_digest) }, alloc);
+            self.text.extend_from_slice(path, self.alloc);
+            self.entries.push(Entry { root: place.root, start, end, digest: bytes.map(crate::model::content_digest) }, self.alloc);
             Ok(())
         }
     }
@@ -575,9 +575,9 @@ pub struct ReadList<'a> {
 
 impl Drop for ReadList<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.text.clear_and_free(alloc);
-            self.entries.clear_and_free(alloc);
+        {
+            self.text.clear_and_free(self.alloc);
+            self.entries.clear_and_free(self.alloc);
         }
     }
 }

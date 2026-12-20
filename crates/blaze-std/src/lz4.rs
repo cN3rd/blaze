@@ -257,7 +257,7 @@ const MAX_FRAME_PREALLOC: usize = 16 << 20;
 pub(crate) fn alloc_hash_table<'a>(
     scratch: Alloc<'a>,
 ) -> Result<impl core::ops::DerefMut<Target = cap::Vec<u32>> + 'a, AllocFailure> {
-    let table = { let alloc = scratch; cap::Vec::<u32>::try_from_elem(0, HASH_SIZE, alloc) }?;
+    let table = { cap::Vec::<u32>::try_from_elem(0, HASH_SIZE, scratch) }?;
     Ok(LinearGuard::new(table, move |v| v.drop_with(scratch)))
 }
 

@@ -417,7 +417,7 @@ pub fn may_overlap(
     scratch: Alloc<'_>,
 ) -> Result<bool, UnionError> {
     let mut stack = guard(cap::Vec::new(), scratch);
-    { let alloc = scratch; may_overlap_with_stack(tys, a, b, disjoint_bounds, &mut stack.0, alloc) }
+    { may_overlap_with_stack(tys, a, b, disjoint_bounds, &mut stack.0, scratch) }
 }
 
 fn may_overlap_with_stack(
@@ -1136,7 +1136,7 @@ impl<'a> UnionTy<'a> {
     /// Computes the optimal local-tag layout from a slice of [`MemberLayout`] descriptors (order
     /// independent). Rejects missing or conflicting descriptors and invalid layout arithmetic.
     pub fn compute_layout(&self, layouts: &[MemberLayout]) -> Result<UnionLayout, UnionLayoutError> {
-        let copy = { let alloc = self.alloc; cap::Vec::try_from_slice(layouts, alloc) }
+        let copy = { cap::Vec::try_from_slice(layouts, self.alloc) }
             .map_err(UnionLayoutError::AllocationRefused)?;
         let mut ordered = guard(copy, self.alloc);
         ordered.0.sort_unstable_by_key(|l| l.key);
@@ -1184,9 +1184,9 @@ impl<'a> UnionTy<'a> {
     /// sorted tag order.
     pub fn to_ty(&self, cx: &mut TyCx<'_>) -> Ty {
         let scratch = cx.tys.allocator();
-        let mut tys = guard({ let alloc = scratch; cap::Vec::with_capacity(self.members.len(), alloc) }, scratch);
+        let mut tys = guard({ cap::Vec::with_capacity(self.members.len(), scratch) }, scratch);
         for m in self.members.iter() {
-            { let alloc = scratch; tys.0.push(m.ty, alloc); }
+            { tys.0.push(m.ty, scratch); }
         }
         let list = cx.tys.mk_ty_list(&tys.0);
         cx.tys.union(list)
@@ -1495,7 +1495,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
     let member_count = union_ty.members.len();
     let mut coverage = guard(cap::Vec::new(), scratch);
     let covered = &mut coverage.0;
-    ({ let alloc = scratch; covered.try_resize(member_count, false, alloc) })?;
+    ({ covered.try_resize(member_count, false, scratch) })?;
     let mut remaining = member_count;
     let mut dead_arms = guard(cap::Vec::new(), scratch);
     let dead_scratch = &mut dead_arms.0;
@@ -1507,7 +1507,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
                 let pos = union_ty.member_index(key)?;
                 let slot = covered.get_mut_at(pos).ok_or(UnionError::UnknownMember { key })?;
                 if *slot {
-                    ({ let alloc = scratch; dead_scratch.try_push(arm_idx, alloc) })?;
+                    ({ dead_scratch.try_push(arm_idx, scratch) })?;
                 } else if !arm.guarded {
                     *slot = true;
                     remaining -= 1;
@@ -1515,7 +1515,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
             }
             MatchArmKind::CatchAll => {
                 if remaining == 0 {
-                    ({ let alloc = scratch; dead_scratch.try_push(arm_idx, alloc) })?;
+                    ({ dead_scratch.try_push(arm_idx, scratch) })?;
                 } else if !arm.guarded {
                     for slot in covered.iter_mut() {
                         *slot = true;
@@ -1568,7 +1568,7 @@ pub struct ParametricUnionTy<'a> {
 
 impl Drop for ParametricUnionTy<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.members.clear_and_free(alloc); }
+        { self.members.clear_and_free(self.alloc); }
     }
 }
 
@@ -1626,7 +1626,7 @@ pub struct ErrorSetInfer<'a> {
 
 impl Drop for ErrorSetInfer<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.collected.clear_and_free(alloc); }
+        { self.collected.clear_and_free(self.alloc); }
     }
 }
 
@@ -1639,7 +1639,7 @@ impl<'a> ErrorSetInfer<'a> {
     /// Records a single error type produced by an expression (`?`, `Err(e)`).
     pub fn record_member(&mut self, ty: Ty) {
         if ty != Ty::NEVER {
-            { let alloc = self.alloc; self.collected.push(ty, alloc); }
+            { self.collected.push(ty, self.alloc); }
         }
     }
 

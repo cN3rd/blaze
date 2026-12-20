@@ -322,7 +322,7 @@ impl Advisory {
         // Keep the fence's leading newline in the TOML for end-of-input diagnostics.
         let front = rest.get(..=prefix.len()).ok_or_else(no_end)?;
         let grant = alloc;
-        let parsed = blaze_toml::Document::with_parsed(front, blaze_toml::Limits::CARGO, Global, |doc| { let alloc = grant;
+        let parsed = blaze_toml::Document::with_parsed(front, blaze_toml::Limits::CARGO, Global, |doc| {
             let doc = doc.root();
             if let Some(item) = doc.children().find(|it| !["advisory", "affected", "versions"].contains(&it.key())) {
                 return Err(bad(format!(
@@ -391,17 +391,17 @@ impl Advisory {
             if let Some(affected) = table_of(doc, "affected", file)? {
                 let affected = Fields { file, table: affected, part: "affected" };
                 affected.only(&["functions", "arch", "os"])?;
-                affected.list("arch", &mut item.arch, alloc)?;
-                affected.list("os", &mut item.os, alloc)?;
+                affected.list("arch", &mut item.arch, grant)?;
+                affected.list("os", &mut item.os, grant)?;
                 if let Some(found) = table_of(affected.table, "functions", file)? {
                     let found = Fields { file, table: found, part: "affected.functions" };
                     for function in found.table.children() {
                         let path = function.key();
                         let mut ranges = crate::scratch(grant);
-                        found.read_list(function, &mut ranges, alloc)?;
-                        reqs(file, &format!("affected.functions.{path}"), &ranges, None, alloc)?;
-                        item.functions.try_reserve(1, alloc).map_err(AdvisoryRefused::Allocation)?;
-                        item.functions.push((path.to_owned(), LinearGuard::dismiss(ranges)), alloc);
+                        found.read_list(function, &mut ranges, grant)?;
+                        reqs(file, &format!("affected.functions.{path}"), &ranges, None, grant)?;
+                        item.functions.try_reserve(1, grant).map_err(AdvisoryRefused::Allocation)?;
+                        item.functions.push((path.to_owned(), LinearGuard::dismiss(ranges)), grant);
                     }
                     // Sorted by path, whatever order the file names them in.
                     item.functions.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -410,13 +410,13 @@ impl Advisory {
             if let Some(versions) = table_of(doc, "versions", file)? {
                 let versions = Fields { file, table: versions, part: "versions" };
                 versions.only(&["patched", "unaffected"])?;
-                versions.list("patched", &mut item.patched, alloc)?;
-                versions.list("unaffected", &mut item.unaffected, alloc)?;
+                versions.list("patched", &mut item.patched, grant)?;
+                versions.list("unaffected", &mut item.unaffected, grant)?;
             } else if item.informational.is_none() {
                 return Err(bad("has no `[versions]`, which an advisory that is not informational needs".to_owned()));
             }
-            reqs(file, "versions.patched", &item.patched, Some(&mut item.patched_reqs), alloc)?;
-            reqs(file, "versions.unaffected", &item.unaffected, Some(&mut item.unaffected_reqs), alloc)?;
+            reqs(file, "versions.patched", &item.patched, Some(&mut item.patched_reqs), grant)?;
+            reqs(file, "versions.unaffected", &item.unaffected, Some(&mut item.unaffected_reqs), grant)?;
             let body = body.trim_start_matches('\n');
             let (title, description) = match body.strip_prefix("# ") {
                 Some(rest) => {
@@ -431,11 +431,11 @@ impl Advisory {
             item.title = title;
             item.description = description;
             item.url = head.text("url")?;
-            head.list("references", &mut item.references, alloc)?;
-            head.list("categories", &mut item.categories, alloc)?;
-            head.list("keywords", &mut item.keywords, alloc)?;
-            head.list("aliases", &mut item.aliases, alloc)?;
-            head.list("related", &mut item.related, alloc)?;
+            head.list("references", &mut item.references, grant)?;
+            head.list("categories", &mut item.categories, grant)?;
+            head.list("keywords", &mut item.keywords, grant)?;
+            head.list("aliases", &mut item.aliases, grant)?;
+            head.list("related", &mut item.related, grant)?;
             item.cvss = head.text("cvss")?;
             item.license = head.text("license")?;
             item.source = head.text("source")?;

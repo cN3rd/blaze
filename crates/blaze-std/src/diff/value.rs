@@ -123,7 +123,7 @@ pub fn diff_values<A: Allocator + Copy>(
     let grant = scratch.handle();
     let mut stack = LinearGuard::new(cap::Vec::<DiffTask<'_, A>>::new(), move |v| v.drop_with(grant));
     let initial = DiffTask { path: String::new_in(alloc), old, new };
-    ({ let alloc = grant; stack.try_push(initial, alloc) }).map_err(|r| r.why)?;
+    ({ stack.try_push(initial, grant) }).map_err(|r| r.why)?;
 
     while let Some(task) = stack.pop() {
         if task.old == task.new {
@@ -153,7 +153,7 @@ pub fn diff_values<A: Allocator + Copy>(
                         }
                         Some(ov) if ov != nv => {
                             let child = DiffTask { path: child_path, old: ov, new: nv };
-                            ({ let alloc = grant; stack.try_push(child, alloc) }).map_err(|r| r.why)?;
+                            ({ stack.try_push(child, grant) }).map_err(|r| r.why)?;
                         }
                         Some(_) => {}
                     }
@@ -195,7 +195,7 @@ pub fn diff_values<A: Allocator + Copy>(
                         if ov != nv {
                             let child_path = append_pointer_index(task.path.as_str(), i, alloc)?;
                             let child = DiffTask { path: child_path, old: ov, new: nv };
-                            ({ let alloc = grant; stack.try_push(child, alloc) }).map_err(|r| r.why)?;
+                            ({ stack.try_push(child, grant) }).map_err(|r| r.why)?;
                         }
                     }
                 }
@@ -394,7 +394,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
     let grant = scratch.handle();
     let mut edits = LinearGuard::new(cap::Vec::<PatchEdits<A>>::new(), move |v| v.drop_with(grant));
     let entry = PatchEdits::new(alloc);
-    ({ let alloc = grant; edits.try_push(entry, alloc) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
+    ({ edits.try_push(entry, grant) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
 
     for (op_index, op) in ops.iter().enumerate() {
         let path = match op {
@@ -409,7 +409,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
                     root = value.copy_in(alloc);
                     edits.clear();
                     let entry = PatchEdits::new(alloc);
-                    { let alloc = grant; edits.push(entry, alloc) };
+                    { edits.push(entry, grant) };
                 }
                 ValuePatchOp::Remove { .. } => {
                     return Err(ValuePatchError::TargetNotFound { op_index });
@@ -430,7 +430,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
             else {
                 return Err(ValuePatchError::InvalidPointer { op_index });
             };
-            ({ let alloc = grant; segments.try_push(unesc, alloc) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
+            ({ segments.try_push(unesc, grant) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
         }
         let Some(leaf) = segments.pop() else {
             return Err(ValuePatchError::InvalidPointer { op_index });
@@ -471,7 +471,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
             };
             if nested == next {
                 let entry = PatchEdits::new(alloc);
-                ({ let alloc = grant; edits.try_push(entry, alloc) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
+                ({ edits.try_push(entry, grant) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
             }
             cursor = child;
             id = nested;
@@ -537,6 +537,6 @@ pub fn apply_value_patch<A: Allocator + Copy>(
     }
 
     let storage = alloc;
-    ({ let alloc = grant; finish_patch(&mut root, edits.as_mut_slice(), storage, alloc) })?;
+    ({ finish_patch(&mut root, edits.as_mut_slice(), storage, grant) })?;
     Ok(root)
 }

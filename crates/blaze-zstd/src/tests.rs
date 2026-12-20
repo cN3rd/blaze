@@ -28,14 +28,14 @@ fn repeat_bytes<'a>(
     times: usize,
     storage: Alloc<'a>,
 ) -> impl Deref<Target = cap::Vec<u8>> + 'a {
-    { let alloc = storage;
+    {
         let mut out = LinearGuard::new(
-            cap::Vec::with_capacity((chunk.len() + suffix.len()) * times, alloc),
+            cap::Vec::with_capacity((chunk.len() + suffix.len()) * times, storage),
             move |v| v.drop_with(storage),
         );
         for _ in 0..times {
-            out.extend_from_slice(chunk, alloc);
-            out.extend_from_slice(suffix, alloc);
+            out.extend_from_slice(chunk, storage);
+            out.extend_from_slice(suffix, storage);
         }
         out
     }
@@ -458,22 +458,22 @@ fn draw_payload<'a>(
     let len = tape.int_in(min_len..=max_len, "len");
     let mode = tape.int_in(0u8..=4, "mode");
     let mut data = LinearGuard::new(
-        { let alloc = storage; cap::Vec::with_capacity(len, alloc) },
+        { cap::Vec::with_capacity(len, storage) },
         move |v| v.drop_with(storage),
     );
-    { let alloc = storage;
+    {
         match mode {
             0 => {
                 // Pure random bytes
                 for _ in 0..len {
-                    data.push(tape.int_in(0u8..=255, "b"), alloc);
+                    data.push(tape.int_in(0u8..=255, "b"), storage);
                 }
             }
             1 => {
                 // Constant run (triggers RLE block)
                 let fill = tape.int_in(0u8..=255, "fill");
                 for _ in 0..len {
-                    data.push(fill, alloc);
+                    data.push(fill, storage);
                 }
             }
             2 => {
@@ -484,7 +484,7 @@ fn draw_payload<'a>(
                     *slot = tape.int_in(0u8..=255, "p");
                 }
                 for i in 0..len {
-                    data.push(pat.get(i % period).copied().unwrap_or(0), alloc);
+                    data.push(pat.get(i % period).copied().unwrap_or(0), storage);
                 }
             }
             3 => {
@@ -500,7 +500,7 @@ fn draw_payload<'a>(
                     } else {
                         base.get(i % chunk_len).copied().unwrap_or(b'x')
                     };
-                    data.push(b, alloc);
+                    data.push(b, storage);
                 }
             }
             _ => {
@@ -511,12 +511,12 @@ fn draw_payload<'a>(
                     if tape.coin("rep_seg") {
                         let b = tape.int_in(0u8..=255, "rb");
                         for _ in 0..seg {
-                            data.push(b, alloc);
+                            data.push(b, storage);
                         }
                     } else {
                         for k in 0..seg {
                             let v = u8::try_from((pos + k * 37) % 251).unwrap_or(0);
-                            data.push(v, alloc);
+                            data.push(v, storage);
                         }
                     }
                     pos += seg;

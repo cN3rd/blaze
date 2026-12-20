@@ -156,30 +156,30 @@ impl StepLog {
 #[test]
 fn archetype_transitions_edges_swap_remove_and_stale_entities() -> Result<(), EcsError> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let pos_id = w.register_copy_component::<Pos>("Pos", alloc)?;
-        let vel_id = w.register_copy_component::<Vel>("Vel", alloc)?;
+        let pos_id = w.register_copy_component::<Pos>("Pos", a)?;
+        let vel_id = w.register_copy_component::<Vel>("Vel", a)?;
 
         assert_eq!(
-            w.register_copy_component::<Pos>("Pos2", alloc),
+            w.register_copy_component::<Pos>("Pos2", a),
             Err(EcsError::ComponentAlreadyRegistered(pos_id))
         );
 
-        let e1 = w.spawn(alloc)?;
-        let e2 = w.spawn(alloc)?;
-        let e3 = w.spawn(alloc)?;
+        let e1 = w.spawn(a)?;
+        let e2 = w.spawn(a)?;
+        let e3 = w.spawn(a)?;
 
-        w.set(e1, Pos { x: 1, y: 2 }, alloc)?;
-        w.set(e1, Vel { dx: 10, dy: 20 }, alloc)?;
+        w.set(e1, Pos { x: 1, y: 2 }, a)?;
+        w.set(e1, Vel { dx: 10, dy: 20 }, a)?;
 
         let tables_after_e1 = w.table_count();
 
-        w.set(e2, Pos { x: 3, y: 4 }, alloc)?;
-        w.set(e2, Vel { dx: 30, dy: 40 }, alloc)?;
-        w.set(e3, Pos { x: 5, y: 6 }, alloc)?;
-        w.set(e3, Vel { dx: 50, dy: 60 }, alloc)?;
+        w.set(e2, Pos { x: 3, y: 4 }, a)?;
+        w.set(e2, Vel { dx: 30, dy: 40 }, a)?;
+        w.set(e3, Pos { x: 5, y: 6 }, a)?;
+        w.set(e3, Vel { dx: 50, dy: 60 }, a)?;
 
         assert_eq!(w.table_count(), tables_after_e1);
         let (t1, _) = w.entity_table(e1)?;
@@ -208,7 +208,7 @@ fn archetype_transitions_edges_swap_remove_and_stale_entities() -> Result<(), Ec
         assert_eq!(w.get::<Pos>(e2)?, Some(&Pos { x: 33, y: 44 }));
         assert_eq!(w.get::<Pos>(e3)?, Some(&Pos { x: 55, y: 66 }));
 
-        assert!(w.remove::<Vel>(e2, alloc)?);
+        assert!(w.remove::<Vel>(e2, a)?);
         assert!(!w.has::<Vel>(e2)?);
         assert_eq!(w.get::<Pos>(e2)?, Some(&Pos { x: 33, y: 44 }));
         assert_eq!(w.get::<Pos>(e3)?, Some(&Pos { x: 55, y: 66 }));
@@ -217,13 +217,13 @@ fn archetype_transitions_edges_swap_remove_and_stale_entities() -> Result<(), Ec
 
         let old_e1_slot = e1.slot();
         let old_e1_gen = e1.generation();
-        w.despawn(e1, alloc)?;
+        w.despawn(e1, a)?;
         assert!(!w.is_alive(e1));
         assert_eq!(w.get::<Pos>(e1), Err(EcsError::DeadEntity(e1)));
-        assert_eq!(w.set(e1, Pos { x: 0, y: 0 }, alloc), Err(EcsError::DeadEntity(e1)));
-        assert_eq!(w.despawn(e1, alloc), Err(EcsError::DeadEntity(e1)));
+        assert_eq!(w.set(e1, Pos { x: 0, y: 0 }, a), Err(EcsError::DeadEntity(e1)));
+        assert_eq!(w.despawn(e1, a), Err(EcsError::DeadEntity(e1)));
 
-        let e4 = w.spawn(alloc)?;
+        let e4 = w.spawn(a)?;
         assert_eq!(e4.slot(), old_e1_slot);
         assert_eq!(e4.generation(), old_e1_gen + 1);
         assert!(w.is_alive(e4));
@@ -236,65 +236,65 @@ fn archetype_transitions_edges_swap_remove_and_stale_entities() -> Result<(), Ec
 #[test]
 fn prefab_inheritance_chain_override_instantiate_and_query_exclusion() -> Result<(), EcsError> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let hp_id = w.register_copy_component::<Health>("Health", alloc)?;
-        let _dmg_id = w.register_copy_component::<Damage>("Damage", alloc)?;
-        let _arm_id = w.register_copy_component::<Armor>("Armor", alloc)?;
+        let hp_id = w.register_copy_component::<Health>("Health", a)?;
+        let _dmg_id = w.register_copy_component::<Damage>("Damage", a)?;
+        let _arm_id = w.register_copy_component::<Armor>("Armor", a)?;
 
         let is_a = w.is_a();
 
-        let base = w.spawn_prefab("Base", alloc)?;
-        w.set(base, Health(100), alloc)?;
-        w.set(base, Armor(5), alloc)?;
+        let base = w.spawn_prefab("Base", a)?;
+        w.set(base, Health(100), a)?;
+        w.set(base, Armor(5), a)?;
 
-        let actor = w.spawn_prefab("Actor", alloc)?;
-        w.add_pair(actor, is_a, base, alloc)?;
-        w.set(actor, Damage(15), alloc)?;
-        w.set(actor, Armor(10), alloc)?;
+        let actor = w.spawn_prefab("Actor", a)?;
+        w.add_pair(actor, is_a, base, a)?;
+        w.set(actor, Damage(15), a)?;
+        w.set(actor, Armor(10), a)?;
 
-        let boss = w.spawn_prefab("Boss", alloc)?;
-        w.add_pair(boss, is_a, actor, alloc)?;
-        w.set(boss, Health(500), alloc)?;
+        let boss = w.spawn_prefab("Boss", a)?;
+        w.add_pair(boss, is_a, actor, a)?;
+        w.set(boss, Health(500), a)?;
 
-        assert_eq!(w.get_inherited::<Health>(boss, alloc)?, Some(&Health(500)));
-        assert_eq!(w.get_inherited::<Damage>(boss, alloc)?, Some(&Damage(15)));
-        assert_eq!(w.get_inherited::<Armor>(boss, alloc)?, Some(&Armor(10)));
-        assert_eq!(w.get_inherited::<Health>(actor, alloc)?, Some(&Health(100)));
-        assert_eq!(w.get_inherited::<Armor>(base, alloc)?, Some(&Armor(5)));
+        assert_eq!(w.get_inherited::<Health>(boss, a)?, Some(&Health(500)));
+        assert_eq!(w.get_inherited::<Damage>(boss, a)?, Some(&Damage(15)));
+        assert_eq!(w.get_inherited::<Armor>(boss, a)?, Some(&Armor(10)));
+        assert_eq!(w.get_inherited::<Health>(actor, a)?, Some(&Health(100)));
+        assert_eq!(w.get_inherited::<Armor>(base, a)?, Some(&Armor(5)));
 
         assert_eq!(
-            w.add_pair(base, is_a, boss, alloc),
+            w.add_pair(base, is_a, boss, a),
             Err(EcsError::HierarchyCycle { entity: base, relation: is_a, target: boss })
         );
 
-        let spec_default_guard = guard_in(QuerySpec::new().with_component(hp_id, alloc)?, a);
+        let spec_default_guard = guard_in(QuerySpec::new().with_component(hp_id, a)?, a);
         let spec_default = &spec_default_guard.0;
-        let q0 = w.query_entities(spec_default, alloc)?;
+        let q0 = w.query_entities(spec_default, a)?;
         assert_eq!(q0.len(), 0);
-        q0.free(alloc);
+        q0.free(a);
 
-        let spec_with_prefabs_guard = guard_in(QuerySpec::new().with_component(hp_id, alloc)?.include_prefabs(true), a);
+        let spec_with_prefabs_guard = guard_in(QuerySpec::new().with_component(hp_id, a)?.include_prefabs(true), a);
         let spec_with_prefabs = &spec_with_prefabs_guard.0;
-        let q_pf = w.query_entities(spec_with_prefabs, alloc)?;
+        let q_pf = w.query_entities(spec_with_prefabs, a)?;
         assert_eq!(q_pf.len(), 2);
-        q_pf.free(alloc);
+        q_pf.free(a);
 
-        let raid_boss = w.instantiate(boss, alloc)?;
+        let raid_boss = w.instantiate(boss, a)?;
         assert!(w.has_pair(raid_boss, is_a, boss)?);
         assert!(!w.has_tag(raid_boss, w.prefab())?);
         assert_eq!(w.get::<Health>(raid_boss)?, Some(&Health(500)));
         assert_eq!(w.get::<Damage>(raid_boss)?, Some(&Damage(15)));
         assert_eq!(w.get::<Armor>(raid_boss)?, Some(&Armor(10)));
 
-        w.set(raid_boss, Health(420), alloc)?;
+        w.set(raid_boss, Health(420), a)?;
         assert_eq!(w.get::<Health>(raid_boss)?, Some(&Health(420)));
         assert_eq!(w.get::<Health>(boss)?, Some(&Health(500)));
 
-        let matched = w.query_entities(spec_default, alloc)?;
+        let matched = w.query_entities(spec_default, a)?;
         assert_eq!(matched.as_slice(), &[raid_boss]);
-        matched.free(alloc);
+        matched.free(a);
         w.verify_invariants()?;
     }
     Ok(())
@@ -303,46 +303,46 @@ fn prefab_inheritance_chain_override_instantiate_and_query_exclusion() -> Result
 #[test]
 fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() -> Result<(), TestErr> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let local_id = w.register_copy_component::<LocalPos>("LocalPos", alloc)?;
-        let _world_id = w.register_copy_component::<WorldPos>("WorldPos", alloc)?;
+        let local_id = w.register_copy_component::<LocalPos>("LocalPos", a)?;
+        let _world_id = w.register_copy_component::<WorldPos>("WorldPos", a)?;
         let child_of = w.child_of();
 
-        let galaxy = w.spawn_named("Galaxy", alloc)?;
-        let sun = w.spawn_named("SolarSystem", alloc)?;
-        let planet = w.spawn_named("Planet", alloc)?;
-        let moon = w.spawn_named("Moon", alloc)?;
+        let galaxy = w.spawn_named("Galaxy", a)?;
+        let sun = w.spawn_named("SolarSystem", a)?;
+        let planet = w.spawn_named("Planet", a)?;
+        let moon = w.spawn_named("Moon", a)?;
 
-        w.set(galaxy, LocalPos { x: 1000, y: 0 }, alloc)?;
-        w.set(sun, LocalPos { x: 100, y: 10 }, alloc)?;
-        w.set(planet, LocalPos { x: 20, y: 5 }, alloc)?;
-        w.set(moon, LocalPos { x: 3, y: 1 }, alloc)?;
+        w.set(galaxy, LocalPos { x: 1000, y: 0 }, a)?;
+        w.set(sun, LocalPos { x: 100, y: 10 }, a)?;
+        w.set(planet, LocalPos { x: 20, y: 5 }, a)?;
+        w.set(moon, LocalPos { x: 3, y: 1 }, a)?;
 
-        w.add_pair(planet, child_of, sun, alloc)?;
-        w.add_pair(moon, child_of, planet, alloc)?;
+        w.add_pair(planet, child_of, sun, a)?;
+        w.add_pair(moon, child_of, planet, a)?;
 
         assert_eq!(
-            w.add_pair(sun, child_of, moon, alloc),
+            w.add_pair(sun, child_of, moon, a),
             Err(EcsError::HierarchyCycle { entity: sun, relation: child_of, target: moon })
         );
         assert_eq!(
-            w.add_pair(sun, child_of, sun, alloc),
+            w.add_pair(sun, child_of, sun, a),
             Err(EcsError::HierarchyCycle { entity: sun, relation: child_of, target: sun })
         );
 
-        w.add_pair(sun, child_of, galaxy, alloc)?;
+        w.add_pair(sun, child_of, galaxy, a)?;
         assert_eq!(w.parent_of(sun)?, Some(galaxy));
-        let other_root = w.spawn_named("OtherRoot", alloc)?;
-        w.add_pair(sun, child_of, other_root, alloc)?;
+        let other_root = w.spawn_named("OtherRoot", a)?;
+        w.add_pair(sun, child_of, other_root, a)?;
         assert_eq!(w.parent_of(sun)?, Some(other_root));
         assert!(!w.has_pair(sun, child_of, galaxy)?);
-        w.add_pair(sun, child_of, galaxy, alloc)?;
+        w.add_pair(sun, child_of, galaxy, a)?;
 
-        let cascade_spec_guard = guard_in(QuerySpec::new().with_component(local_id, alloc)?.cascade(child_of), a);
+        let cascade_spec_guard = guard_in(QuerySpec::new().with_component(local_id, a)?.cascade(child_of), a);
         let cascade_spec = &cascade_spec_guard.0;
-        let ordered_guard = guard_in(w.query_cascade(cascade_spec, alloc)?, a);
+        let ordered_guard = guard_in(w.query_cascade(cascade_spec, a)?, a);
         let ordered = &ordered_guard.0;
         assert_eq!(ordered.as_slice(), &[galaxy, sun, planet, moon]);
 
@@ -354,7 +354,7 @@ fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() ->
                 }
                 None => WorldPos { x: 0, y: 0 },
             };
-            w.set(e, WorldPos { x: parent_world.x + local.x, y: parent_world.y + local.y }, alloc)?;
+            w.set(e, WorldPos { x: parent_world.x + local.x, y: parent_world.y + local.y }, a)?;
         }
 
         assert_eq!(w.get::<WorldPos>(galaxy)?, Some(&WorldPos { x: 1000, y: 0 }));
@@ -362,14 +362,14 @@ fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() ->
         assert_eq!(w.get::<WorldPos>(planet)?, Some(&WorldPos { x: 1120, y: 15 }));
         assert_eq!(w.get::<WorldPos>(moon)?, Some(&WorldPos { x: 1123, y: 16 }));
 
-        w.despawn(sun, alloc)?;
+        w.despawn(sun, a)?;
         assert!(w.is_alive(galaxy));
         assert!(!w.is_alive(sun));
         assert!(!w.is_alive(planet));
         assert!(!w.is_alive(moon));
-        let kids = w.children_of(galaxy, alloc)?;
+        let kids = w.children_of(galaxy, a)?;
         assert_eq!(kids.len(), 0);
-        kids.free(alloc);
+        kids.free(a);
         w.verify_invariants()?;
     }
     Ok(())
@@ -378,62 +378,62 @@ fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() ->
 #[test]
 fn symmetric_transitive_relations_and_wildcard_queries() -> Result<(), EcsError> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
 
-        let ally = w.spawn_named("Ally", alloc)?;
-        w.add_tag(ally, w.symmetric(), alloc)?;
+        let ally = w.spawn_named("Ally", a)?;
+        w.add_tag(ally, w.symmetric(), a)?;
 
-        let located_in = w.spawn_named("LocatedIn", alloc)?;
-        w.add_tag(located_in, w.transitive(), alloc)?;
+        let located_in = w.spawn_named("LocatedIn", a)?;
+        w.add_tag(located_in, w.transitive(), a)?;
 
-        let alice = w.spawn_named("Alice", alloc)?;
-        let bob = w.spawn_named("Bob", alloc)?;
-        let carol = w.spawn_named("Carol", alloc)?;
+        let alice = w.spawn_named("Alice", a)?;
+        let bob = w.spawn_named("Bob", a)?;
+        let carol = w.spawn_named("Carol", a)?;
 
-        w.add_pair(alice, ally, bob, alloc)?;
+        w.add_pair(alice, ally, bob, a)?;
         assert!(w.has_pair(alice, ally, bob)?);
         assert!(w.has_pair(bob, ally, alice)?);
 
-        w.add_pair(alice, ally, carol, alloc)?;
+        w.add_pair(alice, ally, carol, a)?;
         assert!(w.has_pair(carol, ally, alice)?);
 
         let wc = w.wildcard();
-        let q_any_ally_guard = guard_in(QuerySpec::new().with_pair(ally, wc, alloc)?, a);
+        let q_any_ally_guard = guard_in(QuerySpec::new().with_pair(ally, wc, a)?, a);
         let q_any_ally = &q_any_ally_guard.0;
-        let ally_entities = w.query_entities(q_any_ally, alloc)?;
+        let ally_entities = w.query_entities(q_any_ally, a)?;
         assert_eq!(ally_entities.len(), 3);
-        ally_entities.free(alloc);
+        ally_entities.free(a);
 
-        let q_to_alice_guard = guard_in(QuerySpec::new().with_pair(wc, alice, alloc)?, a);
+        let q_to_alice_guard = guard_in(QuerySpec::new().with_pair(wc, alice, a)?, a);
         let q_to_alice = &q_to_alice_guard.0;
-        let to_alice = w.query_entities(q_to_alice, alloc)?;
+        let to_alice = w.query_entities(q_to_alice, a)?;
         assert_eq!(to_alice.len(), 2);
         assert!(to_alice.as_slice().contains(&bob));
         assert!(to_alice.as_slice().contains(&carol));
-        to_alice.free(alloc);
+        to_alice.free(a);
 
-        assert!(w.remove_pair(alice, ally, bob, alloc)?);
+        assert!(w.remove_pair(alice, ally, bob, a)?);
         assert!(!w.has_pair(alice, ally, bob)?);
         assert!(!w.has_pair(bob, ally, alice)?);
 
-        w.despawn(carol, alloc)?;
+        w.despawn(carol, a)?;
         assert!(!w.has_pair(alice, ally, carol)?);
 
-        let room = w.spawn_named("Room", alloc)?;
-        let tower = w.spawn_named("Tower", alloc)?;
-        let city = w.spawn_named("City", alloc)?;
-        let kingdom = w.spawn_named("Kingdom", alloc)?;
+        let room = w.spawn_named("Room", a)?;
+        let tower = w.spawn_named("Tower", a)?;
+        let city = w.spawn_named("City", a)?;
+        let kingdom = w.spawn_named("Kingdom", a)?;
 
-        w.add_pair(room, located_in, tower, alloc)?;
-        w.add_pair(tower, located_in, city, alloc)?;
-        w.add_pair(city, located_in, kingdom, alloc)?;
+        w.add_pair(room, located_in, tower, a)?;
+        w.add_pair(tower, located_in, city, a)?;
+        w.add_pair(city, located_in, kingdom, a)?;
 
-        assert!(w.has_transitive(room, located_in, tower, alloc)?);
-        assert!(w.has_transitive(room, located_in, city, alloc)?);
-        assert!(w.has_transitive(room, located_in, kingdom, alloc)?);
-        assert!(!w.has_transitive(kingdom, located_in, room, alloc)?);
+        assert!(w.has_transitive(room, located_in, tower, a)?);
+        assert!(w.has_transitive(room, located_in, city, a)?);
+        assert!(w.has_transitive(room, located_in, kingdom, a)?);
+        assert!(!w.has_transitive(kingdom, located_in, room, a)?);
         w.verify_invariants()?;
     }
     Ok(())
@@ -442,44 +442,44 @@ fn symmetric_transitive_relations_and_wildcard_queries() -> Result<(), EcsError>
 #[test]
 fn cached_queries_incremental_sync_and_reactive_observers() -> Result<(), TestErr> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let pos_id = w.register_copy_component::<Pos>("Pos", alloc)?;
-        let vel_id = w.register_copy_component::<Vel>("Vel", alloc)?;
-        let tag_a = w.spawn_named("TagA", alloc)?;
+        let pos_id = w.register_copy_component::<Pos>("Pos", a)?;
+        let vel_id = w.register_copy_component::<Vel>("Vel", a)?;
+        let tag_a = w.spawn_named("TagA", a)?;
         let child_of = w.child_of();
         let wc = w.wildcard();
 
-        let obs_add_pos = w.observe(EventKind::OnAdd, Id::Component(pos_id), alloc)?;
-        let obs_set_pos = w.observe(EventKind::OnSet, Id::Component(pos_id), alloc)?;
-        let obs_rem_pos = w.observe(EventKind::OnRemove, Id::Component(pos_id), alloc)?;
+        let obs_add_pos = w.observe(EventKind::OnAdd, Id::Component(pos_id), a)?;
+        let obs_set_pos = w.observe(EventKind::OnSet, Id::Component(pos_id), a)?;
+        let obs_rem_pos = w.observe(EventKind::OnRemove, Id::Component(pos_id), a)?;
         let obs_child_wild =
-            w.observe(EventKind::OnAdd, Id::Pair(child_of, wc), alloc)?;
-        let obs_capped = w.observe_with_cap(EventKind::OnSet, Id::Component(pos_id), 2, alloc)?;
+            w.observe(EventKind::OnAdd, Id::Pair(child_of, wc), a)?;
+        let obs_capped = w.observe_with_cap(EventKind::OnSet, Id::Component(pos_id), 2, a)?;
 
         let spec = QuerySpec::new()
-            .with_component(pos_id, alloc)?
-            .with_component(vel_id, alloc)?;
+            .with_component(pos_id, a)?
+            .with_component(vel_id, a)?;
         let mut cached_guard = guard_in(CachedQuery::new(spec), a);
         let cached = &mut cached_guard.0;
 
-        let scanned_initial = w.sync_query(cached, alloc)?;
+        let scanned_initial = w.sync_query(cached, a)?;
         assert!(scanned_initial > 0);
-        assert_eq!(w.query_tables(cached, alloc)?.len(), 0);
-        assert_eq!(w.sync_query(cached, alloc)?, 0);
+        assert_eq!(w.query_tables(cached, a)?.len(), 0);
+        assert_eq!(w.sync_query(cached, a)?, 0);
 
-        let p = w.spawn(alloc)?;
-        let e1 = w.spawn(alloc)?;
-        w.set(e1, Pos { x: 1, y: 1 }, alloc)?;
-        w.set(e1, Pos { x: 2, y: 2 }, alloc)?;
-        w.set(e1, Pos { x: 3, y: 3 }, alloc)?;
-        w.set(e1, Vel { dx: 1, dy: 0 }, alloc)?;
-        w.add_pair(e1, child_of, p, alloc)?;
+        let p = w.spawn(a)?;
+        let e1 = w.spawn(a)?;
+        w.set(e1, Pos { x: 1, y: 1 }, a)?;
+        w.set(e1, Pos { x: 2, y: 2 }, a)?;
+        w.set(e1, Pos { x: 3, y: 3 }, a)?;
+        w.set(e1, Vel { dx: 1, dy: 0 }, a)?;
+        w.add_pair(e1, child_of, p, a)?;
 
-        let scanned_after_e1 = w.sync_query(cached, alloc)?;
+        let scanned_after_e1 = w.sync_query(cached, a)?;
         assert!(scanned_after_e1 > 0);
-        let tids1 = w.query_tables(cached, alloc)?;
+        let tids1 = w.query_tables(cached, a)?;
         assert_eq!(tids1.len(), 2);
         let mut non_empty_1 = 0;
         for &tid in tids1 {
@@ -488,13 +488,13 @@ fn cached_queries_incremental_sync_and_reactive_observers() -> Result<(), TestEr
             }
         }
         assert_eq!(non_empty_1, 1);
-        assert_eq!(w.sync_query(cached, alloc)?, 0);
+        assert_eq!(w.sync_query(cached, a)?, 0);
 
-        let e2 = w.spawn(alloc)?;
-        w.set(e2, Pos { x: 10, y: 20 }, alloc)?;
-        w.set(e2, Vel { dx: -1, dy: 1 }, alloc)?;
-        w.add_tag(e2, tag_a, alloc)?;
-        let tids2 = w.query_tables(cached, alloc)?;
+        let e2 = w.spawn(a)?;
+        w.set(e2, Pos { x: 10, y: 20 }, a)?;
+        w.set(e2, Vel { dx: -1, dy: 1 }, a)?;
+        w.add_tag(e2, tag_a, a)?;
+        let tids2 = w.query_tables(cached, a)?;
         assert_eq!(tids2.len(), 3);
         let mut non_empty_2 = 0;
         for &tid in tids2 {
@@ -513,7 +513,7 @@ fn cached_queries_incremental_sync_and_reactive_observers() -> Result<(), TestEr
             &[Event { kind: EventKind::OnAdd, entity: e1, id: Id::Pair(child_of, p) }]
         );
 
-        assert!(w.remove::<Pos>(e1, alloc)?);
+        assert!(w.remove::<Pos>(e1, a)?);
         assert_eq!(
             w.observer_events(obs_rem_pos).ok_or(TestErr::Missing("rem"))?,
             &[Event { kind: EventKind::OnRemove, entity: e1, id: Id::Component(pos_id) }]
@@ -527,10 +527,10 @@ fn observer_callback_invoked_synchronously() -> Result<(), TestErr> {
     use blaze_own::{Rc as OwnRc, Share as _};
 
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let pos_id = w.register_copy_component::<Pos>("Pos", alloc)?;
+        let pos_id = w.register_copy_component::<Pos>("Pos", a)?;
 
         let hit = OwnRc::new_in(Cell::new(0u32), a);
         let hit_cb = hit.share();
@@ -538,10 +538,10 @@ fn observer_callback_invoked_synchronously() -> Result<(), TestErr> {
             hit_cb.set(hit_cb.get().saturating_add(1));
         };
         let obs_id = w
-            .observe_with_callback(EventKind::OnAdd, Id::Component(pos_id), cb, alloc)?;
-        let e = w.spawn(alloc)?;
-        w.set(e, Pos { x: 7, y: 8 }, alloc)?;
-        w.set(e, Pos { x: 9, y: 10 }, alloc)?;
+            .observe_with_callback(EventKind::OnAdd, Id::Component(pos_id), cb, a)?;
+        let e = w.spawn(a)?;
+        w.set(e, Pos { x: 7, y: 8 }, a)?;
+        w.set(e, Pos { x: 9, y: 10 }, a)?;
         assert_eq!(hit.get(), 1);
         assert_eq!(w.observer_events(obs_id).ok_or(TestErr::Missing("events"))?.len(), 1);
     }
@@ -629,61 +629,61 @@ fn sys_store<'w>(world: &mut World<'w>, _alloc: Alloc<'w>) -> Result<(), EcsErro
 #[test]
 fn phased_pipeline_scheduling_batches_and_conflict_detection() -> Result<(), TestErr> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let pos_id = w.register_copy_component::<Pos>("Pos", alloc)?;
-        let vel_id = w.register_copy_component::<Vel>("Vel", alloc)?;
-        let hp_id = w.register_copy_component::<Health>("Health", alloc)?;
-        let _log_id = w.register_copy_component::<StepLog>("StepLog", alloc)?;
+        let pos_id = w.register_copy_component::<Pos>("Pos", a)?;
+        let vel_id = w.register_copy_component::<Vel>("Vel", a)?;
+        let hp_id = w.register_copy_component::<Health>("Health", a)?;
+        let _log_id = w.register_copy_component::<StepLog>("StepLog", a)?;
 
-        let log_ent = w.spawn_named("Log", alloc)?;
-        w.set(log_ent, StepLog { order: [0; 8], len: 0 }, alloc)?;
+        let log_ent = w.spawn_named("Log", a)?;
+        w.set(log_ent, StepLog { order: [0; 8], len: 0 }, a)?;
 
-        let e = w.spawn(alloc)?;
-        w.set(e, Pos { x: 10, y: 20 }, alloc)?;
-        w.set(e, Vel { dx: 3, dy: -2 }, alloc)?;
-        w.set(e, Health(50), alloc)?;
+        let e = w.spawn(a)?;
+        w.set(e, Pos { x: 10, y: 20 }, a)?;
+        w.set(e, Vel { dx: 3, dy: -2 }, a)?;
+        w.set(e, Health(50), a)?;
 
         let mut pipe_guard = guard_in(Pipeline::new(), a);
         let pipe = &mut pipe_guard.0;
 
         let bad = SystemDesc::new("bad", Phase::OnUpdate, sys_load)
-            .read(Id::Component(pos_id), alloc)?
-            .write(Id::Component(pos_id), alloc)?;
+            .read(Id::Component(pos_id), a)?
+            .write(Id::Component(pos_id), a)?;
         assert_eq!(
-            pipe.add_system(bad, alloc),
+            pipe.add_system(bad, a),
             Err(EcsError::SystemAccessConflict { system: "bad", id: Id::Component(pos_id) })
         );
 
         let _ = pipe.add_system(
             SystemDesc::new("store", Phase::OnStore, sys_store)
-                .read(Id::Component(pos_id), alloc)?,
-                alloc,
+                .read(Id::Component(pos_id), a)?,
+                a,
         )?;
 
         let _ = pipe.add_system(
             SystemDesc::new("integrate", Phase::OnUpdate, sys_integrate_pos)
-                .write(Id::Component(pos_id), alloc)?
-                .read(Id::Component(vel_id), alloc)?,
-                alloc,
+                .write(Id::Component(pos_id), a)?
+                .read(Id::Component(vel_id), a)?,
+                a,
         )?;
 
         let _ = pipe.add_system(
             SystemDesc::new("regen", Phase::OnUpdate, sys_regen_health)
-                .write(Id::Component(hp_id), alloc)?,
-                alloc,
+                .write(Id::Component(hp_id), a)?,
+                a,
         )?;
 
         let _ = pipe.add_system(
             SystemDesc::new("post_pos_reader", Phase::OnUpdate, sys_load)
-                .read(Id::Component(pos_id), alloc)?,
-                alloc,
+                .read(Id::Component(pos_id), a)?,
+                a,
         )?;
 
-        let _ = pipe.add_system(SystemDesc::new("load", Phase::OnLoad, sys_load), alloc)?;
+        let _ = pipe.add_system(SystemDesc::new("load", Phase::OnLoad, sys_load), a)?;
 
-        let schedule_guard = guard_in(pipe.batches(alloc)?, a);
+        let schedule_guard = guard_in(pipe.batches(a)?, a);
         let schedule = &schedule_guard.0;
         assert_eq!(schedule.phases.len(), 3);
         assert_eq!(schedule.phases.as_slice().get(0).ok_or(TestErr::Missing("p0"))?.phase, Phase::OnLoad);
@@ -695,7 +695,7 @@ fn phased_pipeline_scheduling_batches_and_conflict_detection() -> Result<(), Tes
         assert_eq!(schedule.batch_systems(&update_batches[1]).len(), 1);
         assert_eq!(schedule.phases.as_slice().get(2).ok_or(TestErr::Missing("p2"))?.phase, Phase::OnStore);
 
-        pipe.run_tick(w, alloc)?;
+        pipe.run_tick(w, a)?;
         assert_eq!(w.get::<Pos>(e)?, Some(&Pos { x: 13, y: 18 }));
         assert_eq!(w.get::<Health>(e)?, Some(&Health(51)));
         let log = *w.get::<StepLog>(log_ent)?.ok_or(TestErr::Missing("step log"))?;
@@ -707,28 +707,28 @@ fn phased_pipeline_scheduling_batches_and_conflict_detection() -> Result<(), Tes
 #[test]
 fn snapshot_tab_is_deterministic_and_complete() -> Result<(), EcsError> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
         let _pos =
-            w.register_copy_component_with_schema::<Pos>("Pos", 0xCAFE_BABE_0000_0001, alloc)?;
-        let _vel = w.register_copy_component::<Vel>("Vel", alloc)?;
+            w.register_copy_component_with_schema::<Pos>("Pos", 0xCAFE_BABE_0000_0001, a)?;
+        let _vel = w.register_copy_component::<Vel>("Vel", a)?;
 
-        let ship = w.spawn_prefab("Ship", alloc)?;
-        w.set(ship, Pos { x: 0, y: 0 }, alloc)?;
-        let s1 = w.instantiate(ship, alloc)?;
-        w.set(s1, Vel { dx: 5, dy: 0 }, alloc)?;
+        let ship = w.spawn_prefab("Ship", a)?;
+        w.set(ship, Pos { x: 0, y: 0 }, a)?;
+        let s1 = w.instantiate(ship, a)?;
+        w.set(s1, Vel { dx: 5, dy: 0 }, a)?;
 
-        let snap1_guard = guard_in(w.snapshot_tab(alloc)?, a);
+        let snap1_guard = guard_in(w.snapshot_tab(a)?, a);
         let snap1 = &snap1_guard.0;
-        let snap2 = w.snapshot_tab(alloc)?;
+        let snap2 = w.snapshot_tab(a)?;
         assert_eq!(snap1.as_str(), snap2.as_str());
         assert!(snap1.as_str().starts_with("# blaze-ecs snapshot\n"));
         assert!(snap1.as_str().contains("0\tPos\t0xcafebabe00000001\ttrue\n"));
         assert!(snap1.as_str().contains("1\tVel\t-\ttrue\n"));
         assert!(snap1.as_str().contains("[Pos, #Prefab]\n"));
         assert!(snap1.as_str().contains("[Pos, Vel, (IsA, Ship)]\n"));
-        snap2.free(alloc);
+        snap2.free(a);
     }
     Ok(())
 }
@@ -870,15 +870,15 @@ impl RefWorld {
 
 fn run_ecs_model_case(tape: &blaze_sim::Tape, plant_skip_swap_row: bool) -> Result<(), Broke> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = World::new(alloc)
+    {
+        let mut world = World::new(a)
             .map_err(|e| Broke::Oracle(
                 blaze_own::text::format(a, format_args!("world init failed: {e}"))
                     .as_str()
                     .into(),
             ))?;
-        let res = run_ecs_model_body(tape, plant_skip_swap_row, &mut world, a, alloc);
-        world.free(alloc);
+        let res = run_ecs_model_body(tape, plant_skip_swap_row, &mut world, a, a);
+        world.free(a);
         res
     }
 }
@@ -1387,32 +1387,32 @@ fn short_type_name_and_lazy_auto_registration() -> Result<(), TestErr> {
     assert!(wrapped.ends_with('>'));
 
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
 
-        let e = w.spawn(alloc)?;
-        w.set(e, Pos { x: 4, y: 9 }, alloc)?;
+        let e = w.spawn(a)?;
+        w.set(e, Pos { x: 4, y: 9 }, a)?;
         let pos_id = w.component_id::<Pos>().ok_or(TestErr::Missing("Pos registered"))?;
         assert_eq!(w.component_meta(pos_id).ok_or(TestErr::Missing("meta"))?.name(), "Pos");
-        assert_eq!(w.component::<Pos>(alloc)?, pos_id);
+        assert_eq!(w.component::<Pos>(a)?, pos_id);
 
-        let dead = w.spawn(alloc)?;
-        w.despawn(dead, alloc)?;
-        assert_eq!(w.set(dead, Damage(7), alloc), Err(EcsError::DeadEntity(dead)));
+        let dead = w.spawn(a)?;
+        w.despawn(dead, a)?;
+        assert_eq!(w.set(dead, Damage(7), a), Err(EcsError::DeadEntity(dead)));
         assert_eq!(w.component_id::<Damage>(), None);
 
-        let dmg_id = w.register::<Damage>(alloc)?;
+        let dmg_id = w.register::<Damage>(a)?;
         assert_eq!(w.component_meta(dmg_id).ok_or(TestErr::Missing("meta"))?.name(), "Damage");
-        assert_eq!(w.register::<Damage>(alloc), Err(EcsError::ComponentAlreadyRegistered(dmg_id)));
+        assert_eq!(w.register::<Damage>(a), Err(EcsError::ComponentAlreadyRegistered(dmg_id)));
 
-        let arm_id = w.register_copy::<Armor>(alloc)?;
+        let arm_id = w.register_copy::<Armor>(a)?;
         assert!(w.component_meta(arm_id).ok_or(TestErr::Missing("meta"))?.can_copy);
 
-        let prefab = w.spawn_prefab("Unit", alloc)?;
-        w.set_copy(prefab, Pos { x: 11, y: 22 }, alloc)?;
-        w.set_copy(prefab, Vel { dx: 1, dy: -1 }, alloc)?;
-        let inst = w.instantiate(prefab, alloc)?;
+        let prefab = w.spawn_prefab("Unit", a)?;
+        w.set_copy(prefab, Pos { x: 11, y: 22 }, a)?;
+        w.set_copy(prefab, Vel { dx: 1, dy: -1 }, a)?;
+        let inst = w.instantiate(prefab, a)?;
         assert_eq!(w.get::<Pos>(inst)?, Some(&Pos { x: 11, y: 22 }));
         assert_eq!(w.get::<Vel>(inst)?, Some(&Vel { dx: 1, dy: -1 }));
         w.verify_invariants()?;
@@ -1423,20 +1423,20 @@ fn short_type_name_and_lazy_auto_registration() -> Result<(), TestErr> {
 #[test]
 fn typed_prefab_hierarchy_fluent_entity_tags_and_relations() -> Result<(), EcsError> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
 
-        let root = w.spawn_ent(alloc)?.named("Root", alloc)?.id();
-        let other = w.spawn_ent(alloc)?.named("Companion", alloc)?.id();
+        let root = w.spawn_ent(a)?.named("Root", a)?.id();
+        let other = w.spawn_ent(a)?.named("Companion", a)?.id();
 
         let dragon = w
-            .spawn_of::<DragonBoss>(alloc)?
-            .with(Pos { x: 10, y: 0 }, alloc)?
-            .child_of(root, alloc)?
-            .tag::<Alive>(alloc)?
-            .relate::<AllyRel>(other, alloc)?
-            .named("Smaug", alloc)?
+            .spawn_of::<DragonBoss>(a)?
+            .with(Pos { x: 10, y: 0 }, a)?
+            .child_of(root, a)?
+            .tag::<Alive>(a)?
+            .relate::<AllyRel>(other, a)?
+            .named("Smaug", a)?
             .id();
 
         assert_eq!(w.get::<Health>(dragon)?, Some(&Health(500)));
@@ -1445,30 +1445,30 @@ fn typed_prefab_hierarchy_fluent_entity_tags_and_relations() -> Result<(), EcsEr
         assert_eq!(w.get::<Pos>(dragon)?, Some(&Pos { x: 10, y: 0 }));
         assert_eq!(w.entity_by_name("Smaug"), Some(dragon));
 
-        assert_eq!(w.relation_entity::<super::ChildOf>(alloc)?, w.child_of());
-        assert_eq!(w.relation_entity::<super::IsA>(alloc)?, w.is_a());
+        assert_eq!(w.relation_entity::<super::ChildOf>(a)?, w.child_of());
+        assert_eq!(w.relation_entity::<super::IsA>(a)?, w.is_a());
         assert_eq!(w.parent_of(dragon)?, Some(root));
         assert!(w.has_relation::<super::ChildOf>(dragon, root)?);
 
         assert!(w.has_tag_typed::<Alive>(dragon)?);
         assert!(!w.has_tag_typed::<Stunned>(dragon)?);
-        assert!(w.remove_tag_typed::<Alive>(dragon, alloc)?);
+        assert!(w.remove_tag_typed::<Alive>(dragon, a)?);
         assert!(!w.has_tag_typed::<Alive>(dragon)?);
-        let _ = w.entity_mut(dragon)?.tag::<Alive>(alloc)?;
+        let _ = w.entity_mut(dragon)?.tag::<Alive>(a)?;
         assert!(w.has_tag_typed::<Alive>(dragon)?);
 
         assert!(w.has_relation::<AllyRel>(dragon, other)?);
         assert!(w.has_relation::<AllyRel>(other, dragon)?);
-        assert!(w.unrelate::<AllyRel>(dragon, other, alloc)?);
+        assert!(w.unrelate::<AllyRel>(dragon, other, a)?);
         assert!(!w.has_relation::<AllyRel>(other, dragon)?);
 
-        let room = w.spawn(alloc)?;
-        let tower = w.spawn(alloc)?;
-        let city = w.spawn(alloc)?;
-        w.relate::<LocatedInRel>(room, tower, alloc)?;
-        w.relate::<LocatedInRel>(tower, city, alloc)?;
-        assert!(w.has_transitive_relation::<LocatedInRel>(room, city, alloc)?);
-        assert!(!w.has_transitive_relation::<LocatedInRel>(city, room, alloc)?);
+        let room = w.spawn(a)?;
+        let tower = w.spawn(a)?;
+        let city = w.spawn(a)?;
+        w.relate::<LocatedInRel>(room, tower, a)?;
+        w.relate::<LocatedInRel>(tower, city, a)?;
+        assert!(w.has_transitive_relation::<LocatedInRel>(room, city, a)?);
+        assert!(!w.has_transitive_relation::<LocatedInRel>(city, room, a)?);
 
         let mut health_count = 0usize;
         w.each::<&Health>(|_| {
@@ -1476,7 +1476,7 @@ fn typed_prefab_hierarchy_fluent_entity_tags_and_relations() -> Result<(), EcsEr
         })?;
         assert_eq!(health_count, 1);
 
-        let bundled = w.spawn_bundle((Pos { x: 1, y: 2 }, Vel { dx: 3, dy: 4 }), alloc)?;
+        let bundled = w.spawn_bundle((Pos { x: 1, y: 2 }, Vel { dx: 3, dy: 4 }), a)?;
         assert_eq!(w.get::<Pos>(bundled)?, Some(&Pos { x: 1, y: 2 }));
         assert_eq!(w.get::<Vel>(bundled)?, Some(&Vel { dx: 3, dy: 4 }));
         w.verify_invariants()?;
@@ -1487,31 +1487,31 @@ fn typed_prefab_hierarchy_fluent_entity_tags_and_relations() -> Result<(), EcsEr
 #[test]
 fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> Result<(), TestErr> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
 
-        let ally_target = w.spawn(alloc)?;
+        let ally_target = w.spawn(a)?;
 
-        let ship_prefab = w.spawn_prefab("ShipPrefab", alloc)?;
-        w.set_copy(ship_prefab, Pos { x: 999, y: 999 }, alloc)?;
-        w.set_copy(ship_prefab, Vel { dx: 100, dy: 100 }, alloc)?;
+        let ship_prefab = w.spawn_prefab("ShipPrefab", a)?;
+        w.set_copy(ship_prefab, Pos { x: 999, y: 999 }, a)?;
+        w.set_copy(ship_prefab, Vel { dx: 100, dy: 100 }, a)?;
 
         let e1 = w
-            .spawn_with((Pos { x: 1, y: 2 }, Vel { dx: 10, dy: 20 }), alloc)?
-            .tag::<Alive>(alloc)?
-            .relate::<AllyRel>(ally_target, alloc)?
+            .spawn_with((Pos { x: 1, y: 2 }, Vel { dx: 10, dy: 20 }), a)?
+            .tag::<Alive>(a)?
+            .relate::<AllyRel>(ally_target, a)?
             .id();
 
         let e2 = w
-            .spawn_with((Pos { x: 5, y: 6 }, Vel { dx: 2, dy: 3 }, Health(40), Armor(7)), alloc)?
-            .tag::<Alive>(alloc)?
+            .spawn_with((Pos { x: 5, y: 6 }, Vel { dx: 2, dy: 3 }, Health(40), Armor(7)), a)?
+            .tag::<Alive>(a)?
             .id();
 
         let e3 = w
-            .spawn_with((Pos { x: 10, y: 10 }, Vel { dx: -1, dy: -2 }, Health(80), Armor(12)), alloc)?
-            .tag::<Alive>(alloc)?
-            .tag::<Stunned>(alloc)?
+            .spawn_with((Pos { x: 10, y: 10 }, Vel { dx: -1, dy: -2 }, Health(80), Armor(12)), a)?
+            .tag::<Alive>(a)?
+            .tag::<Stunned>(a)?
             .id();
 
         w.each::<(&mut Pos, &Vel)>(|(p, v)| {
@@ -1537,7 +1537,7 @@ fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> R
         let mut visited_guard = guard_in(cap::Vec::new(), a);
         let visited = &mut visited_guard.0;
         w.each_with_entity::<(&Pos, &Vel)>(|ent, _| {
-            visited.push(ent, alloc);
+            visited.push(ent, a);
         })?;
         assert_eq!(visited.len(), 3);
         assert!(visited.as_slice().contains(&e1));
@@ -1565,18 +1565,18 @@ fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> R
 
         let non_stunned_alive = w
             .query::<(&Pos, &Vel)>()
-            .with_tag::<Alive>(alloc)?
-            .without::<Stunned>(alloc)?
-            .count(alloc)?;
+            .with_tag::<Alive>(a)?
+            .without::<Stunned>(a)?
+            .count(a)?;
         assert_eq!(non_stunned_alive, 2);
 
         let allied_count = w
             .query::<(&Pos, &Vel)>()
-            .with_relation::<AllyRel>(ally_target, alloc)?
-            .count(alloc)?;
+            .with_relation::<AllyRel>(ally_target, a)?
+            .count(a)?;
         assert_eq!(allied_count, 1);
 
-        let with_prefabs = w.query::<(&Pos, &Vel)>().include_prefabs().count(alloc)?;
+        let with_prefabs = w.query::<(&Pos, &Vel)>().include_prefabs().count(a)?;
         assert_eq!(with_prefabs, 4);
 
         let pos_id = w.component_id::<Pos>().ok_or(TestErr::Missing("Pos id"))?;
@@ -1645,29 +1645,29 @@ fn sys_typed_audit<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), Ec
 #[test]
 fn typed_pipeline_add_query_automatic_disjoint_batching() -> Result<(), TestErr> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
 
         let e = w
-            .spawn_with((Pos { x: 1, y: 2 }, Vel { dx: 4, dy: 6 }, Health(20)), alloc)?
+            .spawn_with((Pos { x: 1, y: 2 }, Vel { dx: 4, dy: 6 }, Health(20)), a)?
             .id();
-        let sink = w.spawn_named("AuditSink", alloc)?;
+        let sink = w.spawn_named("AuditSink", a)?;
 
         let mut pipe_guard = guard_in(Pipeline::new(), a);
         let pipe = &mut pipe_guard.0;
 
         let pos_id = w.component_id::<Pos>().ok_or(TestErr::Missing("Pos id"))?;
         assert_eq!(
-            pipe.add_query::<(&mut Pos, &Pos)>(w, Phase::OnUpdate, "bad", sys_typed_move, alloc),
+            pipe.add_query::<(&mut Pos, &Pos)>(w, Phase::OnUpdate, "bad", sys_typed_move, a),
             Err(EcsError::ConflictingAccess { id: Id::Component(pos_id) })
         );
 
-        let _ = pipe.add_query::<(&mut Pos, &Vel)>(w, Phase::OnUpdate, "move", sys_typed_move, alloc)?;
-        let _ = pipe.add_query::<&mut Health>(w, Phase::OnUpdate, "heal", sys_typed_heal, alloc)?;
-        let _ = pipe.add_query::<(&Pos, &Health)>(w, Phase::OnUpdate, "audit", sys_typed_audit, alloc)?;
+        let _ = pipe.add_query::<(&mut Pos, &Vel)>(w, Phase::OnUpdate, "move", sys_typed_move, a)?;
+        let _ = pipe.add_query::<&mut Health>(w, Phase::OnUpdate, "heal", sys_typed_heal, a)?;
+        let _ = pipe.add_query::<(&Pos, &Health)>(w, Phase::OnUpdate, "audit", sys_typed_audit, a)?;
 
-        let schedule_guard = guard_in(pipe.batches(alloc)?, a);
+        let schedule_guard = guard_in(pipe.batches(a)?, a);
         let schedule = &schedule_guard.0;
         assert_eq!(schedule.phases.len(), 1);
         let update = schedule.phases.as_slice().get(0).ok_or(TestErr::Missing("OnUpdate"))?;
@@ -1676,7 +1676,7 @@ fn typed_pipeline_add_query_automatic_disjoint_batching() -> Result<(), TestErr>
         assert_eq!(schedule.batch_systems(&update_batches[0]).len(), 2);
         assert_eq!(schedule.batch_systems(&update_batches[1]).len(), 1);
 
-        pipe.run_tick(w, alloc)?;
+        pipe.run_tick(w, a)?;
         assert_eq!(w.get::<Pos>(e)?, Some(&Pos { x: 5, y: 8 }));
         assert_eq!(w.get::<Health>(e)?, Some(&Health(25)));
         assert_eq!(w.get::<Damage>(sink)?, Some(&Damage(5 + 8 + 25)));
@@ -1687,40 +1687,40 @@ fn typed_pipeline_add_query_automatic_disjoint_batching() -> Result<(), TestErr>
 #[test]
 fn change_ticks_set_if_changed_and_reverse_relation_indices() -> Result<(), EcsError> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let e1 = w.spawn_named("e1", alloc)?;
-        let e2 = w.spawn_named("e2", alloc)?;
-        let parent = w.spawn_named("parent", alloc)?;
-        let prefab = w.spawn_prefab("BtnStyle", alloc)?;
+        let e1 = w.spawn_named("e1", a)?;
+        let e2 = w.spawn_named("e2", a)?;
+        let parent = w.spawn_named("parent", a)?;
+        let prefab = w.spawn_prefab("BtnStyle", a)?;
 
-        w.set_copy(prefab, Health(100), alloc)?;
-        w.add_pair(e1, w.child_of(), parent, alloc)?;
-        w.add_pair(e2, w.child_of(), parent, alloc)?;
-        w.add_pair(e1, w.is_a(), prefab, alloc)?;
-        let e3 = w.instantiate(prefab, alloc)?;
+        w.set_copy(prefab, Health(100), a)?;
+        w.add_pair(e1, w.child_of(), parent, a)?;
+        w.add_pair(e2, w.child_of(), parent, a)?;
+        w.add_pair(e1, w.is_a(), prefab, a)?;
+        let e3 = w.instantiate(prefab, a)?;
 
         assert_eq!(w.children_slice(parent), &[e1, e2]);
         assert_eq!(w.isa_dependents_slice(prefab), &[e1, e3]);
 
         let t0 = w.tick();
-        assert!(w.set_copy_if_changed(e1, Pos { x: 1, y: 2 }, alloc)?);
-        assert!(w.set_copy_if_changed(e2, Pos { x: 3, y: 4 }, alloc)?);
+        assert!(w.set_copy_if_changed(e1, Pos { x: 1, y: 2 }, a)?);
+        assert!(w.set_copy_if_changed(e2, Pos { x: 3, y: 4 }, a)?);
         assert!(w.changed_since::<Pos>(e1, 0)?);
 
         let t1 = w.advance_tick();
-        assert!(!w.set_copy_if_changed(e1, Pos { x: 1, y: 2 }, alloc)?);
-        assert!(w.set_copy_if_changed(e2, Pos { x: 9, y: 4 }, alloc)?);
+        assert!(!w.set_copy_if_changed(e1, Pos { x: 1, y: 2 }, a)?);
+        assert!(w.set_copy_if_changed(e2, Pos { x: 9, y: 4 }, a)?);
 
         let mut changed_guard = guard_in(cap::Vec::new(), a);
         let changed = &mut changed_guard.0;
         w.each_changed::<Pos>(t0, |e, _| {
-            changed.push(e, alloc);
+            changed.push(e, a);
         })?;
         assert_eq!(changed.as_slice(), &[e2], "only e2 changed after t0 (t1={t1})");
 
-        w.despawn(e1, alloc)?;
+        w.despawn(e1, a)?;
         assert_eq!(w.children_slice(parent), &[e2]);
         assert_eq!(w.isa_dependents_slice(prefab), &[e3]);
     }
@@ -1732,15 +1732,15 @@ fn glitch_free_push_pull_signals_memos_diamonds_and_incremental_aggregates() -> 
     use crate::reactive::{IncrementalCount, IncrementalFilter, ReactiveGraph};
 
     let a = alloc();
-    { let alloc = a;
+    {
         let mut g_guard = guard_in(ReactiveGraph::new(), a);
         let g = &mut g_guard.0;
-        let sig_a = g.signal(2i32, alloc)?;
-        let flag = g.signal(true, alloc)?;
-        let other = g.signal(100i32, alloc)?;
+        let sig_a = g.signal(2i32, a)?;
+        let flag = g.signal(true, a)?;
+        let other = g.signal(100i32, a)?;
 
-        let b = g.memo(move |cx| cx.val(sig_a) % 2, alloc)?;
-        let c = g.memo(move |cx| cx.val(sig_a) * 2, alloc)?;
+        let b = g.memo(move |cx| cx.val(sig_a) % 2, a)?;
+        let c = g.memo(move |cx| cx.val(sig_a) * 2, a)?;
         let d = g
             .memo(move |cx| {
                 if cx.val(flag) {
@@ -1749,50 +1749,50 @@ fn glitch_free_push_pull_signals_memos_diamonds_and_incremental_aggregates() -> 
                     cx.val(other)
                 }
             },
-            alloc)?;
+            a)?;
 
-        let parity_memo = g.memo(move |cx| cx.memo_val(b) == 0, alloc)?;
+        let parity_memo = g.memo(move |cx| cx.memo_val(b) == 0, a)?;
 
-        assert_eq!(g.get_memo(d, alloc)?.copied(), Some(4));
-        assert_eq!(g.get_memo(parity_memo, alloc)?.copied(), Some(true));
+        assert_eq!(g.get_memo(d, a)?.copied(), Some(4));
+        assert_eq!(g.get_memo(parity_memo, a)?.copied(), Some(true));
 
         let evals_before = g.memo_evals;
-        assert!(!g.set(sig_a, 2, alloc)?);
+        assert!(!g.set(sig_a, 2, a)?);
         assert_eq!(g.memo_evals, evals_before);
 
         let evals_before_even = g.memo_evals;
-        assert!(g.set(sig_a, 4, alloc)?);
-        assert_eq!(g.get_memo(parity_memo, alloc)?.copied(), Some(true));
+        assert!(g.set(sig_a, 4, a)?);
+        assert_eq!(g.get_memo(parity_memo, a)?.copied(), Some(true));
         assert_eq!(g.memo_evals - evals_before_even, 1);
 
-        assert_eq!(g.get_memo(d, alloc)?.copied(), Some(8));
+        assert_eq!(g.get_memo(d, a)?.copied(), Some(8));
 
-        assert!(g.set(flag, false, alloc)?);
-        assert_eq!(g.get_memo(d, alloc)?.copied(), Some(100));
+        assert!(g.set(flag, false, a)?);
+        assert_eq!(g.get_memo(d, a)?.copied(), Some(100));
         let evals_before_a = g.memo_evals;
-        assert!(g.set(sig_a, 99, alloc)?);
-        assert_eq!(g.get_memo(d, alloc)?.copied(), Some(100));
+        assert!(g.set(sig_a, 99, a)?);
+        assert_eq!(g.get_memo(d, a)?.copied(), Some(100));
         assert_eq!(g.memo_evals, evals_before_a, "unsubscribed branch must not recompute d");
 
-        let mut unread_guard = guard_in(IncrementalCount::<u32>::new(g, alloc)?, a);
+        let mut unread_guard = guard_in(IncrementalCount::<u32>::new(g, a)?, a);
         let unread = &mut unread_guard.0;
-        let mut filt_guard = guard_in(IncrementalFilter::<u32>::new(g, alloc)?, a);
+        let mut filt_guard = guard_in(IncrementalFilter::<u32>::new(g, a)?, a);
         let filt = &mut filt_guard.0;
         let unread_sig = unread.signal();
-        let double_unread = g.memo(move |cx| cx.val(unread_sig) * 2, alloc)?;
+        let double_unread = g.memo(move |cx| cx.val(unread_sig) * 2, a)?;
 
-        assert!(unread.upsert(g, 1, true, alloc)?);
-        assert!(unread.upsert(g, 2, true, alloc)?);
-        assert!(!unread.upsert(g, 2, true, alloc)?);
-        assert_eq!(g.get_memo(double_unread, alloc)?.copied(), Some(4));
-        assert!(unread.upsert(g, 1, false, alloc)?);
+        assert!(unread.upsert(g, 1, true, a)?);
+        assert!(unread.upsert(g, 2, true, a)?);
+        assert!(!unread.upsert(g, 2, true, a)?);
+        assert_eq!(g.get_memo(double_unread, a)?.copied(), Some(4));
+        assert!(unread.upsert(g, 1, false, a)?);
         assert_eq!(unread.count(), 1);
-        assert_eq!(g.get_memo(double_unread, alloc)?.copied(), Some(2));
+        assert_eq!(g.get_memo(double_unread, a)?.copied(), Some(2));
 
-        assert!(filt.set_match(g, 10, true, alloc)?);
-        assert!(filt.set_match(g, 20, true, alloc)?);
+        assert!(filt.set_match(g, 10, true, a)?);
+        assert!(filt.set_match(g, 20, true, a)?);
         assert_eq!(filt.len(), 2);
-        assert!(filt.set_match(g, 10, false, alloc)?);
+        assert!(filt.set_match(g, 10, false, a)?);
         assert_eq!(filt.matched(), &[20]);
     }
     Ok(())
@@ -1813,45 +1813,45 @@ fn flecs_4_2_dont_fragment_ordered_children_and_traversable_traits() -> Result<(
     }
 
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let _ = w.mark_tag_dont_fragment::<HoverTag>(alloc)?;
+        let _ = w.mark_tag_dont_fragment::<HoverTag>(a)?;
 
-        let e1 = w.spawn_named("row1", alloc)?;
-        let e2 = w.spawn_named("row2", alloc)?;
-        let e3 = w.spawn_named("row3", alloc)?;
-        let parent = w.spawn_named("list", alloc)?;
-        w.set_copy(e1, Pos { x: 1, y: 1 }, alloc)?;
-        w.set_copy(e2, Pos { x: 2, y: 2 }, alloc)?;
+        let e1 = w.spawn_named("row1", a)?;
+        let e2 = w.spawn_named("row2", a)?;
+        let e3 = w.spawn_named("row3", a)?;
+        let parent = w.spawn_named("list", a)?;
+        w.set_copy(e1, Pos { x: 1, y: 1 }, a)?;
+        w.set_copy(e2, Pos { x: 2, y: 2 }, a)?;
 
         let (t_before, row_before) = w.entity_table(e1)?;
         let tables_before = w.table_count();
 
-        w.add_tag_typed::<HoverTag>(e1, alloc)?;
+        w.add_tag_typed::<HoverTag>(e1, a)?;
         assert!(w.has_tag_typed::<HoverTag>(e1)?);
         assert_eq!(w.entity_table(e1)?, (t_before, row_before));
         assert_eq!(w.table_count(), tables_before, "DontFragment tag creates 0 new tables");
 
-        w.relate::<InspectsRel>(e1, e2, alloc)?;
+        w.relate::<InspectsRel>(e1, e2, a)?;
         assert!(w.has_relation::<InspectsRel>(e1, e2)?);
-        w.relate::<InspectsRel>(e1, e3, alloc)?;
+        w.relate::<InspectsRel>(e1, e3, a)?;
         assert!(!w.has_relation::<InspectsRel>(e1, e2)?);
         assert!(w.has_relation::<InspectsRel>(e1, e3)?);
         assert_eq!(w.entity_table(e1)?, (t_before, row_before));
 
-        w.relate::<DependsRel>(e1, e2, alloc)?;
-        w.relate::<DependsRel>(e2, e3, alloc)?;
-        assert!(w.relate::<DependsRel>(e3, e1, alloc).is_err(), "Traversable/Acyclic rejects cycle");
-        let chain = w.traverse_up::<DependsRel>(e1, alloc)?;
+        w.relate::<DependsRel>(e1, e2, a)?;
+        w.relate::<DependsRel>(e2, e3, a)?;
+        assert!(w.relate::<DependsRel>(e3, e1, a).is_err(), "Traversable/Acyclic rejects cycle");
+        let chain = w.traverse_up::<DependsRel>(e1, a)?;
         assert_eq!(chain.as_slice(), &[e2, e3]);
-        chain.free(alloc);
+        chain.free(a);
 
-        w.relate::<crate::ChildOf>(e1, parent, alloc)?;
-        w.relate::<crate::ChildOf>(e2, parent, alloc)?;
-        w.relate::<crate::ChildOf>(e3, parent, alloc)?;
+        w.relate::<crate::ChildOf>(e1, parent, a)?;
+        w.relate::<crate::ChildOf>(e2, parent, a)?;
+        w.relate::<crate::ChildOf>(e3, parent, a)?;
         assert_eq!(w.children_slice(parent), &[e1, e2, e3]);
-        w.set_child_order(parent, &[e3, e1, e2], alloc)?;
+        w.set_child_order(parent, &[e3, e1, e2], a)?;
         assert_eq!(w.children_slice(parent), &[e3, e1, e2]);
     }
     Ok(())
@@ -1864,19 +1864,19 @@ fn flecs_4_2_dont_fragment_ordered_children_and_traversable_traits() -> Result<(
 #[test]
 fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<(), TestErr> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let pos_cid = w.register_copy::<Pos>(alloc)?;
+        let pos_cid = w.register_copy::<Pos>(a)?;
 
         // Pre-warm the single `[Pos, Parent, ParentDepth]` archetype on the first node so we can
         // prove that nesting 999 more distinct parents creates ZERO additional archetype tables!
-        let root = w.spawn(alloc)?;
-        w.set_copy(root, Pos { x: 0, y: 0 }, alloc)?;
+        let root = w.spawn(a)?;
+        w.set_copy(root, Pos { x: 0, y: 0 }, a)?;
 
-        let first_child = w.spawn(alloc)?;
-        w.set_copy(first_child, Pos { x: 1, y: 0 }, alloc)?;
-        w.set_parent(first_child, root, alloc)?;
+        let first_child = w.spawn(a)?;
+        w.set_copy(first_child, Pos { x: 1, y: 0 }, a)?;
+        w.set_parent(first_child, root, a)?;
 
         let tables_after_first = w.table_count();
         let (shared_tid, _) = w.entity_table(first_child)?;
@@ -1884,15 +1884,15 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
         // Build 998 more nested nodes (1,000 total entities across deep chains + wide branches).
         let mut nodes_guard = guard_in(cap::Vec::<Entity>::new(), a);
         let nodes = &mut nodes_guard.0;
-        nodes.try_push(root, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        nodes.try_push(first_child, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        nodes.try_push(root, a).map_err(|r| EcsError::Alloc(r.why))?;
+        nodes.try_push(first_child, a).map_err(|r| EcsError::Alloc(r.why))?;
         for i in 2usize..1000 {
-            let e = w.spawn(alloc)?;
+            let e = w.spawn(a)?;
             let x = i32::try_from(i)?;
-            w.set_copy(e, Pos { x, y: 0 }, alloc)?;
+            w.set_copy(e, Pos { x, y: 0 }, a)?;
             let parent = nodes.as_slice()[i / 2];
-            w.set_parent(e, parent, alloc)?;
-            nodes.try_push(e, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            w.set_parent(e, parent, a)?;
+            nodes.try_push(e, a).map_err(|r| EcsError::Alloc(r.why))?;
         }
 
         // Rule-23 causal assertion: ALL 999 parented entities share ONE archetype table!
@@ -1913,13 +1913,13 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
 
         // Cycle rejection on `set_parent`.
         assert!(matches!(
-            w.set_parent(root, leaf, alloc),
+            w.set_parent(root, leaf, a),
             Err(EcsError::HierarchyCycle { .. })
         ));
 
-        let spec_guard = guard_in(QuerySpec::new().with_component(pos_cid, alloc)?.cascade_parent(), a);
+        let spec_guard = guard_in(QuerySpec::new().with_component(pos_cid, a)?.cascade_parent(), a);
         let spec = &spec_guard.0;
-        let ordered_guard = guard_in(w.query_parent_cascade(spec, alloc)?, a);
+        let ordered_guard = guard_in(w.query_parent_cascade(spec, a)?, a);
         let ordered = &ordered_guard.0;
         assert_eq!(ordered.len(), 1000);
         assert_eq!(ordered.as_slice()[0], root);
@@ -1928,7 +1928,7 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
         let mut pos_in_order_guard = guard_in(CapFlatMap::<Entity, usize>::new(), a);
         let pos_in_order = &mut pos_in_order_guard.0;
         for (idx, &e) in ordered.as_slice().iter().enumerate() {
-            assert!(matches!(pos_in_order.try_insert(e, idx, alloc), Ok(None)));
+            assert!(matches!(pos_in_order.try_insert(e, idx, a), Ok(None)));
         }
         for &e in &nodes.as_slice()[1..] {
             let p = w.get::<Parent>(e)?.ok_or(TestErr::Missing("parent"))?.0;
@@ -1942,11 +1942,11 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
         // Reparenting subtree updates descendant depths cleanly.
         let branch = nodes.as_slice()[2];
         let old_depth = w.parent_depth_of(branch)?;
-        w.set_parent(branch, first_child, alloc)?;
+        w.set_parent(branch, first_child, a)?;
         assert_eq!(w.parent_depth_of(branch)?, old_depth + 1);
 
         // Despawning root cascades through `Parent` children index to despawn all 1,000 nodes.
-        w.despawn(root, alloc)?;
+        w.despawn(root, a)?;
         assert!(!w.is_alive(leaf));
         assert!(!w.is_alive(first_child));
         w.verify_invariants()?;
@@ -1957,7 +1957,7 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
 #[test]
 fn resolved_slot_iteration_borrows_names_and_preserves_generations() -> Result<(), EcsError> {
     let a = alloc();
-    { let alloc = a;
+    {
         let root = Entity::from_parts(1, 1);
         let body = Entity::from_parts(2, 8);
         let title = Entity::from_parts(3, 17);
@@ -1967,11 +1967,11 @@ fn resolved_slot_iteration_borrows_names_and_preserves_generations() -> Result<(
         );
         let inst = &mut inst_guard.0;
         assert_eq!(inst.slots().len(), 0);
-        inst.entities.push(root, alloc);
+        inst.entities.push(root, a);
         for (key, child) in [("title", title), ("body", body)] {
-            inst.entities.push(child, alloc);
-            let name = blaze_own::cap::String::try_from_str(key, alloc)?;
-            assert_eq!(super::guarded::insert_linear_key(&mut inst.slots, name, child, alloc)?, None);
+            inst.entities.push(child, a);
+            let name = blaze_own::cap::String::try_from_str(key, a)?;
+            assert_eq!(super::guarded::insert_linear_key(&mut inst.slots, name, child, a)?, None);
         }
         assert_eq!(inst.slots().len(), 2);
         assert!(inst.slots().eq([("body", body), ("title", title)]));
@@ -1996,52 +1996,52 @@ fn flecs_4_2_prefab_slots_tree_spawner_on_instantiate_and_reactive_templates() -
     struct PrefabEditorNote(u32);
 
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let _ = w.register_copy::<ThemeProp>(alloc)?;
-        let _ = w.register_copy::<Tint>(alloc)?;
-        let _ = w.register_copy::<SharedStyle>(alloc)?;
-        let _ = w.register_copy::<PrefabEditorNote>(alloc)?;
+        let _ = w.register_copy::<ThemeProp>(a)?;
+        let _ = w.register_copy::<Tint>(a)?;
+        let _ = w.register_copy::<SharedStyle>(a)?;
+        let _ = w.register_copy::<PrefabEditorNote>(a)?;
 
         // Configure Flecs 4.2 `OnInstantiate::{Copy, Inherit, DontInherit}` policies!
-        w.set_on_instantiate::<ThemeProp>(OnInstantiate::Copy, alloc)?;
-        w.set_on_instantiate::<SharedStyle>(OnInstantiate::Inherit, alloc)?;
-        w.set_on_instantiate::<PrefabEditorNote>(OnInstantiate::DontInherit, alloc)?;
+        w.set_on_instantiate::<ThemeProp>(OnInstantiate::Copy, a)?;
+        w.set_on_instantiate::<SharedStyle>(OnInstantiate::Inherit, a)?;
+        w.set_on_instantiate::<PrefabEditorNote>(OnInstantiate::DontInherit, a)?;
 
         // Base multi-level prefab tree: `PanelPrefab` -> slot("header"), slot("body") -> slot("title")
-        let panel = w.spawn_prefab("PanelPrefab", alloc)?;
-        w.set_copy(panel, ThemeProp { accent: 0xAA_00_FF }, alloc)?;
-        w.set_copy(panel, SharedStyle(77), alloc)?;
-        w.set_copy(panel, PrefabEditorNote(999), alloc)?;
+        let panel = w.spawn_prefab("PanelPrefab", a)?;
+        w.set_copy(panel, ThemeProp { accent: 0xAA_00_FF }, a)?;
+        w.set_copy(panel, SharedStyle(77), a)?;
+        w.set_copy(panel, PrefabEditorNote(999), a)?;
 
-        let header = w.spawn_prefab("PanelHeader", alloc)?;
-        w.set_parent(header, panel, alloc)?;
-        w.add_slot(header, panel, "header", alloc)?;
+        let header = w.spawn_prefab("PanelHeader", a)?;
+        w.set_parent(header, panel, a)?;
+        w.add_slot(header, panel, "header", a)?;
 
-        let body = w.spawn_prefab("PanelBody", alloc)?;
-        w.set_parent(body, panel, alloc)?;
-        w.add_slot(body, panel, "body", alloc)?;
-        w.set_copy(body, Tint(0), alloc)?;
+        let body = w.spawn_prefab("PanelBody", a)?;
+        w.set_parent(body, panel, a)?;
+        w.add_slot(body, panel, "body", a)?;
+        w.set_copy(body, Tint(0), a)?;
 
-        let title = w.spawn_prefab("HeaderTitle", alloc)?;
-        w.set_parent(title, header, alloc)?;
-        w.add_slot(title, panel, "title", alloc)?;
+        let title = w.spawn_prefab("HeaderTitle", a)?;
+        w.set_parent(title, header, a)?;
+        w.add_slot(title, panel, "title", a)?;
 
         // Reactive Template rule: whenever `ThemeProp` changes on a `PanelPrefab` instance,
         // automatically compute and push `Tint(prop.accent)` onto its `"body"` slot!
-        w.bind_template::<ThemeProp, Tint, _>(panel, "body", |p| Tint(p.accent), alloc)?;
+        w.bind_template::<ThemeProp, Tint, _>(panel, "body", |p| Tint(p.accent), a)?;
 
         // Prefab Variant inheriting from `PanelPrefab` with overridden default `ThemeProp`.
-        let dark_panel = w.spawn_prefab("DarkPanelPrefab", alloc)?;
-        w.add_pair(dark_panel, w.is_a(), panel, alloc)?;
-        w.set_copy(dark_panel, ThemeProp { accent: 0x11_22_33 }, alloc)?;
+        let dark_panel = w.spawn_prefab("DarkPanelPrefab", a)?;
+        w.add_pair(dark_panel, w.is_a(), panel, a)?;
+        w.set_copy(dark_panel, ThemeProp { accent: 0x11_22_33 }, a)?;
 
         // Compile & instantiate recursive prefab tree in one fast pass!
-        let spawner_nodes = w.compile_tree_spawner(panel, alloc)?.node_count();
+        let spawner_nodes = w.compile_tree_spawner(panel, a)?.node_count();
         assert_eq!(spawner_nodes, 4);
 
-        let inst_guard = guard_in(w.instantiate_tree(panel, alloc)?, a);
+        let inst_guard = guard_in(w.instantiate_tree(panel, a)?, a);
         let inst = &inst_guard.0;
         assert_eq!(inst.len(), 4);
         let body_inst = inst.slot("body").ok_or(TestErr::Missing("body slot"))?;
@@ -2057,20 +2057,20 @@ fn flecs_4_2_prefab_slots_tree_spawner_on_instantiate_and_reactive_templates() -
         assert_eq!(w.get::<ThemeProp>(inst.root)?, Some(&ThemeProp { accent: 0xAA_00_FF }));
         // - Inherit: SharedStyle NOT copied onto `inst.root`, read via `get_inherited`!
         assert_eq!(w.get::<SharedStyle>(inst.root)?, None);
-        assert_eq!(w.get_inherited::<SharedStyle>(inst.root, alloc)?, Some(&SharedStyle(77)));
+        assert_eq!(w.get_inherited::<SharedStyle>(inst.root, a)?, Some(&SharedStyle(77)));
         // - DontInherit: PrefabEditorNote neither copied nor inherited!
         assert_eq!(w.get::<PrefabEditorNote>(inst.root)?, None);
-        assert_eq!(w.get_inherited::<PrefabEditorNote>(inst.root, alloc)?, None);
+        assert_eq!(w.get_inherited::<PrefabEditorNote>(inst.root, a)?, None);
 
         // Reactive template evaluated on instantiation!
         assert_eq!(w.get::<Tint>(body_inst)?, Some(&Tint(0xAA_00_FF)));
 
         // Mutating `ThemeProp` on `inst.root` reactively propagates updated `Tint` to `body_inst`!
-        w.set_copy(inst.root, ThemeProp { accent: 0xFF_66_00 }, alloc)?;
+        w.set_copy(inst.root, ThemeProp { accent: 0xFF_66_00 }, a)?;
         assert_eq!(w.get::<Tint>(body_inst)?, Some(&Tint(0xFF_66_00)));
 
         // Prefab Variant inherits the tree structure + reactive template rule with its own default!
-        let dark_inst_guard = guard_in(w.instantiate_tree(dark_panel, alloc)?, a);
+        let dark_inst_guard = guard_in(w.instantiate_tree(dark_panel, a)?, a);
         let dark_inst = &dark_inst_guard.0;
         let dark_body = dark_inst.slot("body").ok_or(TestErr::Missing("dark body slot"))?;
         assert_eq!(dark_inst.slots().len(), 3);
@@ -2088,17 +2088,17 @@ fn flecs_4_2_prefab_slots_tree_spawner_on_instantiate_and_reactive_templates() -
 #[test]
 fn flecs_4_2_explicit_deferral_nested_and_mid_query_mutation() -> Result<(), EcsError> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let dead_tag = w.spawn_named("MarkedDead", alloc)?;
+        let dead_tag = w.spawn_named("MarkedDead", a)?;
 
-        let e1 = w.spawn_with((Pos { x: 1, y: 0 }, Health(10)), alloc)?.id();
-        let e2 = w.spawn_with((Pos { x: 2, y: 0 }, Health(0)), alloc)?.id();
-        let e3 = w.spawn_with((Pos { x: 3, y: 0 }, Health(25)), alloc)?.id();
+        let e1 = w.spawn_with((Pos { x: 1, y: 0 }, Health(10)), a)?.id();
+        let e2 = w.spawn_with((Pos { x: 2, y: 0 }, Health(0)), a)?.id();
+        let e3 = w.spawn_with((Pos { x: 3, y: 0 }, Health(25)), a)?.id();
 
         // Underflow protection when defer depth is 0.
-        assert_eq!(w.defer_end(alloc), Err(EcsError::DeferDepthUnderflow));
+        assert_eq!(w.defer_end(a), Err(EcsError::DeferDepthUnderflow));
 
         // Nested explicit deferral (`defer_begin` + linear `DeferGuard`).
         w.defer_begin();
@@ -2119,9 +2119,9 @@ fn flecs_4_2_explicit_deferral_nested_and_mid_query_mutation() -> Result<(), Ecs
             assert_eq!(visited, 3);
             assert_eq!(to_kill, e2);
 
-            w.set_copy(e1, Vel { dx: 9, dy: 9 }, alloc)?;
-            w.add_tag(e3, dead_tag, alloc)?;
-            w.despawn(e2, alloc)?;
+            w.set_copy(e1, Vel { dx: 9, dy: 9 }, a)?;
+            w.add_tag(e3, dead_tag, a)?;
+            w.despawn(e2, a)?;
 
             // While depth > 0, none of the queued structural changes have been applied yet!
             assert_eq!(w.get::<Vel>(e1)?, None);
@@ -2131,13 +2131,13 @@ fn flecs_4_2_explicit_deferral_nested_and_mid_query_mutation() -> Result<(), Ecs
         })();
 
         // Ending inner guard decrements depth 2 -> 1 (still deferred!).
-        guard.end(w, alloc)?;
+        guard.end(w, a)?;
         queued?;
         assert_eq!(w.defer_depth(), 1);
         assert!(w.is_alive(e2));
 
         // Ending outer defer flushes the command queue deterministically!
-        w.defer_end(alloc)?;
+        w.defer_end(a)?;
         assert_eq!(w.defer_depth(), 0);
         assert_eq!(w.get::<Vel>(e1)?, Some(&Vel { dx: 9, dy: 9 }));
         assert!(w.has_tag(e3, dead_tag)?);
@@ -2154,33 +2154,33 @@ fn flecs_4_2_sparse_components_and_can_toggle_zero_archetype_moves() -> Result<(
     struct TempBuff(i32);
 
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let _ = w.register_copy::<Pos>(alloc)?;
-        let _ = w.register_toggleable::<Vel>(alloc)?;
-        let _ = w.register_sparse::<TempBuff>(alloc)?;
+        let _ = w.register_copy::<Pos>(a)?;
+        let _ = w.register_toggleable::<Vel>(a)?;
+        let _ = w.register_sparse::<TempBuff>(a)?;
 
-        let e1 = w.spawn_with((Pos { x: 1, y: 0 }, Vel { dx: 10, dy: 0 }), alloc)?.id();
-        let e2 = w.spawn_with((Pos { x: 2, y: 0 }, Vel { dx: 20, dy: 0 }), alloc)?.id();
-        let e3 = w.spawn_with((Pos { x: 3, y: 0 }, Vel { dx: 30, dy: 0 }), alloc)?.id();
+        let e1 = w.spawn_with((Pos { x: 1, y: 0 }, Vel { dx: 10, dy: 0 }), a)?.id();
+        let e2 = w.spawn_with((Pos { x: 2, y: 0 }, Vel { dx: 20, dy: 0 }), a)?.id();
+        let e3 = w.spawn_with((Pos { x: 3, y: 0 }, Vel { dx: 30, dy: 0 }), a)?.id();
 
         let moves_before = w.archetype_moves();
         let tables_before = w.table_count();
 
         // 1. Sparse component attach / update / remove -> ZERO archetype moves & ZERO new tables!
-        w.set(e1, TempBuff(5), alloc)?;
-        w.set(e2, TempBuff(15), alloc)?;
+        w.set(e1, TempBuff(5), a)?;
+        w.set(e2, TempBuff(15), a)?;
         assert_eq!(w.get::<TempBuff>(e1)?, Some(&TempBuff(5)));
-        w.set(e1, TempBuff(9), alloc)?;
+        w.set(e1, TempBuff(9), a)?;
         assert_eq!(w.get::<TempBuff>(e1)?, Some(&TempBuff(9)));
-        assert!(w.remove::<TempBuff>(e2, alloc)?);
+        assert!(w.remove::<TempBuff>(e2, a)?);
         assert_eq!(w.get::<TempBuff>(e2)?, None);
         assert_eq!(w.archetype_moves(), moves_before, "Sparse component must perform 0 archetype moves");
         assert_eq!(w.table_count(), tables_before, "Sparse component must create 0 new tables");
 
         // 2. CanToggle disable / enable -> ZERO archetype moves, data preserved, queries skip row!
-        w.disable::<Vel>(e2, alloc)?;
+        w.disable::<Vel>(e2, a)?;
         assert!(!w.is_enabled::<Vel>(e2)?);
         assert!(w.is_enabled::<Vel>(e1)?);
         assert_eq!(w.archetype_moves(), moves_before, "CanToggle disable must perform 0 moves");
@@ -2200,12 +2200,12 @@ fn flecs_4_2_sparse_components_and_can_toggle_zero_archetype_moves() -> Result<(
                 dsl_sum += row.get::<Vel>()?.dx;
                 Ok(())
             },
-            alloc)?;
+            a)?;
         assert_eq!(dsl_n, 2);
         assert_eq!(dsl_sum, 40);
 
         // Re-enable `e2`: still 0 moves, now visited again!
-        w.enable::<Vel>(e2, alloc)?;
+        w.enable::<Vel>(e2, a)?;
         assert!(w.is_enabled::<Vel>(e2)?);
         assert_eq!(w.archetype_moves(), moves_before, "CanToggle enable must perform 0 moves");
         let mut sum_after = 0i32;
@@ -2216,7 +2216,7 @@ fn flecs_4_2_sparse_components_and_can_toggle_zero_archetype_moves() -> Result<(
 
         // Disabling a non-toggleable component (`Pos`) is cleanly refused!
         let pos_cid = w.component_id::<Pos>().ok_or(TestErr::Missing("Pos cid"))?;
-        assert_eq!(w.disable::<Pos>(e1, alloc), Err(EcsError::ComponentNotToggleable(pos_cid)));
+        assert_eq!(w.disable::<Pos>(e1, a), Err(EcsError::ComponentNotToggleable(pos_cid)));
 
         w.verify_invariants()?;
     }
@@ -2226,25 +2226,25 @@ fn flecs_4_2_sparse_components_and_can_toggle_zero_archetype_moves() -> Result<(
 #[test]
 fn with_rules_do_not_expand_through_despawned_pair_targets() -> Result<(), EcsError> {
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let trigger = w.spawn(alloc)?;
-        let rel = w.spawn(alloc)?;
-        let target = w.spawn(alloc)?;
-        let implied = w.spawn(alloc)?;
-        let sibling = w.spawn(alloc)?;
+        let trigger = w.spawn(a)?;
+        let rel = w.spawn(a)?;
+        let target = w.spawn(a)?;
+        let implied = w.spawn(a)?;
+        let sibling = w.spawn(a)?;
         let pair = Id::Pair(rel, target);
-        w.add_with_trait(Id::Tag(trigger), pair, alloc)?;
-        w.add_with_trait(pair, Id::Tag(implied), alloc)?;
-        w.add_with_trait(Id::Tag(trigger), Id::Tag(sibling), alloc)?;
-        w.despawn(target, alloc)?;
-        let holder = w.spawn(alloc)?;
+        w.add_with_trait(Id::Tag(trigger), pair, a)?;
+        w.add_with_trait(pair, Id::Tag(implied), a)?;
+        w.add_with_trait(Id::Tag(trigger), Id::Tag(sibling), a)?;
+        w.despawn(target, a)?;
+        let holder = w.spawn(a)?;
         assert!(matches!(
-            w.add_with_trait(Id::Tag(trigger), pair, alloc),
+            w.add_with_trait(Id::Tag(trigger), pair, a),
             Err(EcsError::DeadEntity(dead)) if dead == target
         ));
-        w.add_tag(holder, trigger, alloc)?;
+        w.add_tag(holder, trigger, a)?;
         assert!(!w.has_tag(holder, implied)?);
         assert!(w.has_tag(holder, sibling)?);
         w.verify_invariants()?;
@@ -2258,116 +2258,116 @@ fn flecs_4_2_monitor_data_bearing_pairs_and_relationship_traits() -> Result<(), 
     struct Amount(u32);
 
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let pos_cid = w.register_copy::<Pos>(alloc)?;
-        let vel_cid = w.register_copy::<Vel>(alloc)?;
+        let pos_cid = w.register_copy::<Pos>(a)?;
+        let vel_cid = w.register_copy::<Vel>(a)?;
 
         // 1. Multi-term `Monitor` observer: fires ONCE on Enter and ONCE on Leave!
         let mon_spec = QuerySpec::new()
-            .with_component(pos_cid, alloc)?
-            .with_component(vel_cid, alloc)?;
-        let mon = w.monitor(mon_spec, alloc)?;
+            .with_component(pos_cid, a)?
+            .with_component(vel_cid, a)?;
+        let mon = w.monitor(mon_spec, a)?;
 
-        let e = w.spawn(alloc)?;
-        w.set_copy(e, Pos { x: 1, y: 1 }, alloc)?;
+        let e = w.spawn(a)?;
+        w.set_copy(e, Pos { x: 1, y: 1 }, a)?;
         assert_eq!(w.monitor_events(mon).ok_or(TestErr::Missing("monitor events"))?.len(), 0);
-        w.set_copy(e, Vel { dx: 2, dy: 2 }, alloc)?;
+        w.set_copy(e, Vel { dx: 2, dy: 2 }, a)?;
         let events = w.monitor_events(mon).ok_or(TestErr::Missing("monitor events"))?;
         assert_eq!(events.len(), 1);
         assert_eq!(events.last().map(|event| event.kind), Some(EventKind::OnEnter));
         // Updating component or adding Health must NOT re-fire OnEnter!
-        w.set_copy(e, Pos { x: 5, y: 5 }, alloc)?;
-        w.set_copy(e, Health(100), alloc)?;
+        w.set_copy(e, Pos { x: 5, y: 5 }, a)?;
+        w.set_copy(e, Health(100), a)?;
         assert_eq!(w.monitor_events(mon).ok_or(TestErr::Missing("monitor events"))?.len(), 1);
         // Removing Vel transitions out -> OnLeave!
-        assert!(w.remove::<Vel>(e, alloc)?);
+        assert!(w.remove::<Vel>(e, a)?);
         let events = w.monitor_events(mon).ok_or(TestErr::Missing("monitor events"))?;
         assert_eq!(events.len(), 2);
         assert_eq!(events.last().map(|event| event.kind), Some(EventKind::OnLeave));
 
         // 2. Data-bearing pairs: `(Amount, Gold)` and `(Amount, Wood)`!
-        let gold = w.spawn_named("Gold", alloc)?;
-        let wood = w.spawn_named("Wood", alloc)?;
-        w.set_pair::<Amount>(e, gold, Amount(100), alloc)?;
-        w.set_pair::<Amount>(e, wood, Amount(25), alloc)?;
+        let gold = w.spawn_named("Gold", a)?;
+        let wood = w.spawn_named("Wood", a)?;
+        w.set_pair::<Amount>(e, gold, Amount(100), a)?;
+        w.set_pair::<Amount>(e, wood, Amount(25), a)?;
         assert_eq!(w.get_pair::<Amount>(e, gold)?, Some(&Amount(100)));
         assert_eq!(w.get_pair::<Amount>(e, wood)?, Some(&Amount(25)));
         if let Some(amt) = w.get_pair_mut::<Amount>(e, gold)? {
             amt.0 += 50;
         }
         assert_eq!(w.get_pair::<Amount>(e, gold)?, Some(&Amount(150)));
-        assert!(w.remove_pair_data::<Amount>(e, wood, alloc)?);
+        assert!(w.remove_pair_data::<Amount>(e, wood, a)?);
         assert_eq!(w.get_pair::<Amount>(e, wood)?, None);
 
         // 3. `OneOf`: target MUST be a child of the configured scope!
-        let food_scope = w.spawn_named("Food", alloc)?;
-        let apple = w.spawn_named("Apple", alloc)?;
-        w.add_pair(apple, w.child_of(), food_scope, alloc)?;
-        let rock = w.spawn_named("Rock", alloc)?;
-        let eats = w.spawn_named("Eats", alloc)?;
-        w.set_one_of(eats, food_scope, alloc)?;
-        w.add_pair(e, eats, apple, alloc)?;
+        let food_scope = w.spawn_named("Food", a)?;
+        let apple = w.spawn_named("Apple", a)?;
+        w.add_pair(apple, w.child_of(), food_scope, a)?;
+        let rock = w.spawn_named("Rock", a)?;
+        let eats = w.spawn_named("Eats", a)?;
+        w.set_one_of(eats, food_scope, a)?;
+        w.add_pair(e, eats, apple, a)?;
         assert!(matches!(
-            w.add_pair(e, eats, rock, alloc),
+            w.add_pair(e, eats, rock, a),
             Err(EcsError::OneOfViolation { .. })
         ));
 
         // 4. `Union`: exclusive + non-fragmenting (0 archetype moves)!
-        let state_rel = w.spawn_named("MoveState", alloc)?;
-        w.mark_union(state_rel, alloc)?;
-        let idle = w.spawn_named("Idle", alloc)?;
-        let running = w.spawn_named("Running", alloc)?;
+        let state_rel = w.spawn_named("MoveState", a)?;
+        w.mark_union(state_rel, a)?;
+        let idle = w.spawn_named("Idle", a)?;
+        let running = w.spawn_named("Running", a)?;
         let moves_before = w.archetype_moves();
-        w.add_pair(e, state_rel, idle, alloc)?;
+        w.add_pair(e, state_rel, idle, a)?;
         assert!(w.has_pair(e, state_rel, idle)?);
-        w.add_pair(e, state_rel, running, alloc)?;
+        w.add_pair(e, state_rel, running, a)?;
         assert!(!w.has_pair(e, state_rel, idle)?);
         assert!(w.has_pair(e, state_rel, running)?);
         assert_eq!(w.archetype_moves(), moves_before, "Union must perform 0 archetype moves");
 
         // 5. `With` trait: adding trigger auto-attaches required tag/pair!
-        let flying = w.spawn_named("Flying", alloc)?;
-        let airborne = w.spawn_named("Airborne", alloc)?;
-        w.add_with_trait(Id::Tag(flying), Id::Tag(airborne), alloc)?;
-        w.add_tag(e, flying, alloc)?;
+        let flying = w.spawn_named("Flying", a)?;
+        let airborne = w.spawn_named("Airborne", a)?;
+        w.add_with_trait(Id::Tag(flying), Id::Tag(airborne), a)?;
+        w.add_tag(e, flying, a)?;
         assert!(w.has_tag(e, airborne)?);
 
         // 6. `OnDeleteTarget::{Remove, Delete, Panic}`!
-        let owns_rem = w.spawn_named("LikesRem", alloc)?;
-        w.set_on_delete_target(owns_rem, OnDeletePolicy::Remove, alloc)?;
-        let t_rem = w.spawn(alloc)?;
-        w.add_pair(e, owns_rem, t_rem, alloc)?;
-        w.despawn(t_rem, alloc)?;
+        let owns_rem = w.spawn_named("LikesRem", a)?;
+        w.set_on_delete_target(owns_rem, OnDeletePolicy::Remove, a)?;
+        let t_rem = w.spawn(a)?;
+        w.add_pair(e, owns_rem, t_rem, a)?;
+        w.despawn(t_rem, a)?;
         assert!(w.is_alive(e));
         assert!(!w.has_pair(e, owns_rem, t_rem)?);
 
-        let owns_del = w.spawn_named("BoundDel", alloc)?;
-        w.set_on_delete_target(owns_del, OnDeletePolicy::Delete, alloc)?;
-        let victim = w.spawn(alloc)?;
-        let t_del = w.spawn(alloc)?;
-        w.add_pair(victim, owns_del, t_del, alloc)?;
-        w.despawn(t_del, alloc)?;
+        let owns_del = w.spawn_named("BoundDel", a)?;
+        w.set_on_delete_target(owns_del, OnDeletePolicy::Delete, a)?;
+        let victim = w.spawn(a)?;
+        let t_del = w.spawn(a)?;
+        w.add_pair(victim, owns_del, t_del, a)?;
+        w.despawn(t_del, a)?;
         assert!(!w.is_alive(victim));
 
-        let owns_panic = w.spawn_named("Protected", alloc)?;
-        w.set_on_delete_target(owns_panic, OnDeletePolicy::Panic, alloc)?;
-        let t_panic = w.spawn(alloc)?;
-        w.add_pair(e, owns_panic, t_panic, alloc)?;
+        let owns_panic = w.spawn_named("Protected", a)?;
+        w.set_on_delete_target(owns_panic, OnDeletePolicy::Panic, a)?;
+        let t_panic = w.spawn(a)?;
+        w.add_pair(e, owns_panic, t_panic, a)?;
         assert!(matches!(
-            w.despawn(t_panic, alloc),
+            w.despawn(t_panic, a),
             Err(EcsError::OnDeleteTargetPanic { .. })
         ));
         assert!(w.is_alive(t_panic), "Panic policy must refuse without deleting target");
         assert!(w.is_alive(e), "Panic policy must leave holder alive");
 
         // 7. `Any` (`_`) builtin matches any target in a query!
-        let any_spec_guard = guard_in(QuerySpec::new().with_pair(eats, w.any(), alloc)?, a);
+        let any_spec_guard = guard_in(QuerySpec::new().with_pair(eats, w.any(), a)?, a);
         let any_spec = &any_spec_guard.0;
-        let any_hits = w.query_entities(any_spec, alloc)?;
+        let any_hits = w.query_entities(any_spec, a)?;
         assert_eq!(any_hits.as_slice(), &[e]);
-        any_hits.free(alloc);
+        any_hits.free(a);
 
         w.verify_invariants()?;
     }
@@ -2415,133 +2415,133 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
     }
 
     let a = alloc();
-    { let alloc = a;
-        let mut world = guard_in(World::new(alloc)?, a);
+    {
+        let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let pos_cid = w.register_copy_codec::<Pos>(alloc)?;
-        let _ = w.register_copy_codec::<Vel>(alloc)?;
-        let _ = w.register_toggleable::<Vel>(alloc)?;
-        let _ = w.register_copy_codec::<Health>(alloc)?;
-        let _ = w.register_copy_codec::<GameConfig>(alloc)?;
-        let _ = w.register_sparse::<SparseMana>(alloc)?;
-        let _ = w.register_codec::<SparseMana>(alloc)?;
+        let pos_cid = w.register_copy_codec::<Pos>(a)?;
+        let _ = w.register_copy_codec::<Vel>(a)?;
+        let _ = w.register_toggleable::<Vel>(a)?;
+        let _ = w.register_copy_codec::<Health>(a)?;
+        let _ = w.register_copy_codec::<GameConfig>(a)?;
+        let _ = w.register_sparse::<SparseMana>(a)?;
+        let _ = w.register_codec::<SparseMana>(a)?;
 
         // Zero-macro typed `SceneBuilder`!
-        let faction = w.spawn_named("Faction", alloc)?;
-        let red = w.spawn_named("Red", alloc)?;
-        let blue = w.spawn_named("Blue", alloc)?;
+        let faction = w.spawn_named("Faction", a)?;
+        let red = w.spawn_named("Red", a)?;
+        let blue = w.spawn_named("Blue", a)?;
 
         let (e1, e2, e3) = {
             let mut sb = SceneBuilder::with_parent_storage(w);
-            let _ = sb.singleton(GameConfig { gravity: -981 }, alloc)?;
+            let _ = sb.singleton(GameConfig { gravity: -981 }, a)?;
             let root = sb
                 .entity("Hero", |scene: &mut SceneBuilder<'_, '_>, e: Entity| {
                     let world = scene.world_mut();
-                    world.set_copy(e, Pos { x: 30, y: 1 }, alloc)?;
-                    world.set_copy(e, Vel { dx: 1, dy: 0 }, alloc)?;
-                    world.set_copy(e, Health(100), alloc)
+                    world.set_copy(e, Pos { x: 30, y: 1 }, a)?;
+                    world.set_copy(e, Vel { dx: 1, dy: 0 }, a)?;
+                    world.set_copy(e, Health(100), a)
                 },
-                alloc)?;
+                a)?;
             let c1 = sb
                 .entity("Wingman1", |scene: &mut SceneBuilder<'_, '_>, e: Entity| {
                     let world = scene.world_mut();
-                    world.set_parent(e, root, alloc)?;
-                    world.set_copy(e, Pos { x: 10, y: 2 }, alloc)?;
-                    world.set_copy(e, Vel { dx: 2, dy: 0 }, alloc)
+                    world.set_parent(e, root, a)?;
+                    world.set_copy(e, Pos { x: 10, y: 2 }, a)?;
+                    world.set_copy(e, Vel { dx: 2, dy: 0 }, a)
                 },
-                alloc)?;
+                a)?;
             let c2 = sb
                 .entity("Wingman2", |scene: &mut SceneBuilder<'_, '_>, e: Entity| {
                     let world = scene.world_mut();
-                    world.set_parent(e, root, alloc)?;
-                    world.set_copy(e, Pos { x: 20, y: 3 }, alloc)?;
-                    world.set_copy(e, Vel { dx: 3, dy: 0 }, alloc)
+                    world.set_parent(e, root, a)?;
+                    world.set_copy(e, Pos { x: 20, y: 3 }, a)?;
+                    world.set_copy(e, Vel { dx: 3, dy: 0 }, a)
                 },
-                alloc)?;
+                a)?;
             (root, c1, c2)
         };
 
-        w.add_pair(e1, faction, blue, alloc)?;
-        w.add_pair(e2, faction, red, alloc)?;
-        w.add_pair(e3, faction, blue, alloc)?;
-        w.set(e2, SparseMana(77), alloc)?;
-        w.disable::<Vel>(e3, alloc)?;
-        w.set_pair::<Health>(e1, red, Health(555), alloc)?;
+        w.add_pair(e1, faction, blue, a)?;
+        w.add_pair(e2, faction, red, a)?;
+        w.add_pair(e3, faction, blue, a)?;
+        w.set(e2, SparseMana(77), a)?;
+        w.disable::<Vel>(e3, a)?;
+        w.set_pair::<Health>(e1, red, Health(555), a)?;
 
         // `group_by` partitions matching entities into contiguous group slices!
-        let g_spec_guard = guard_in(QuerySpec::new().with_component(pos_cid, alloc)?.group_by(faction), a);
+        let g_spec_guard = guard_in(QuerySpec::new().with_component(pos_cid, a)?.group_by(faction), a);
         let g_spec = &g_spec_guard.0;
-        let grouped = w.query_grouped(g_spec, alloc)?;
+        let grouped = w.query_grouped(g_spec, a)?;
         assert_eq!(grouped.groups.len(), 2);
         let total_grouped: usize =
             grouped.groups.as_slice().iter().map(|g| grouped.group_entities(g).len()).sum();
         assert_eq!(total_grouped, 3);
-        grouped.free(alloc);
+        grouped.free(a);
 
         // `order_by` sorts deterministically by Pos.x ascending: e2(10), e3(20), e1(30)!
-        let o_spec_guard = guard_in(QuerySpec::new().with_component(pos_cid, alloc)?, a);
+        let o_spec_guard = guard_in(QuerySpec::new().with_component(pos_cid, a)?, a);
         let o_spec = &o_spec_guard.0;
         let ordered = w
             .query_ordered_by(o_spec, |world, ent| {
                 world.get::<Pos>(ent).ok().flatten().map_or(i32::MAX, |p| p.x)
             },
-            alloc)?;
+            a)?;
         assert_eq!(ordered.as_slice(), &[e2, e3, e1]);
-        ordered.free(alloc);
+        ordered.free(a);
 
         // Full deterministic binary snapshot SAVE -> RESTORE into a brand-new World!
-        let bytes1_guard = guard_in(w.save_snapshot(alloc)?, a);
+        let bytes1_guard = guard_in(w.save_snapshot(a)?, a);
         let bytes1 = &bytes1_guard.0;
-        let bytes2_guard = guard_in(w.save_snapshot(alloc)?, a);
+        let bytes2_guard = guard_in(w.save_snapshot(a)?, a);
         let bytes2 = &bytes2_guard.0;
         assert_eq!(bytes1.as_slice(), bytes2.as_slice(), "binary snapshot must be deterministic");
 
-        let mut restored_world = guard_in(World::new(alloc)?, a);
+        let mut restored_world = guard_in(World::new(a)?, a);
         let w2 = &mut restored_world.0;
-        let restored_pos = w2.register_copy_codec::<Pos>(alloc)?;
-        let _ = w2.register_copy_codec::<Vel>(alloc)?;
-        let _ = w2.register_toggleable::<Vel>(alloc)?;
-        let _ = w2.register_copy_codec::<Health>(alloc)?;
-        let _ = w2.register_copy_codec::<GameConfig>(alloc)?;
-        let _ = w2.register_sparse::<SparseMana>(alloc)?;
+        let restored_pos = w2.register_copy_codec::<Pos>(a)?;
+        let _ = w2.register_copy_codec::<Vel>(a)?;
+        let _ = w2.register_toggleable::<Vel>(a)?;
+        let _ = w2.register_copy_codec::<Health>(a)?;
+        let _ = w2.register_copy_codec::<GameConfig>(a)?;
+        let _ = w2.register_sparse::<SparseMana>(a)?;
         // The missing sparse codec fails after the dense rows have replayed.
-        let original = w2.spawn_named("Original", alloc)?;
-        w2.set(original, Pos { x: 7, y: 9 }, alloc)?;
-        let spec = QuerySpec::new().with_component(restored_pos, alloc)?;
+        let original = w2.spawn_named("Original", a)?;
+        w2.set(original, Pos { x: 7, y: 9 }, a)?;
+        let spec = QuerySpec::new().with_component(restored_pos, a)?;
         let mut cached_guard = guard_in(CachedQuery::new(spec), a);
         let cached = &mut cached_guard.0;
         let prefix = w2.table_count();
-        assert_eq!(w2.sync_query(cached, alloc)?, prefix);
-        let mut dsl_guard = guard_in(w2.compile_cached_dsl_query("changed(Pos)", alloc)?, a);
+        assert_eq!(w2.sync_query(cached, a)?, prefix);
+        let mut dsl_guard = guard_in(w2.compile_cached_dsl_query("changed(Pos)", a)?, a);
         let dsl = &mut dsl_guard.0;
-        let mut explicit_guard = guard_in(w2.compile_cached_dsl_query("changed(Pos)", alloc)?, a);
+        let mut explicit_guard = guard_in(w2.compile_cached_dsl_query("changed(Pos)", a)?, a);
         let explicit = &mut explicit_guard.0;
-        assert_eq!(w2.exec_cached_dsl_query(dsl, |_| Ok(()), alloc)?, 1);
+        assert_eq!(w2.exec_cached_dsl_query(dsl, |_| Ok(()), a)?, 1);
         let prior_tick = w2.tick();
-        assert!(w2.restore_snapshot(bytes1.as_slice(), alloc).is_err());
-        assert_eq!(w2.sync_query(cached, alloc)?, 0);
-        dsl.sync(w2, alloc)?;
+        assert!(w2.restore_snapshot(bytes1.as_slice(), a).is_err());
+        assert_eq!(w2.sync_query(cached, a)?, 0);
+        dsl.sync(w2, a)?;
         assert_eq!(dsl.last_exec_tick(), prior_tick);
         assert_eq!(w2.entity_by_name("Original"), Some(original));
         assert_eq!(w2.get::<Pos>(original)?, Some(&Pos { x: 7, y: 9 }));
         assert_eq!(w2.entity_by_name("Hero"), None);
         w2.verify_invariants()?;
-        let _ = w2.register_codec::<SparseMana>(alloc)?;
+        let _ = w2.register_codec::<SparseMana>(a)?;
 
         // Corrupted snapshot refused cleanly.
         assert!(matches!(
-            w2.restore_snapshot(b"BAD!", alloc),
+            w2.restore_snapshot(b"BAD!", a),
             Err(EcsError::InvalidSnapshot { .. })
         ));
 
-        w2.restore_snapshot(bytes1.as_slice(), alloc)?;
-        assert_eq!(w2.sync_query(cached, alloc)?, w2.table_count() - prefix);
-        assert_eq!(w2.sync_query(cached, alloc)?, 0);
-        dsl.sync(w2, alloc)?;
+        w2.restore_snapshot(bytes1.as_slice(), a)?;
+        assert_eq!(w2.sync_query(cached, a)?, w2.table_count() - prefix);
+        assert_eq!(w2.sync_query(cached, a)?, 0);
+        dsl.sync(w2, a)?;
         assert_eq!(dsl.last_exec_tick(), 0);
-        assert!(w2.exec_cached_dsl_query(dsl, |_| Ok(()), alloc)? > 0);
+        assert!(w2.exec_cached_dsl_query(dsl, |_| Ok(()), a)? > 0);
         explicit.set_changed_since(w2.tick());
-        assert_eq!(w2.exec_cached_dsl_query(explicit, |_| Ok(()), alloc)?, 0);
+        assert_eq!(w2.exec_cached_dsl_query(explicit, |_| Ok(()), a)?, 0);
         assert!(!w2.is_alive(original));
         w2.verify_invariants()?;
 
@@ -2570,27 +2570,27 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
     let config = Config { first: 2026_4200, ..Config::cases(64) };
     blaze_sim::check(config, |tape| {
         let a = alloc();
-        { let alloc = a;
-            let mut w = World::new(alloc)
+        {
+            let mut w = World::new(a)
                 .map_err(|e| Broke::Oracle(
                     blaze_own::text::format(a, format_args!("init: {e}"))
                         .as_str()
                         .into(),
                 ))?;
             let setup = (|| -> Result<(), Broke> {
-                w.register_copy::<Pos>(alloc)
+                w.register_copy::<Pos>(a)
                     .map_err(|e| Broke::Oracle(
                         blaze_own::text::format(a, format_args!("Pos: {e}"))
                             .as_str()
                             .into(),
                     ))?;
-                w.register_toggleable::<Vel>(alloc)
+                w.register_toggleable::<Vel>(a)
                     .map_err(|e| Broke::Oracle(
                         blaze_own::text::format(a, format_args!("Vel: {e}"))
                             .as_str()
                             .into(),
                     ))?;
-                w.register_sparse::<SimSparse>(alloc)
+                w.register_sparse::<SimSparse>(a)
                     .map_err(|e| Broke::Oracle(
                         blaze_own::text::format(a, format_args!("Sparse: {e}"))
                             .as_str()
@@ -2599,7 +2599,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                 Ok(())
             })();
             if let Err(e) = setup {
-                w.free(alloc);
+                w.free(a);
                 return Err(e);
             }
 
@@ -2611,13 +2611,13 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                 let op = tape.below(7, "op");
                 match op {
                     0 => {
-                        let spawned = w.spawn(alloc).and_then(|e| {
-                            w.set_copy(e, Pos { x: 1, y: 2 }, alloc)?;
-                            w.set_copy(e, Vel { dx: 3, dy: 4 }, alloc)?;
+                        let spawned = w.spawn(a).and_then(|e| {
+                            w.set_copy(e, Pos { x: 1, y: 2 }, a)?;
+                            w.set_copy(e, Vel { dx: 3, dy: 4 }, a)?;
                             Ok(e)
                         });
                         match spawned {
-                            Ok(e) => ents.push(e, alloc),
+                            Ok(e) => ents.push(e, a),
                             Err(err) => {
                                 res = Err(Broke::Oracle(
                                     blaze_own::text::format(a, format_args!("spawn with Pos and Vel: {err}"))
@@ -2633,7 +2633,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                         let e = ents.as_slice()[idx];
                         if w.is_alive(e) {
                             let moves_before = w.archetype_moves();
-                            if let Err(err) = w.set(e, SimSparse(42), alloc) {
+                            if let Err(err) = w.set(e, SimSparse(42), a) {
                                 res = Err(Broke::Oracle(
                                     blaze_own::text::format(a, format_args!("set sparse: {err}"))
                                         .as_str()
@@ -2652,7 +2652,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                         let e = ents.as_slice()[idx];
                         if w.is_alive(e) && w.defer_depth() == 0 {
                             let moves_before = w.archetype_moves();
-                            if let Err(err) = w.disable::<Vel>(e, alloc).and_then(|()| w.enable::<Vel>(e, alloc)) {
+                            if let Err(err) = w.disable::<Vel>(e, a).and_then(|()| w.enable::<Vel>(e, a)) {
                                 res = Err(Broke::Oracle(
                                     blaze_own::text::format(a, format_args!("toggle Vel: {err}"))
                                         .as_str()
@@ -2674,7 +2674,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                         let p = ents.as_slice()[pi];
                         if w.is_alive(c) && w.is_alive(p) {
                             // Random endpoints may form a cycle, including a self-edge.
-                            match w.set_parent(c, p, alloc) {
+                            match w.set_parent(c, p, a) {
                                 Ok(()) | Err(EcsError::HierarchyCycle { .. }) => {}
                                 Err(err) => {
                                     res = Err(Broke::Oracle(
@@ -2694,7 +2694,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                         if w.defer_depth() > 0 {
                             // Deferred parent cycles surface at flush. The remaining
                             // batch is discarded, so verify this prefix and stop.
-                            match w.defer_end(alloc) {
+                            match w.defer_end(a) {
                                 Ok(()) => {}
                                 Err(EcsError::HierarchyCycle { relation, .. }) if relation == w.child_of() => break,
                                 Err(e) => {
@@ -2712,7 +2712,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                         let idx = usize::try_from(tape.below(u64::try_from(ents.len()).unwrap_or(1), "i")).unwrap_or(0);
                         let e = ents.as_slice()[idx];
                         if w.is_alive(e) {
-                            if let Err(err) = w.despawn(e, alloc) {
+                            if let Err(err) = w.despawn(e, a) {
                                 res = Err(Broke::Oracle(
                                     blaze_own::text::format(a, format_args!("despawn: {err}"))
                                         .as_str()
@@ -2737,7 +2737,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
             }
 
             while w.defer_depth() > 0 {
-                match w.defer_end(alloc) {
+                match w.defer_end(a) {
                     Ok(()) => {}
                     Err(EcsError::HierarchyCycle { relation, .. }) if relation == w.child_of() => break,
                     Err(e) => {
@@ -2759,8 +2759,8 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                     ));
                 }
             }
-            ents.free(alloc);
-            w.free(alloc);
+            ents.free(a);
+            w.free(a);
             res
         }
     });

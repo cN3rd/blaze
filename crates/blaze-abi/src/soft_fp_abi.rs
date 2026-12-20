@@ -593,7 +593,7 @@ mod tests {
                 (FpAbiTarget::Aapcs64 { apple: true }, 0),
                 (FpAbiTarget::SysVAmd64, 7),
             ] {
-                let plan = { let alloc = heap; plan_soft_fp_function(&f.view(), target, false, alloc) };
+                let plan = { plan_soft_fp_function(&f.view(), target, false, heap) };
                 let plan = LinearGuard::new(plan, |p| p.drop_with(heap));
                 let Some(layout) = plan.signature.as_ref() else { panic!("missing carry layout") };
                 assert_eq!(layout.params.as_slice(), &[AbiLocation::Gpr(arg)]);
@@ -620,7 +620,7 @@ mod tests {
             (FpAbiTarget::SysVAmd64, [7, 6], 8),
         ] {
             let heap = alloc();
-            let Some(sig) = ({ let alloc = heap; classify_fp_sig(target, &types, &[Ty::F128], alloc) })
+            let Some(sig) = ({ classify_fp_sig(target, &types, &[Ty::F128], heap) })
                 else { panic!("expected a mixed scalar signature") };
             let mut sig = LinearGuard::new(sig, |sig| sig.drop_with(heap));
             assert_eq!(sig.params[0], AbiLocation::Gpr(gprs[0]));
@@ -727,7 +727,7 @@ mod tests {
                 else { panic!("quad arithmetic needs a helper"); };
             assert_eq!(helper.symbol(), symbol);
             let heap = alloc();
-            let Some(sig) = ({ let alloc = heap; helper.classify(FpAbiTarget::SysVAmd64, alloc) })
+            let Some(sig) = ({ helper.classify(FpAbiTarget::SysVAmd64, heap) })
                 else { panic!("expected a quad helper signature") };
             let sig = LinearGuard::new(sig, |sig| sig.drop_with(heap));
             assert_eq!(sig.params.as_slice(), &[

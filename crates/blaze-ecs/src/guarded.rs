@@ -400,8 +400,8 @@ impl fmt::Write for CapStringWriter<'_, '_> {
         if self.err.is_some() {
             return Err(fmt::Error);
         }
-        { let alloc = self.alloc;
-            if let Err(e) = self.out.try_push_str(s, alloc) {
+        {
+            if let Err(e) = self.out.try_push_str(s, self.alloc) {
                 self.err = Some(e);
                 return Err(fmt::Error);
             }

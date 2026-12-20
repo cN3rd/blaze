@@ -1257,7 +1257,7 @@ fn decode_name_in_planted<A: Allocator + Copy>(
                 {
                     return Err(DnsError::CompressionLoop { offset: target });
                 }
-                ({ let alloc = scratch; visited_segments.try_push((seg_start, cur_seg_end), alloc) })
+                ({ visited_segments.try_push((seg_start, cur_seg_end), scratch) })
                     .map_err(|r| DnsError::Alloc(r.why))?;
             }
 

@@ -267,7 +267,7 @@ impl<'a> DropWith<Alloc<'a>> for FrameError {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        { self.free(cx) }
     }
 }
 
@@ -464,7 +464,7 @@ impl<'a> DropWith<Alloc<'a>> for ColumnData {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        { self.free(cx) }
     }
 }
 
@@ -495,7 +495,7 @@ impl<'a> DropWith<Alloc<'a>> for Column {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        { self.free(cx) }
     }
 }
 
@@ -687,7 +687,7 @@ impl<'a> DropWith<Alloc<'a>> for DataFrame {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        { self.free(cx) }
     }
 }
 
@@ -777,7 +777,7 @@ impl<'a> DropWith<Alloc<'a>> for ExprNode {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        { self.free(cx) }
     }
 }
 
@@ -808,7 +808,7 @@ impl<'a> DropWith<Alloc<'a>> for AggSpec {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        { self.free(cx) }
     }
 }
 
@@ -918,7 +918,7 @@ impl<'a> DropWith<Alloc<'a>> for PlanOp {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        { self.free(cx) }
     }
 }
 
@@ -1412,7 +1412,7 @@ impl<'a> DropWith<Alloc<'a>> for LogicalPlan {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        { self.free(cx) }
     }
 }
 
@@ -1481,7 +1481,7 @@ impl<'a> DropWith<Alloc<'a>> for OptimizedPlan {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        { self.free(cx) }
     }
 }
 
@@ -2579,7 +2579,7 @@ impl<'a> DropWith<Alloc<'a>> for ExecResult {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        { self.free(cx) }
     }
 }
 

@@ -116,8 +116,8 @@ fn scratch<'a, T>(
     capacity: usize,
     storage: Alloc<'a>,
 ) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
-    { let alloc = storage;
-        Ok(LinearGuard::new(cap::Vec::<T>::try_with_capacity(capacity, alloc)?, move |v| v.drop_with(storage)))
+    {
+        Ok(LinearGuard::new(cap::Vec::<T>::try_with_capacity(capacity, storage)?, move |v| v.drop_with(storage)))
     }
 }
 

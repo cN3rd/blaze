@@ -245,7 +245,7 @@ impl<P: Rights> Dir<P> {
             } else {
                 chosen.len()
             };
-            ({ let alloc = grant; stack.try_reserve(needed, alloc) }).map_err(|error| out_of_room(&folder, error))?;
+            ({ stack.try_reserve(needed, grant) }).map_err(|error| out_of_room(&folder, error))?;
             let mut dirs = kinds.iter().enumerate()
                 .filter_map(|(i, kind)| (*kind == EntryKind::Dir).then_some(i))
                 .peekable();
@@ -273,7 +273,7 @@ impl<P: Rights> Dir<P> {
                 if depth + 1 > limits.depth {
                     return Err(WalkError::Limit { folder: DirName::Named(self.beneath(&sub)), limit: WalkLimit::Depth(limits.depth) });
                 }
-                let pushed = { let alloc = grant; stack.try_push((sub, depth + 1), alloc) };
+                let pushed = { stack.try_push((sub, depth + 1), grant) };
                 pushed.map_err(|refused| out_of_room(&folder, refused.why))?;
             }
             // Pushed in name order; reversed, the first name is on top and is listed next.

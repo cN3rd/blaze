@@ -40,7 +40,7 @@ impl<'a> RunMode<'a> {
         let mut slots = guard(cap::Vec::new(), self.alloc);
         for Declared { symbol, slot } in words.iter() {
             let (local, is_new) = self.declare_pair(symbol, slot)?;
-            { let alloc = self.alloc; slots.get_mut().0.push(NativeWordSlot { slot: local, is_new }, alloc); }
+            { slots.get_mut().0.push(NativeWordSlot { slot: local, is_new }, self.alloc); }
         }
         self.native = NativeState::Declared { record: library, slots };
         out.push(Act::Native { record: library });

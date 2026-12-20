@@ -121,11 +121,11 @@ pub fn type_name_text<A: Allocator + Copy>(tys: PTys<'_>, ty: PTy, names: &dyn T
     let mut out = String::new_in(alloc);
     let erased = blaze_own::Erased::new(alloc);
     let cap_alloc = erased.handle();
-    { let alloc = cap_alloc;
+    {
         let mut stack = guard(Vec::new(), cap_alloc);
         // One node's pieces in reading order, pushed onto `stack` reversed.
         let mut seq = guard(Vec::new(), cap_alloc);
-        stack.0.push(Piece::Ty(ty), alloc);
+        stack.0.push(Piece::Ty(ty), cap_alloc);
         while let Some(piece) = stack.0.pop() {
             match piece {
                 Piece::Text(t) => out.push_str(t),
@@ -141,14 +141,14 @@ pub fn type_name_text<A: Allocator + Copy>(tys: PTys<'_>, ty: PTy, names: &dyn T
                 }
                 Piece::Ty(t) => {
                     seq.0.clear();
-                    node(tys, t, &mut out, &mut seq.0, alloc)?;
+                    node(tys, t, &mut out, &mut seq.0, cap_alloc)?;
                     for &p in seq.0.iter().rev() {
                         // Strict descent prevents a malformed cycle from
                         // allocating pending siblings up to the text limit.
                         if matches!(p, Piece::Ty(child) if child.0 >= t.0) {
                             return Err(TypeNameError::NotGround { ty: t, what: "a child not preceding its parent" });
                         }
-                        stack.0.push(p, alloc);
+                        stack.0.push(p, cap_alloc);
                     }
                 }
             }

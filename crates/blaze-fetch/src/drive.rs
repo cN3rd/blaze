@@ -150,7 +150,7 @@ pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_, '_, '_>, io: &mut I, 
                 let mut archive = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(grant));
                 let found = match machine.unit(unit) {
                     Unit::Crate { name, version, .. } => {
-                        { let alloc = grant; io.local_archive(name, version.as_str(), &mut archive, alloc) }
+                        { io.local_archive(name, version.as_str(), &mut archive, grant) }
                     }
                     // Never asked: the machine asks only for a crate's archive (`looked`);
                     // answered so the unit goes on by the order rather than waiting.

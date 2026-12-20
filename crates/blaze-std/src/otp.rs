@@ -642,7 +642,7 @@ pub mod pem {
                 } else {
                     for &b in line.as_bytes() {
                         if !matches!(b, b' ' | b'\t' | b'\r') {
-                            ({ let alloc = scratch; b64_buf.try_push(b, alloc) }).map_err(|r| PemError::Alloc(r.why))?;
+                            ({ b64_buf.try_push(b, scratch) }).map_err(|r| PemError::Alloc(r.why))?;
                         }
                     }
                     current = Some((open_label, start_line));

@@ -99,8 +99,8 @@ pub struct SearchList<'a> {
 impl Drop for SearchList<'_> {
     fn drop(&mut self) {
         replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
-        { let alloc = self.alloc;
-            self.dirs.clear_and_free(alloc);
+        {
+            self.dirs.clear_and_free(self.alloc);
         }
     }
 }
@@ -117,12 +117,12 @@ impl<'a> SearchList<'a> {
     }
 
     pub fn push(&mut self, dir: Dir<'_>) -> Result<(), PlaceError> {
-        { let alloc = self.alloc;
+        {
             let start = narrow(self.text.len()).ok_or(PlaceError::TooLong)?;
             let path = dir.path.map_or("", RelPath::as_str);
             let end = self.text.len().checked_add(path.len()).and_then(narrow).ok_or(PlaceError::TooLong)?;
-            self.text.push_str(path, alloc);
-            self.dirs.push(SearchDir { root: dir.root, start, end }, alloc);
+            self.text.push_str(path, self.alloc);
+            self.dirs.push(SearchDir { root: dir.root, start, end }, self.alloc);
             Ok(())
         }
     }

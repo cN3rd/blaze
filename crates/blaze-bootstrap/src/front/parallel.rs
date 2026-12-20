@@ -238,7 +238,7 @@ fn lower<'s, 'a>(
         keys.push(key);
     }
     let built = body.built;
-    let delta = { let alloc = slot.output; Delta::capture(before, &mut ground, &built.refs, &built.vtables, alloc) }?;
+    let delta = { Delta::capture(before, &mut ground, &built.refs, &built.vtables, slot.output) }?;
     Some(Outcome::Built(built.copy_in(slot.output), delta, keys))
 }
 
@@ -364,12 +364,12 @@ struct Delta<'a> {
 
 impl Drop for Delta<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.nodes.clear_and_free(alloc);
-            self.entries.clear_and_free(alloc);
-            self.lists.clear_and_free(alloc);
-            self.schemas.clear_and_free(alloc);
-            self.names.clear_and_free(alloc);
+        {
+            self.nodes.clear_and_free(self.alloc);
+            self.entries.clear_and_free(self.alloc);
+            self.lists.clear_and_free(self.alloc);
+            self.schemas.clear_and_free(self.alloc);
+            self.names.clear_and_free(self.alloc);
         }
     }
 }

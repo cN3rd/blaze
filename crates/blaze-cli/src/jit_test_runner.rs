@@ -532,7 +532,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
             return false;
         }
         let deadline = Nanos(now.0.saturating_add(spec.budget.0));
-        { let alloc = self.alloc; self.active.push(ActiveSlot { spec, started_at: now, deadline }, alloc); }
+        { self.active.push(ActiveSlot { spec, started_at: now, deadline }, self.alloc); }
         true
     }
 
@@ -591,7 +591,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
         } else {
             self.stats.tests_failed = self.stats.tests_failed.saturating_add(1);
         }
-        { let alloc = self.alloc;
+        {
             self.completed.push(JitCompletedTest {
                 row: spec.row,
                 test: spec.test,
@@ -600,7 +600,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
                 elapsed,
                 outcome,
             },
-            alloc);
+            self.alloc);
         }
     }
 
@@ -693,8 +693,8 @@ impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'a, 'p, Z, P> {
         for done in self.pool.drain_completed().into_items() {
             let micros = done.elapsed.0 / 1_000;
             let (how, text) = done.outcome.into_report(self.alloc);
-            { let alloc = self.alloc;
-                self.local_batch.push(LocalEnded { row: done.row, test: done.test, micros, how, text }, alloc);
+            {
+                self.local_batch.push(LocalEnded { row: done.row, test: done.test, micros, how, text }, self.alloc);
             }
         }
     }

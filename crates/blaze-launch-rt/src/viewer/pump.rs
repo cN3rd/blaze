@@ -392,7 +392,7 @@ impl<'a, R: Ring> Pump<'a, R> {
             runs.retain_mut(|run| {
                 if run.dead_since.is_some_and(|dead| dead.saturating_add(collect_after) <= now) {
                     let stem = core::mem::replace(&mut run.id, guard(String::new(), owner));
-                    { let alloc = owner; actions.push(Action::Remove { stem }, alloc); }
+                    { actions.push(Action::Remove { stem }, owner); }
                     false
                 } else {
                     true

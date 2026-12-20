@@ -166,7 +166,7 @@ impl<'a> Received<'a> {
             return Err(refused(SentRefused::OutOfOrder { at, want }));
         }
         // Within the capacity reserved: `at + part.len() <= total`, so no reallocation.
-        { let alloc = self.alloc; open.bytes.get_mut().0.extend_from_slice(part, alloc); }
+        { open.bytes.get_mut().0.extend_from_slice(part, self.alloc); }
         if let Some(whole) = self.open.take_if(|open| crate::wide(open.bytes.get().0.len()) == open.total) {
             let got = blaze_blake3::hash(whole.bytes.get().0.as_slice());
             if got != record.0 {

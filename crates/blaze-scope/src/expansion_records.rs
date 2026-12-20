@@ -744,8 +744,8 @@ pub fn compress_chunk<A: core::alloc::Allocator + Copy>(
         .map_err(|err| ExpansionRecordsError::Zstd(blaze_zstd::ZstdError::Alloc(err)))?;
     for &(text, column) in chunk {
         tmp_out.0.clear();
-        let key = { let alloc = scratch;
-            compress_one(text, column, &mut encoder, &mut raw_buf.0, &mut comp_buf.0, &mut tmp_out.0, alloc)
+        let key = {
+            compress_one(text, column, &mut encoder, &mut raw_buf.0, &mut comp_buf.0, &mut tmp_out.0, scratch)
         }?;
         let mut owned = blaze_own::Vec::try_with_capacity_in(tmp_out.0.len(), out_alloc)
             .map_err(|err| ExpansionRecordsError::Zstd(blaze_zstd::ZstdError::Alloc(err)))?;

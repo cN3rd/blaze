@@ -427,13 +427,13 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             return Err(ReachabilityError::Incomplete);
         }
         let storage = arena.alloc();
-        { let alloc = storage;
+        {
             let mod_count = self.modules.len();
             let item_count = self.items.len();
 
-            let mut pulled_modules = guarded(cap::Vec::try_from_elem(false, mod_count, alloc)?, storage);
-            let mut pulled_items = guarded(cap::Vec::try_from_elem(false, item_count, alloc)?, storage);
-            let mut glob_expanded = guarded(cap::Vec::try_from_elem(false, mod_count, alloc)?, storage);
+            let mut pulled_modules = guarded(cap::Vec::try_from_elem(false, mod_count, storage)?, storage);
+            let mut pulled_items = guarded(cap::Vec::try_from_elem(false, item_count, storage)?, storage);
+            let mut glob_expanded = guarded(cap::Vec::try_from_elem(false, mod_count, storage)?, storage);
             // A sparse frontier only needs space for slots it actually visits.
             let mut mod_queue = guarded(cap::Vec::new(), storage);
             let mut glob_queue = guarded(cap::Vec::new(), storage);
@@ -442,17 +442,17 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             let mut fail_closed_macros = 0u32;
 
             // Each queue admits a slot only on its first visit, even in cyclic graphs.
-            let mut crate_expanded = guarded(cap::Vec::try_from_elem(false, mod_count, alloc)?, storage);
+            let mut crate_expanded = guarded(cap::Vec::try_from_elem(false, mod_count, storage)?, storage);
             for (idx, m) in self.modules.iter().enumerate() {
                 if m.is_entry_file || m.has_soundness_root || m.has_foreign_implicit_impl {
-                    enqueue_once(idx, &mut pulled_modules, &mut mod_queue, alloc)?;
+                    enqueue_once(idx, &mut pulled_modules, &mut mod_queue, storage)?;
                 }
             }
             for (idx, item) in self.items.iter().enumerate() {
                 if item.is_entry_root || item.is_soundness_root {
-                    enqueue_once(idx, &mut pulled_items, &mut item_queue, alloc)?;
+                    enqueue_once(idx, &mut pulled_items, &mut item_queue, storage)?;
                     let Ok(m) = usize::try_from(item.module_id.0) else { return Err(ReachabilityError::Incomplete) };
-                    enqueue_once(m, &mut pulled_modules, &mut mod_queue, alloc)?;
+                    enqueue_once(m, &mut pulled_modules, &mut mod_queue, storage)?;
                 }
             }
 
@@ -469,12 +469,12 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                     item_head = item_head.saturating_add(1);
                     let item = self.items.get(u).ok_or(ReachabilityError::Incomplete)?;
                     let Ok(m) = usize::try_from(item.module_id.0) else { return Err(ReachabilityError::Incomplete) };
-                    enqueue_once(m, &mut pulled_modules, &mut mod_queue, alloc)?;
-                    if item.fail_closed_mod && enqueue_once(m, &mut glob_expanded, &mut glob_queue, alloc)? {
+                    enqueue_once(m, &mut pulled_modules, &mut mod_queue, storage)?;
+                    if item.fail_closed_mod && enqueue_once(m, &mut glob_expanded, &mut glob_queue, storage)? {
                         fail_closed_macros = fail_closed_macros.saturating_add(1);
                     }
                     for &v in self.item_fwd.row(u) {
-                        enqueue_once(v, &mut pulled_items, &mut item_queue, alloc)?;
+                        enqueue_once(v, &mut pulled_items, &mut item_queue, storage)?;
                     }
                 }
 
@@ -484,7 +484,7 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                     match spec.fail_closed {
                         FailClosedScope::None => {}
                         FailClosedScope::Module => {
-                            if enqueue_once(m, &mut glob_expanded, &mut glob_queue, alloc)? {
+                            if enqueue_once(m, &mut glob_expanded, &mut glob_queue, storage)? {
                                 fail_closed_macros = fail_closed_macros.saturating_add(1);
                             }
                         }
@@ -498,8 +498,8 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                                     if id != spec.crate_id {
                                         break;
                                     }
-                                    enqueue_once(cm, &mut pulled_modules, &mut mod_queue, alloc)?;
-                                    enqueue_once(cm, &mut glob_expanded, &mut glob_queue, alloc)?;
+                                    enqueue_once(cm, &mut pulled_modules, &mut mod_queue, storage)?;
+                                    enqueue_once(cm, &mut glob_expanded, &mut glob_queue, storage)?;
                                 }
                             }
                         }
@@ -510,25 +510,25 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                             EdgeKind::ExplicitUse | EdgeKind::ExternCrate => {}
                             EdgeKind::GlobImport => {
                                 fail_closed_globs = fail_closed_globs.saturating_add(1);
-                                enqueue_once(target, &mut glob_expanded, &mut glob_queue, alloc)?;
+                                enqueue_once(target, &mut glob_expanded, &mut glob_queue, storage)?;
                             }
                             EdgeKind::MacroCall => {
                                 fail_closed_macros = fail_closed_macros.saturating_add(1);
-                                enqueue_once(target, &mut glob_expanded, &mut glob_queue, alloc)?;
+                                enqueue_once(target, &mut glob_expanded, &mut glob_queue, storage)?;
                             }
                         }
-                        enqueue_once(target, &mut pulled_modules, &mut mod_queue, alloc)?;
+                        enqueue_once(target, &mut pulled_modules, &mut mod_queue, storage)?;
                     }
                 }
 
                 while let Some(&m) = glob_queue.get(glob_head) {
                     glob_head = glob_head.saturating_add(1);
                     for &it in self.mod_items.row(m) {
-                        enqueue_once(it, &mut pulled_items, &mut item_queue, alloc)?;
+                        enqueue_once(it, &mut pulled_items, &mut item_queue, storage)?;
                     }
                     for &(target, _) in self.mod_edges.row(m) {
-                        enqueue_once(target, &mut pulled_modules, &mut mod_queue, alloc)?;
-                        enqueue_once(target, &mut glob_expanded, &mut glob_queue, alloc)?;
+                        enqueue_once(target, &mut pulled_modules, &mut mod_queue, storage)?;
+                        enqueue_once(target, &mut glob_expanded, &mut glob_queue, storage)?;
                     }
                 }
             }
@@ -3304,16 +3304,16 @@ mod tests {
             frame: &'f TestFrame,
         ) -> Result<DemandPlan<'f>, &'static str> {
             let arena_alloc = frame.arena().alloc();
-            { let alloc = arena_alloc;
+            {
                 let mut all_paths = scratch(frame.arena(), 102).ok_or("frame scratch")?;
                 let mut all_texts = scratch(frame.arena(), 102).ok_or("frame scratch")?;
-                all_paths.push("app/src/main.rs", alloc);
-                all_texts.push(main_src, alloc);
-                all_paths.push("dep_lib/src/lib.rs", alloc);
-                all_texts.push(lib_src, alloc);
+                all_paths.push("app/src/main.rs", arena_alloc);
+                all_texts.push(main_src, arena_alloc);
+                all_paths.push("dep_lib/src/lib.rs", arena_alloc);
+                all_texts.push(lib_src, arena_alloc);
                 for i in 0..100 {
-                    all_paths.push(mod_paths[i], alloc);
-                    all_texts.push(mod_srcs[i], alloc);
+                    all_paths.push(mod_paths[i], arena_alloc);
+                    all_texts.push(mod_srcs[i], arena_alloc);
                 }
 
                 let mut encoded_views = scratch(frame.arena(), 102).ok_or("frame scratch")?;
@@ -3330,7 +3330,7 @@ mod tests {
                             arena_alloc,
                         )
                         .map_err(|_| "outline serializes")?;
-                    encoded_views.push(bytes, alloc);
+                    encoded_views.push(bytes, arena_alloc);
                 }
 
                 let mut inputs = scratch(frame.arena(), 102).ok_or("frame scratch")?;
@@ -3350,7 +3350,7 @@ mod tests {
                         child_files: children,
                         sig_count,
                     },
-                    alloc);
+                    arena_alloc);
                 }
 
                 let mut reads = 0u32;

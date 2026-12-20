@@ -154,7 +154,7 @@ fn recode<A: Allocator + Copy>(
         uncompressed = uncompressed.checked_add(written)
             .and_then(|n| n.checked_add(i64::from(header.uncompressed_page_size)))
             .ok_or_else(|| corrupt("uncompressed chunk size overflow"))?;
-        let copied = { let alloc = storage; out.try_extend_from_slice(body, alloc) };
+        let copied = { out.try_extend_from_slice(body, storage) };
         if copied.is_err() {
             return Err(ParquetError::TooLarge { column: crate::column_name(name), what: "recompressed page allocation refused" });
         }

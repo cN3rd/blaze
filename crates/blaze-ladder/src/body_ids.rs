@@ -584,12 +584,12 @@ impl<'a> WalkEdgeCache<'a> {
             return Ok(false);
         }
 
-        let (mut sorted_callees, mut sorted_statics, mut sorted_vtables, mut sorted_tls) = { let alloc = scratch;
+        let (mut sorted_callees, mut sorted_statics, mut sorted_vtables, mut sorted_tls) = {
             (
-                Covariant::new(CapVec::from_slice(callees, alloc), scratch),
-                Covariant::new(CapVec::from_slice(statics, alloc), scratch),
-                Covariant::new(CapVec::from_slice(vtables, alloc), scratch),
-                Covariant::new(CapVec::from_slice(thread_locals, alloc), scratch),
+                Covariant::new(CapVec::from_slice(callees, scratch), scratch),
+                Covariant::new(CapVec::from_slice(statics, scratch), scratch),
+                Covariant::new(CapVec::from_slice(vtables, scratch), scratch),
+                Covariant::new(CapVec::from_slice(thread_locals, scratch), scratch),
             )
         };
         sorted_callees.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
@@ -1998,8 +1998,8 @@ impl<'a> Walk<'a> {
             }
         };
         let index = self.depth_nodes.len();
-        { let alloc = self.alloc;
-            self.depth_nodes.push(node, alloc);
+        {
+            self.depth_nodes.push(node, self.alloc);
         }
         Some(index)
     }
@@ -2055,8 +2055,8 @@ impl<'a> Walk<'a> {
                             return Err(WalkError::RecursionLimit { tabled, item, declarer: declarer_fn, depth, limit: self.recursion_limit });
                         }
                         let leaf = self.depth_nodes.len();
-                        { let alloc = self.alloc;
-                            self.depth_nodes.push(DepthNode::Leaf(row), alloc);
+                        {
+                            self.depth_nodes.push(DepthNode::Leaf(row), self.alloc);
                         }
                         let root = match inherited {
                             Some(root) => self.insert_depth(root, item, split, leaf).ok_or(WalkError::NotBegun { tabled })?,
@@ -2080,8 +2080,8 @@ impl<'a> Walk<'a> {
                     depth,
                     depth_root,
                 });
-                { let alloc = self.alloc;
-                    self.arena.extend_from_slice(name, alloc);
+                {
+                    self.arena.extend_from_slice(name, self.alloc);
                 }
                 Ok(row)
             }
@@ -2349,8 +2349,8 @@ impl<'a> Walk<'a> {
         let kinds = self.rows.kinds();
         let tabled_col = self.rows.tabled();
         let names = self.rows.names();
-        let mut callees = { let alloc = scratch;
-            Covariant::new(CapVec::with_capacity(declared_rows.len(), alloc), scratch)
+        let mut callees = {
+            Covariant::new(CapVec::with_capacity(declared_rows.len(), scratch), scratch)
         };
         let mut statics = Covariant::new(CapVec::new(), scratch);
         let mut thread_locals = Covariant::new(CapVec::new(), scratch);
@@ -2364,15 +2364,15 @@ impl<'a> Walk<'a> {
             let Some(&child_tabled) = tabled_col.get(child) else {
                 continue;
             };
-            { let alloc = scratch;
+            {
                 match kind {
                     RowKind::Instance => {
                         if let Some(name_slice) = names.get(child).and_then(|&range| slice_range(self.arena.as_slice(), range)) {
-                            callees.push((child_tabled, name_slice), alloc);
+                            callees.push((child_tabled, name_slice), scratch);
                         }
                     }
-                    RowKind::Static => statics.push(child_tabled, alloc),
-                    RowKind::ThreadLocal => thread_locals.push(child_tabled, alloc),
+                    RowKind::Static => statics.push(child_tabled, scratch),
+                    RowKind::ThreadLocal => thread_locals.push(child_tabled, scratch),
                 }
             }
         }
@@ -2632,8 +2632,8 @@ impl<'a> Walk<'a> {
                         self.edges.truncate(start);
                         WalkError::Cap { most }
                     })?;
-                    { let alloc = self.alloc;
-                        self.edges.push(callee_u32, alloc);
+                    {
+                        self.edges.push(callee_u32, self.alloc);
                     }
                 }
                 Err(why) => {
@@ -2649,8 +2649,8 @@ impl<'a> Walk<'a> {
                         self.edges.truncate(start);
                         WalkError::Cap { most }
                     })?;
-                    { let alloc = self.alloc;
-                        self.edges.push(static_u32, alloc);
+                    {
+                        self.edges.push(static_u32, self.alloc);
                     }
                 }
                 Err(why) => {
@@ -2666,8 +2666,8 @@ impl<'a> Walk<'a> {
                         self.edges.truncate(start);
                         WalkError::Cap { most }
                     })?;
-                    { let alloc = self.alloc;
-                        self.edges.push(tls_u32, alloc);
+                    {
+                        self.edges.push(tls_u32, self.alloc);
                     }
                 }
                 Err(why) => {
@@ -2775,8 +2775,8 @@ impl<'a> Walk<'a> {
                         self.edges.truncate(start);
                         WalkError::Cap { most }
                     })?;
-                    { let alloc = self.alloc;
-                        self.edges.push(callee_u32, alloc);
+                    {
+                        self.edges.push(callee_u32, self.alloc);
                     }
                 }
                 Err(why) => {
@@ -3485,8 +3485,8 @@ mod tests {
             let depth = u32::from_le_bytes([name[20], name[21], name[22], name[23]]) - 1;
             if depth + 1 < self.stop {
                 let mut callee = Covariant::new(CapVec::new(), self.alloc);
-                { let alloc = self.alloc;
-                    r_name(depth + 1, &mut callee, alloc);
+                {
+                    r_name(depth + 1, &mut callee, self.alloc);
                 }
                 { let alloc = entry.get().1;
                     entry.extend_from_slice(&R.to_le_bytes(), alloc);

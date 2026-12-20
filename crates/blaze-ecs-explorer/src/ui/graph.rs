@@ -652,21 +652,21 @@ mod tests {
     #[test]
     fn spatial_instances_fit_and_pick_use_the_same_world_units() -> Result<(), EcsError> {
         let a = heap().alloc();
-        { let alloc = a;
-            let mut world = World::new(alloc)?;
-            let _node = world.register_copy::<GraphNode>(alloc)?;
-            let _body = world.register_copy::<SpatialBody>(alloc)?;
-            let entity = world.spawn(alloc)?;
+        {
+            let mut world = World::new(a)?;
+            let _node = world.register_copy::<GraphNode>(a)?;
+            let _body = world.register_copy::<SpatialBody>(a)?;
+            let entity = world.spawn(a)?;
             world.set_copy(entity, GraphNode {
                 x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, radius: 6.0,
                 pinned: false, is_prefab: false, comp_count: 2,
             },
-            alloc)?;
+            a)?;
             world.set_copy(entity, SpatialBody {
                 x: 5.0, y: 10.0, z: 20.0, dx: 5.0, dy: 0.0, dz: 0.0,
                 has_transform: true, has_velocity: true, active: true,
             },
-            alloc)?;
+            a)?;
             let entries = [NodeEntry {
                 entity, slot: 42, name_start: 0, name_end: 1,
                 parent_slot: None, prefab_slot: None,
@@ -676,7 +676,7 @@ mod tests {
             assert_eq!(step_and_pack(
                 &mut world, &entries, "A", mode, 0.016, Some(42), None,
                 &[], None, false, &mut gpu,
-                alloc,
+                a,
             ), Ok(()));
             assert_eq!(gpu.nodes.len(), 8);
             assert!(gpu.nodes.as_slice().starts_with(&[25.0, -33.0, 8.2, 1.0]));
@@ -693,7 +693,7 @@ mod tests {
                 assert_eq!(step_and_pack(
                     &mut world, &entries, "A", mode, 0.016, None, None,
                     &hits, None, false, &mut gpu,
-                    alloc,
+                    a,
                 ), Ok(()));
                 assert_eq!(gpu.nodes.as_slice().get(3), Some(&3.0));
             }
@@ -701,11 +701,11 @@ mod tests {
             assert!(matches!(step_and_pack(
                 &mut world, &entries, "", mode, 0.016, None, None,
                 &[], None, false, &mut gpu,
-                alloc,
+                a,
             ), Err(EcsError::InvalidSnapshot { .. })));
             assert!(gpu.nodes.is_empty() && gpu.edges.is_empty() && gpu.labels.as_str().is_empty());
-            gpu.free(alloc);
-            world.free(alloc);
+            gpu.free(a);
+            world.free(a);
         }
         Ok(())
     }

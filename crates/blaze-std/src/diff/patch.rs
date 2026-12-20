@@ -393,7 +393,7 @@ pub(crate) fn format_patch_ansi_inline_into<A: Allocator + Copy, W: fmt::Write>(
 
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
-    let split_res = { let alloc = grant; split_lines(patch_text, alloc) };
+    let split_res = { split_lines(patch_text, grant) };
     let raw_lines = match split_res {
         Ok(lines) => LinearGuard::new(lines, move |v| v.drop_with(grant)),
         Err(_) => return format_patch_ansi_into(patch_text, out),
@@ -583,7 +583,7 @@ pub(crate) fn parse_multi_patch<'a, A: Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let raw_lines = LinearGuard::new(
-        { let alloc = grant; split_lines(text, alloc) }
+        { split_lines(text, grant) }
             .map_err(|error| ParsePatchError { line: 1, why: ParseWhy::OutOfMemory(error) })?,
         move |v| v.drop_with(grant),
     );
@@ -859,7 +859,7 @@ pub(crate) fn apply_hunks<A: Allocator + Copy, B: Allocator>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let base_lines = LinearGuard::new(
-        { let alloc = grant; split_lines(base, alloc) }.map_err(ApplyPatchError::Alloc)?,
+        { split_lines(base, grant) }.map_err(ApplyPatchError::Alloc)?,
         move |v| v.drop_with(grant),
     );
 

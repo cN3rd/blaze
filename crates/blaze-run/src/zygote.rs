@@ -495,7 +495,7 @@ impl<'a> Pool<'a> {
         if !self.pending.insert(row) {
             return Err(PoolError::TwoAsked { row });
         }
-        { let alloc = self.alloc; self.queue.0.push_back(Queued { row, test, budget }, alloc); }
+        { self.queue.0.push_back(Queued { row, test, budget }, self.alloc); }
         Ok(())
     }
 

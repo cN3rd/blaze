@@ -905,10 +905,10 @@ mod tests {
         let scratch = Inline::<4096>::new();
         let erased = Erased::new(&scratch);
         let handle = erased.handle();
-        { let alloc = handle;
-            let mut tbl = Table::<Entity>::with_capacity(4, alloc);
-            let a = tbl.push(Entity { hp: 100, x: 1, y: 2, team: 0 }, alloc);
-            let b = tbl.push(Entity { hp: 80, x: 5, y: 6, team: 1 }, alloc);
+        {
+            let mut tbl = Table::<Entity>::with_capacity(4, handle);
+            let a = tbl.push(Entity { hp: 100, x: 1, y: 2, team: 0 }, handle);
+            let b = tbl.push(Entity { hp: 80, x: 5, y: 6, team: 1 }, handle);
             assert_eq!(tbl.len(), 2);
             assert_eq!(tbl[a].hp, 100);
             assert_eq!(tbl.get_field(b, LENS_X), Some(&5));
@@ -921,9 +921,9 @@ mod tests {
             let proj_sum: i32 = tbl.project(|e| &e.hp).copied().sum();
             assert_eq!(proj_sum, 200);
 
-            let xs = tbl.materialize_field(LENS_X, alloc).expect("materialize");
+            let xs = tbl.materialize_field(LENS_X, handle).expect("materialize");
             assert_eq!(xs.as_slice(), &[1, 5]);
-            xs.free(alloc);
+            xs.free(handle);
 
             let removed = tbl.remove_swap(a).expect("swap remove");
             assert_eq!(removed.hp, 110);

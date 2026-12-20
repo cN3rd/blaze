@@ -1221,7 +1221,7 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                 };
                 let local = match scope {
                     Some(scope) => {
-                        let marks = { let alloc = self.mark_alloc; view.marks_in(at, alloc) }?;
+                        let marks = { view.marks_in(at, self.mark_alloc) }?;
                         self.body_anon(view.text_at(at)?, &marks, Some(scope), usize_node, range, tys)
                     }
                     None => None,
@@ -1946,7 +1946,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     fn const_text_in(&mut self, view: &ZirBodyView<'_>, at: blaze_zir::body::BodyRange, tys: &mut PortableTys<'_>, want: Option<PTy>, scope: Option<lf::ScopeId>, what: &'static str) -> Result<PTy, Refused> {
         let range = view.site(at)?;
         let source = view.text_at(at)?;
-        let marks = { let alloc = self.mark_alloc; view.marks_in(at, alloc) }?;
+        let marks = { view.marks_in(at, self.mark_alloc) }?;
         let mut text = source.trim();
         if let Some(inner) = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
             text = inner.trim();
@@ -2023,7 +2023,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             if word != "$crate" && (ident.is_empty() || !ident.chars().all(|c| c == '_' || c.is_alphanumeric())) {
                 return Ok(None);
             }
-            { let alloc = self.mark_alloc; segments.push(word, alloc); }
+            { segments.push(word, self.mark_alloc); }
         }
         let Some((&first, rest)) = segments.as_slice().split_first() else { return Ok(None) };
         let offset = blaze_scope::expansion_origins::offset_in(source, first)
@@ -2040,7 +2040,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             ).map_err(|gap| Why::Unsupported(gap.form, range))?;
             if let Some(hit) = hit {
                 let mut path = hit.path;
-                { let alloc = self.mark_alloc; path.extend_from_slice(rest, alloc); }
+                { path.extend_from_slice(rest, self.mark_alloc); }
                 through = Some(path);
                 module = hit.at;
                 absolute = hit.abs;

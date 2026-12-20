@@ -195,7 +195,7 @@ pub struct RecordTy<'a, 's> {
 
 impl Drop for RecordTy<'_, '_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.fields.clear_and_free(alloc); }
+        { self.fields.clear_and_free(self.alloc); }
     }
 }
 
@@ -947,7 +947,7 @@ mod tests {
 
         assert!(r1.same_structure(&r2));
         for record in [&r1, &r2] {
-            let fields = guard({ let alloc = a; record.canonical_fields_str(alloc) }, a);
+            let fields = guard({ record.canonical_fields_str(a) }, a);
             assert_eq!(fields.0.as_str(), "depth,name,open");
         }
         assert_eq!(r1.field_index("depth"), Some(0));
@@ -1146,7 +1146,7 @@ mod tests {
         let base = RecordTy::from_fields(&mut cx, &[("name", Ty::STR), ("depth", u32_ty)], a)?;
         let extra = RecordTy::from_fields(&mut cx, &[("open", Ty::BOOL)], a)?;
         let extended = base.extend(&extra, a)?;
-        let fields = guard({ let alloc = a; extended.canonical_fields_str(alloc) }, a);
+        let fields = guard({ extended.canonical_fields_str(a) }, a);
         assert_eq!(fields.0.as_str(), "depth,name,open");
 
         // Override replaces depth type and adds score.

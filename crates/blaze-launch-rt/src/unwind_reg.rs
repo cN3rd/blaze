@@ -281,9 +281,9 @@ impl Registry {
     pub fn new_in(cap: usize, alloc: SharedAlloc<'static>) -> Result<Registry, RegError> {
         let shared = alloc;
         let local = alloc.local();
-        { let alloc = local;
-        let first = guard(cap::Vec::try_with_capacity(cap, alloc).map_err(|_| RegError::Alloc { cap })?, local);
-        let second = guard(cap::Vec::try_with_capacity(cap, alloc).map_err(|_| RegError::Alloc { cap })?, local);
+        {
+        let first = guard(cap::Vec::try_with_capacity(cap, local).map_err(|_| RegError::Alloc { cap })?, local);
+        let second = guard(cap::Vec::try_with_capacity(cap, local).map_err(|_| RegError::Alloc { cap })?, local);
         let (first, _) = first.dismiss();
         let (second, _) = second.dismiss();
         Ok(Registry {

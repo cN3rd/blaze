@@ -213,8 +213,8 @@ pub fn start(config: ViewerConfig) -> Result<ViewerHandle, ViewerError> {
 
 /// Starts the loopback viewer server on `127.0.0.1:<config.port>`, its memory from `alloc` and
 fn watch_runs_dir(runs_dir: &Path, local_alloc: Alloc<'_>) -> Result<Watch, Result<io::Error, WatchError>> {
-    let mut dir = guard({ let alloc = local_alloc; CapVec::from_slice(runs_dir.as_os_str().as_bytes(), alloc) }, local_alloc);
-    { let alloc = local_alloc; dir.get_mut().0.push(0, alloc); }
+    let mut dir = guard({ CapVec::from_slice(runs_dir.as_os_str().as_bytes(), local_alloc) }, local_alloc);
+    { dir.get_mut().0.push(0, local_alloc); }
     match CStr::from_bytes_with_nul(dir.as_slice()) {
         Ok(dir) => Watch::new(dir).map_err(Err),
         Err(_) => Err(Ok(io::Error::from(io::ErrorKind::InvalidInput))),
@@ -1585,7 +1585,7 @@ mod tests {
         //    binary event batch frame (`0x82`, magic `'B'`, version `1`, 2 x 64B Events). Each
         //    read waits at most the stream's 3 s timeout, and at most 256 are made.
         let stream_alloc = blaze_own::testing::heap().alloc();
-        { let alloc = stream_alloc;
+        {
             let mut raw_stream = guard(CapVec::new(), stream_alloc);
             let mut buf = [0u8; 4096];
             let mut saw_binary_events = false;
@@ -1598,7 +1598,7 @@ mod tests {
                     Ok(0) | Err(_) => break,
                     Ok(k) => k,
                 };
-                raw_stream.get_mut().0.extend_from_slice(&buf[..k], alloc);
+                raw_stream.get_mut().0.extend_from_slice(&buf[..k], stream_alloc);
                 if !saw_builds && raw_stream.as_slice().windows(19).any(|w| w == br#"Certificate changed"#) {
                     saw_builds = true;
                 }

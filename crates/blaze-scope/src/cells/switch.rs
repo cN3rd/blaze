@@ -206,7 +206,7 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
                 keys.len(),
                 |idx| {
                     let k = keys.get(idx).copied()?;
-                    let (scope, unknown) = { let alloc = shared_alloc; c.scope(&ix, k, alloc) }?;
+                    let (scope, unknown) = { c.scope(&ix, k, shared_alloc) }?;
                     Some((k, scope, unknown))
                 },
                 &mut built_scopes,
@@ -221,7 +221,7 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
             }
         } else {
             for &k in keys.iter() {
-                let Some((scope, unknown)) = ({ let alloc = out_alloc; c.scope(&ix, k, alloc) }) else { continue };
+                let Some((scope, unknown)) = ({ c.scope(&ix, k, out_alloc) }) else { continue };
                 if unknown > 0 {
                     return Err(Unwritten::Unknown { module: k, count: unknown, why: c.first_unknown(&ix, k) });
                 }
@@ -231,7 +231,7 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         // The modules outside the group a member read: their scopes as their records hold them.
         if let Some(r) = &records {
             for (k, view) in r.recorded.borrow().iter() {
-                let scope = { let alloc = out_alloc; guard(ScopeBuilder::from(view, alloc), out_alloc) };
+                let scope = { guard(ScopeBuilder::from(view, out_alloc), out_alloc) };
                 done.insert(*k, Resolved { scope });
             }
         }

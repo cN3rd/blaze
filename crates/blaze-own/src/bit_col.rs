@@ -56,21 +56,21 @@ mod tests {
     #[test]
     fn small_tag_col_1_2_4_round_trips_across_word_boundaries() {
         let base = testing::heap().alloc();
-        { let alloc = base;
+        {
             let mut c1 = SmallTagCol::<1>::new();
             for i in 0..200usize {
-                c1.push(u8::try_from(i & 1).unwrap(), alloc);
+                c1.push(u8::try_from(i & 1).unwrap(), base);
             }
             assert_eq!(c1.words().len(), 4);
             for i in 0..200usize {
                 assert_eq!(c1.get(i), Some(u8::try_from(i & 1).unwrap()));
             }
-            c1.free(alloc);
+            c1.free(base);
 
             for &n in &[0usize, 1, 31, 32, 33, 63, 64, 65, 300] {
-                let mut c2 = SmallTagCol::<2>::with_capacity(n, alloc);
+                let mut c2 = SmallTagCol::<2>::with_capacity(n, base);
                 for i in 0..n {
-                    c2.push(u8::try_from(i % 4).unwrap(), alloc);
+                    c2.push(u8::try_from(i % 4).unwrap(), base);
                 }
                 assert_eq!(c2.len(), n);
                 assert_eq!(c2.words().len(), (n + 31) / 32);
@@ -89,8 +89,8 @@ mod tests {
                 let cut = n / 2;
                 c2.truncate(cut);
                 assert_eq!(c2.len(), cut);
-                c2.push(0, alloc);
-                c2.push(2, alloc);
+                c2.push(0, base);
+                c2.push(2, base);
                 assert_eq!(c2.get(cut), Some(0));
                 assert_eq!(c2.get(cut + 1), Some(2));
                 assert_eq!(c2.pop(), Some(2));
@@ -98,13 +98,13 @@ mod tests {
 
                 c2.clear();
                 assert!(c2.is_empty());
-                c2.free(alloc);
+                c2.free(base);
             }
 
             for &n in &[0usize, 1, 15, 16, 17, 31, 32, 33, 300] {
-                let mut c4 = SmallTagCol::<4>::with_capacity(n, alloc);
+                let mut c4 = SmallTagCol::<4>::with_capacity(n, base);
                 for i in 0..n {
-                    c4.push(u8::try_from(i % 16).unwrap(), alloc);
+                    c4.push(u8::try_from(i % 16).unwrap(), base);
                 }
                 assert_eq!(c4.len(), n);
                 assert_eq!(c4.words().len(), (n + 15) / 16);
@@ -123,10 +123,10 @@ mod tests {
                 if n > 0 {
                     let popped = c4.pop();
                     assert_eq!(popped, Some(u8::try_from(15 - ((n - 1) % 16)).unwrap()));
-                    c4.push(0, alloc);
+                    c4.push(0, base);
                     assert_eq!(c4.get(n - 1), Some(0));
                 }
-                c4.free(alloc);
+                c4.free(base);
             }
         }
     }
@@ -135,9 +135,9 @@ mod tests {
     #[should_panic(expected = "out of range")]
     fn small_tag_col_panics_on_tag_overflow() {
         let base = testing::heap().alloc();
-        { let alloc = base;
+        {
             let mut c2 = LinearGuard::new(SmallTagCol::<2>::new(), |c| c.drop_with(base));
-            c2.push(4, alloc);
+            c2.push(4, base);
         }
     }
 
@@ -147,24 +147,24 @@ mod tests {
         let events = testing::every_failure(&base, |raw_alloc| {
             let erased = Erased::new(raw_alloc);
             let handle = erased.handle();
-            { let alloc = handle;
+            {
                 let mut bits = LinearGuard::new(
-                    BitCol::try_from_elem(true, 130, alloc)?,
+                    BitCol::try_from_elem(true, 130, handle)?,
                     |c| c.drop_with(handle),
                 );
-                bits.try_push(false, alloc)?;
-                bits.try_push(true, alloc)?;
-                let copy = bits.try_clone_in(alloc)?;
-                copy.free(alloc);
+                bits.try_push(false, handle)?;
+                bits.try_push(true, handle)?;
+                let copy = bits.try_clone_in(handle)?;
+                copy.free(handle);
                 let mut tags = LinearGuard::new(
-                    SmallTagCol::<4>::try_with_capacity(33, alloc)?,
+                    SmallTagCol::<4>::try_with_capacity(33, handle)?,
                     |c| c.drop_with(handle),
                 );
                 for i in 0..40u8 {
-                    tags.try_push(i % 16, alloc)?;
+                    tags.try_push(i % 16, handle)?;
                 }
-                let copy = tags.try_clone_in(alloc)?;
-                copy.free(alloc);
+                let copy = tags.try_clone_in(handle)?;
+                copy.free(handle);
             }
             Ok::<_, AllocFailure>(())
         })

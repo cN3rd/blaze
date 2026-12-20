@@ -1480,9 +1480,9 @@ struct SourceHost<'h, 'g, 'a, 's> {
 impl InprocScriptContext<'_, '_, '_, '_, NoPlant> {
     fn exchange(&mut self, call: Call<'_>) -> Result<Option<blaze_comptime::Answer<'_>>, BailReason> {
         let limits = WireLimits::SHIPPED;
-        let request = { let alloc = self.alloc;
-            let mut request = Scratch::new(alloc);
-            write_call(&call, &mut request, limits, alloc).map_err(BailReason::Wire)?;
+        let request = {
+            let mut request = Scratch::new(self.alloc);
+            write_call(&call, &mut request, limits, self.alloc).map_err(BailReason::Wire)?;
             request
         };
         self.on_frame(&request).map_err(|status| {

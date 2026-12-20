@@ -338,7 +338,7 @@ pub struct LiteralUnionSet<'a, 's> {
 
 impl Drop for LiteralUnionSet<'_, '_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.atoms.clear_and_free(alloc); }
+        { self.atoms.clear_and_free(self.alloc); }
     }
 }
 
@@ -774,7 +774,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
                     .str_to_tag_u16(rest)
                     .ok_or(LiteralUnionError::InvalidWireValue);
             }
-            let mut decoded = guard({ let alloc = self.alloc; Vec::with_capacity(rest.len(), alloc) }, self.alloc);
+            let mut decoded = guard({ Vec::with_capacity(rest.len(), self.alloc) }, self.alloc);
             return self.escaped_tag(rest.as_bytes(), &mut decoded.0);
         }
         if !is_rfc8259_json_int(trimmed) {

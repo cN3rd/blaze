@@ -149,7 +149,7 @@ impl Sim {
 
 impl Memory for Sim {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
-        { let alloc = self.alloc; self.stubbed.get_mut().0.push(slot, alloc); }
+        { self.stubbed.get_mut().0.push(slot, self.alloc); }
         Ok(())
     }
 
@@ -183,10 +183,10 @@ impl Memory for Sim {
     fn carry(&mut self, step: Step, placing: &Placing<'_>) -> Result<(), RunModeError> {
         match step {
             Step::Copy => {
-                let kept = guard({ let alloc = self.alloc; cap::Vec::from_slice(placing.code, alloc) }, self.alloc);
-                { let alloc = self.alloc; self.copied.get_mut().0.push((placing.code_at, kept), alloc); }
+                let kept = guard({ cap::Vec::from_slice(placing.code, self.alloc) }, self.alloc);
+                { self.copied.get_mut().0.push((placing.code_at, kept), self.alloc); }
             }
-            Step::Store => { let alloc = self.alloc; self.order.get_mut().0.push("store", alloc) },
+            Step::Store => { self.order.get_mut().0.push("store", self.alloc) },
             Step::Register | Step::Flush => {}
         }
         Ok(())
@@ -203,23 +203,23 @@ impl Memory for Sim {
     }
 
     fn publish_static(&mut self, index: u32, at: u64, bytes: &[u8], room: Room) -> Result<(), RunModeError> {
-        let kept = guard({ let alloc = self.alloc; cap::Vec::from_slice(bytes, alloc) }, self.alloc);
-        { let alloc = self.alloc; self.published.get_mut().0.push((index, at, kept), alloc); }
-        { let alloc = self.alloc; self.rooms.get_mut().0.push(room, alloc); }
-        { let alloc = self.alloc; self.order.get_mut().0.push("static", alloc); }
+        let kept = guard({ cap::Vec::from_slice(bytes, self.alloc) }, self.alloc);
+        { self.published.get_mut().0.push((index, at, kept), self.alloc); }
+        { self.rooms.get_mut().0.push(room, self.alloc); }
+        { self.order.get_mut().0.push("static", self.alloc); }
         Ok(())
     }
 
     fn thread_key(&mut self, ender: u64) -> Result<ThreadKey, RunModeError> {
         self.ender = Some(ender);
-        { let alloc = self.alloc; self.order.get_mut().0.push("key", alloc); }
+        { self.order.get_mut().0.push("key", self.alloc); }
         Ok(ThreadKey { key: KEY, root: KEY * 8 })
     }
 
     fn write(&mut self, at: u64, bytes: &[u8]) -> Result<(), RunModeError> {
-        let kept = guard({ let alloc = self.alloc; cap::Vec::from_slice(bytes, alloc) }, self.alloc);
-        { let alloc = self.alloc; self.written.get_mut().0.push((at, kept), alloc); }
-        { let alloc = self.alloc; self.order.get_mut().0.push("write", alloc); }
+        let kept = guard({ cap::Vec::from_slice(bytes, self.alloc) }, self.alloc);
+        { self.written.get_mut().0.push((at, kept), self.alloc); }
+        { self.order.get_mut().0.push("write", self.alloc); }
         Ok(())
     }
 }

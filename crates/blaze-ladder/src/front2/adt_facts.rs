@@ -146,8 +146,8 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let at = self.fields.len();
         let refused = (self.rows.len() >= MOST_ADTS).then_some(AdtFactsRefusal::TooMany);
         h.tag(u8::from(refused.is_some()));
-        { let alloc = self.alloc;
-            self.rows.push(InRow { key, lang, lifetimes, generics, declared: (0, 0), fields: (at, at), input: h, refused, orefused: None }, alloc);
+        {
+            self.rows.push(InRow { key, lang, lifetimes, generics, declared: (0, 0), fields: (at, at), input: h, refused, orefused: None }, self.alloc);
         }
     }
 
@@ -159,8 +159,8 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         h.tag(0xff);
         hash_refusal(&mut h, why);
         let at = self.fields.len();
-        { let alloc = self.alloc;
-            self.rows.push(InRow { key, lang: AdtLang::Plain, lifetimes: 0, generics: 0, declared: (0, 0), fields: (at, at), input: h, refused: Some(why), orefused: None }, alloc);
+        {
+            self.rows.push(InRow { key, lang: AdtLang::Plain, lifetimes: 0, generics: 0, declared: (0, 0), fields: (at, at), input: h, refused: Some(why), orefused: None }, self.alloc);
         }
     }
 
@@ -211,8 +211,8 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let Some(row) = self.rows.last_mut() else { return };
         match laid {
             Ok((laid, col)) => {
-                { let alloc = self.alloc;
-                    fields.push(FieldIn { laid, col }, alloc);
+                {
+                    fields.push(FieldIn { laid, col }, self.alloc);
                 }
                 row.fields.1 = fields.len();
             }
@@ -233,8 +233,8 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         match laid {
             Ok((laid, col)) => {
                 let seq = decls.len();
-                { let alloc = self.alloc;
-                    decls.push(Decl { owner: row.key, seq, kind: DeclKind::Type { laid, col, region } }, alloc);
+                {
+                    decls.push(Decl { owner: row.key, seq, kind: DeclKind::Type { laid, col, region } }, self.alloc);
                 }
             }
             Err(why) => row.orefused = Some(why),
@@ -262,8 +262,8 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         hash_region(&mut row.input, short);
         let owner = row.key;
         let seq = self.decls.len();
-        { let alloc = self.alloc;
-            self.decls.push(Decl { owner, seq, kind: DeclKind::Region { long, short } }, alloc);
+        {
+            self.decls.push(Decl { owner, seq, kind: DeclKind::Region { long, short } }, self.alloc);
         }
     }
 
@@ -276,7 +276,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
             use blaze_zir::TypeParamVariance;
             let from = self.declared.len();
             current.input.tag(0xfa);
-            { let alloc = self.alloc;
+            {
                 for declared in row.declared_variance.iter() {
                     let constraint = match declared {
                         TypeParamVariance::Inferred => Solving::Bi,
@@ -285,7 +285,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                         TypeParamVariance::Invariant => Solving::In,
                     };
                     current.input.tag(constraint.tag());
-                    self.declared.push(constraint, alloc);
+                    self.declared.push(constraint, self.alloc);
                 }
             }
             current.declared = (from, self.declared.len());
@@ -964,8 +964,8 @@ impl<'a> ImpliedInput<'a> {
                 let mut h = StableHasher::new(IMPLIED_DOMAIN);
                 h.u32(ADT_FACTS_VERSION);
                 h.u128(who);
-                { let alloc = self.alloc;
-                    self.whos.push((who, h), alloc);
+                {
+                    self.whos.push((who, h), self.alloc);
                 }
                 self.whos.len() - 1
             }
@@ -990,9 +990,9 @@ impl<'a> ImpliedInput<'a> {
             return;
         }
         let c0 = self.cols.len();
-        { let alloc = self.alloc;
-            self.cols.extend_from_slice(col, alloc);
-            self.pieces.push(((lo, self.laid.len()), (c0, self.cols.len())), alloc);
+        {
+            self.cols.extend_from_slice(col, self.alloc);
+            self.pieces.push(((lo, self.laid.len()), (c0, self.cols.len())), self.alloc);
         }
     }
 

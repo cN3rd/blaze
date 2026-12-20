@@ -370,8 +370,8 @@ fn principal_types<'a>(concrete: PTy, args: &[PTy], scratch: Alloc<'a>)
     -> Result<crate::guarded::Guarded<'a, CapVec<PTy>>, BuildError>
 {
     let mut types = crate::guarded::guard(CapVec::new(), scratch);
-    { let alloc = scratch;
-        types.0.try_extend_from_iter(core::iter::once(concrete).chain(args.iter().copied()), alloc)
+    {
+        types.0.try_extend_from_iter(core::iter::once(concrete).chain(args.iter().copied()), scratch)
             .map_err(allocation)?;
     }
     Ok(types)
@@ -532,13 +532,13 @@ impl<A: Allocator + Copy> Vtable<A> {
                 Word::Method { item, args: TraitArgs::At(list), by_value, .. } => {
                     let at = shape_view.list(list).map_err(BuildError::Erasure)?;
                     picked.0.clear();
-                    { let alloc = scratch;
-                        picked.0.try_push(concrete, alloc).map_err(|r| allocation(r.why))?;
+                    {
+                        picked.0.try_push(concrete, scratch).map_err(|r| allocation(r.why))?;
                     }
                     for &a in at {
                         let g = crate::instance::ground(shape_view, a, &with_args.0, ground, scratch, facts)?;
-                        { let alloc = scratch;
-                            picked.0.try_push(g, alloc).map_err(|r| allocation(r.why))?;
+                        {
+                            picked.0.try_push(g, scratch).map_err(|r| allocation(r.why))?;
                         }
                     }
                     let args: List = ground.intern_list(&picked.0).map_err(BuildError::Erasure)?;
@@ -554,8 +554,8 @@ impl<A: Allocator + Copy> Vtable<A> {
                     picked.0.clear();
                     for &a in at {
                         let g = crate::instance::ground(shape_view, a, &with_args.0, ground, scratch, facts)?;
-                        { let alloc = scratch;
-                            picked.0.try_push(g, alloc).map_err(|r| allocation(r.why))?;
+                        {
+                            picked.0.try_push(g, scratch).map_err(|r| allocation(r.why))?;
                         }
                     }
                     let args: List = ground.intern_list(&picked.0).map_err(BuildError::Erasure)?;

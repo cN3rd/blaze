@@ -2897,10 +2897,10 @@ impl<'a> VerifiedLowering<'a> {
         let mut guard = blaze_own::LinearGuard::new(PortableTys::new(), |tys: PortableTys| {
             tys.drop_with(scratch);
         });
-        { let alloc = scratch;
-            guard.nodes.extend_from_slice(self.0.tys.nodes, alloc);
-            guard.lists.extend_from_slice(self.0.tys.lists, alloc);
-            guard.const_bits.extend_from_slice(self.0.tys.const_bits, alloc);
+        {
+            guard.nodes.extend_from_slice(self.0.tys.nodes, scratch);
+            guard.lists.extend_from_slice(self.0.tys.lists, scratch);
+            guard.const_bits.extend_from_slice(self.0.tys.const_bits, scratch);
         }
         f(&guard)
     }

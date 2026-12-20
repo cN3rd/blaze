@@ -555,10 +555,10 @@ pub(crate) struct IndexedNames<'a, 'n> {
 
 impl<'n> Routed<'n> {
     pub(crate) fn indexed<'a>(self, scratch: Alloc<'a>) -> IndexedNames<'a, 'n> {
-        let foreign = { let alloc = scratch;
-            let mut index = guard(CapMap::with_capacity(self.names.c_statics.len(), alloc), alloc);
+        let foreign = {
+            let mut index = guard(CapMap::with_capacity(self.names.c_statics.len(), scratch), scratch);
             for (at, row) in self.names.c_statics.iter().enumerate() {
-                index.0.entry(row.item, alloc).or_insert(at);
+                index.0.entry(row.item, scratch).or_insert(at);
             }
             index
         };
@@ -705,38 +705,38 @@ struct EntryDeclares<'a, 'd> {
 
 impl<'a, 'd> EntryDeclares<'a, 'd> {
     fn new(declared: &[Declared<'d>], names: &InstanceNames<'_>, scratch: Alloc<'a>) -> Self {
-        { let alloc = scratch;
+        {
             let mut index = Self {
-                funcs: guard(CapMap::with_capacity(declared.len() + names.funcs.len(), alloc), alloc),
-                statics: guard(CapMap::with_capacity(names.statics.len(), alloc), alloc),
-                vtables: guard(CapMap::with_capacity(names.vtables.len(), alloc), alloc),
-                tls: guard(CapMap::with_capacity(names.tls.len(), alloc), alloc),
+                funcs: guard(CapMap::with_capacity(declared.len() + names.funcs.len(), scratch), scratch),
+                statics: guard(CapMap::with_capacity(names.statics.len(), scratch), scratch),
+                vtables: guard(CapMap::with_capacity(names.vtables.len(), scratch), scratch),
+                tls: guard(CapMap::with_capacity(names.tls.len(), scratch), scratch),
                 tls_getter: tls_getter_symbol(),
                 tls_desc: tls_desc_symbol(),
             };
             // The first nonempty declaration wins over any entry-local callee.
             for d in declared {
                 if !d.name.is_empty() {
-                    index.funcs.0.entry(fn_symbol_of_name(d.name), alloc).or_insert(Declare {
+                    index.funcs.0.entry(fn_symbol_of_name(d.name), scratch).or_insert(Declare {
                         kind: DeclaredKind::Instance, item: d.tabled.0, name: d.name,
                     });
                 }
             }
             for &callee in names.funcs {
                 if let Callee::Symbol(symbol) = callee {
-                    index.funcs.0.entry(symbol, alloc).or_insert(Declare {
+                    index.funcs.0.entry(symbol, scratch).or_insert(Declare {
                         kind: DeclaredKind::Instance, item: 0, name: b"synthetic:fn",
                     });
                 }
             }
             for &item in names.statics {
-                index.statics.0.entry(static_symbol(item), alloc).or_insert(item);
+                index.statics.0.entry(static_symbol(item), scratch).or_insert(item);
             }
             for &symbol in names.vtables {
-                index.vtables.0.entry(symbol, alloc).or_insert(());
+                index.vtables.0.entry(symbol, scratch).or_insert(());
             }
             for &item in names.tls {
-                index.tls.0.entry(tls_symbol(item), alloc).or_insert(item);
+                index.tls.0.entry(tls_symbol(item), scratch).or_insert(item);
             }
             index
         }

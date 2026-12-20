@@ -93,24 +93,24 @@ fn run<'o>(mode: CallScratch, text: &str, out: Alloc<'o>) -> Ran<'o> {
     let bytes = metered.finish(Label::of(format_args!("fixture")));
     let krate = names.krate(0);
     let record = blaze_scope::names_record::encode(blaze_own::Arena::of(bump), krate).unwrap_or_else(|e| panic!("the names record: {e:?}"));
-    let record = { let alloc = out; guard(Vec::from_slice(&record[..], alloc), out) };
-    let mut made = { let alloc = g;
-        let mut made = Scratch::with_capacity(krate.expansions.len(), alloc);
-        made.extend_from_iter(krate.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text, m.origins.ok()))), alloc);
+    let record = { guard(Vec::from_slice(&record[..], out), out) };
+    let mut made = {
+        let mut made = Scratch::with_capacity(krate.expansions.len(), g);
+        made.extend_from_iter(krate.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text, m.origins.ok()))), g);
         made
     };
     made.sort_unstable_by_key(|(call, _, _)| *call);
-    let texts = { let alloc = out;
-        let mut texts = Scratch::new(alloc);
+    let texts = {
+        let mut texts = Scratch::new(out);
         for (call, text, origins) in made.iter() {
-            texts.extend_from_slice(&call.0.0, alloc);
-            texts.extend_from_slice(text.as_bytes(), alloc);
+            texts.extend_from_slice(&call.0.0, out);
+            texts.extend_from_slice(text.as_bytes(), out);
             match origins {
                 Some(bytes) => {
-                    texts.push(1, alloc);
-                    texts.extend_from_slice(bytes, alloc);
+                    texts.push(1, out);
+                    texts.extend_from_slice(bytes, out);
                 }
-                None => texts.push(0, alloc),
+                None => texts.push(0, out),
             }
         }
         texts
@@ -124,7 +124,7 @@ fn the_metered_call_scratch_resets_after_each_call() -> Result<(), core::num::Tr
     let frame = Frame::new(Tag::Nameres).unwrap_or_else(|e| panic!("the test's frame: {e:?}"));
     let erased = Erased::new(&frame);
     let out = erased.handle();
-    let text = { let alloc = out;
+    let text = {
         let mut text = guard(String::new(), out);
         text.0.push_str(
         "#![no_core]
@@ -137,10 +137,10 @@ macro_rules! named {
     };
 }
 ",
-        alloc,
+        out,
         );
         for at in 0..CALLS {
-            format_into(&mut text.0, format_args!("named!(S{at}, {at});\n"), alloc);
+            format_into(&mut text.0, format_args!("named!(S{at}, {at});\n"), out);
         }
         text
     };

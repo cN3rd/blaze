@@ -79,10 +79,10 @@ fn refusal(error: RunModeError) -> (RecordId, SentRefused) {
 fn n_records_are_held_as_their_ids_name_with_no_file() {
     let mut received = Received::new(alloc());
     let allocator = alloc();
-    let records = { let alloc = allocator;
-        let mut records = guard(cap::Vec::with_capacity(12, alloc), allocator);
+    let records = {
+        let mut records = guard(cap::Vec::with_capacity(12, allocator), allocator);
         for n in 0..12u8 {
-            records.get_mut().0.push(record(n, 100 + 37 * usize::from(n), alloc), alloc);
+            records.get_mut().0.push(record(n, 100 + 37 * usize::from(n), allocator), allocator);
         }
         records
     };

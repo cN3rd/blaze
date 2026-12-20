@@ -4936,50 +4936,50 @@ mod tests {
     #[test]
     fn live_world_exec_dsl_query_end_to_end_physics_and_parent_bindings() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        { let alloc = a;
-            let mut world = query_guard(World::new(alloc)?, a);
-            let pos_cid = world.register_copy::<Position>(alloc)?;
-            let _ = world.register_copy::<Velocity>(alloc)?;
-            let _ = world.register_copy::<Health>(alloc)?;
-            let disabled_tag = world.tag_entity::<Disabled>(alloc)?;
+        {
+            let mut world = query_guard(World::new(a)?, a);
+            let pos_cid = world.register_copy::<Position>(a)?;
+            let _ = world.register_copy::<Velocity>(a)?;
+            let _ = world.register_copy::<Health>(a)?;
+            let disabled_tag = world.tag_entity::<Disabled>(a)?;
             let child_of = world.child_of();
 
             // Spawn two parent entities.
-            let parent_a = world.spawn_named("ParentA", alloc)?;
-            world.set(parent_a, Position { x: 100, y: 0 }, alloc)?;
-            let parent_b = world.spawn_named("ParentB", alloc)?;
-            world.set(parent_b, Position { x: 200, y: 0 }, alloc)?;
+            let parent_a = world.spawn_named("ParentA", a)?;
+            world.set(parent_a, Position { x: 100, y: 0 }, a)?;
+            let parent_b = world.spawn_named("ParentB", a)?;
+            world.set(parent_b, Position { x: 200, y: 0 }, a)?;
 
             // e1: child of parent_a, has Position + Velocity + Health (MATCHES, Some(Health))
-            let e1 = world.spawn(alloc)?;
-            world.set(e1, Position { x: 1, y: 2 }, alloc)?;
-            world.set(e1, Velocity { dx: 10, dy: 20 }, alloc)?;
-            world.set(e1, Health(80), alloc)?;
-            world.add_pair(e1, child_of, parent_a, alloc)?;
+            let e1 = world.spawn(a)?;
+            world.set(e1, Position { x: 1, y: 2 }, a)?;
+            world.set(e1, Velocity { dx: 10, dy: 20 }, a)?;
+            world.set(e1, Health(80), a)?;
+            world.add_pair(e1, child_of, parent_a, a)?;
 
             // e2: child of parent_b, has Position + Velocity, NO Health (MATCHES, None Health)
-            let e2 = world.spawn(alloc)?;
-            world.set(e2, Position { x: 3, y: 4 }, alloc)?;
-            world.set(e2, Velocity { dx: 30, dy: 40 }, alloc)?;
-            world.add_pair(e2, child_of, parent_b, alloc)?;
+            let e2 = world.spawn(a)?;
+            world.set(e2, Position { x: 3, y: 4 }, a)?;
+            world.set(e2, Velocity { dx: 30, dy: 40 }, a)?;
+            world.add_pair(e2, child_of, parent_b, a)?;
 
             // e3: child of parent_a, has Position + Velocity + Disabled (EXCLUDED by !Disabled)
-            let e3 = world.spawn(alloc)?;
-            world.set(e3, Position { x: 5, y: 6 }, alloc)?;
-            world.set(e3, Velocity { dx: 50, dy: 60 }, alloc)?;
-            world.add_tag(e3, disabled_tag, alloc)?;
-            world.add_pair(e3, child_of, parent_a, alloc)?;
+            let e3 = world.spawn(a)?;
+            world.set(e3, Position { x: 5, y: 6 }, a)?;
+            world.set(e3, Velocity { dx: 50, dy: 60 }, a)?;
+            world.add_tag(e3, disabled_tag, a)?;
+            world.add_pair(e3, child_of, parent_a, a)?;
 
             // e4: orphan (no ChildOf pair) with Position + Velocity (EXCLUDED by (ChildOf, $parent))
-            let e4 = world.spawn(alloc)?;
-            world.set(e4, Position { x: 7, y: 8 }, alloc)?;
-            world.set(e4, Velocity { dx: 70, dy: 80 }, alloc)?;
+            let e4 = world.spawn(a)?;
+            world.set(e4, Position { x: 7, y: 8 }, a)?;
+            world.set(e4, Velocity { dx: 70, dy: 80 }, a)?;
 
             let dsl = "[in] Position, [inout] Velocity, !Disabled, ?Health, (ChildOf, $parent)";
 
             let mut arena = query_guard(ComptimeTypeArena::new(), a);
             let (compiled, synth_row) =
-                compile_ecs_query_with_row(&world, &mut arena, dsl, alloc)?;
+                compile_ecs_query_with_row(&world, &mut arena, dsl, a)?;
             let compiled = query_guard(compiled, a);
             assert_eq!(synth_row.field_count, 4);
             assert_eq!(synth_row.var_count, 1);
@@ -5022,7 +5022,7 @@ mod tests {
                     }
                     Ok(())
                 },
-                alloc)?;
+                a)?;
 
             assert_eq!(matched, 2);
             assert!(seen_e1);
@@ -5040,24 +5040,24 @@ mod tests {
     #[test]
     fn live_world_cascade_and_up_traversal_and_var_subject_execution() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        { let alloc = a;
-            let mut world = query_guard(World::new(alloc)?, a);
-            let _ = world.register_copy::<Transform>(alloc)?;
-            let _ = world.register_copy::<Position>(alloc)?;
-            let _ = world.register_copy::<Color>(alloc)?;
+        {
+            let mut world = query_guard(World::new(a)?, a);
+            let _ = world.register_copy::<Transform>(a)?;
+            let _ = world.register_copy::<Position>(a)?;
+            let _ = world.register_copy::<Color>(a)?;
             let child_of = world.child_of();
             let is_a = world.is_a();
 
-            let leaf = world.spawn(alloc)?;
-            let mid = world.spawn(alloc)?;
-            let root = world.spawn(alloc)?;
+            let leaf = world.spawn(a)?;
+            let mid = world.spawn(a)?;
+            let root = world.spawn(a)?;
 
-            world.set(root, Transform { world_x: 10 }, alloc)?;
-            world.set(mid, Transform { world_x: 5 }, alloc)?;
-            world.set(leaf, Transform { world_x: 2 }, alloc)?;
+            world.set(root, Transform { world_x: 10 }, a)?;
+            world.set(mid, Transform { world_x: 5 }, a)?;
+            world.set(leaf, Transform { world_x: 2 }, a)?;
 
-            world.add_pair(mid, child_of, root, alloc)?;
-            world.add_pair(leaf, child_of, mid, alloc)?;
+            world.add_pair(mid, child_of, root, a)?;
+            world.add_pair(leaf, child_of, mid, a)?;
 
             let mut order = [Entity::NULL; 3];
             let mut n = 0usize;
@@ -5071,20 +5071,20 @@ mod tests {
                     tf.world_x *= 2;
                     Ok(())
                 },
-                alloc)?;
+                a)?;
             assert_eq!(count, 3);
             assert_eq!(order, [root, mid, leaf]);
             assert_eq!(world.get::<Transform>(root)?, Some(&Transform { world_x: 20 }));
             assert_eq!(world.get::<Transform>(mid)?, Some(&Transform { world_x: 10 }));
             assert_eq!(world.get::<Transform>(leaf)?, Some(&Transform { world_x: 4 }));
 
-            let prefab = world.spawn_prefab("EnemyPrefab", alloc)?;
-            world.set(prefab, Color(0xFF00AA), alloc)?;
+            let prefab = world.spawn_prefab("EnemyPrefab", a)?;
+            world.set(prefab, Color(0xFF00AA), a)?;
 
-            let unit = world.spawn(alloc)?;
-            world.set(unit, Position { x: 1, y: 1 }, alloc)?;
-            world.add_pair(unit, is_a, prefab, alloc)?;
-            world.add_pair(unit, child_of, root, alloc)?;
+            let unit = world.spawn(a)?;
+            world.set(unit, Position { x: 1, y: 1 }, a)?;
+            world.add_pair(unit, is_a, prefab, a)?;
+            world.add_pair(unit, child_of, root, a)?;
 
             let mut observed_color = 0u32;
             let mut observed_parent_x = 0i32;
@@ -5098,7 +5098,7 @@ mod tests {
                         observed_parent_x = row.get_on_var::<Transform>("parent")?.world_x;
                         Ok(())
                     },
-                    alloc,
+                    a,
                 )?;
             assert_eq!(joined, 1);
             assert_eq!(observed_color, 0xFF00AA);
@@ -5110,15 +5110,15 @@ mod tests {
     #[test]
     fn live_world_or_and_read_only_access_enforcement() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        { let alloc = a;
-            let mut world = query_guard(World::new(alloc)?, a);
-            let pos_cid = world.register_copy::<Position>(alloc)?;
-            let _ = world.register_copy::<Velocity>(alloc)?;
+        {
+            let mut world = query_guard(World::new(a)?, a);
+            let pos_cid = world.register_copy::<Position>(a)?;
+            let _ = world.register_copy::<Velocity>(a)?;
 
-            let e_pos = world.spawn(alloc)?;
-            world.set(e_pos, Position { x: 9, y: 0 }, alloc)?;
-            let e_vel = world.spawn(alloc)?;
-            world.set(e_vel, Velocity { dx: 4, dy: 0 }, alloc)?;
+            let e_pos = world.spawn(a)?;
+            world.set(e_pos, Position { x: 9, y: 0 }, a)?;
+            let e_vel = world.spawn(a)?;
+            world.set(e_vel, Velocity { dx: 4, dy: 0 }, a)?;
 
             let mut found_pos = 0i32;
             let mut found_vel = 0i32;
@@ -5132,7 +5132,7 @@ mod tests {
                     }
                     Ok(())
                 },
-                alloc)?;
+                a)?;
             assert_eq!(n, 2);
             assert_eq!(found_pos, 9);
             assert_eq!(found_vel, 4);
@@ -5145,7 +5145,7 @@ mod tests {
                     );
                     Ok(())
                 },
-                alloc)?;
+                a)?;
             assert_eq!(ro_count, 1);
 
             let wo_count = world
@@ -5158,7 +5158,7 @@ mod tests {
                     p.x = 77;
                     Ok(())
                 },
-                alloc)?;
+                a)?;
             assert_eq!(wo_count, 1);
             assert_eq!(world.get::<Position>(e_pos)?, Some(&Position { x: 77, y: 0 }));
         }
@@ -5168,24 +5168,24 @@ mod tests {
     #[test]
     fn live_world_mixed_tier_chained_join_and_negated_traversal() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        { let alloc = a;
-            let mut world = query_guard(World::new(alloc)?, a);
-            let _ = world.register_copy::<Position>(alloc)?;
-            let _ = world.register_copy::<Color>(alloc)?;
+        {
+            let mut world = query_guard(World::new(a)?, a);
+            let _ = world.register_copy::<Position>(a)?;
+            let _ = world.register_copy::<Color>(a)?;
             let child_of = world.child_of();
 
-            let grandparent = world.spawn_named("Grandparent", alloc)?;
-            world.set(grandparent, Color(0x112233), alloc)?;
+            let grandparent = world.spawn_named("Grandparent", a)?;
+            world.set(grandparent, Color(0x112233), a)?;
 
-            let parent = world.spawn_named("Parent", alloc)?;
-            world.add_pair(parent, child_of, grandparent, alloc)?;
+            let parent = world.spawn_named("Parent", a)?;
+            world.add_pair(parent, child_of, grandparent, a)?;
 
-            let child = world.spawn(alloc)?;
-            world.set(child, Position { x: 1, y: 2 }, alloc)?;
-            world.add_pair(child, child_of, parent, alloc)?;
+            let child = world.spawn(a)?;
+            world.set(child, Position { x: 1, y: 2 }, a)?;
+            world.add_pair(child, child_of, parent, a)?;
 
-            let orphan = world.spawn(alloc)?;
-            world.set(orphan, Position { x: 3, y: 4 }, alloc)?;
+            let orphan = world.spawn(a)?;
+            world.set(orphan, Position { x: 3, y: 4 }, a)?;
 
             let mut seen_rel = None;
             let mut seen_parent = None;
@@ -5198,7 +5198,7 @@ mod tests {
                     seen_gp = row.var("gp");
                     Ok(())
                 },
-                alloc)?;
+                a)?;
             assert_eq!(chained, 1);
             assert_eq!(seen_rel, Some(child_of));
             assert_eq!(seen_parent, Some(parent));
@@ -5210,7 +5210,7 @@ mod tests {
                     matched_ent = row.entity();
                     Ok(())
                 },
-                alloc)?;
+                a)?;
             assert_eq!(neg_count, 1);
             assert_eq!(matched_ent, orphan);
         }
@@ -5220,36 +5220,36 @@ mod tests {
     #[test]
     fn live_world_cardinality_reordering_and_bound_var_negation() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        { let alloc = a;
-            let mut world = query_guard(World::new(alloc)?, a);
-            let _ = world.register_copy::<Position>(alloc)?;
-            let _ = world.register_copy::<Velocity>(alloc)?;
-            let _ = world.register_copy::<Health>(alloc)?;
-            let likes = world.spawn_named("Likes", alloc)?;
+        {
+            let mut world = query_guard(World::new(a)?, a);
+            let _ = world.register_copy::<Position>(a)?;
+            let _ = world.register_copy::<Velocity>(a)?;
+            let _ = world.register_copy::<Health>(a)?;
+            let likes = world.spawn_named("Likes", a)?;
             let child_of = world.child_of();
 
-            let parent = world.spawn_named("Boss", alloc)?;
+            let parent = world.spawn_named("Boss", a)?;
             for i in 0..5 {
-                let e = world.spawn(alloc)?;
-                world.set(e, Position { x: i, y: 0 }, alloc)?;
+                let e = world.spawn(a)?;
+                world.set(e, Position { x: i, y: 0 }, a)?;
             }
-            let with_health = world.spawn(alloc)?;
-            world.set(with_health, Position { x: 10, y: 0 }, alloc)?;
-            world.set(with_health, Health(50), alloc)?;
+            let with_health = world.spawn(a)?;
+            world.set(with_health, Position { x: 10, y: 0 }, a)?;
+            world.set(with_health, Health(50), a)?;
 
-            let rare = world.spawn(alloc)?;
-            world.set(rare, Position { x: 99, y: 1 }, alloc)?;
-            world.set(rare, Velocity { dx: 1, dy: 2 }, alloc)?;
-            world.add_pair(rare, child_of, parent, alloc)?;
+            let rare = world.spawn(a)?;
+            world.set(rare, Position { x: 99, y: 1 }, a)?;
+            world.set(rare, Velocity { dx: 1, dy: 2 }, a)?;
+            world.add_pair(rare, child_of, parent, a)?;
 
-            let traitor = world.spawn(alloc)?;
-            world.set(traitor, Position { x: 42, y: 2 }, alloc)?;
-            world.set(traitor, Velocity { dx: 3, dy: 4 }, alloc)?;
-            world.add_pair(traitor, child_of, parent, alloc)?;
-            world.add_pair(traitor, likes, parent, alloc)?;
+            let traitor = world.spawn(a)?;
+            world.set(traitor, Position { x: 42, y: 2 }, a)?;
+            world.set(traitor, Velocity { dx: 3, dy: 4 }, a)?;
+            world.add_pair(traitor, child_of, parent, a)?;
+            world.add_pair(traitor, likes, parent, a)?;
 
             let compiled =
-                query_guard(compile_ecs_query(&world, "[in] Position, [inout] Velocity", alloc)?, a);
+                query_guard(compile_ecs_query(&world, "[in] Position, [inout] Velocity", a)?, a);
             assert_eq!(compiled.steps().len(), 2);
             assert_eq!(compiled.steps()[0].tier, CostTier::RequiredComponent);
             assert_eq!(compiled.steps()[1].tier, CostTier::RequiredComponent);
@@ -5263,7 +5263,7 @@ mod tests {
                     assert_eq!(row.var("parent"), Some(parent));
                     Ok(())
                 },
-                alloc)?;
+                a)?;
             assert_eq!(count, 1);
             assert_eq!(matched_ent, rare);
         }
@@ -5273,56 +5273,56 @@ mod tests {
     #[test]
     fn live_world_cached_dsl_query_changed_and_group_by() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        { let alloc = a;
-            let mut world = query_guard(World::new(alloc)?, a);
-            let _ = world.register_copy::<Position>(alloc)?;
-            let faction = world.spawn_named("Faction", alloc)?;
-            let red = world.spawn_named("Red", alloc)?;
-            let blue = world.spawn_named("Blue", alloc)?;
+        {
+            let mut world = query_guard(World::new(a)?, a);
+            let _ = world.register_copy::<Position>(a)?;
+            let faction = world.spawn_named("Faction", a)?;
+            let red = world.spawn_named("Red", a)?;
+            let blue = world.spawn_named("Blue", a)?;
 
-            let e1 = world.spawn(alloc)?;
-            world.set(e1, Position { x: 1, y: 0 }, alloc)?;
-            world.add_pair(e1, faction, blue, alloc)?;
+            let e1 = world.spawn(a)?;
+            world.set(e1, Position { x: 1, y: 0 }, a)?;
+            world.add_pair(e1, faction, blue, a)?;
 
-            let e2 = world.spawn(alloc)?;
-            world.set(e2, Position { x: 2, y: 0 }, alloc)?;
-            world.add_pair(e2, faction, red, alloc)?;
+            let e2 = world.spawn(a)?;
+            world.set(e2, Position { x: 2, y: 0 }, a)?;
+            world.add_pair(e2, faction, red, a)?;
 
-            let e3 = world.spawn(alloc)?;
-            world.set(e3, Position { x: 3, y: 0 }, alloc)?;
-            world.add_pair(e3, faction, blue, alloc)?;
+            let e3 = world.spawn(a)?;
+            world.set(e3, Position { x: 3, y: 0 }, a)?;
+            world.add_pair(e3, faction, blue, a)?;
 
             let mut cached = query_guard(
-                world.compile_cached_dsl_query("changed(Position), group_by(Faction)", alloc)?,
+                world.compile_cached_dsl_query("changed(Position), group_by(Faction)", a)?,
                 a,
             );
 
             let mut groups = query_guard(cap::Vec::<Option<Entity>>::new(), a);
             let first = world
                 .exec_cached_dsl_query(&mut cached, |row| {
-                    groups.try_push(row.group_id(), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    groups.try_push(row.group_id(), a).map_err(|r| EcsError::Alloc(r.why))?;
                     Ok(())
                 },
-                alloc)?;
+                a)?;
             assert_eq!(first, 3);
             // Grouped by Faction target: contiguous runs (red vs blue, never interleaved).
             assert!(groups.as_slice()[0] == groups.as_slice()[1] || groups.as_slice()[1] == groups.as_slice()[2]);
 
             // Second run with no changes -> 0 rows AND causal cache hit incremented!
-            let second = world.exec_cached_dsl_query(&mut cached, |_| Ok(()), alloc)?;
+            let second = world.exec_cached_dsl_query(&mut cached, |_| Ok(()), a)?;
             assert_eq!(second, 0);
             assert!(cached.table_sync_hits() >= 1);
 
             // Mutate only e2 -> third run visits ONLY e2!
             world.advance_tick();
-            world.set(e2, Position { x: 99, y: 0 }, alloc)?;
+            world.set(e2, Position { x: 99, y: 0 }, a)?;
             let mut seen = Entity::NULL;
             let third = world
                 .exec_cached_dsl_query(&mut cached, |row| {
                     seen = row.entity();
                     Ok(())
                 },
-                alloc)?;
+                a)?;
             assert_eq!(third, 1);
             assert_eq!(seen, e2);
         }

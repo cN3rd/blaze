@@ -669,15 +669,15 @@ impl<'a> LayoutByteMap<'a> {
     }
 
     fn append_layout(&mut self, child: &LayoutByteMap<'_>, base: u32, field: Option<u32>) -> Result<(), PodViolation> {
-        { let alloc = self.alloc;
-            self.bytes.try_extend_from_slice(child.bytes(), alloc)?;
+        {
+            self.bytes.try_extend_from_slice(child.bytes(), self.alloc)?;
             for &c in child.constraints() {
                 let offset = base.checked_add(c.offset).ok_or(PodViolation::LayoutOverflow)?;
-                self.constraints.try_push(ScalarConstraint { offset, field: field.unwrap_or(c.field), ..c }, alloc)?;
+                self.constraints.try_push(ScalarConstraint { offset, field: field.unwrap_or(c.field), ..c }, self.alloc)?;
             }
             for &s in child.spans.as_slice() {
                 let offset = base.checked_add(s.offset).ok_or(PodViolation::LayoutOverflow)?;
-                self.spans.try_push(FieldSpan { offset, field: field.unwrap_or(s.field), ..s }, alloc)?;
+                self.spans.try_push(FieldSpan { offset, field: field.unwrap_or(s.field), ..s }, self.alloc)?;
             }
         }
         Ok(())
@@ -803,7 +803,7 @@ impl<'a> LayoutByteMap<'a> {
             self.flags.first_unsized_or_opaque = Some(field);
             return Ok(());
         }
-        { let alloc = self.alloc;
+        {
             self.constraints.try_push(ScalarConstraint {
                 offset: 0,
                 len,
@@ -811,7 +811,7 @@ impl<'a> LayoutByteMap<'a> {
                 ty,
                 kind: ScalarConstraintKind::NonZero,
             },
-            alloc)?;
+            self.alloc)?;
         }
         if let [first] = self.bytes.as_mut_slice() {
             if *first == BitValidity::AllBitsValid {
@@ -829,7 +829,7 @@ impl<'a> LayoutByteMap<'a> {
             self.flags.first_unsized_or_opaque = Some(field);
             return Ok(());
         }
-        { let alloc = self.alloc;
+        {
             self.constraints.try_push(ScalarConstraint {
                 offset: 0,
                 len,
@@ -837,7 +837,7 @@ impl<'a> LayoutByteMap<'a> {
                 ty,
                 kind: ScalarConstraintKind::RestrictedMultiByte { zero_valid },
             },
-            alloc)?;
+            self.alloc)?;
         }
         Ok(())
     }

@@ -274,10 +274,10 @@ mod tests {
 
         // `Provide` + `From` conversions.
         let a: blaze_own::Alloc<'static> = STD_HEAP.into();
-        { let alloc = a;
+        {
             let mut av = CapVec::new();
-            av.push(7u8, alloc);
-            assert_eq!(into_std_vec(av, alloc), std::vec![7u8]);
+            av.push(7u8, a);
+            assert_eq!(into_std_vec(av, a), std::vec![7u8]);
         }
     }
 

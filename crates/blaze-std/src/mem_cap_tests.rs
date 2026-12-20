@@ -44,8 +44,8 @@ fn bstd_cap_frame_using_alloc_and_o1_reset() {
     // Scoped marker reset via `with_alloc` + `Provide<Alloc<'_>>`.
     let mark = frame.mark();
     let (len, first, last) = with_alloc(&frame, |a| {
-        { let alloc = a;
-            exercise_frame_vec(32, alloc)
+        {
+            exercise_frame_vec(32, a)
         }
     });
     assert_eq!((len, first, last), (32, 0, 31));
@@ -55,8 +55,8 @@ fn bstd_cap_frame_using_alloc_and_o1_reset() {
 
     // Direct `Provide<Alloc<'_>>` binding with `using alloc: Alloc<'_>` string builder + O(1) reset.
     let alloc_handle: Alloc<'_> = frame.provide();
-    let (slen, matched) = { let alloc = alloc_handle;
-        exercise_frame_string(alloc)
+    let (slen, matched) = {
+        exercise_frame_string(alloc_handle)
     };
     assert_eq!(slen, "blaze-using-alloc".len());
     assert!(matched);

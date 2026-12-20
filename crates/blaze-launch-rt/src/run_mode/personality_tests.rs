@@ -98,7 +98,7 @@ struct Sim {
 
 impl Memory for Sim {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
-        { let alloc = self.alloc; self.stubbed.get_mut().0.push(slot, alloc); }
+        { self.stubbed.get_mut().0.push(slot, self.alloc); }
         Ok(())
     }
 
@@ -133,11 +133,11 @@ impl Memory for Sim {
         match step {
             Step::Copy => {
                 if let Some((_, bytes, _)) = placing.entry {
-                    let kept = guard({ let alloc = self.alloc; cap::Vec::from_slice(bytes, alloc) }, self.alloc);
-                    { let alloc = self.alloc; self.entries.get_mut().0.push((placing.slot, kept), alloc); }
+                    let kept = guard({ cap::Vec::from_slice(bytes, self.alloc) }, self.alloc);
+                    { self.entries.get_mut().0.push((placing.slot, kept), self.alloc); }
                 }
             }
-            Step::Register => { let alloc = self.alloc; self.registered.get_mut().0.push(placing.slot, alloc) },
+            Step::Register => { self.registered.get_mut().0.push(placing.slot, self.alloc) },
             Step::Flush | Step::Store => {}
         }
         Ok(())

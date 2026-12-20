@@ -287,7 +287,7 @@ impl<'a, R: core::fmt::Debug + MemberRefusalOf, F:FnMut(Members<'_>) -> Result<S
             // The newest record goes on: the texts of one edit are fixed, so the record a solve
             // ended with is the tree of those texts.
             self.tree = Some(tree);
-            let more = { let alloc = self.alloc; closing(&asked, &got, records, alloc) };
+            let more = { closing(&asked, &got, records, self.alloc) };
             if more.is_empty() {
                 return Ok(got);
             }

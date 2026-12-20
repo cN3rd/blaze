@@ -394,9 +394,9 @@ impl<'a> ReadLog<'a> {
             drop(buf);
             return self.stop(ReadsError::TooMany);
         };
-        { let alloc = self.alloc;
-            buf.args.extend_from_slice(args, alloc);
-            buf.asked.push(Asked { kind, item, extra, args_start, args_len, answer }, alloc);
+        {
+            buf.args.extend_from_slice(args, self.alloc);
+            buf.asked.push(Asked { kind, item, extra, args_start, args_len, answer }, self.alloc);
         }
     }
 
@@ -415,8 +415,8 @@ impl<'a> ReadLog<'a> {
         let answer = match resolved {
             Ok((item, list)) => {
                 let mut name = guard(CapVec::new(), scratch);
-                { let alloc = scratch;
-                    if let Err(why) = encode_instance_into(item, list, ground, &mut name.0, alloc) {
+                {
+                    if let Err(why) = encode_instance_into(item, list, ground, &mut name.0, scratch) {
                         return self.stop(ReadsError::Symbol { kind, item, why });
                     }
                 }
@@ -496,28 +496,28 @@ impl<'a> ReadLog<'a> {
         }
         let buf = self.buf.borrow();
         let mut bytes = Covariant::new(CapVec::new(), scratch);
-        let mut rows = { let alloc = scratch;
-            guard(CapVec::with_capacity(buf.asked.len(), alloc), scratch)
+        let mut rows = {
+            guard(CapVec::with_capacity(buf.asked.len(), scratch), scratch)
         };
         for a in buf.asked.iter() {
             let args = slice_range(buf.args.as_slice(), (a.args_start, a.args_len))
                 .ok_or(ReadsError::Malformed { kind: a.kind, item: a.item })?;
             let list = ground.intern_list(args).map_err(|_| ReadsError::Full { kind: a.kind, item: a.item })?;
             let question_start = bytes.len();
-            { let alloc = scratch;
-                bytes.push(a.kind.wire_byte(), alloc);
-                bytes.extend_from_slice(&a.extra.to_le_bytes(), alloc);
-                encode_instance_into(a.item, list, ground.view(), &mut bytes, alloc)
+            {
+                bytes.push(a.kind.wire_byte(), scratch);
+                bytes.extend_from_slice(&a.extra.to_le_bytes(), scratch);
+                encode_instance_into(a.item, list, ground.view(), &mut bytes, scratch)
                     .map_err(|why| ReadsError::Symbol { kind: a.kind, item: a.item, why })?;
                 let q_start = u32::try_from(question_start).map_err(|_| ReadsError::TooMany)?;
                 let q_len = u32::try_from(bytes.len() - question_start).map_err(|_| ReadsError::TooMany)?;
-                rows.0.push((q_start, q_len, a.answer, a.kind, a.item), alloc);
+                rows.0.push((q_start, q_len, a.answer, a.kind, a.item), scratch);
             }
         }
         let question = |start, len| slice_range(bytes.as_slice(), (start, len));
         rows.0.sort_unstable_by(|x, y| question(x.0, x.1).cmp(&question(y.0, y.1)));
-        let mut out = { let alloc = scratch;
-            Covariant::new(CapVec::with_capacity(rows.0.len(), alloc), scratch)
+        let mut out = {
+            Covariant::new(CapVec::with_capacity(rows.0.len(), scratch), scratch)
         };
         let mut previous: Option<(&[u8], ContentId)> = None;
         for &(q_start, q_len, answer, kind, item) in rows.0.iter() {
@@ -528,8 +528,8 @@ impl<'a> ReadLog<'a> {
                 }
             } else {
                 previous = Some((q, answer));
-                { let alloc = scratch;
-                    out.push((q_start, q_len, answer), alloc);
+                {
+                    out.push((q_start, q_len, answer), scratch);
                 }
             }
         }
@@ -764,8 +764,8 @@ pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>, scratch: All
     if remaining == TERM_EDGES {
         term_head(out, root);
     } else {
-        { let alloc = scratch;
-            term_nodes(out, t, types, children, remaining, alloc)?;
+        {
+            term_nodes(out, t, types, children, remaining, scratch)?;
         }
     }
     out.node(TERM_END);
@@ -1740,8 +1740,8 @@ pub fn verify_today<'r>(
         }
         let (item, list) = decode_instance(name, ground, scratch).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
         args.clear();
-        { let alloc = scratch;
-            args.extend_from_slice(ground.view().list(list).map_err(|_| ReadsError::Malformed { kind, item })?, alloc);
+        {
+            args.extend_from_slice(ground.view().list(list).map_err(|_| ReadsError::Malformed { kind, item })?, scratch);
         }
         log.clear();
         out.asked += 1;
@@ -1896,8 +1896,8 @@ pub fn verify_today<'r>(
             Err(e) => return Err(e),
         };
         if today == answer {
-            { let alloc = scratch;
-                held.0.push((kind, question, today), alloc);
+            {
+                held.0.push((kind, question, today), scratch);
             }
         } else {
             stale(item, &mut out);

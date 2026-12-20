@@ -522,8 +522,8 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     if !r.store.provisional_used.borrow().is_empty() {
         used_provisional = true;
         let used = r.store.provisional_used.borrow();
-        let cycle = { let alloc = scratch;
-            provisional_pending_assoc_cycle(r.store, body, &done, &used, alloc)
+        let cycle = {
+            provisional_pending_assoc_cycle(r.store, body, &done, &used, scratch)
         };
         drop(used);
         r.store.provisional_used.borrow_mut().clear();

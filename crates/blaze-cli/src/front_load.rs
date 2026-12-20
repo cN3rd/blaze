@@ -2561,8 +2561,8 @@ impl<'n> StoreLoad<'n> {
             Ok(None) => None,
             Err(error) => Some(error),
         };
-        { let alloc = self.alloc;
-            self.unserved.borrow_mut().push(Unserved { krate, call, why }, alloc);
+        {
+            self.unserved.borrow_mut().push(Unserved { krate, call, why }, self.alloc);
         }
         None
     }
@@ -2764,8 +2764,8 @@ impl<'n> StoreLoad<'n> {
             };
             let mut cache = self.opened_file_items.borrow_mut();
             if cache.0.len() < MOST_OPENED_FILE_ITEMS {
-                { let alloc = self.alloc;
-                    cache.0.insert(cache_key, built, alloc);
+                {
+                    cache.0.insert(cache_key, built, self.alloc);
                 }
             }
             return Ok(Some(built));

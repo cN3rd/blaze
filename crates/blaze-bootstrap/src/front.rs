@@ -5901,7 +5901,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         let hand = if let Some(body) = written.filter(|&body| {
             names.expansions.get(&blaze_scope::task::key_of(names.key, body, "blocks", "", 0)).is_some()
         }) {
-            let nested = { let alloc = self.alloc; blaze_zir::nested::scan(text, alloc) };
+            let nested = { blaze_zir::nested::scan(text, self.alloc) };
             hand_modules = blaze_scope::blocks::block_modules(names.key, body, &nested, self.alloc);
             let head = blaze_scope::blocks::head_call_module(names.key, body);
             Some(BlockText { nested, modules: hand_modules.as_slice(), head: Some(head) })
@@ -6452,7 +6452,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
                 )));
             };
             if let Some((checked, arguments)) = settled {
-                let retained = { let alloc = self.alloc; tc_body.copy_in(alloc) };
+                let retained = { tc_body.copy_in(self.alloc) };
                 break (retained, checked, arguments);
             }
         };
@@ -8996,13 +8996,13 @@ struct Reachability<'s, 'a> {
 
 impl Drop for Reachability<'_, '_> {
     fn drop(&mut self) {
-        { let alloc = self.storage;
-            self.queue.clear_and_free(alloc);
-            self.bindings.clear_and_free(alloc);
-            self.refs.clear_and_free(alloc);
-            self.ends.clear_and_free(alloc);
-            self.paths.clear_and_free(alloc);
-            self.nodes.clear_and_free(alloc);
+        {
+            self.queue.clear_and_free(self.storage);
+            self.bindings.clear_and_free(self.storage);
+            self.refs.clear_and_free(self.storage);
+            self.ends.clear_and_free(self.storage);
+            self.paths.clear_and_free(self.storage);
+            self.nodes.clear_and_free(self.storage);
         }
     }
 }
@@ -9071,7 +9071,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
                 prior = count;
             }
         }
-        { let alloc = self.storage; self.nodes.push(node, alloc); }
+        { self.nodes.push(node, self.storage); }
         Some((self.nodes.len().checked_sub(1)?, prior))
     }
 
@@ -9142,9 +9142,9 @@ impl<'s, 'a> Reachability<'s, 'a> {
 
         let index = queue.len();
         self.by_key.insert(key, index);
-        { let alloc = self.storage;
-            self.paths.push(path, alloc);
-            queue.push((key, instance), alloc);
+        {
+            self.paths.push(path, self.storage);
+            queue.push((key, instance), self.storage);
         }
 
         let item = instance.item;
@@ -10082,7 +10082,7 @@ fn prepare_lowering<'s, 'a>(
             fmt_msg(format_args!("instance capacity overflow"), alloc),
         ))?
     };
-    let mut seen = { let alloc = work; Reachability::new(instance_capacity, alloc) };
+    let mut seen = { Reachability::new(instance_capacity, work) };
     let entry_key = instance_key(item_symbol_id(root.item), empty_args, ground_tys.view(), work)
         .map_err(|e| BootstrapError::Build(fmt_msg(format_args!("entry key: {e:?}"), alloc)))?;
     let entry_symbol = Symbol(entry_key.0.0);
@@ -10681,7 +10681,7 @@ fn walk<'a>(
                         alloc,
                     )));
                 }
-                { let alloc = seen.storage; seen.bindings.push(Binding::Foreign(explicit.unwrap_or(fn_name)), alloc); }
+                { seen.bindings.push(Binding::Foreign(explicit.unwrap_or(fn_name)), seen.storage); }
                 continue;
             }
             let export_c_name = explicit;
@@ -11507,7 +11507,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
             format_args!("reference index overflow in {name}"), bump.alloc(),
         ));
         let size = start.checked_add(count).ok_or_else(overflow)?;
-        { let alloc = self.storage; self.refs.resize(size, 0, alloc); }
+        { self.refs.resize(size, 0, self.storage); }
         let places = self.refs.get_mut(start..).ok_or_else(overflow)?;
         let prepared = prepare_inline_body(original, traps, name, &mut self.scratch, bump, places)?;
         let mut end = start;
@@ -11527,9 +11527,9 @@ impl<'s, 'a> Reachability<'s, 'a> {
         let id = u32::try_from(functions.len()).map_err(|_| BootstrapError::Build(fmt_msg(
             format_args!("function index overflow for {}", function.display_name), alloc,
         )))?;
-        { let alloc = self.storage;
-            self.ends.push(self.refs.len(), alloc);
-            self.bindings.push(Binding::Local(WorldFnId(id)), alloc);
+        {
+            self.ends.push(self.refs.len(), self.storage);
+            self.bindings.push(Binding::Local(WorldFnId(id)), self.storage);
         }
         functions.push(function);
         Ok(())

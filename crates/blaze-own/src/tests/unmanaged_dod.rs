@@ -643,19 +643,19 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    { let alloc = handle;
-        let mut v = cap::Vec::from_slice(&[10u32, 20, 30, 40, 50], alloc);
+    {
+        let mut v = cap::Vec::from_slice(&[10u32, 20, 30, 40, 50], handle);
         assert_eq!(v.remove_shift(1), 20);
         assert_eq!(v.as_slice(), &[10, 30, 40, 50]);
         assert_eq!(v.remove_shift(0), 10);
         assert_eq!(v.as_slice(), &[30, 40, 50]);
         assert_eq!(v.remove_shift(2), 50);
         assert_eq!(v.as_slice(), &[30, 40]);
-        v.free(alloc);
+        v.free(handle);
 
         let mut nested = cap::Vec::new();
         for name in ["one", "two", "three", "four"] {
-            nested.push(cap::String::from_str(name, alloc), alloc);
+            nested.push(cap::String::from_str(name, handle), handle);
         }
         let mut seen = 0usize;
         let panicked = catch_unwind(AssertUnwindSafe(|| {

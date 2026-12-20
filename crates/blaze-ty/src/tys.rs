@@ -558,8 +558,8 @@ impl<'a> Tys<'a> {
                     assert!(crate::quant_ty::SubByteInt::of_code(a).is_some(), "blaze-ty: invalid integer payload");
                 }
                 let f = self.row_flags(kind::ty_d(kind), kind == ty::BOUND, a, b);
-                let id = { let alloc = self.alloc; self.ty.push(v, kind, a, b, f, alloc) };
-                { let alloc = self.alloc; self.markers.push(0, alloc); }
+                let id = { self.ty.push(v, kind, a, b, f, self.alloc) };
+                { self.markers.push(0, self.alloc); }
                 self.init_props(Ty(id));
                 Ty(id)
             }
@@ -572,7 +572,7 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => Region(id),
             Probe::Vacant(v) => {
                 let f = self.row_flags(kind::re_d(kind), kind == re::BOUND, a, b);
-                { let alloc = self.alloc; Region(self.re.push(v, kind, a, b, f, alloc)) }
+                { Region(self.re.push(v, kind, a, b, f, self.alloc)) }
             }
         }
     }
@@ -583,7 +583,7 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => Const(id),
             Probe::Vacant(v) => {
                 let f = self.row_flags(kind::ct_d(kind), kind == ct::BOUND, a, b);
-                { let alloc = self.alloc; Const(self.ct.push(v, kind, a, b, f, alloc)) }
+                { Const(self.ct.push(v, kind, a, b, f, self.alloc)) }
             }
         }
     }
@@ -663,7 +663,7 @@ impl<'a> Tys<'a> {
 
     #[inline(always)]
     pub fn list_push(&mut self, a: Arg) {
-        { let alloc = self.alloc; self.pool.push(a, alloc); }
+        { self.pool.push(a, self.alloc); }
     }
 
     /// Interns the elements pushed since `mark`; a list already in the arena gives its id and
@@ -700,10 +700,10 @@ impl<'a> Tys<'a> {
                 for i in mark..self.pool.len() {
                     f = f.with_child(self.node_flags(self.pool[i].node()), false);
                 }
-                { let alloc = self.alloc;
-                    self.list_start.push(start, alloc);
-                    self.list_len.push(n, alloc);
-                    self.list_flags.push(f, alloc);
+                {
+                    self.list_start.push(start, self.alloc);
+                    self.list_len.push(n, self.alloc);
+                    self.list_flags.push(f, self.alloc);
                 }
                 self.init_list_props(List(id));
                 let (pool, starts, lens) = (&self.pool, &self.list_start, &self.list_len);
@@ -748,7 +748,7 @@ impl<'a> Tys<'a> {
     /// Interns a list of arguments.
     pub fn mk_list(&mut self, args: &[Arg]) -> List {
         let m = self.list_mark();
-        { let alloc = self.alloc; self.pool.extend_from_slice(args, alloc); }
+        { self.pool.extend_from_slice(args, self.alloc); }
         self.list_finish(m)
     }
 
@@ -756,7 +756,7 @@ impl<'a> Tys<'a> {
     pub fn mk_ty_list(&mut self, tys: &[Ty]) -> List {
         let m = self.list_mark();
         for t in tys {
-            { let alloc = self.alloc; self.pool.push(t.arg(), alloc); }
+            { self.pool.push(t.arg(), self.alloc); }
         }
         self.list_finish(m)
     }
@@ -769,7 +769,7 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => Def(id),
             Probe::Vacant(v) => {
                 let Some(id) = row(self.items.len()) else { full("item") };
-                { let alloc = self.alloc; self.items.push(key, alloc); }
+                { self.items.push(key, self.alloc); }
                 let items = &self.items;
                 self.item_index.fill(v, id, |r| item_hash(&items[ix(r)]));
                 Def(id)
@@ -791,7 +791,7 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => id,
             Probe::Vacant(slot) => {
                 let Some(id) = row(self.scalars.len()) else { full("scalar") };
-                { let alloc = self.alloc; self.scalars.push(v, alloc); }
+                { self.scalars.push(v, self.alloc); }
                 let scalars = &self.scalars;
                 self.scalar_index.fill(slot, id, |r| hash::wide(scalars[ix(r)]));
                 id
