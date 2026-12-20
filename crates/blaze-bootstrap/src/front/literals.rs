@@ -73,13 +73,13 @@ pub(super) fn bytes<'a>(token: &str, bump: Bump<'a>) -> Option<&'a [u8]> {
     }
     let alloc = bump.alloc();
     let mut out = LinearGuard::new(
-        { cap::Vec::<u8>::with_capacity(src.len()) },
+        { cap::Vec::<u8>::with_capacity(src.len(), alloc) },
         |v| v.drop_in_bump(),
     );
     let mut valid = true;
     if byte {
         let emit = |_: core::ops::Range<usize>, unit: Result<u8, EscapeError>| match unit {
-            Ok(b) => { out.push(b) },
+            Ok(b) => { out.push(b, alloc) },
             Err(e) => valid &= !e.is_fatal(),
         };
         if raw {
@@ -90,16 +90,16 @@ pub(super) fn bytes<'a>(token: &str, bump: Bump<'a>) -> Option<&'a [u8]> {
     } else if raw {
         unescape::check_raw_c_str(src, |_, unit| match unit {
             Ok(c) => {
-                out.extend_from_slice(c.get().encode_utf8(&mut [0; 4]).as_bytes())
+                out.extend_from_slice(c.get().encode_utf8(&mut [0; 4]).as_bytes(), alloc)
             },
             Err(e) => valid &= !e.is_fatal(),
         });
     } else {
         unescape::unescape_c_str(src, |_, unit| match unit {
             Ok(MixedUnit::Char(c)) => {
-                out.extend_from_slice(c.get().encode_utf8(&mut [0; 4]).as_bytes())
+                out.extend_from_slice(c.get().encode_utf8(&mut [0; 4]).as_bytes(), alloc)
             },
-            Ok(MixedUnit::HighByte(b)) => { out.push(b.get()) },
+            Ok(MixedUnit::HighByte(b)) => { out.push(b.get(), alloc) },
             Err(e) => valid &= !e.is_fatal(),
         });
     }
@@ -129,7 +129,7 @@ pub(super) fn template<'a>(
     let alloc = bump.alloc();
     let capacity = rows.len().checked_add(usize::from(fmt.newline))?;
     let mut pieces = LinearGuard::new(
-        { cap::Vec::<FmtPiece<'a>>::with_capacity(capacity) },
+        { cap::Vec::<FmtPiece<'a>>::with_capacity(capacity, alloc) },
         |v| v.drop_in_bump(),
     );
     for &node in rows {
@@ -137,17 +137,17 @@ pub(super) fn template<'a>(
             Piece::Text(r) => {
                 let value = text(view.text_at(r).ok()?, raw, braces, bump)?;
                 if !value.is_empty() {
-                    { pieces.push(FmtPiece::Text(value)); }
+                    { pieces.push(FmtPiece::Text(value), alloc); }
                 }
             }
             Piece::Arg { spec, .. } => {
                 let spec = text(view.text_at(spec).ok()?, raw, BraceMode::None, bump)?;
-                { pieces.push(FmtPiece::Arg { spec }); }
+                { pieces.push(FmtPiece::Arg { spec }, alloc); }
             }
         }
     }
     if fmt.newline {
-        { pieces.push(FmtPiece::Text("\n")); }
+        { pieces.push(FmtPiece::Text("\n"), alloc); }
     }
     Some(bump.alloc_slice_copy(pieces.as_slice()))
 }

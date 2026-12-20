@@ -390,10 +390,10 @@ impl core::hash::Hasher for Fixed<'_, '_> {
         blaze_own::Int::widen_to::<u64>(self.0.len())
     }
     fn write(&mut self, bytes: &[u8]) {
-        { let alloc = self.0.get().1; self.0.extend_from_slice(bytes) };
+        { let alloc = self.0.get().1; self.0.extend_from_slice(bytes, alloc) };
     }
     fn write_u8(&mut self, v: u8) {
-        { let alloc = self.0.get().1; self.0.push(v) };
+        { let alloc = self.0.get().1; self.0.push(v, alloc) };
     }
     fn write_u16(&mut self, v: u16) {
         self.write(&v.to_le_bytes());
@@ -556,9 +556,9 @@ pub(crate) struct IndexedNames<'a, 'n> {
 impl<'n> Routed<'n> {
     pub(crate) fn indexed<'a>(self, scratch: Alloc<'a>) -> IndexedNames<'a, 'n> {
         let foreign = { let alloc = scratch;
-            let mut index = guard(CapMap::with_capacity(self.names.c_statics.len()), alloc);
+            let mut index = guard(CapMap::with_capacity(self.names.c_statics.len(), alloc), alloc);
             for (at, row) in self.names.c_statics.iter().enumerate() {
-                index.0.entry(row.item).or_insert(at);
+                index.0.entry(row.item, alloc).or_insert(at);
             }
             index
         };
@@ -707,36 +707,36 @@ impl<'a, 'd> EntryDeclares<'a, 'd> {
     fn new(declared: &[Declared<'d>], names: &InstanceNames<'_>, scratch: Alloc<'a>) -> Self {
         { let alloc = scratch;
             let mut index = Self {
-                funcs: guard(CapMap::with_capacity(declared.len() + names.funcs.len()), alloc),
-                statics: guard(CapMap::with_capacity(names.statics.len()), alloc),
-                vtables: guard(CapMap::with_capacity(names.vtables.len()), alloc),
-                tls: guard(CapMap::with_capacity(names.tls.len()), alloc),
+                funcs: guard(CapMap::with_capacity(declared.len() + names.funcs.len(), alloc), alloc),
+                statics: guard(CapMap::with_capacity(names.statics.len(), alloc), alloc),
+                vtables: guard(CapMap::with_capacity(names.vtables.len(), alloc), alloc),
+                tls: guard(CapMap::with_capacity(names.tls.len(), alloc), alloc),
                 tls_getter: tls_getter_symbol(),
                 tls_desc: tls_desc_symbol(),
             };
             // The first nonempty declaration wins over any entry-local callee.
             for d in declared {
                 if !d.name.is_empty() {
-                    index.funcs.0.entry(fn_symbol_of_name(d.name)).or_insert(Declare {
+                    index.funcs.0.entry(fn_symbol_of_name(d.name), alloc).or_insert(Declare {
                         kind: DeclaredKind::Instance, item: d.tabled.0, name: d.name,
                     });
                 }
             }
             for &callee in names.funcs {
                 if let Callee::Symbol(symbol) = callee {
-                    index.funcs.0.entry(symbol).or_insert(Declare {
+                    index.funcs.0.entry(symbol, alloc).or_insert(Declare {
                         kind: DeclaredKind::Instance, item: 0, name: b"synthetic:fn",
                     });
                 }
             }
             for &item in names.statics {
-                index.statics.0.entry(static_symbol(item)).or_insert(item);
+                index.statics.0.entry(static_symbol(item), alloc).or_insert(item);
             }
             for &symbol in names.vtables {
-                index.vtables.0.entry(symbol).or_insert(());
+                index.vtables.0.entry(symbol, alloc).or_insert(());
             }
             for &item in names.tls {
-                index.tls.0.entry(tls_symbol(item)).or_insert(item);
+                index.tls.0.entry(tls_symbol(item), alloc).or_insert(item);
             }
             index
         }
@@ -928,7 +928,7 @@ fn collect_direct_call_clobbers<'a>(
             let Some(&(_, clobbers)) = callee_clobbers.get(pos) else { continue };
             let Ok(inst_u32) = u32::try_from(inst) else { continue };
             {
-                inst_call_clobbers.push((inst_u32, clobbers));
+                inst_call_clobbers.push((inst_u32, clobbers), alloc);
             }
         }
     }
@@ -1092,7 +1092,7 @@ pub(crate) fn make_body_entry_with_vtables<'a, 'd>(
     // Which soft-float routines the record calls is the emitter's answer (only legalize maps an
     // `f128` operation to its routine): exactly those are declared, as any instance it reaches.
     for r in called.iter() {
-        { declared.push(routines.declared(r)?) };
+        { declared.push(routines.declared(r)?, alloc) };
     }
     declared.sort_unstable_by(|a, b| (a.tabled, a.name).cmp(&(b.tabled, b.name)));
     dedup_sorted(declared);
@@ -1293,7 +1293,7 @@ pub fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
     };
     let mut extra_declared = Covariant::new(CapVec::new(), alloc);
     for r in called.iter() {
-        { extra_declared.push(routines.declared(r)?) };
+        { extra_declared.push(routines.declared(r)?, alloc) };
     }
     declare(&mut record, &EntryDeclares::new(extra_declared.as_slice(), names, alloc))
         .map_err(CodeRecordError::Seal)?;
@@ -1332,12 +1332,12 @@ pub(crate) fn local_statics<'a>(
     alloc: Alloc<'a>,
 ) -> crate::guarded::Guarded<'a, CapVec<ItemKey>> {
     {
-        let mut excluded = guard(blaze_hash::cap::Set::with_capacity(foreign.len()), alloc);
+        let mut excluded = guard(blaze_hash::cap::Set::with_capacity(foreign.len(), alloc), alloc);
         for entry in foreign {
-            excluded.0.insert(entry.item);
+            excluded.0.insert(entry.item, alloc);
         }
-        let mut own = guard(CapVec::with_capacity(statics.len()), alloc);
-        own.0.extend_from_iter(statics.iter().copied().filter(|s| !excluded.0.contains(s)));
+        let mut own = guard(CapVec::with_capacity(statics.len(), alloc), alloc);
+        own.0.extend_from_iter(statics.iter().copied().filter(|s| !excluded.0.contains(s)), alloc);
         own
     }
 }
@@ -1345,7 +1345,7 @@ pub(crate) fn local_statics<'a>(
 /// Emit the declared statics block, their count (4), then each item key (16), ascending
 /// and each once (a record may name one static at two places). `Err` names what is too large.
 pub(crate) fn put_statics(statics: &[ItemKey], mut write: impl FnMut(&[u8]), alloc: Alloc<'_>) -> Result<(), &'static str> {
-    let mut sorted = { guard(CapVec::from_slice(statics), alloc) };
+    let mut sorted = { guard(CapVec::from_slice(statics, alloc), alloc) };
     sorted.0.sort_unstable();
     dedup_sorted(&mut sorted.0);
     let count = u32::try_from(sorted.0.len()).map_err(|_| "entry's declared statics")?;
@@ -1589,7 +1589,7 @@ impl<'b> EntryView<'b> {
         let record = match proof {
             Some(verified) if core::ptr::eq(verified.bytes(), nested) => blaze_tier::record::read_preverified(verified),
             Some(_) => Err(FormError::Digest),
-            None => read_record(nested, alloc),
+            None => read_record(nested),
         }.map_err(EntryError::Record)?;
         if usize::try_from(insts).unwrap_or(usize::MAX) > record.code().len() {
             return Err(EntryError::Instructions(AddressWord::Instructions {
@@ -1815,8 +1815,8 @@ impl CodeStore for MemoryStore<'_> {
             Err(at) => {
                 let alloc = self.rows.get().1;
                 {
-                    let value = Covariant::new(CapVec::from_slice(bytes), alloc);
-                    self.rows.insert_shift(at, (key, value));
+                    let value = Covariant::new(CapVec::from_slice(bytes, alloc), alloc);
+                    self.rows.insert_shift(at, (key, value), alloc);
                 }
                 Ok(())
             }
@@ -1845,7 +1845,7 @@ impl CodeStore for MemoryStore<'_> {
             }
             Err(at) => {
                 { let alloc = self.pointers.get().1;
-                    self.pointers.insert_shift(at, (key, content));
+                    self.pointers.insert_shift(at, (key, content), alloc);
                 }
                 self.puts += 1;
             }

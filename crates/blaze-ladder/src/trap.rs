@@ -517,35 +517,35 @@ impl Trap {
         let mut function = trap_text(alloc);
         let mut line = trap_text(alloc);
         { let alloc = Alloc::from(alloc);
-            name_slot(&mut function.0, paths, slot);
-            format_into(&mut line.0, format_args!("the program trapped ({code}) in `{}` +{offset:#x}", function.0.as_str()));
+            name_slot(&mut function.0, paths, slot, alloc);
+            format_into(&mut line.0, format_args!("the program trapped ({code}) in `{}` +{offset:#x}", function.0.as_str()), alloc);
             for (n, frame) in callers.frames().iter().enumerate() {
-                line.0.push_str(if n == 0 { ", called from " } else { ", " });
+                line.0.push_str(if n == 0 { ", called from " } else { ", " }, alloc);
                 match *frame {
                     Located::Body { slot, offset } => {
-                        line.0.push('`');
-                        name_slot(&mut line.0, paths, slot);
-                        format_into(&mut line.0, format_args!("` +{offset:#x}"));
+                        line.0.push('`', alloc);
+                        name_slot(&mut line.0, paths, slot, alloc);
+                        format_into(&mut line.0, format_args!("` +{offset:#x}"), alloc);
                     }
                     Located::NoBody { area_offset } => {
-                        format_into(&mut line.0, format_args!("an address of the code area with no placed body (+{area_offset:#x})"));
+                        format_into(&mut line.0, format_args!("an address of the code area with no placed body (+{area_offset:#x})"), alloc);
                     }
                 }
             }
             match callers.end() {
                 WalkEnd::Entered => {}
-                WalkEnd::Null => line.0.push_str("; the frame chain ended at a null frame pointer inside the placed code"),
+                WalkEnd::Null => line.0.push_str("; the frame chain ended at a null frame pointer inside the placed code", alloc),
                 WalkEnd::Outside { fp } => {
-                    format_into(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is outside the thread's stack and was not read"));
+                    format_into(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is outside the thread's stack and was not read"), alloc);
                 }
                 WalkEnd::Misaligned { fp } => {
-                    format_into(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is not 16-byte aligned and was not read"));
+                    format_into(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is not 16-byte aligned and was not read"), alloc);
                 }
                 WalkEnd::NotRising { fp } => {
-                    format_into(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is not above the frame before it and was not read"));
+                    format_into(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is not above the frame before it and was not read"), alloc);
                 }
                 WalkEnd::Cap => {
-                    format_into(&mut line.0, format_args!("; callers past the {MOST_CALLERS}th were not read"));
+                    format_into(&mut line.0, format_args!("; callers past the {MOST_CALLERS}th were not read"), alloc);
                 }
             }
         }
@@ -583,9 +583,9 @@ impl core::fmt::Debug for Trap {
 /// slots than the build named: said as such, never guessed).
 fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32, alloc: Alloc<'_>) {
     match paths.get(blaze_own::blaze_int::idx(slot)) {
-        Some(path) => out.push_str(path),
+        Some(path) => out.push_str(path, alloc),
         None => {
-            format_into(out, format_args!("slot {slot}, which the build gave no path"));
+            format_into(out, format_args!("slot {slot}, which the build gave no path"), alloc);
         }
     }
 }

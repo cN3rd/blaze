@@ -692,7 +692,7 @@ pub fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
                     u32::try_from(leaf.end),
                 ) {
                     { let alloc = edits.get().1;
-                        edits.push(super::anon::TextEdit { sub_start, sub_end, orig_start, orig_end });
+                        edits.push(super::anon::TextEdit { sub_start, sub_end, orig_start, orig_end }, alloc);
                     }
                 }
             }

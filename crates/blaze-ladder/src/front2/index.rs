@@ -50,12 +50,12 @@ impl core::fmt::Display for LangTwice {
 /// The lang items by name, and the deterministic reverse map by key (for O(1) `lang_name_of`).
 fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Covariant<'n, Vec<usize>>, solved: Option<&'n Names<'n>>, alloc: Alloc<'n>) -> IndexOwned<'n>
 {
-    let mut langs = Covariant::new(Map::with_capacity(found.len()), alloc);
-    let mut lang_by_key = Covariant::new(Map::with_capacity(found.len()), alloc);
+    let mut langs = Covariant::new(Map::with_capacity(found.len(), alloc), alloc);
+    let mut lang_by_key = Covariant::new(Map::with_capacity(found.len(), alloc), alloc);
     for (&name, &(key, _)) in found.iter() {
-        langs.insert(name, key);
+        langs.insert(name, key, alloc);
         // Aliases use the lexicographically smallest name, regardless of iteration order.
-        lang_by_key.entry(key).and_modify(|prev| {
+        lang_by_key.entry(key, alloc).and_modify(|prev| {
             if name < *prev {
                 *prev = name;
             }
@@ -65,7 +65,7 @@ fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Covariant<'n, Vec<u
 }
 
 fn copy_scope<'a>(scope: &[usize], alloc: Alloc<'a>) -> Covariant<'a, Vec<usize>> {
-    let mut copy = Covariant::new(Vec::from_slice(scope), alloc);
+    let mut copy = Covariant::new(Vec::from_slice(scope, alloc), alloc);
     copy.sort_unstable();
     dedup_sorted(&mut copy);
     copy
@@ -94,7 +94,7 @@ fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
             }
             Some(_) => {}
             None => {
-                { langs.insert(name, (key, krate)) };
+                { langs.insert(name, (key, krate), alloc) };
             }
         });
         if let Some(twice) = twice {
@@ -165,21 +165,21 @@ impl IndexIn {
         {
             let found = collect_source_langs(names, lang_crates, alloc)?;
             let scope = copy_scope(lang_crates, alloc);
-            let mut langs = Covariant::new(Map::with_capacity(found.len()), alloc);
-            let mut lang_by_key = Covariant::new(Map::<LibKey, IndexName>::with_capacity(found.len()), alloc);
+            let mut langs = Covariant::new(Map::with_capacity(found.len(), alloc), alloc);
+            let mut lang_by_key = Covariant::new(Map::<LibKey, IndexName>::with_capacity(found.len(), alloc), alloc);
             for (&name, &(key, _)) in found.iter() {
-                langs.insert(IndexName(Covariant::new(String::from_str(name), alloc)), key);
+                langs.insert(IndexName(Covariant::new(String::from_str(name, alloc), alloc)), key, alloc);
                 // Aliases use the lexicographically smallest name, regardless of iteration order.
-                match lang_by_key.entry(key) {
+                match lang_by_key.entry(key, alloc) {
                     Entry::Occupied(mut entry) => {
                         let prev = &mut entry.get_mut().0;
                         if name < prev.as_str() {
                             prev.clear();
-                            prev.push_str(name);
+                            prev.push_str(name, alloc);
                         }
                     }
                     Entry::Vacant(entry) => {
-                        entry.insert(IndexName(Covariant::new(String::from_str(name), alloc)));
+                        entry.insert(IndexName(Covariant::new(String::from_str(name, alloc), alloc)));
                     }
                 }
             }
@@ -377,7 +377,7 @@ impl<'n> Index<'n> {
                 continue;
             }
             {
-                impls.extend_from_iter(c.tables.impls.iter().map(|i| ImplAt { krate, key: i.key, module: i.module, header: i.header }));
+                impls.extend_from_iter(c.tables.impls.iter().map(|i| ImplAt { krate, key: i.key, module: i.module, header: i.header }), alloc);
             };
             for l in c.tables.langs.iter() {
                 match langs.get().0.get(l.name) {
@@ -386,7 +386,7 @@ impl<'n> Index<'n> {
                     }
                     Some(_) => {}
                     None => {
-                        { langs.insert(l.name, (l.key, krate)) };
+                        { langs.insert(l.name, (l.key, krate), alloc) };
                     }
                 }
             }
@@ -395,7 +395,7 @@ impl<'n> Index<'n> {
         impls.sort_by_key(|i| i.key);
         let impls: &'n [ImplAt<'n>] = frame.alloc_slice_copy(&impls);
         let data = {
-            let scope = Covariant::new(Vec::from_slice(linked.roots()), alloc);
+            let scope = Covariant::new(Vec::from_slice(linked.roots(), alloc), alloc);
             keys_of(&langs, scope, Some(names), alloc)
         };
         Ok(Index { impls, data: IndexData::Owned(data) })

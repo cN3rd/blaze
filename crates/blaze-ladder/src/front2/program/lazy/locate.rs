@@ -172,8 +172,8 @@ type Containers<'n> = Covariant<'n, CapVec<(LibKey, ItemKind)>>;
 fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, alloc: Alloc<'n>) -> Containers<'n> {
     let mut containers = Covariant::new(CapVec::new(), alloc);
     catalog.catalog_each_lang(krate, &mut |_, lib| match catalog.catalog_kind_of_item(lib) {
-        Some(kind @ (ItemKind::Trait | ItemKind::Impl)) => { containers.push((lib, kind)) },
-        Some(ItemKind::Struct) if catalog.catalog_is_ctor(lib) => { containers.push((lib, ItemKind::Struct)) },
+        Some(kind @ (ItemKind::Trait | ItemKind::Impl)) => { containers.push((lib, kind), alloc) },
+        Some(ItemKind::Struct) if catalog.catalog_is_ctor(lib) => { containers.push((lib, ItemKind::Struct), alloc) },
         Some(ItemKind::Function | ItemKind::Const | ItemKind::Static
         | ItemKind::Struct | ItemKind::Enum | ItemKind::Union
         | ItemKind::TypeAlias | ItemKind::Module | ItemKind::MacroRules | ItemKind::Use
@@ -188,7 +188,7 @@ fn crate_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, alloc: A
     let mut containers = Covariant::new(CapVec::new(), alloc);
     let listed = catalog.catalog_each_item_kind(krate, &mut |lib, kind, ctor| {
         if matches!(kind, ItemKind::Trait | ItemKind::Impl) || (kind == ItemKind::Struct && ctor) {
-            { containers.push((lib, kind)) }
+            { containers.push((lib, kind), alloc) }
         }
     });
     listed.then_some(containers)
@@ -614,12 +614,12 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                     )
                 ) {
                     match names.text_of(lib) {
-                        Some(it) => { tops.push(Searched { lib, member: None, text: it.text, name: it.name.unwrap_or("_") }) },
+                        Some(it) => { tops.push(Searched { lib, member: None, text: it.text, name: it.name.unwrap_or("_") }, alloc) },
                         None => unread += 1,
                     }
                 }
             }
-            Some(ItemKind::Trait | ItemKind::Impl) => { containers.push(lib) },
+            Some(ItemKind::Trait | ItemKind::Impl) => { containers.push(lib, alloc) },
             Some(ItemKind::Struct | ItemKind::Enum | ItemKind::Union
             | ItemKind::TypeAlias | ItemKind::Module | ItemKind::MacroRules | ItemKind::Use
             | ItemKind::ExternCrate | ItemKind::Variant | ItemKind::Field | ItemKind::Macro2
@@ -646,7 +646,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                         return;
                     }
                     if let Some(name) = m.name {
-                        { matching_names.push((m.kind, name)); }
+                        { matching_names.push((m.kind, name), alloc); }
                     }
                 },
             );
@@ -664,7 +664,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                     if let (Some(mkind @ (MemberKind::Fn | MemberKind::Const)), Some(name)) = (member_kind(m.kind), m.name) {
                         let mk = member_key_of(checker_of(container), mkind, name);
                         names.read_member_body(m.key, m.written_by);
-                        { tops.push(Searched { lib: m.key, member: Some((container, mk, mkind)), text: m.text, name }); }
+                        { tops.push(Searched { lib: m.key, member: Some((container, mk, mkind)), text: m.text, name }, alloc); }
                     }
                 },
             );

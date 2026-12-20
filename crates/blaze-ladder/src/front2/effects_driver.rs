@@ -1483,7 +1483,7 @@ where
     };
 
     let result = if declaration.is_some() {
-        solver.solve(root, &mut src)
+        solver.solve(root, &mut src, alloc)
     } else {
         // Only scan the root to collect bounded arguments, skipping unrelated callees.
         solver.ensure_known(root, &mut src, alloc)
@@ -1501,10 +1501,10 @@ where
         declared_violation = Some((declared, v));
     }
 
-    let root_bound_args = guard(CapVec::from_slice(solver.bound_args(root)), alloc);
+    let root_bound_args = guard(CapVec::from_slice(solver.bound_args(root), alloc), alloc);
     for ba in root_bound_args.0.iter() {
         if let Target::Body(inst) | Target::Allocator(inst) = ba.value {
-            match solver.solve(inst, &mut src) {
+            match solver.solve(inst, &mut src, alloc) {
                 Ok(Answer::Have(())) => {}
                 Ok(Answer::Need(need)) => return EffectCheckOutcome::Need(need),
                 Err(e) => return EffectCheckOutcome::Error(EffectCheckError::from_solve(e)),
@@ -1522,13 +1522,13 @@ where
     }
 
     let count = arg_violations.len() + usize::from(declared_violation.is_some());
-    let mut findings = Covariant::new(CapVec::with_capacity(count.min(4096)), alloc);
+    let mut findings = Covariant::new(CapVec::with_capacity(count.min(4096), alloc), alloc);
     if let Some((declared, violation)) = declared_violation {
         let written = (owner_summary.declared != ItemRow::Unmarked).then_some(declared);
-        findings.push(format_declared_finding(root, written, violation, solver, provider, alloc));
+        findings.push(format_declared_finding(root, written, violation, solver, provider, alloc), alloc);
     }
     for v in arg_violations.iter() {
-        findings.push(format_arg_finding(root, *v, solver, provider, alloc));
+        findings.push(format_arg_finding(root, *v, solver, provider, alloc), alloc);
     }
     EffectCheckOutcome::Violations(findings)
 }
@@ -1616,11 +1616,11 @@ impl<P: EffectProvider, B: EffectBodies> Source for DriverSource<'_, '_, P, B> {
         let (declared, scanned) = match got {
             BodyOrSummary::RootBody(body) => {
                 let facts = CheckedEffectFacts::from_parts(body, self.root, self.owner_summary, self.provider);
-                (self.owner_summary.declared, scan(body.body, &facts))
+                (self.owner_summary.declared, scan(body.body, &facts, alloc))
             }
             BodyOrSummary::Body { body, summary } => {
                 let facts = CheckedEffectFacts::from_parts(body, inst, summary, self.provider);
-                (summary.declared, scan(body.body, &facts))
+                (summary.declared, scan(body.body, &facts, alloc))
             }
             BodyOrSummary::Summary(summary) => {
                 if inst == self.root && self.need_root_bound_args {
@@ -1652,27 +1652,27 @@ fn format_declared_finding<'a, P: EffectProvider>(
     alloc: Alloc<'a>,
 ) -> EffectFinding<'a> {
     let steps = violation.witness.zip(violation.word.first())
-        .map(|(first, word_ix)| Covariant::new(chain(root, first, word_ix, |i| solver.summary(i)), alloc));
+        .map(|(first, word_ix)| Covariant::new(chain(root, first, word_ix, |i| solver.summary(i), alloc), alloc));
     let span = violation.witness.map_or(Span::default(), |w| w.at);
     let mut msg = Covariant::new(String::new(), alloc);
-    msg.push('`');
+    msg.push('`', alloc);
     provider.format_inst(root, &mut msg);
-    msg.push_str("` violates ");
+    msg.push_str("` violates ", alloc);
     match written {
         Some(declared) => format_declared(declared, &mut msg, alloc),
-        None => msg.push_str("implicit pure row `/ {}`"),
+        None => msg.push_str("implicit pure row `/ {}`", alloc),
     }
-    msg.push_str(": ");
+    msg.push_str(": ", alloc);
     match violation.error {
         EffectError::UndeclaredEffects { missing } => {
-            msg.push_str("performs undeclared `");
+            msg.push_str("performs undeclared `", alloc);
             format_effect_row(missing, &mut msg, alloc);
-            msg.push('`');
+            msg.push('`', alloc);
         }
         EffectError::UnfulfilledEffects { extra } => {
-            msg.push_str("declared `");
+            msg.push_str("declared `", alloc);
             format_effect_row(extra, &mut msg, alloc);
-            msg.push_str("` never occurs (stale mark)");
+            msg.push_str("` never occurs (stale mark)", alloc);
         }
         other @ (EffectError::FnPtrEffectMismatch { .. } | EffectError::FnHeaderIncompatible) => {
             let _ = write!(msg, "{other}");
@@ -1696,12 +1696,12 @@ fn format_arg_finding<'a, P: EffectProvider>(
 ) -> EffectFinding<'a> {
     let steps = match (violation.arg.value, violation.witness.zip(violation.extra.first())) {
         (Target::Body(callee_inst) | Target::Allocator(callee_inst), Some((first, word_ix))) => {
-            Some(Covariant::new(chain(callee_inst, first, word_ix, |i| solver.summary(i)), alloc))
+            Some(Covariant::new(chain(callee_inst, first, word_ix, |i| solver.summary(i), alloc), alloc))
         }
         (Target::Body(_) | Target::Allocator(_), None) | (Target::Row { .. } | Target::Unseen(_), _) => None,
     };
     let mut msg = Covariant::new(String::new(), alloc);
-    msg.push('`');
+    msg.push('`', alloc);
     provider.format_inst(owner, &mut msg);
     let _ = write!(
         msg,
@@ -1709,21 +1709,21 @@ fn format_arg_finding<'a, P: EffectProvider>(
         violation.arg.at.lo, violation.arg.at.hi, violation.arg.arg
     );
     format_effect_row(violation.arg.bound, &mut msg, alloc);
-    msg.push_str("` with disallowed `");
+    msg.push_str("` with disallowed `", alloc);
     format_effect_row(violation.extra, &mut msg, alloc);
-    msg.push('`');
+    msg.push('`', alloc);
     match violation.arg.value {
         Target::Body(inst) | Target::Allocator(inst) => {
-            msg.push_str(" in `");
+            msg.push_str(" in `", alloc);
             provider.format_inst(inst, &mut msg);
-            msg.push('`');
+            msg.push('`', alloc);
         }
         Target::Row { row, from } => {
-            msg.push_str(" (argument has `");
+            msg.push_str(" (argument has `", alloc);
             format_effect_row(row, &mut msg, alloc);
-            msg.push_str("` from ");
+            msg.push_str("` from ", alloc);
             format_row_from(from, &mut msg, alloc);
-            msg.push(')');
+            msg.push(')', alloc);
         }
         Target::Unseen(why) => {
             let _ = write!(msg, " ({why})");
@@ -1742,13 +1742,13 @@ fn format_declared(declared: Declared, out: &mut Covariant<'_, String>, alloc: A
     let row = match declared {
         Declared::Exact(row) => row,
         Declared::Bound(bound) => {
-            out.push_str("declared bound ");
+            out.push_str("declared bound ", alloc);
             bound
         }
     };
-    out.push('`');
+    out.push('`', alloc);
     format_effect_row(row, out, alloc);
-    out.push('`');
+    out.push('`', alloc);
 }
 
 fn format_effect_row(set: EffectSet, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
@@ -1757,14 +1757,14 @@ fn format_effect_row(set: EffectSet, out: &mut Covariant<'_, String>, alloc: All
         let mut separator = "using (";
         for (name, bit) in EffectSet::WORDS {
             if caps.contains(bit) {
-                out.push_str(separator);
-                out.push_str(name);
+                out.push_str(separator, alloc);
+                out.push_str(name, alloc);
                 separator = ", ";
             }
         }
-        out.push_str(") ");
+        out.push_str(") ", alloc);
     }
-    set.intrinsic_only().emit_canonical(|s| out.push_str(s));
+    set.intrinsic_only().emit_canonical(|s| out.push_str(s, alloc));
 }
 
 fn format_chain<'a, P: EffectProvider>(
@@ -1774,10 +1774,10 @@ fn format_chain<'a, P: EffectProvider>(
     alloc: Alloc<'a>,
 ) {
     let Some(steps) = steps else { return };
-    out.push_str("; chain: ");
+    out.push_str("; chain: ", alloc);
     for (idx, step) in steps.iter().enumerate() {
         if idx > 0 {
-            out.push_str(" -> ");
+            out.push_str(" -> ", alloc);
         }
         provider.format_inst(step.body, out);
         let _ = write!(out, " @{}..{} (", step.witness.at.lo, step.witness.at.hi);
@@ -1787,17 +1787,17 @@ fn format_chain<'a, P: EffectProvider>(
                 let _ = write!(out, ": {refusal}");
             }
         }
-        out.push(')');
+        out.push(')', alloc);
     }
 }
 
 fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     match cause {
-        Cause::Op(op) => format_op(op, provider, out),
+        Cause::Op(op) => format_op(op, provider, out, alloc),
         Cause::Call { callee, via } => {
-            out.push_str("calls `");
+            out.push_str("calls `", alloc);
             provider.format_inst(callee, out);
-            out.push('`');
+            out.push('`', alloc);
             if let Some(param) = via {
                 let _ = write!(out, " (via param #{param})");
             }
@@ -1807,33 +1807,33 @@ fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: 
             let _ = write!(out, "{why}");
         }
         Cause::Recursion { callee } => {
-            out.push_str("recursive call to `");
+            out.push_str("recursive call to `", alloc);
             provider.format_inst(callee, out);
-            out.push('`');
+            out.push('`', alloc);
         }
     }
 }
 
 fn format_op<P: EffectProvider>(op: Op, provider: &P, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     match op {
-        Op::SharedToMut => out.push_str("shared-to-mutable pointer cast (`*const T as *mut T` / `UnsafeCell::get`)"),
+        Op::SharedToMut => out.push_str("shared-to-mutable pointer cast (`*const T as *mut T` / `UnsafeCell::get`)", alloc),
         Op::MutableStatic(key) => {
-            out.push_str("access to `static mut ");
+            out.push_str("access to `static mut ", alloc);
             provider.format_item(ItemKey(key.0), out);
-            out.push('`');
+            out.push('`', alloc);
         }
         Op::InteriorStatic(key) => {
-            out.push_str("access to interior-mutable `static ");
+            out.push_str("access to interior-mutable `static ", alloc);
             provider.format_item(ItemKey(key.0), out);
-            out.push('`');
+            out.push('`', alloc);
         }
-        Op::ThreadLocal => out.push_str("access to `#[thread_local]` static"),
-        Op::IntToPtr => out.push_str("integer-to-pointer cast (`from_exposed_addr` / `transmute`)"),
-        Op::Transmute => out.push_str("pointer-bearing `transmute`"),
-        Op::Assert => out.push_str("runtime panic check (assert)"),
-        Op::Abort => out.push_str("abort (`terminate`)"),
-        Op::Loop => out.push_str("unbounded loop"),
-        Op::Suspend => out.push_str("coroutine suspension (`suspend`)"),
+        Op::ThreadLocal => out.push_str("access to `#[thread_local]` static", alloc),
+        Op::IntToPtr => out.push_str("integer-to-pointer cast (`from_exposed_addr` / `transmute`)", alloc),
+        Op::Transmute => out.push_str("pointer-bearing `transmute`", alloc),
+        Op::Assert => out.push_str("runtime panic check (assert)", alloc),
+        Op::Abort => out.push_str("abort (`terminate`)", alloc),
+        Op::Loop => out.push_str("unbounded loop", alloc),
+        Op::Suspend => out.push_str("coroutine suspension (`suspend`)", alloc),
     }
 }
 
@@ -1845,7 +1845,8 @@ fn format_row_from(from: RowFrom, out: &mut Covariant<'_, String>, alloc: Alloc<
         RowFrom::DynMethod => "`dyn` trait method effect row",
         RowFrom::Bound => "generic parameter effect bound",
         RowFrom::Trusted => "trusted effect row",
-    });
+    },
+    alloc);
 }
 
 #[cfg(test)]

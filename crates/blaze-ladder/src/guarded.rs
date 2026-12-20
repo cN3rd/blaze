@@ -94,7 +94,7 @@ impl Clone for Covariant<'_, String> {
     fn clone(&self) -> Self {
         let (text, owner) = self.get();
         { let alloc = *owner;
-            Self::new(String::from_str(text.as_str()), *owner)
+            Self::new(String::from_str(text.as_str(), alloc), *owner)
         }
     }
 }
@@ -108,11 +108,11 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn with_capacity_in(n: usize, alloc: Alloc<'a>) -> Self {
-        { Self::new(Vec::with_capacity(n), alloc) }
+        { Self::new(Vec::with_capacity(n, alloc), alloc) }
     }
 
     pub fn from_slice_in(items: &[T], alloc: Alloc<'a>) -> Self where T: Clone {
-        { Self::new(Vec::from_slice(items), alloc) }
+        { Self::new(Vec::from_slice(items, alloc), alloc) }
     }
 
     pub fn allocator(&self) -> &Alloc<'a> {
@@ -124,27 +124,27 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn push_in(&mut self, #[blaze::consumes] value: T) {
-        { let alloc = self.get().1; self.push(value); }
+        { let alloc = self.get().1; self.push(value, alloc); }
     }
 
     pub fn insert_shift_in(&mut self, index: usize, #[blaze::consumes] value: T) {
-        { let alloc = self.get().1; self.insert_shift(index, value); }
+        { let alloc = self.get().1; self.insert_shift(index, value, alloc); }
     }
 
     pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
-        { let alloc = self.get().1; self.extend_from_slice(items); }
+        { let alloc = self.get().1; self.extend_from_slice(items, alloc); }
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        { let alloc = self.get().1; self.extend_from_iter(items); }
+        { let alloc = self.get().1; self.extend_from_iter(items, alloc); }
     }
 
     pub fn reserve_in(&mut self, additional: usize) {
-        { let alloc = self.get().1; self.reserve(additional); }
+        { let alloc = self.get().1; self.reserve(additional, alloc); }
     }
 
     pub fn resize_in(&mut self, len: usize, value: T) where T: Clone {
-        { let alloc = self.get().1; self.resize(len, value); }
+        { let alloc = self.get().1; self.resize(len, value, alloc); }
     }
 
     pub fn into_items(self) -> Items<T, Alloc<'a>> {
@@ -227,7 +227,7 @@ impl PartialEq<&str> for Covariant<'_, String> {
 impl fmt::Write for Covariant<'_, String> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { let alloc = self.get().1;
-            self.push_str(text);
+            self.push_str(text, alloc);
         }
         Ok(())
     }
@@ -248,7 +248,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
             { let alloc = self.1;
-                self.0.push_str(text);
+                self.0.push_str(text, alloc);
             }
             Ok(())
         }
@@ -270,7 +270,7 @@ pub(crate) fn format_scratch<'a>(
 ) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
     {
-        format_into(&mut buffer.0, args);
+        format_into(&mut buffer.0, args, alloc);
     }
     buffer
 }
@@ -311,7 +311,7 @@ pub(crate) struct ExtendScratch<'v, 'a, T>(pub(crate) &'v mut Vec<T>, pub(crate)
 impl<T> Extend<T> for ExtendScratch<'_, '_, T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         { let alloc = self.1;
-            self.0.extend_from_iter(iter);
+            self.0.extend_from_iter(iter, alloc);
         }
     }
 }
@@ -324,7 +324,7 @@ impl<'a> blaze_format::WriterIn for RecordAlloc<'a> {
 
     fn buffer(self, capacity: usize) -> Self::Buffer {
         { let alloc = self.0;
-            Covariant::new(Vec::with_capacity(capacity), self.0)
+            Covariant::new(Vec::with_capacity(capacity, alloc), self.0)
         }
     }
 }
@@ -342,19 +342,19 @@ impl<'a> blaze_format::WriteBuffer for Covariant<'a, Vec<u8>> {
 
     fn reserve(&mut self, additional: usize) {
         { let alloc = self.get().1;
-            Vec::reserve(self, additional);
+            Vec::reserve(self, additional, alloc);
         }
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
         { let alloc = self.get().1;
-            Vec::extend_from_slice(self, bytes);
+            Vec::extend_from_slice(self, bytes, alloc);
         }
     }
 
     fn resize(&mut self, len: usize, fill: u8) {
         { let alloc = self.get().1;
-            Vec::resize(self, len, fill);
+            Vec::resize(self, len, fill, alloc);
         }
     }
 
@@ -378,7 +378,7 @@ impl<T, A: Allocator + Copy> SharedVec<T, A> {
     pub fn with_capacity_in(capacity: usize, owner: A) -> Self {
         let provider = Erased::new(owner);
         let mut out = Self::new_in(owner);
-        { let alloc = provider.handle(); out.values.reserve_exact(capacity); }
+        { let alloc = provider.handle(); out.values.reserve_exact(capacity, alloc); }
         out
     }
 
@@ -390,27 +390,27 @@ impl<T, A: Allocator + Copy> SharedVec<T, A> {
 
     pub fn push_in(&mut self, #[blaze::consumes] value: T) {
         let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.push(value); }
+        { let alloc = provider.handle(); self.values.push(value, alloc); }
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
         let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.extend_from_iter(items); }
+        { let alloc = provider.handle(); self.values.extend_from_iter(items, alloc); }
     }
 
     pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
         let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.extend_from_slice(items); }
+        { let alloc = provider.handle(); self.values.extend_from_slice(items, alloc); }
     }
 
     pub fn resize_in(&mut self, len: usize, value: T) where T: Clone {
         let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.resize(len, value); }
+        { let alloc = provider.handle(); self.values.resize(len, value, alloc); }
     }
 
     pub fn reserve_in(&mut self, additional: usize) {
         let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.reserve(additional); }
+        { let alloc = provider.handle(); self.values.reserve(additional, alloc); }
     }
 
     pub fn as_slice(&self) -> &[T] { self.values.as_slice() }
@@ -437,7 +437,7 @@ impl<T, A: Allocator + Copy> SharedVec<T, A> {
 impl<T, A: Allocator + Copy> Drop for SharedVec<T, A> {
     fn drop(&mut self) {
         let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.clear_and_free(); }
+        { let alloc = provider.handle(); self.values.clear_and_free(alloc); }
     }
 }
 

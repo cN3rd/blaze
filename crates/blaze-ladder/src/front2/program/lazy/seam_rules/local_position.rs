@@ -39,11 +39,11 @@ fn find(
     krate: CrateItemKey, top: LibKey, text: &str, edition: Edition, seek: Find, alloc: Alloc<'_>,
 ) -> Result<Option<(LibKey, u32)>, PositionGap> {
     let mut bodies = Covariant::new(Vec::new(), alloc);
-    { bodies.push((top, 0u32, text)); }
+    { bodies.push((top, 0u32, text), alloc); }
     let mut found = None;
     let mut scratch = OutlineScratch::new_in(alloc);
     while let Some((parent, base, body)) = bodies.pop() {
-        let nested = { blaze_zir::nested::scan(body) };
+        let nested = { blaze_zir::nested::scan(body, alloc) };
         if nested.end != NestedEnd::Whole {
             return Err(PositionGap::NoItem);
         }
@@ -77,7 +77,7 @@ fn find(
             if part.len() >= body.len() {
                 return Err(PositionGap::PastText);
             }
-            { bodies.push((key, at, part)); }
+            { bodies.push((key, at, part), alloc); }
         }
     }
     Ok(found)
@@ -158,9 +158,9 @@ fn collect_all<'n>(
     outline_frame: &mut Frame,
 ) -> Result<(), PositionGap> {
     let mut bodies = Covariant::new(Vec::new(), alloc);
-    { bodies.push((top, 0u32, text)); }
+    { bodies.push((top, 0u32, text), alloc); }
     while let Some((parent, base, body)) = bodies.pop() {
-        let nested = { blaze_zir::nested::scan(body) };
+        let nested = { blaze_zir::nested::scan(body, alloc) };
         if nested.end != NestedEnd::Whole {
             return Err(PositionGap::NoItem);
         }
@@ -188,7 +188,7 @@ fn collect_all<'n>(
             if part.len() >= body.len() {
                 return Err(PositionGap::PastText);
             }
-            { bodies.push((key, at, part)); }
+            { bodies.push((key, at, part), alloc); }
         }
     }
     Ok(())
@@ -308,12 +308,12 @@ pub(super) fn block_call_site<'n, S: PositionSource<'n>>(
 /// `body` rendered again (`blaze_scope::blocks::module_text`) must be `rendered`, else the
 /// byte would be counted in another text (refused, `NoItem`, as a byte in no copied slice).
 fn copied_from(body: &str, rendered: &str, at: u32, alloc: Alloc<'_>) -> Result<u32, PositionGap> {
-    let nested = { blaze_zir::nested::scan(body) };
+    let nested = { blaze_zir::nested::scan(body, alloc) };
     if nested.end != NestedEnd::Whole {
         return Err(PositionGap::NoItem);
     }
     let mut copies = Covariant::new(Vec::new(), alloc);
-    let today = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c); }, alloc);
+    let today = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c, alloc); }, alloc);
     if today.as_str() != rendered {
         return Err(PositionGap::NoItem);
     }
@@ -350,12 +350,12 @@ pub(super) fn copied_declaration<'n, S: PositionSource<'n>>(
 /// The original source range of the declaration with this outline chain in the
 /// block module rendered from today's enclosing body.
 pub(super) fn written_range(body: &str, chain: ContentId, edition: Edition, alloc: Alloc<'_>) -> Result<Range, PositionGap> {
-    let nested = { blaze_zir::nested::scan(body) };
+    let nested = { blaze_zir::nested::scan(body, alloc) };
     if nested.end != NestedEnd::Whole {
         return Err(PositionGap::NoItem);
     }
     let mut copies = Covariant::new(Vec::new(), alloc);
-    let rendered = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c); }, alloc);
+    let rendered = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c, alloc); }, alloc);
     // The one item of this chain in the block module's text as rendered now: an outline of
     // this small text alone (not a lookup in a record; the items record no longer finds an item
     // by chain, lane A4). Two items of one chain is no answer.

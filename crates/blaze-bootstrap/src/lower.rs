@@ -1889,7 +1889,7 @@ pub(crate) fn const_path<'n>(
         let at = view.site(range)?;
         let offset = blaze_scope::expansion_origins::offset_in(source, trimmed)
             .ok_or(Refused::Form { what: "const path outside its argument", range: at })?;
-        let mut mark = { view.marks_in(range) }?.iter()
+        let mut mark = { view.marks_in(range, alloc) }?.iter()
             .find(|(start, _)| *start == offset).map(|&(_, mark)| mark);
         if mark.is_none() && !range.in_expansion() {
             if let Some(marks) = ctx.text_marks() {
@@ -4085,7 +4085,7 @@ fn scale_decimal(digits: &mut cap::Vec<u8>, point: &mut i64, halve: bool, alloc:
         carry = n / 10;
     }
     if carry != 0 {
-        digits.push(carry);
+        digits.push(carry, alloc);
         *point += 1;
     }
 }
@@ -4114,7 +4114,7 @@ fn decimal_bits(text: &[u8], single: bool, alloc: Alloc<'_>) -> Option<u64> {
                 } else if digits.len() < 800 {
                     // Even a fractional f64 midpoint needs at most 768 digits:
                     // removing its denominator gives at most (2^54 - 1) * 5^1075.
-                    digits.push(b - b'0');
+                    digits.push(b - b'0', alloc);
                 } else if b != b'0' {
                     sticky = true;
                 }

@@ -95,7 +95,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
         let mut by_prefix = Covariant::new(Map::new(), alloc);
         {
             for (k, c) in crates.iter().enumerate() {
-                by_prefix.insert(c.key.prefix(), k);
+                by_prefix.insert(c.key.prefix(), k, alloc);
             }
         };
         let memo = Memo {
@@ -141,7 +141,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
                 let mut held = Covariant::new(Map::new(), alloc);
                 {
                     for h in c.bodies.iter() {
-                        held.insert(h.src.key, *h);
+                        held.insert(h.src.key, *h, alloc);
                     }
                 };
                 Ok(CrateParts { tree, deps, held })
@@ -150,7 +150,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
         };
         let answer = made.as_ref().map(|_| ()).map_err(|e| *e);
         {
-            self.memo.borrow_mut().crates.insert(krate, made);
+            self.memo.borrow_mut().crates.insert(krate, made, alloc);
         };
         answer
     }
@@ -180,7 +180,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
             }
             Err(refusal) => {
                 {
-                    self.memo.borrow_mut().refusals.push(refusal);
+                    self.memo.borrow_mut().refusals.push(refusal, alloc);
                 };
                 Err(NoBodyScope::Refused)
             }
@@ -197,7 +197,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> BodyScopes for Supplied<'n
         }
         let made = self.make(body);
         { let alloc = self.bump.alloc();
-            self.memo.borrow_mut().views.insert(body, made);
+            self.memo.borrow_mut().views.insert(body, made, alloc);
         };
         made
     }

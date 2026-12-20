@@ -84,8 +84,8 @@ fn fixture_iterator_drops_only_unconsumed_rows() {
     let token = Rc::new(());
     let mut rows = cap::Vec::new();
     { let alloc = heap();
-        rows.push(Rc::clone(&token));
-        rows.push(Rc::clone(&token));
+        rows.push(Rc::clone(&token), alloc);
+        rows.push(Rc::clone(&token), alloc);
     }
     let mut iter = FixtureIter::new(rows);
     let first = iter.next();

@@ -112,23 +112,23 @@ struct Writer<'s>(&'s mut String, Alloc<'static>);
 
 impl core::fmt::Write for Writer<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        { let alloc = self.1; self.0.push_str(text) };
+        { let alloc = self.1; self.0.push_str(text, alloc) };
         Ok(())
     }
 }
 
 fn render(args: core::fmt::Arguments<'_>, alloc: Alloc<'static>) -> String {
-    let mut text = guarded(String::new());
+    let mut text = guarded(String::new(), alloc);
     core::fmt::write(&mut Writer(&mut text, alloc), args).expect("census formatting failed");
     LinearGuard::dismiss(text)
 }
 
 /// Each text's tokens (a text that does not lex has none): what the definitions borrow.
 fn streams(texts: &[String], alloc: Alloc<'static>) -> Vec<TokenStream<'static>> {
-    let mut streams = guarded(Vec::new());
+    let mut streams = guarded(Vec::new(), alloc);
     for text in texts {
         if let Ok(stream) = lex(text, Edition::E2024, alloc) {
-            streams.push(stream);
+            streams.push(stream, alloc);
         }
     }
     LinearGuard::dismiss(streams)
@@ -136,7 +136,7 @@ fn streams(texts: &[String], alloc: Alloc<'static>) -> Vec<TokenStream<'static>>
 
 /// Every `macro_rules!` and `macro` definition of `streams`, by the name it is called by.
 fn definitions<'s>(streams: &'s [TokenStream<'static>], alloc: Alloc<'static>) -> Vec<(&'s str, MacroDefinition<'static>)> {
-    let mut defs = guarded(Vec::new());
+    let mut defs = guarded(Vec::new(), alloc);
     for stream in streams {
         let Ok(found) = find_calls(stream, alloc) else { continue };
         for call in found.iter() {
@@ -157,7 +157,7 @@ fn definitions<'s>(streams: &'s [TokenStream<'static>], alloc: Alloc<'static>) -
                 }
                 NestedKind::FnLike => continue,
             };
-            defs.push((stream.text_at(name_at as usize), def));
+            defs.push((stream.text_at(name_at as usize), def), alloc);
         }
     }
     LinearGuard::dismiss(defs)
@@ -165,8 +165,8 @@ fn definitions<'s>(streams: &'s [TokenStream<'static>], alloc: Alloc<'static>) -
 
 /// The definitions that prepare, by name: the rules `ByName` expands by.
 fn prepared<'d>(defs: &'d [(&'d str, MacroDefinition<'static>)], alloc: Alloc<'static>) -> Vec<(&'d str, Prepared<'d>)> {
-    let mut rules = guarded(Vec::new());
-    rules.extend_from_iter(defs.iter().filter_map(|(name, def)| prepare(def).ok().map(|p| (*name, p))));
+    let mut rules = guarded(Vec::new(), alloc);
+    rules.extend_from_iter(defs.iter().filter_map(|(name, def)| prepare(def).ok().map(|p| (*name, p))), alloc);
     LinearGuard::dismiss(rules)
 }
 
@@ -225,11 +225,11 @@ fn cursor_index(zir: ZirView<'_>, range: Range) -> Option<usize> {
 fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc: Alloc<'static>)
     -> Result<Vec<ZirFile>, blaze_zir::ParseError>
 {
-    let mut files = LinearGuard::new(Vec::with_capacity(1), move |v: Vec<ZirFile>| v.drop_with_alloc_elems(alloc));
+    let mut files = LinearGuard::new(Vec::with_capacity(1, alloc), move |v: Vec<ZirFile>| v.drop_with_alloc_elems(alloc));
     let first = outline_auto_extensions(text, blaze_zir::Edition::CURRENT, Bodies::Parsed, alloc)?;
-    files.push(first);
-    let mut depths = guarded(Vec::new());
-    depths.push(0u32);
+    files.push(first, alloc);
+    let mut depths = guarded(Vec::new(), alloc);
+    depths.push(0u32, alloc);
     let mut next = 0;
     while next < files.len() {
         let zir = files[next].view();
@@ -252,8 +252,8 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
             let text = zir.item_source_text(index).expect("ZIR macro directory item");
             let path = path.of(text);
             if depths[next] >= blaze_zir::body::EXPANSION_DEPTH || files.len() + added.len() >= blaze_zir::body::EXPANSION_BUDGET as usize {
-                refused.reserve(1);
-                refused.push(render(format_args!("macro call refused: {path}: expansion bound")));
+                refused.reserve(1, alloc);
+                refused.push(render(format_args!("macro call refused: {path}: expansion bound"), alloc), alloc);
                 continue;
             }
             let item_len = u32::try_from(text.len()).expect("ZIR item spans use u32 offsets");
@@ -267,35 +267,35 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
             let mut out = BodyOut::new_in(alloc);
             match expand.expand_body(call, &mut Host, &mut out, alloc) {
                 Expansion::Expanded => {
-                    let mut rendered = guarded(String::new());
+                    let mut rendered = guarded(String::new(), alloc);
                     for word in &out.words.words {
                         if word.space_before && !rendered.is_empty() {
-                            rendered.push(' ');
+                            rendered.push(' ', alloc);
                         }
-                        rendered.push_str(&out.words.text[word.text.0 as usize..word.text.1 as usize]);
+                        rendered.push_str(&out.words.text[word.text.0 as usize..word.text.1 as usize], alloc);
                     }
-                    added.reserve(1);
+                    added.reserve(1, alloc);
                     match outline_auto_extensions(&rendered, blaze_zir::Edition::CURRENT, Bodies::Parsed, alloc) {
-                        Ok(file) => added.push(file),
+                        Ok(file) => added.push(file, alloc),
                         Err(why) => {
-                            refused.reserve(1);
-                            refused.push(render(format_args!("macro call refused: {path}: {why:?}")));
+                            refused.reserve(1, alloc);
+                            refused.push(render(format_args!("macro call refused: {path}: {why:?}"), alloc), alloc);
                         }
                     }
                 }
                 why @ (Expansion::Unsupported | Expansion::Failed) => {
-                    refused.reserve(1);
-                    refused.push(render(format_args!("macro call refused: {path}: {why:?}")));
+                    refused.reserve(1, alloc);
+                    refused.push(render(format_args!("macro call refused: {path}: {why:?}"), alloc), alloc);
                 }
             }
         }
         let depth = depths[next] + 1;
-        files.reserve(added.len());
-        depths.reserve(added.len());
+        files.reserve(added.len(), alloc);
+        depths.reserve(added.len(), alloc);
         added.reverse();
         while let Some(file) = added.pop() {
-            files.push(file);
-            depths.push(depth);
+            files.push(file, alloc);
+            depths.push(depth, alloc);
         }
         next += 1;
     }
@@ -314,9 +314,9 @@ impl<'z> Keep<'z> {
         view: Option<&ZirBodyView<'_>>,
         alloc: Alloc<'static>,
     ) -> usize {
-        self.recs.reserve(1);
-        let text = guarded(String::from_str(text));
-        let unhandled = view.and_then(|v| v.unhandled().next()).map(|u| render(format_args!("{:?} ({:?})", blaze_zir::syntax_kind(u.syntax), u.why)));
+        self.recs.reserve(1, alloc);
+        let text = guarded(String::from_str(text, alloc), alloc);
+        let unhandled = view.and_then(|v| v.unhandled().next()).map(|u| render(format_args!("{:?} ({:?})", blaze_zir::syntax_kind(u.syntax), u.why), alloc));
         let at = self.recs.len();
         self.recs.push(Rec {
             id: (source, u32::try_from(index).expect("surface item indices fit u32")),
@@ -330,7 +330,8 @@ impl<'z> Keep<'z> {
             need: view.is_none(),
             text: LinearGuard::dismiss(text),
             unhandled,
-        });
+        },
+        alloc);
         at
     }
 
@@ -343,14 +344,14 @@ impl<'z> Keep<'z> {
                 continue;
             }
             let Some(index) = cursor_index(zir, item.range) else {
-                self.refused.reserve(1);
-                self.refused.push(render(format_args!("surface row has no ZIR cursor: {}", item.name)));
+                self.refused.reserve(1, alloc);
+                self.refused.push(render(format_args!("surface row has no ZIR cursor: {}", item.name), alloc), alloc);
                 continue;
             };
             let text = zir.item_source_text(index).expect("ZIR directory item");
             let sig = zir.lower_item_signature(index, &mut Host, alloc).ok();
             let live = sig.as_ref().is_some_and(|s| !s.view().cfg_out());
-            let at = self.record(source, from_file, surface_index, item, What::Signature, text, sig.as_ref().map(ZirBody::view).as_ref());
+            let at = self.record(source, from_file, surface_index, item, What::Signature, text, sig.as_ref().map(ZirBody::view).as_ref(), alloc);
             let mut consts = LinearGuard::new(Vec::new(), move |v: Vec<(Range, String)>| {
                 v.drop_with_fn(alloc, |(_, text)| text.drop_with(alloc));
             });
@@ -364,16 +365,16 @@ impl<'z> Keep<'z> {
             }
             if item.body.is_some() && matches!(item.detail, ItemDetail::Fn { .. } | ItemDetail::Const { .. } | ItemDetail::Static { .. }) {
                 let body = zir.lower_item_body_expanding(index, &mut Host, &mut NoModule, expand, alloc).ok();
-                let at = self.record(source, from_file, surface_index, item, What::Body, text, body.as_ref().map(ZirBody::view).as_ref());
+                let at = self.record(source, from_file, surface_index, item, What::Body, text, body.as_ref().map(ZirBody::view).as_ref(), alloc);
                 if let Some(body) = &body {
                     queue_consts(&body.view(), &mut consts, alloc);
                 }
                 self.recs[at].lowered = body;
             }
             while let Some((range, text)) = consts.pop() {
-                let text = guarded(text);
+                let text = guarded(text, alloc);
                 let body = lower_anon_const_expanding(&text, range, Edition::E2024, &mut Host, &mut NoModule, expand, alloc).ok();
-                self.record(source, from_file, surface_index, item, What::AnonConst(range), &text, body.as_ref().map(ZirBody::view).as_ref());
+                self.record(source, from_file, surface_index, item, What::AnonConst(range), &text, body.as_ref().map(ZirBody::view).as_ref(), alloc);
                 if let Some(body) = body {
                     queue_consts(&body.view(), &mut consts, alloc);
                 }
@@ -385,12 +386,12 @@ impl<'z> Keep<'z> {
 fn queue_consts(view: &ZirBodyView<'_>, consts: &mut Vec<(Range, String)>, alloc: Alloc<'static>) {
     let expanded = view.expanded_text().expect("ZIR expansion text is UTF-8");
     for range in view.consts() {
-        consts.reserve(1);
-        let mut text = guarded(String::from_str(view.item()));
+        consts.reserve(1, alloc);
+        let mut text = guarded(String::from_str(view.item(), alloc), alloc);
         if range.in_expansion() {
-            text.push_str(expanded);
+            text.push_str(expanded, alloc);
         }
-        consts.push((range.raw(), LinearGuard::dismiss(text)));
+        consts.push((range.raw(), LinearGuard::dismiss(text)), alloc);
     }
 }
 
@@ -401,27 +402,27 @@ type Why = (&'static str, String, &'static str);
 type Verdict = Result<(), Why>;
 
 fn skip(s: &Skip, alloc: Alloc<'static>) -> Why {
-    let said = |text: &str| String::from_str(text);
+    let said = |text: &str| String::from_str(text, alloc);
     match s {
         Skip::Open => ("lower", said("a malformed ZIR row or text range"), "expansion lane"),
         Skip::Generic => ("world", said("a generic item (no instantiation named)"), "census world"),
-        Skip::Signature(what) => ("world", render(format_args!("signature: {what}")), "census world"),
+        Skip::Signature(what) => ("world", render(format_args!("signature: {what}"), alloc), "census world"),
         Skip::Convert(blaze_typeck::zir::Refused::Form { what, .. }) => ("convert", said(what), "names (blaze-scope)"),
-        Skip::Convert(other) => ("convert", render(format_args!("{other:?}")), "expansion lane"),
+        Skip::Convert(other) => ("convert", render(format_args!("{other:?}"), alloc), "expansion lane"),
         Skip::Duplicate => ("world", said("a name declared twice in the file"), "census world"),
-        Skip::Check(e) => ("check", render(format_args!("{e}")), "checker"),
+        Skip::Check(e) => ("check", render(format_args!("{e}"), alloc), "checker"),
         Skip::WorldMissed => ("check", said("the world could not answer the checker"), "names (blaze-scope)"),
-        Skip::Diag(code, _) => ("check", render(format_args!("{code:?}")), "names (blaze-scope)"),
+        Skip::Diag(code, _) => ("check", render(format_args!("{code:?}"), alloc), "names (blaze-scope)"),
     }
 }
 
 fn refusal_name(r: &blaze_consteval::Refusal<'_>, alloc: Alloc<'static>) -> String {
-    let s = guarded(render(format_args!("{r:?}")));
+    let s = guarded(render(format_args!("{r:?}"), alloc), alloc);
     let end = s.find([' ', '{', '(']).unwrap_or(s.len());
     if let blaze_consteval::Refusal::Missing { what, .. } | blaze_consteval::Refusal::Unsupported { what } | blaze_consteval::Refusal::Malformed { what } = r {
-        return render(format_args!("{}: {what}", &s[..end]));
+        return render(format_args!("{}: {what}", &s[..end]), alloc);
     }
-    String::from_str(&s[..end])
+    String::from_str(&s[..end], alloc)
 }
 
 struct Row {
@@ -448,14 +449,14 @@ fn walk(
         Some(meta) if meta.dir => Some(below),
         Some(_) | None => tree.cloned(),
     };
-    let mut stack = guarded(Vec::new());
-    stack.push(root);
+    let mut stack = guarded(Vec::new(), alloc);
+    stack.push(root, alloc);
     while let Some(folder) = stack.pop() {
         let listed = match &folder {
             Some(path) => match src.entries(cx, path)? {
                 Some(listed) => listed,
                 None => {
-                    let message = guarded(render(format_args!("census: {} is not there", path.as_str())));
+                    let message = guarded(render(format_args!("census: {} is not there", path.as_str()), alloc), alloc);
                     return Err(Error::new(message.as_str()));
                 }
             },
@@ -463,10 +464,10 @@ fn walk(
         };
         for i in 0..listed.len() {
             match listed.kind(i) {
-                EntryKind::Dir => stack.push(Some(listed.path(i)?)),
+                EntryKind::Dir => stack.push(Some(listed.path(i)?), alloc),
                 EntryKind::File if listed.name(i).ends_with(".rs") => {
-                    out.reserve(1);
-                    out.push((at, String::from_str(listed.path(i)?.as_str())));
+                    out.reserve(1, alloc);
+                    out.push((at, String::from_str(listed.path(i)?.as_str(), alloc)), alloc);
                 }
                 EntryKind::File | EntryKind::Link | EntryKind::Other | EntryKind::Gone | EntryKind::Unknown => {}
             }
@@ -482,11 +483,11 @@ fn line_of(text: &str, at: u32) -> usize {
 /// `file` (of tree `tree`) as printed: the tree's last part, then the path within the tree.
 fn shown_path(tree: &str, file: &str, alloc: Alloc<'static>) -> String {
     if tree == "." {
-        return String::from_str(file);
+        return String::from_str(file, alloc);
     }
     let name = tree.rsplit('/').next().unwrap_or(tree);
     let rest = file.strip_prefix(tree).and_then(|r| r.strip_prefix('/')).unwrap_or(file);
-    render(format_args!("{name}/{rest}"))
+    render(format_args!("{name}/{rest}"), alloc)
 }
 
 /// The time from `from` to now on the monotonic clock.
@@ -502,8 +503,8 @@ fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, src: Dir<ReadOn
 fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: Env, alloc: Alloc<'static>)
     -> Result<(), Error>
 {
-    let mut trees = guarded(Vec::new());
-    trees.extend_from_iter(args.each().skip(1));
+    let mut trees = guarded(Vec::new(), alloc);
+    trees.extend_from_iter(args.each().skip(1), alloc);
     if trees.is_empty() {
         return Err(Error::new("usage: census <crate or source dir>... (each beneath the folder it starts in)"));
     }
@@ -512,21 +513,21 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
     });
     for (at, &tree) in trees.iter().enumerate() {
         let path = if tree == "." { None } else { Some(Path::new(tree)?) };
-        walk(cx, &src, path.as_ref(), at, &mut files)?;
+        walk(cx, &src, path.as_ref(), at, &mut files, alloc)?;
     }
     files.sort_unstable_by(|a, b| a.1.cmp(&b.1));
-    let mut texts = LinearGuard::new(Vec::with_capacity(files.len()), move |v: Vec<String>| v.drop_with_alloc_elems(alloc));
+    let mut texts = LinearGuard::new(Vec::with_capacity(files.len(), alloc), move |v: Vec<String>| v.drop_with_alloc_elems(alloc));
     let mut held = cx.bytes();
     for (_, file) in files.iter() {
         held.clear();
         src.read_all(cx, &Path::new(file)?, &mut held)?;
-        texts.push(String::from_str(core::str::from_utf8(held.as_slice())?));
+        texts.push(String::from_str(core::str::from_utf8(held.as_slice())?, alloc), alloc);
     }
     let show = env.get(&VarName::new("CENSUS_SHOW")?)?;
     let started = clock.now();
-    let streams = guarded(streams(&texts));
-    let defs = guarded(definitions(&streams, alloc));
-    let rules = guarded(prepared(&defs));
+    let streams = guarded(streams(&texts, alloc), alloc);
+    let defs = guarded(definitions(&streams, alloc), alloc);
+    let rules = guarded(prepared(&defs, alloc), alloc);
     let mut sites: BTreeMap<&'static str, (u64, u64), Alloc<'static>> = BTreeMap::new_in(alloc);
     type Causes = BTreeMap<(&'static str, String), Row, Alloc<'static>>;
     let mut causes = LinearGuard::new(Causes::new_in(alloc), move |rows: Causes| {
@@ -540,7 +541,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
     for (fi, text) in texts.iter().enumerate() {
         let mut by_name = ByName::new(&rules, def_at(), NoHost, alloc);
         let mut refused = LinearGuard::new(Vec::new(), move |v: Vec<String>| v.drop_with_alloc_elems(alloc));
-        let sources = match sources(text, &mut by_name, &mut refused) {
+        let sources = match sources(text, &mut by_name, &mut refused, alloc) {
             Ok(sources) => sources,
             Err(why) => {
                 out.line(cx, format_args!("file refused before evaluation: {why:?}"))?;
@@ -556,20 +557,20 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
             keep.recs.drop_with_alloc_elems(alloc);
         });
         for (source, file) in sources.iter().enumerate() {
-            keep.collect(source, source == 0, file.view(), &mut by_name);
+            keep.collect(source, source == 0, file.view(), &mut by_name, alloc);
         }
         for said in keep.refused.iter() {
             out.line(cx, said.as_str())?;
         }
         let recs = keep.recs.as_slice();
         let (tree_at, file) = &files[fi];
-        let shown = guarded(shown_path(trees[*tree_at], file, alloc));
+        let shown = guarded(shown_path(trees[*tree_at], file, alloc), alloc);
         let shown = shown.as_str();
         let place = |r: &Rec, snippet: &str| {
             if r.from_file {
-                render(format_args!("{shown}:{}  `{snippet}`", line_of(text, r.start)))
+                render(format_args!("{shown}:{}  `{snippet}`", line_of(text, r.start)), alloc)
             } else {
-                render(format_args!("{shown} (in an expansion)  `{snippet}`"))
+                render(format_args!("{shown} (in an expansion)  `{snippet}`"), alloc)
             }
         };
         let details: HashMap<(usize, u32), ItemDetail, Alloc<'static>> = HashMap::from_iter_in(recs.iter().map(|r| (r.id, r.detail)), alloc);
@@ -643,7 +644,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                         row.count += 1;
                         row.owner = owner;
                     } else {
-                        let row = Row { count: 1, owner, example: String::from_str(at) };
+                        let row = Row { count: 1, owner, example: String::from_str(at, alloc) };
                         match causes.try_insert(LinearGuard::dismiss(key), row) {
                             Ok(None) => {}
                             Ok(Some(old)) => {
@@ -662,7 +663,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
             }
             Ok(())
         };
-        let said = |text: &str| String::from_str(text);
+        let said = |text: &str| String::from_str(text, alloc);
         for r in recs {
             let kind = match r.what {
                 What::Body if matches!(r.detail, ItemDetail::Const { .. }) => "const item",
@@ -680,11 +681,11 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
             // A doc comment is `#[doc = "..."]`, an attribute, not an anonymous constant: one
             // recorded as one is the lowering's, and no constant site.
             let doc = matches!(r.what, What::AnonConst(_)) && (snippet.starts_with("///") || snippet.starts_with("//!") || snippet.starts_with("/**"));
-            let mut one_line = guarded(String::new());
+            let mut one_line = guarded(String::new(), alloc);
             for ch in snippet.chars().take(80) {
-                one_line.push(if ch == '\n' { ' ' } else { ch });
+                one_line.push(if ch == '\n' { ' ' } else { ch }, alloc);
             }
-            let at = guarded(place(r, one_line.as_str()));
+            let at = guarded(place(r, one_line.as_str()), alloc);
             if doc {
                 verdict(kind, Err(("lower", said("a doc comment recorded as an anonymous constant"), "expansion lane")), at.as_str(), &mut sites)?;
                 continue;
@@ -694,7 +695,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                 continue;
             }
             if let Some(u) = &r.unhandled {
-                verdict(kind, Err(("lower", render(format_args!("unhandled form {}", u.as_str())), "expansion lane")), at.as_str(), &mut sites)?;
+                verdict(kind, Err(("lower", render(format_args!("unhandled form {}", u.as_str()), alloc), "expansion lane")), at.as_str(), &mut sites)?;
                 continue;
             }
             let key = match r.what {
@@ -739,13 +740,13 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                 w.attach(key, &body.view());
             }
             attached.insert(key);
-            todo.reserve(1);
-            todo.push((kind, key, LinearGuard::dismiss(at)));
+            todo.reserve(1, alloc);
+            todo.push((kind, key, LinearGuard::dismiss(at)), alloc);
         }
         let failed: HashMap<ItemKey, Skip, Alloc<'static>> = HashMap::from_iter_in(w.try_build(), alloc);
         todo.reverse();
         while let Some((kind, key, at)) = todo.pop() {
-            let at = guarded(at);
+            let at = guarded(at, alloc);
             if let Some(s) = failed.get(&key) {
                 verdict(kind, Err(skip(s, alloc)), at.as_str(), &mut sites)?;
                 continue;
@@ -779,15 +780,15 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
         bad += b;
     }
     out.line(cx, format_args!("{:<48} {ok:>9} {bad:>9}", "all"))?;
-    let mut rows = guarded(Vec::new());
-    rows.extend_from_iter(causes.iter());
+    let mut rows = guarded(Vec::new(), alloc);
+    rows.extend_from_iter(causes.iter(), alloc);
     // Each key once: the order is total.
     rows.sort_unstable_by(|a, b| b.1.count.cmp(&a.1.count).then(a.0.cmp(b.0)));
     out.line(cx, "refusals by stage and cause (owner; one location):")?;
     for &((stage, cause), row) in rows.iter() {
-        let mut short = guarded(String::new());
+        let mut short = guarded(String::new(), alloc);
         for ch in cause.chars().take(70) {
-            short.push(ch);
+            short.push(ch, alloc);
         }
         out.line(cx, format_args!("  {:>7}  {stage:<8} {}  [{}]  {}", row.count, short.as_str(), row.owner, row.example.as_str()))?;
     }

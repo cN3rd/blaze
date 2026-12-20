@@ -160,7 +160,7 @@ fn admits_in(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<(), NotC
     // are admitted).
     let mut todo = guard(Vec::new(), alloc);
     let todo = &mut todo.0;
-    todo.push((t, false));
+    todo.push((t, false), alloc);
     let mut seen = 0u32;
     while let Some((t, behind_ref)) = todo.pop() {
         seen += 1;
@@ -175,14 +175,14 @@ fn admits_in(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<(), NotC
             PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) => {
                 let elems = view.list(l).map_err(|_| NotConstParamTy::NotAType)?;
                 for &e in elems {
-                    todo.push((e, false));
+                    todo.push((e, false), alloc);
                 }
             }
-            PNode::Array(elem, _) => todo.push((elem, false)),
-            PNode::Ref(Mutbl::Not, inner) => todo.push((inner, true)),
+            PNode::Array(elem, _) => todo.push((elem, false), alloc),
+            PNode::Ref(Mutbl::Not, inner) => todo.push((inner, true), alloc),
             PNode::Ref(Mutbl::Mut, _) | PNode::OutRef(_) => return Err(NotConstParamTy::MutRef),
             PNode::Str if behind_ref => {}
-            PNode::Slice(elem) if behind_ref => todo.push((elem, false)),
+            PNode::Slice(elem) if behind_ref => todo.push((elem, false), alloc),
             PNode::Str | PNode::Slice(_) => return Err(NotConstParamTy::Unsized),
             PNode::Float(_) => return Err(NotConstParamTy::Float),
             PNode::Ptr(..) => return Err(NotConstParamTy::RawPointer),

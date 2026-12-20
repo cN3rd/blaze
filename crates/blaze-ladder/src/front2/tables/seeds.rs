@@ -241,18 +241,18 @@ impl<'a> FrozenTable<'a> {
         let mut heads = freezing.heads.borrow_mut();
         let mut wants = Covariant::new(Vec::new(), alloc);
         {
-            wants.extend_from_iter(heads.cells());
+            wants.extend_from_iter(heads.cells(), alloc);
         }
         if wants.len() > MOST_CELLS {
             return Err(TableError::Full { cells: wants.len() });
         }
         let mut cells = {
-            Covariant::new(Vec::with_capacity(wants.len()), alloc)
+            Covariant::new(Vec::with_capacity(wants.len(), alloc), alloc)
         };
         for w in wants.iter().copied() {
             let frozen = heads.frozen(w).map_err(TableError::Freeze)?;
             {
-                cells.push(frozen.copy_in(alloc));
+                cells.push(frozen.copy_in(alloc), alloc);
             }
         }
         cells.sort_unstable_by_key(|head| want_bytes(head.view().want()));
@@ -270,7 +270,7 @@ impl<'a> FrozenTable<'a> {
             }
             let frozen = FrozenHead::read(bytes).map_err(TableError::Read)?;
             {
-                cells.push(frozen.copy_in(alloc));
+                cells.push(frozen.copy_in(alloc), alloc);
             }
         }
         cells.sort_unstable_by_key(|head| want_bytes(head.view().want()));

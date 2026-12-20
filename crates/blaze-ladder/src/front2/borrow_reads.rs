@@ -497,13 +497,13 @@ fn hash_clause_ty(
     stack.clear();
     seen.clear();
     let mut next_ord = 0u32;
-    stack.push(root);
+    stack.push(root, alloc);
     let push_list = |tys: tc::PTys<'_>, list: tc::List, stack: &mut Vec<tc::PTy>, h: &mut StableHasher| {
         if let Ok(es) = tys.list(list) {
             h.u32(u32::try_from(es.len()).unwrap_or(u32::MAX));
             {
                 for &e in es.iter().rev() {
-                    stack.push(e);
+                    stack.push(e, alloc);
                 }
             }
         } else {
@@ -516,7 +516,7 @@ fn hash_clause_ty(
             h.u32(ord);
             continue;
         }
-        seen.insert(ty.0, next_ord);
+        seen.insert(ty.0, next_ord, alloc);
         next_ord = next_ord.wrapping_add(1);
         match tys.node(ty) {
             Ok(tc::PNode::Bool) => h.tag(1),
@@ -543,35 +543,35 @@ fn hash_clause_ty(
             Ok(tc::PNode::Ptr(m, inner)) => {
                 h.tag(8);
                 h.tag(u8::from(m == tc::Mutbl::Mut));
-                stack.push(inner);
+                stack.push(inner, alloc);
             }
             Ok(tc::PNode::Ref(m, inner)) => {
                 h.tag(9);
                 h.tag(u8::from(m == tc::Mutbl::Mut));
-                stack.push(inner);
+                stack.push(inner, alloc);
             }
             Ok(tc::PNode::OutRef(inner)) => {
                 h.tag(40);
-                stack.push(inner);
+                stack.push(inner, alloc);
             }
             Ok(tc::PNode::Slice(inner)) => {
                 h.tag(10);
-                stack.push(inner);
+                stack.push(inner, alloc);
             }
             Ok(tc::PNode::Array(elem, len)) => {
                 h.tag(11);
-                stack.push(len);
-                stack.push(elem);
+                stack.push(len, alloc);
+                stack.push(elem, alloc);
             }
             Ok(tc::PNode::Pat(elem, ranges)) => {
                 h.tag(12);
                 push_list(tys, ranges, stack, h);
-                stack.push(elem);
+                stack.push(elem, alloc);
             }
             Ok(tc::PNode::ConstValue { ty: ct, bits }) => {
                 h.tag(13);
                 h.u128(bits);
-                stack.push(ct);
+                stack.push(ct, alloc);
             }
             Ok(tc::PNode::ConstParam(cp)) => {
                 h.tag(14);
@@ -637,7 +637,7 @@ fn hash_clause_ty(
                 h.tag(27);
                 h.u128(trait_.0);
                 h.u64(name.0);
-                stack.push(term);
+                stack.push(term, alloc);
                 push_list(tys, args, stack, h);
             }
             Ok(tc::PNode::ExAuto(k)) => {
@@ -653,8 +653,8 @@ fn hash_clause_ty(
             Ok(tc::PNode::Future(e, out, int)) => {
                 h.tag(30);
                 h.u32(e.0);
-                stack.push(int);
-                stack.push(out);
+                stack.push(int, alloc);
+                stack.push(out, alloc);
             }
             Ok(tc::PNode::Coroutine { owner, ordinal, args }) => {
                 h.tag(31);
@@ -777,7 +777,7 @@ pub fn file_borrow_reads<'a>(verdict: &mut BodyVerdict<'a>, rows: &[Read], alloc
         return;
     }
     let Ok(list) = &mut verdict.facts else { return };
-    { let alloc = list.rows.get().1; list.rows.extend_from_slice(rows); }
+    { let alloc = list.rows.get().1; list.rows.extend_from_slice(rows, alloc); }
     if let Err(why) = canonicalize(&mut list.rows) {
         verdict.facts = Err(why);
         verdict.reads = None;

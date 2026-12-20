@@ -1388,8 +1388,8 @@ mod tests {
             assert_eq!(hit, ConstTypeEvalResult { cache_hit: true, ..s });
 
             let mut variants = ComptimeEnumBuilder::new("Tag", EnumRepr::U8);
-            variants.push_variant(EnumVariantDesc::unit("Start", 3))?;
-            variants.push_variant(EnumVariantDesc::unit("Stop", 7))?;
+            variants.push_variant(EnumVariantDesc::unit("Start", 3), alloc)?;
+            variants.push_variant(EnumVariantDesc::unit("Stop", 7), alloc)?;
             let e = eval.eval_enum_builder(f, &[byte], &variants, alloc)?;
             assert!(!e.cache_hit);
             assert_eq!(e.variant_count, 2);
@@ -1442,7 +1442,7 @@ mod tests {
         {
             let mut eval = ComptimeTypeEvaluator::new();
             let key = TypeKey::of_named("app::Inner");
-            let inner = eval.arena.named(key, "Inner")?;
+            let inner = eval.arena.named(key, "Inner", alloc)?;
             let byte = eval.arena.prim(PrimType::U8, alloc)?;
             let fields = [FieldDesc::pub_field("inner", inner), FieldDesc::pub_field("tail", byte)];
             let outer = eval.eval_struct_desc(StructDesc::with_repr(&fields, StructRepr::C), alloc)?.ty;

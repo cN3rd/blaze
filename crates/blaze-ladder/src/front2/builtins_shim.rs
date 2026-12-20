@@ -189,7 +189,7 @@ pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize], alloc: Alloc<'_>)
         }
         let Some(name) = names.name_of(key) else { return };
         if let Some(r) = SoftFloat::ALL.into_iter().find(|r| r.symbol() == name) {
-            { named.0.push((r, key)) };
+            { named.0.push((r, key), alloc) };
         }
     });
     if !read {
@@ -304,7 +304,7 @@ impl Bound {
     /// [`SoftFloat::ALL`]'s order, after the instance's own) and gives the emitter's table of
     /// their places.
     pub fn bind<'b>(&'b self, funcs: &mut CapVec<Callee<'_>>, alloc: Alloc<'_>) -> Result<Routines<'b>, CodeRecordError> {
-        self.as_ref().bind(funcs)
+        self.as_ref().bind(funcs, alloc)
     }
 
     #[cfg(test)]
@@ -334,7 +334,7 @@ impl<'a> BoundRef<'a> {
                 .filter(|&p| p != u32::MAX)
                 .ok_or(CodeRecordError::Seal(FormError::TooLarge { what: "an instance's function references" }))?;
             places.bind(r, place);
-            funcs.push(Callee::Symbol(symbol));
+            funcs.push(Callee::Symbol(symbol), alloc);
         }
         Ok(Routines { places, bound: Some(self) })
     }

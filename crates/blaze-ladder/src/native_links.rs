@@ -66,9 +66,9 @@ where
         Err(refused) => {
             let mut words = guard(String::new(), alloc);
             {
-                write_words(&mut words.0, refused).map_err(|_| TableError::Alloc)?;
+                write_words(&mut words.0, refused, alloc).map_err(|_| TableError::Alloc)?;
             }
-            let mut append = |bytes: &[u8]| { push_all(&mut out, bytes) };
+            let mut append = |bytes: &[u8]| { push_all(&mut out, bytes, alloc) };
             head(&mut append, 1)?;
             put_str(&mut append, words.0.as_str())?;
         }
@@ -78,7 +78,7 @@ where
 
 /// `links` as a state-0 table.
 pub fn write_table(links: &CrateLinks<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TableError> {
-    let mut append = |bytes: &[u8]| { push_all(out, bytes) };
+    let mut append = |bytes: &[u8]| { push_all(out, bytes, alloc) };
     head(&mut append, 0)?;
     for n in [links.decls.len(), links.foreign.len(), links.exports.len(), links.inits.len()] {
         put_u32(&mut append, n)?;
@@ -161,11 +161,11 @@ pub fn open_table<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Table<'a>, Ta
                 }
                 let modifiers = Modifiers { whole_archive: mods & 1 != 0, verbatim: mods & 2 != 0 };
                 let block = ItemIndex(r.u32()?);
-                ({ links.decls.try_push(LinkDecl { name, kind, modifiers, block }) }).map_err(|_| TableError::Alloc)?;
+                ({ links.decls.try_push(LinkDecl { name, kind, modifiers, block }, alloc) }).map_err(|_| TableError::Alloc)?;
             }
             for _ in 0..nf {
                 let name = r.str()?;
-                ({ links.foreign.try_push(name) }).map_err(|_| TableError::Alloc)?;
+                ({ links.foreign.try_push(name, alloc) }).map_err(|_| TableError::Alloc)?;
             }
             for _ in 0..ne {
                 let name = r.str()?;
@@ -173,7 +173,7 @@ pub fn open_table<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Table<'a>, Ta
                 key.copy_from_slice(r.take(32)?);
                 let ident = r.str()?;
                 let item = blaze_id::ItemKey(ContentId(key));
-                ({ links.exports.try_push(CrateExport { name, item, ident }) }).map_err(|_| TableError::Alloc)?;
+                ({ links.exports.try_push(CrateExport { name, item, ident }, alloc) }).map_err(|_| TableError::Alloc)?;
             }
             for _ in 0..ni {
                 let section = r.str()?;
@@ -187,7 +187,7 @@ pub fn open_table<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Table<'a>, Ta
                     _ => return Err(TableError::Form { at: prio_at, why: "an initializer priority past 65535" }),
                 };
                 let item = blaze_id::ItemKey(ContentId(key));
-                ({ links.inits.try_push(CrateInit { section, item, priority }) }).map_err(|_| TableError::Alloc)?;
+                ({ links.inits.try_push(CrateInit { section, item, priority }, alloc) }).map_err(|_| TableError::Alloc)?;
             }
             Table::Links(links)
         }
@@ -262,9 +262,9 @@ pub fn program_layout<'a>(
 fn as_natives<'a>(crates: &'a [ProgramCrate<'a>], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<CrateNative<'a>>>, NativeError<'a>> {
     let mut natives = Covariant::new(Vec::new(), alloc);
     {
-        natives.try_reserve_exact(crates.len()).map_err(|_| NativeError::Alloc)?;
+        natives.try_reserve_exact(crates.len(), alloc).map_err(|_| NativeError::Alloc)?;
         for c in crates.iter() {
-            natives.try_push(CrateNative { package: c.package, outputs: c.outputs, links: c.links }).map_err(|_| NativeError::Alloc)?;
+            natives.try_push(CrateNative { package: c.package, outputs: c.outputs, links: c.links }, alloc).map_err(|_| NativeError::Alloc)?;
         }
     }
     Ok(natives)
@@ -277,7 +277,7 @@ fn head(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, state: u8) -> 
 }
 
 fn push_all(out: &mut Vec<u8>, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), TableError> {
-    out.try_extend_from_slice(bytes).map_err(|_| TableError::Alloc)
+    out.try_extend_from_slice(bytes, alloc).map_err(|_| TableError::Alloc)
 }
 
 fn put_u32(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, n: usize) -> Result<(), TableError> {
@@ -296,7 +296,7 @@ fn write_words(out: &mut String, refused: LinksError<'_>, alloc: Alloc<'_>) -> c
     impl core::fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, s: &str) -> core::fmt::Result {
             { let alloc = self.1;
-                self.0.try_push_str(s).map_err(|_| core::fmt::Error)
+                self.0.try_push_str(s, alloc).map_err(|_| core::fmt::Error)
             }
         }
     }

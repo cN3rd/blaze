@@ -75,8 +75,8 @@ impl<'a> DeclaredNames<'a> {
             return Err(DeclaredNamesError::TooLarge);
         };
         { let alloc = self.text.get().1;
-            self.text.extend_from_slice(name);
-            self.rows.push(Row { symbol, kind, item, at, len });
+            self.text.extend_from_slice(name, alloc);
+            self.rows.push(Row { symbol, kind, item, at, len }, alloc);
         }
         self.sorted = false;
         Ok(symbol)

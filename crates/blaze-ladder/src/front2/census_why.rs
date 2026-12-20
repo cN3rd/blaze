@@ -65,7 +65,7 @@ pub struct WhyBlock<'a> {
 impl<'a> WhyBlock<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> WhyBlock<'a> {
         let lines = {
-            Covariant::new(Vec::with_capacity(MOST_LINES), alloc)
+            Covariant::new(Vec::with_capacity(MOST_LINES, alloc), alloc)
         };
         WhyBlock { lines, more: 0, alloc }
     }
@@ -81,9 +81,9 @@ impl<'a> WhyBlock<'a> {
             let mut said = Covariant::new(String::new(), alloc);
             if TextWriter(&mut said, alloc).write_fmt(args).is_err() {
                 said.clear();
-                said.push_str("(a line of this block did not format)");
+                said.push_str("(a line of this block did not format)", alloc);
             }
-            self.lines.push(flat_cut(said.as_str(), MOST_CHARS, alloc));
+            self.lines.push(flat_cut(said.as_str(), MOST_CHARS, alloc), alloc);
         }
     }
 
@@ -115,7 +115,7 @@ struct TextWriter<'s, 'a>(&'s mut String, Alloc<'a>);
 impl fmt::Write for TextWriter<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { let alloc = self.1;
-            self.0.push_str(text);
+            self.0.push_str(text, alloc);
         }
         Ok(())
     }
@@ -124,13 +124,13 @@ impl fmt::Write for TextWriter<'_, '_> {
 /// `text` on one line (each newline a space), cut at `most` characters with `...` after.
 pub fn flat_cut<'a>(text: &str, most: usize, alloc: Alloc<'a>) -> Covariant<'a, String> {
     {
-        let mut out = Covariant::new(String::with_capacity(text.len().min(most.saturating_add(3))), alloc);
+        let mut out = Covariant::new(String::with_capacity(text.len().min(most.saturating_add(3)), alloc), alloc);
         for (n, c) in text.chars().enumerate() {
             if n == most {
-                out.push_str("...");
+                out.push_str("...", alloc);
                 break;
             }
-            out.push(if c == '\n' { ' ' } else { c });
+            out.push(if c == '\n' { ' ' } else { c }, alloc);
         }
         out
     }
@@ -140,8 +140,8 @@ pub fn flat_cut<'a>(text: &str, most: usize, alloc: Alloc<'a>) -> Covariant<'a, 
 /// last thing needed leads. A text with no marker is one link.
 pub fn chain_links<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
     {
-        let mut links = Covariant::new(Vec::with_capacity(4), alloc);
-        links.extend_from_iter(chain_parts(text));
+        let mut links = Covariant::new(Vec::with_capacity(4, alloc), alloc);
+        links.extend_from_iter(chain_parts(text), alloc);
         links.reverse();
         links
     }
@@ -166,9 +166,9 @@ fn chain_parts(text: &str) -> impl Iterator<Item = &str> {
 pub fn marked_line<'a>(text: &str, start: usize, end: usize, alloc: Alloc<'a>) -> Option<(usize, Covariant<'a, String>)> {
     let (number, parts) = marked_parts(text, start, end)?;
     {
-        let mut out = Covariant::new(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
+        let mut out = Covariant::new(String::with_capacity(parts.iter().map(|part| part.len()).sum(), alloc), alloc);
         for part in parts {
-            out.push_str(part);
+            out.push_str(part, alloc);
         }
         Some((number, out))
     }
@@ -243,10 +243,10 @@ fn each_plain_segment<'t>(written: &'t str, mut each: impl FnMut(&'t str)) {
 }
 
 fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
-    let mut out = Covariant::new(Vec::with_capacity(4), alloc);
+    let mut out = Covariant::new(Vec::with_capacity(4, alloc), alloc);
     each_plain_segment(written, |segment| {
         {
-            out.push(segment);
+            out.push(segment, alloc);
         }
     });
     out
@@ -255,11 +255,11 @@ fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Covariant<'a, 
 /// Each `ItemKey(..)` token of `text`, in order, each once.
 pub fn key_tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
     {
-        let mut out = Covariant::new(Vec::with_capacity(4), alloc);
+        let mut out = Covariant::new(Vec::with_capacity(4, alloc), alloc);
         let mut seen = Covariant::new(blaze_hash::cap::Set::new(), alloc);
         for token in key_parts(text) {
-            if seen.insert(token) {
-                out.push(token);
+            if seen.insert(token, alloc) {
+                out.push(token, alloc);
             }
         }
         out
@@ -409,18 +409,18 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
     let mut shown_chain = Covariant::new(String::new(), alloc);
     for (i, m) in chain.iter().enumerate() {
         if i > 0 {
-            shown_chain.push_str(" < ");
+            shown_chain.push_str(" < ", alloc);
         }
-        shown_chain.push_str(c.path_of(*m).unwrap_or("?"));
+        shown_chain.push_str(c.path_of(*m).unwrap_or("?"), alloc);
     }
     block.line(format_args!("modules read: {}", shown_chain.as_str()));
     let notes = expand_notes(c, alloc);
 
     // (i) the calls filed in those modules that were refused or made no text, by place.
-    let mut calls = Covariant::new(Vec::with_capacity(16), alloc);
+    let mut calls = Covariant::new(Vec::with_capacity(16, alloc), alloc);
     for (&key, call) in c.tables.calls.iter() {
         if let Some(depth) = chain.iter().position(|m| *m == call.module) {
-            calls.push((depth, call.loc.file, call.loc.offset, key));
+            calls.push((depth, call.loc.file, call.loc.offset, key), alloc);
         }
     }
     calls.as_mut_slice().sort_unstable();
@@ -451,8 +451,8 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
         if let Some(r) = c.expansions.get(&key).and_then(|e| e.refused()) {
             let _ = write!(TextWriter(&mut line, alloc), ": {}", r.why.text());
         }
-        line.push_str("; its path ");
-        resolved_macro(names, call.module, call.name, &mut line);
+        line.push_str("; its path ", alloc);
+        resolved_macro(names, call.module, call.name, &mut line, alloc);
         block.line(format_args!("{}", line.as_str()));
         for note in notes_of(&notes, key) {
             block.line(format_args!("  note: {note:?}"));
@@ -462,12 +462,12 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
 
     // (ii) every call of the crate whose output declares `name`, and every attribute or derive
     // call on an item of that name (its input declares it).
-    let mut writers = Covariant::new(Vec::with_capacity(4), alloc);
+    let mut writers = Covariant::new(Vec::with_capacity(4, alloc), alloc);
     for (&key, call) in c.tables.calls.iter() {
         let on_item = call.kind != CallShape::FnLike && declares_named(call.input, name);
         let made = c.expansions.get(&key).and_then(|e| e.made).is_some_and(|m| outline_declares(m.text, &m.outline, name));
         if on_item || made {
-            writers.push((call.loc.file, call.loc.offset, key));
+            writers.push((call.loc.file, call.loc.offset, key), alloc);
         }
     }
     writers.as_mut_slice().sort_unstable();
@@ -480,14 +480,14 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
         let _ = write!(TextWriter(&mut line, alloc), "`{}` ({}) in `{}` at ", call.name, shape(call.kind), c.path_of(call.module).unwrap_or("?"));
         loc_line(c, call.loc, &mut line, alloc);
         match c.expansions.get(&key) {
-            None => line.push_str(": never made"),
+            None => line.push_str(": never made", alloc),
             Some(e) => match (e.refused(), e.made) {
                 (Some(r), _) => {
                     let _ = write!(TextWriter(&mut line, alloc), ": refused: {}", r.why.text());
                 }
-                (None, None) => line.push_str(": ran, made no text"),
+                (None, None) => line.push_str(": ran, made no text", alloc),
                 (None, Some(m)) => {
-                    line.push_str(": ran; declares ");
+                    line.push_str(": ran; declares ", alloc);
                     decls_of(m.text, &m.outline, &mut line, alloc);
                 }
             },
@@ -534,8 +534,8 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
             let mut cfgs = Covariant::new(String::new(), alloc);
             for a in f.outline.attrs(item) {
                 if matches!(a.kind, AttrKind::Cfg | AttrKind::CfgAttr) {
-                    cfgs.push(' ');
-                    cfgs.push_str(item.text(f.text, a.range));
+                    cfgs.push(' ', alloc);
+                    cfgs.push_str(item.text(f.text, a.range), alloc);
                 }
             }
             let state = if attrs.cfg_ok { "cfg on" } else { "REMOVED by cfg" };
@@ -630,18 +630,18 @@ fn refused_range<'n>(names: &'n Names<'n>, owner: LibKey, written_by: Option<Opt
 
 /// Case (b): a chain of constants and bodies, innermost first, each key by its path.
 fn const_chain<'n>(names: &'n Names<'n>, whole: &str, block: &mut WhyBlock<'_>, alloc: Alloc<'_>) {
-    let mut links = Covariant::new(Vec::with_capacity(4), alloc);
+    let mut links = Covariant::new(Vec::with_capacity(4, alloc), alloc);
     for link in chain_parts(whole) {
-        links.push(link);
+        links.push(link, alloc);
     }
     for (i, link) in links.iter().rev().enumerate() {
         let role = if i == 0 { "innermost" } else { "needed by" };
         block.line(format_args!("{}. {role}: {link}", i + 1));
     }
-    let mut tokens = Covariant::new(Vec::with_capacity(4), alloc);
+    let mut tokens = Covariant::new(Vec::with_capacity(4, alloc), alloc);
     for token in key_parts(whole) {
         if !tokens.contains(&token) {
-            tokens.push(token);
+            tokens.push(token, alloc);
             if tokens.len() == MOST_KEYS {
                 break;
             }
@@ -712,9 +712,9 @@ fn decls_of(text: &str, outline: &blaze_zir::file_items::Outline<'_>, out: &mut 
         match it.name {
             Some(r) if n < MOST_DECLS => {
                 if n > 0 {
-                    out.push_str(", ");
+                    out.push_str(", ", alloc);
                 }
-                out.push_str(it.text(text, r));
+                out.push_str(it.text(text, r), alloc);
                 n += 1;
             }
             Some(_) => n += 1,
@@ -725,7 +725,7 @@ fn decls_of(text: &str, outline: &blaze_zir::file_items::Outline<'_>, out: &mut 
         let _ = write!(TextWriter(&mut *out, alloc), " and {} more", n - MOST_DECLS);
     }
     if n == 0 {
-        out.push_str("no named item");
+        out.push_str("no named item", alloc);
     }
     let _ = write!(TextWriter(out, alloc), " ({unnamed} unnamed: impls, uses, calls)");
 }
@@ -745,7 +745,7 @@ fn loc_line(c: &CrateNames<'_>, loc: blaze_scope::task::Loc, out: &mut String, a
 /// `file:line` of a library item, or the call whose expansion holds it.
 fn place_line(names: &Names<'_>, key: LibKey, out: &mut String, alloc: Alloc<'_>) {
     let Some(place) = names.place(key) else {
-        out.push_str("(no place)");
+        out.push_str("(no place)", alloc);
         return;
     };
     let Some(c) = names.try_krate(place.krate) else {
@@ -803,33 +803,33 @@ fn path_text<'a>(kind: PathKind, segments: &[&str], alloc: Alloc<'a>) -> Covaria
     let mut out = Covariant::new(String::new(), alloc);
     match kind {
         PathKind::Plain => {}
-        PathKind::Crate => out.push_str("crate::"),
-        PathKind::SelfMod => out.push_str("self::"),
+        PathKind::Crate => out.push_str("crate::", alloc),
+        PathKind::SelfMod => out.push_str("self::", alloc),
         PathKind::Super(n) => {
             for _ in 0..n {
-                out.push_str("super::");
+                out.push_str("super::", alloc);
             }
         }
-        PathKind::Abs => out.push_str("::"),
+        PathKind::Abs => out.push_str("::", alloc),
         PathKind::DollarCrate(_) => {
             let _ = write!(TextWriter(&mut out, alloc), "{kind:?}::");
         }
     }
     for (i, s) in segments.iter().enumerate() {
         if i > 0 {
-            out.push_str("::");
+            out.push_str("::", alloc);
         }
-        out.push_str(s);
+        out.push_str(s, alloc);
     }
     out
 }
 
 /// The crate's expansion notes by call key, sorted.
 fn expand_notes<'c, 'a>(c: &'c CrateNames<'_>, alloc: Alloc<'a>) -> Covariant<'a, Vec<(LibKey, &'c ExpandNote<'c>)>> {
-    let mut out = Covariant::new(Vec::with_capacity(16), alloc);
+    let mut out = Covariant::new(Vec::with_capacity(16, alloc), alloc);
     for n in c.notes.iter() {
         if let NamesNote::Expand { call, note, .. } = n {
-            out.push((*call, note));
+            out.push((*call, note), alloc);
         }
     }
     out.as_mut_slice().sort_by_key(|(k, _)| *k);
@@ -845,7 +845,7 @@ fn notes_of<'l, 'c>(notes: &'l [(LibKey, &'c ExpandNote<'c>)], call: LibKey) -> 
 /// The library key each token (`ItemKey(..)`, a key's `Debug`, library or checker) names, by
 /// reading every item and module of every crate once; a token two keys show as is listed twice.
 fn keys_by_shown<'t, 'a>(names: &Names<'_>, tokens: &[&'t str], alloc: Alloc<'a>) -> Covariant<'a, Vec<(&'t str, LibKey)>> {
-    let mut out = Covariant::new(Vec::with_capacity(tokens.len()), alloc);
+    let mut out = Covariant::new(Vec::with_capacity(tokens.len(), alloc), alloc);
     if tokens.is_empty() {
         return out;
     }
@@ -862,7 +862,7 @@ fn keys_by_shown<'t, 'a>(names: &Names<'_>, tokens: &[&'t str], alloc: Alloc<'a>
                 };
                 if ok.is_ok() {
                     if let Some(t) = tokens.iter().find(|t| **t == shown.as_str()) {
-                        out.push((*t, key));
+                        out.push((*t, key), alloc);
                     }
                 }
             }

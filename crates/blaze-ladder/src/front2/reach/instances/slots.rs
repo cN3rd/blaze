@@ -90,10 +90,10 @@ impl Tables {
         let mut made = guard(CapVec::new(), alloc);
         {
             for c in coerced {
-                made.0.extend_from_iter(c.tables.iter().map(|&(p, s)| (p, Some(s))));
-                made.0.extend_from_iter(c.open.iter().map(|&p| (p, None)));
+                made.0.extend_from_iter(c.tables.iter().map(|&(p, s)| (p, Some(s))), alloc);
+                made.0.extend_from_iter(c.open.iter().map(|&p| (p, None)), alloc);
                 if open_all {
-                    made.0.extend_from_iter(c.named.keys().map(|&p| (p, None)));
+                    made.0.extend_from_iter(c.named.keys().map(|&p| (p, None)), alloc);
                 }
             }
         }
@@ -104,7 +104,7 @@ impl Tables {
             if !self.slots.contains_key(&p) {
                 let list = slots_of(r, p, alloc);
                 {
-                    self.slots.insert(p, list);
+                    self.slots.insert(p, list, alloc);
                 }
             }
             let Some(list) = (*self.slots).get(&p) else { continue };
@@ -113,18 +113,18 @@ impl Tables {
             for slot in list.iter() {
                 if first_of_p {
                     {
-                        let name = Covariant::new(String::from_str(slot.name.as_str()), alloc);
+                        let name = Covariant::new(String::from_str(slot.name.as_str(), alloc), alloc);
                         fns.push(Met { trait_: slot.trait_, f: slot.f, name, how: IN_TABLE });
                     }
                 }
                 if let Some(s) = at {
                     {
                         match (*self.shapes).get_mut(&slot.f) {
-                            Some(v) => v.push(s),
+                            Some(v) => v.push(s, alloc),
                             None => {
                                 let mut v = Covariant::new(CapVec::new(), alloc);
-                                v.push(s);
-                                self.shapes.insert(slot.f, v);
+                                v.push(s, alloc);
+                                self.shapes.insert(slot.f, v, alloc);
                             }
                         }
                     }
@@ -189,8 +189,8 @@ fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) 
             // `member`): its origin holds the name each impl's fn is filed under.
             let Some(Origin::Member { name, .. }) = r.keys.origin(f) else { continue };
             {
-                let name = Covariant::new(String::from_str(name), alloc);
-                out.push(Slot { trait_: t, f, name });
+                let name = Covariant::new(String::from_str(name, alloc), alloc);
+                out.push(Slot { trait_: t, f, name }, alloc);
             }
         }
     }

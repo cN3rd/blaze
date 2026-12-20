@@ -62,12 +62,12 @@ fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::Ty
     let mut lists = guard(CapVec::new(), alloc);
     let lists = &mut lists.0;
     match subject {
-        Subject::TraitSelf => lists.push(v.list(head::BOUNDS)),
+        Subject::TraitSelf => lists.push(v.list(head::BOUNDS), alloc),
         Subject::Param(want) => {
             for &row in v.rows(v.list(head::GENERICS))? {
                 if let lf::GenericParam::Type { name, bounds, .. } = lf::GenericParam::decode(row)? {
                     if Name(v.name(name)?) == want {
-                        lists.push(bounds);
+                        lists.push(bounds, alloc);
                     }
                 }
             }
@@ -83,7 +83,7 @@ fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::Ty
             Subject::Param(want) => Name::of(t) == want,
         };
         if on {
-            lists.push(bounds);
+            lists.push(bounds, alloc);
         }
     }
     for &l in lists.iter() {
@@ -92,7 +92,7 @@ fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::Ty
             if mods.maybe || mods.negative {
                 continue;
             }
-            out.push(ty);
+            out.push(ty, alloc);
         }
     }
     Ok(())
@@ -104,7 +104,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     fn declares(&self, tr: LibKey, name: Name, r: Range, alloc: Alloc<'_>) -> Result<bool, Why> {
         let mut todo = guard(CapVec::new(), alloc);
         let todo = &mut todo.0;
-        todo.push(tr);
+        todo.push(tr, alloc);
         let mut seen = guard(CapVec::new(), alloc);
         let seen = &mut seen.0;
         for _ in 0..MOST_SUPERS {
@@ -112,12 +112,12 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
             if seen.contains(&t) {
                 continue;
             }
-            seen.push(t);
+            seen.push(t, alloc);
             if self.heads.trait_has_assoc(t, name).ok_or(Why::Need(t))? {
                 return Ok(true);
             }
             for &(st, _) in self.heads.trait_supers(t).ok_or(Why::Need(t))? {
-                todo.push(st);
+                todo.push(st, alloc);
             }
         }
         if todo.is_empty() {
@@ -203,7 +203,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
             if let Some(owner) = self.assoc_owner(tys, key, args, name, r, shown)? {
                 if !found.contains(&owner) {
                     { let alloc = scratch;
-                        found.push(owner);
+                        found.push(owner, alloc);
                     }
                 }
             }

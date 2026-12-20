@@ -117,8 +117,8 @@ impl<'a> Requirements<'a> {
             Err(i) => lo + i,
         };
         { let alloc = self.closures.get().1;
-            self.closures.insert_shift(at, closure);
-            self.needs.insert_shift(at, r);
+            self.closures.insert_shift(at, closure, alloc);
+            self.needs.insert_shift(at, r, alloc);
         }
     }
 
@@ -153,19 +153,20 @@ pub fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Cova
         {
             let range = view.expr_ranges.get(e.ix()).copied().unwrap_or_default();
             {
-                out.0.push((range.start, range.end, range.end.saturating_sub(range.start), e));
+                out.0.push((range.start, range.end, range.end.saturating_sub(range.start), e), alloc);
             }
         }
     }
     {
         order_nested(&mut out.0, alloc);
-        let mut flows = Covariant::new(Vec::with_capacity(out.0.len()), alloc);
+        let mut flows = Covariant::new(Vec::with_capacity(out.0.len(), alloc), alloc);
         for &(_, _, _, e) in out.0.iter() {
             flows.push(if matches!(view.exprs.get(e.ix()), Some(tc::Expr::AsyncBlock { .. })) {
                 FlowOf::AsyncBlock(e)
             } else {
                 FlowOf::Closure(e)
-            });
+            },
+            alloc);
         }
         flows
     }
@@ -198,7 +199,7 @@ fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)], alloc: Alloc<'_>) {
     // group so identical macro ranges never count each other as containers.
     rows.sort_unstable_by_key(|row| (row.0, row.1));
     let mut counts = guard(Vec::new(), alloc);
-    counts.0.resize(blaze_own::blaze_int::idx(ranks), 0u32);
+    counts.0.resize(blaze_own::blaze_int::idx(ranks), 0u32, alloc);
     let mut remaining = &mut *rows;
     while let Some(&(start, end_rank, _, _)) = remaining.first() {
         let len = remaining.iter().take_while(|row| (row.0, row.1) == (start, end_rank)).count();
@@ -679,7 +680,7 @@ pub fn classify_closure_env_use<'a>(
             visited.0.clear();
             stack.0.clear();
             {
-                stack.0.push(other_trait);
+                stack.0.push(other_trait, alloc);
             }
             while let Some(t) = stack.0.pop() {
                 if is_fn_or_mut(t) {
@@ -695,7 +696,7 @@ pub fn classify_closure_env_use<'a>(
                     return ClosureEnvUse::Unknown;
                 }
                 {
-                    visited.0.push(t);
+                    visited.0.push(t, alloc);
                 }
                 let Some(def) = store.trait_defs.probe(t).loaded() else {
                     return ClosureEnvUse::Unknown;
@@ -704,7 +705,7 @@ pub fn classify_closure_env_use<'a>(
                     if let tc::PClause::Trait { trait_: sup, args: sargs } = *sc {
                         if tys.list(sargs).ok().and_then(|l| l.first().copied()).is_some_and(|f| matches!(tys.node(f), Ok(tc::PNode::Param(0)))) {
                             {
-                                stack.0.push(sup);
+                                stack.0.push(sup, alloc);
                             }
                         }
                     }
@@ -747,7 +748,7 @@ pub fn classify_closure_env_use<'a>(
                                     visited.0.clear();
                                     stack.0.clear();
                                     {
-                                        stack.0.push(tr);
+                                        stack.0.push(tr, alloc);
                                     }
                                     while let Some(t) = stack.0.pop() {
                                         if is_fn_or_mut(t) {
@@ -764,7 +765,7 @@ pub fn classify_closure_env_use<'a>(
                                             return ClosureEnvUse::Unknown;
                                         }
                                         {
-                                            visited.0.push(t);
+                                            visited.0.push(t, alloc);
                                         }
                                         let Some(def) = store.trait_defs.probe(t).loaded() else {
                                             return ClosureEnvUse::Unknown;
@@ -773,7 +774,7 @@ pub fn classify_closure_env_use<'a>(
                                             if let tc::PClause::Trait { trait_: sup, args: sargs } = *sc {
                                                 if store_tys.list(sargs).ok().and_then(|l| l.first().copied()).is_some_and(|f| matches!(store_tys.node(f), Ok(tc::PNode::Param(0)))) {
                                                     {
-                                                        stack.0.push(sup);
+                                                        stack.0.push(sup, alloc);
                                                     }
                                                 }
                                             }
@@ -894,15 +895,15 @@ pub(crate) fn apply_closure_env<'a>(
                         next_cap = next;
                         {
                             match usage {
-                                ClosureEnvUse::FnOnceOnly => promotions.0.push((idx, pos)),
-                                ClosureEnvUse::FnOrFnMut => forbidden.0.push(orig),
+                                ClosureEnvUse::FnOnceOnly => promotions.0.push((idx, pos), alloc),
+                                ClosureEnvUse::FnOrFnMut => forbidden.0.push(orig, alloc),
                                 ClosureEnvUse::Unknown => {}
                             }
                         }
                     }
                     tc::CaptureKind::ByValue => {
                         {
-                            forbidden.0.push(orig);
+                            forbidden.0.push(orig, alloc);
                         }
                     }
                     tc::CaptureKind::ByRef => return false,
@@ -920,7 +921,7 @@ pub(crate) fn apply_closure_env<'a>(
         entry.1 = External::Capture(pos);
     }
     { let alloc = forbid_env_escape.get().1;
-        forbid_env_escape.extend_from_slice(&forbidden.0);
+        forbid_env_escape.extend_from_slice(&forbidden.0, alloc);
     }
     true
 }
@@ -949,7 +950,7 @@ pub fn prepare_closure_env<'a>(
     {
         for f in done.env_fields_by::<tc::Places>(closure) {
             if matches!(f.how, tc::CaptureKind::ByValue | tc::CaptureKind::ByMutRef) {
-                env_caps.0.push(f.how);
+                env_caps.0.push(f.how, alloc);
             }
         }
     }
@@ -988,7 +989,7 @@ pub fn env_escapes_closure<'a>(
     }
     let mut reached = guard(Vec::new(), alloc);
     {
-        reached.0.push(from);
+        reached.0.push(from, alloc);
         let mut i = 0usize;
         while let Some(&cur) = reached.0.as_slice().get(i) {
             i += 1;
@@ -997,7 +998,7 @@ pub fn env_escapes_closure<'a>(
                     if owner_names(end(b)) {
                         return false;
                     }
-                    reached.0.push(b);
+                    reached.0.push(b, alloc);
                 }
             }
         }
@@ -1054,20 +1055,20 @@ fn non_local_bound(
     let mut ids = guard(blaze_hash::cap::OrderSet::new(), alloc);
     let mut vertices = guard(Vec::new(), alloc);
     let mut edges = guard(Vec::new(), alloc);
-    let root = ids.0.insert_full(late).0;
-    vertices.0.push(Vertex::default());
+    let root = ids.0.insert_full(late, alloc).0;
+    vertices.0.push(Vertex::default(), alloc);
     for &(a, b) in known.iter().rev() {
         let (source, target) = match direction {
             BoundDirection::Upper => (b, a),
             BoundDirection::Lower => (a, b),
         };
-        let from = ids.0.insert_full(source).0;
-        let to = ids.0.insert_full(target).0;
-        vertices.0.resize(ids.0.len(), Vertex::default());
+        let from = ids.0.insert_full(source, alloc).0;
+        let to = ids.0.insert_full(target, alloc).0;
+        vertices.0.resize(ids.0.len(), Vertex::default(), alloc);
         let index = edges.0.len();
         let next_out = vertices.0.as_mut_slice().get_mut(from)?.outgoing.replace(index);
         let next_in = vertices.0.as_mut_slice().get_mut(to)?.incoming.replace(index);
-        edges.0.push(Edge { from, to, next_out, next_in });
+        edges.0.push(Edge { from, to, next_out, next_in }, alloc);
     }
     // The first external for an origin wins, even when it is local.
     for &(origin, external) in externals.iter().rev() {
@@ -1081,14 +1082,14 @@ fn non_local_bound(
     let mut queue = guard(Vec::new(), alloc);
     let mut candidates = guard(Vec::new(), alloc);
     vertices.0.as_mut_slice().get_mut(root)?.reached = true;
-    queue.0.push(root);
+    queue.0.push(root, alloc);
     let mut cursor = 0;
     while let Some(&u) = queue.0.as_slice().get(cursor) {
         let vertex = vertices.0.as_slice().get(u)?;
         cursor += 1;
         if let Some(need) = vertex.need {
             if need != Need::Static {
-                candidates.0.push((u, need));
+                candidates.0.push((u, need), alloc);
             } else if direction == BoundDirection::Lower {
                 return Some(Need::Static);
             }
@@ -1100,7 +1101,7 @@ fn non_local_bound(
             let target = vertices.0.as_mut_slice().get_mut(edge.to)?;
             if !target.reached {
                 target.reached = true;
-                queue.0.push(edge.to);
+                queue.0.push(edge.to, alloc);
             }
         }
     }
@@ -1117,18 +1118,18 @@ fn non_local_bound(
     let mut finished = guard(Vec::new(), alloc);
     let root_vertex = vertices.0.as_mut_slice().get_mut(root)?;
     root_vertex.visited = true;
-    frames.0.push((root, root_vertex.outgoing));
+    frames.0.push((root, root_vertex.outgoing), alloc);
     while let Some((u, next)) = frames.0.pop() {
         if let Some(i) = next {
             let edge = edges.0.as_slice().get(i)?;
-            frames.0.push((u, edge.next_out));
+            frames.0.push((u, edge.next_out), alloc);
             let target = vertices.0.as_mut_slice().get_mut(edge.to)?;
             if !target.visited {
                 target.visited = true;
-                frames.0.push((edge.to, target.outgoing));
+                frames.0.push((edge.to, target.outgoing), alloc);
             }
         } else {
-            finished.0.push(u);
+            finished.0.push(u, alloc);
         }
     }
 
@@ -1147,7 +1148,7 @@ fn non_local_bound(
             let id = components.0.len();
             let mut component = Component { dominated: false, has_candidate: false };
             start_vertex.component = Some(id);
-            queue.0.push(start);
+            queue.0.push(start, alloc);
             while let Some(u) = queue.0.pop() {
                 let vertex = vertices.0.as_slice().get(u)?;
                 if let Some(need) = vertex.need {
@@ -1162,7 +1163,7 @@ fn non_local_bound(
                         match pred.component {
                             None => {
                                 pred.component = Some(id);
-                                queue.0.push(edge.from);
+                                queue.0.push(edge.from, alloc);
                             }
                             Some(other) if other != id => {
                                 let prior = components.0.as_slice().get(other)?;
@@ -1173,7 +1174,7 @@ fn non_local_bound(
                     }
                 }
             }
-            components.0.push(component);
+            components.0.push(component, alloc);
         }
     }
 

@@ -94,7 +94,7 @@ impl<'a> TiesTable<'a> {
             let mut hasher = StableHasher::new(DOMAIN);
             hasher.tag(0);
             { let alloc = self.reads.get().1;
-                self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: Some(hasher.finish()) });
+                self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: Some(hasher.finish()) }, alloc);
             }
             return;
         };
@@ -117,9 +117,9 @@ impl<'a> TiesTable<'a> {
                 Some(n) => {
                     if let Some(hi) = u32::try_from(self.regions.len()).ok().and_then(|lo| lo.checked_add(n)) {
                         for i in 0..n {
-                            self.regions.push(Region::Param(i));
+                            self.regions.push(Region::Param(i), alloc);
                         }
-                        self.ties.push(Tie { param: 0, trait_: tk, lo: hi - n, hi, read: true });
+                        self.ties.push(Tie { param: 0, trait_: tk, lo: hi - n, hi, read: true }, alloc);
                     } else {
                         self.unread(start, 0, tk, alloc);
                     }
@@ -164,8 +164,8 @@ impl<'a> TiesTable<'a> {
                         continue;
                     }
                     if let Some(hi) = u32::try_from(self.regions.len()).ok().and_then(|lo| lo.checked_add(count)) {
-                        self.regions.extend_from_slice(own);
-                        self.ties.push(Tie { param: p, trait_, lo: hi - count, hi, read: true });
+                        self.regions.extend_from_slice(own, alloc);
+                        self.ties.push(Tie { param: p, trait_, lo: hi - count, hi, read: true }, alloc);
                     } else {
                         self.unread(start, p, trait_, alloc);
                     }
@@ -176,7 +176,7 @@ impl<'a> TiesTable<'a> {
         let mut hasher = StableHasher::new(DOMAIN);
         hasher.tag(1);
         let Ok(count) = u32::try_from(self.ties.len() - start) else {
-            self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: None });
+            self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: None }, alloc);
             return;
         };
         hasher.u32(count);
@@ -189,9 +189,9 @@ impl<'a> TiesTable<'a> {
                 region(&mut hasher, r);
             }
         }
-        self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: Some(hasher.finish()) });
+        self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: Some(hasher.finish()) }, alloc);
         if self.index.last().map_or(true, |&(last, _, _)| last < k) {
-            self.index.push((k, start, self.ties.len()));
+            self.index.push((k, start, self.ties.len()), alloc);
         }
     }
 
@@ -203,7 +203,7 @@ impl<'a> TiesTable<'a> {
             t.lo = t.hi;
             return;
         }
-        self.ties.push(Tie { param, trait_, lo: 0, hi: 0, read: false });
+        self.ties.push(Tie { param, trait_, lo: 0, hi: 0, read: false }, alloc);
     }
 
     /// Trait `t`'s lifetime count, its row filed once per trait; `None`: not read. Also the
@@ -230,8 +230,8 @@ impl<'a> TiesTable<'a> {
                 }
             }
             { let alloc = self.traits.get().1;
-                self.traits.push(t.0);
-                self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: t.0, detail: TRAIT_DETAIL }, answer: Some(h.finish()) });
+                self.traits.push(t.0, alloc);
+                self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: t.0, detail: TRAIT_DETAIL }, answer: Some(h.finish()) }, alloc);
             }
         }
         got.ok()

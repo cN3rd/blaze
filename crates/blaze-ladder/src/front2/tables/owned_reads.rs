@@ -197,7 +197,7 @@ impl<'a> OwnedRecorder<'a> {
             }
             sorted.clear();
             { let alloc = self.alloc;
-                sorted.extend_from_slice(&slot.reads);
+                sorted.extend_from_slice(&slot.reads, alloc);
             }
         }
         sorted.sort_unstable();
@@ -231,7 +231,7 @@ impl<'a> OwnedRecorder<'a> {
             }
             buf.clear();
             { let alloc = self.alloc;
-                buf.extend_from_slice(&slot.mod_blooms);
+                buf.extend_from_slice(&slot.mod_blooms, alloc);
             }
         }
         for &(module, bits) in buf.iter() {
@@ -260,8 +260,8 @@ impl<'a> OwnedRecorder<'a> {
             return None;
         };
         { let alloc = self.alloc;
-            slots.push(Slot { reads: Covariant::new(Vec::new(), alloc), mod_blooms: Covariant::new(Vec::new(), alloc), full: false });
-            self.by_owner.borrow_mut().insert(key, at);
+            slots.push(Slot { reads: Covariant::new(Vec::new(), alloc), mod_blooms: Covariant::new(Vec::new(), alloc), full: false }, alloc);
+            self.by_owner.borrow_mut().insert(key, at, alloc);
         }
         Some(at)
     }
@@ -302,7 +302,7 @@ impl ReadOwners for OwnedRecorder<'_> {
         // Past a refusal nothing is answered, so nothing need be entered.
         let Some(at) = self.slot(cell) else { return };
         { let alloc = self.alloc;
-            self.stack.borrow_mut().push(at);
+            self.stack.borrow_mut().push(at, alloc);
         }
         self.last.set(None);
     }
@@ -348,8 +348,8 @@ impl OwnedRecorder<'_> {
                     slot.full = true;
                     return;
                 }
-            } else if seen.insert(one) {
-                slot.reads.push(read);
+            } else if seen.insert(one, alloc) {
+                slot.reads.push(read, alloc);
             }
         }
         // The cap limits distinct reads. A repeat can still widen an exact binding
@@ -360,7 +360,7 @@ impl OwnedRecorder<'_> {
                     Some(entry) => entry.1 |= bits,
                     None => self.broken.set(Some(OwnedError::Unowned)),
                 },
-                Err(at) => slot.mod_blooms.insert_shift(at, (module, bits)),
+                Err(at) => slot.mod_blooms.insert_shift(at, (module, bits), alloc),
             }
         }
     }
@@ -398,7 +398,7 @@ impl ReadSink for OwnedRecorder<'_> {
             ) => None,
         };
         { let alloc = self.alloc;
-            self.record_read::<MOST_READS>(read, bloom);
+            self.record_read::<MOST_READS>(read, bloom, alloc);
         }
     }
 
@@ -406,7 +406,7 @@ impl ReadSink for OwnedRecorder<'_> {
         let key = self.binding_keys.borrow_mut().key(module, ns, name).key;
         let bits = blaze_scope::names_cells::name_bloom_bits(ns, name);
         { let alloc = self.alloc;
-            self.record_read::<MOST_READS>(TableRead::Names(NameCell::Binding { module, name: key }), Some((module, bits)));
+            self.record_read::<MOST_READS>(TableRead::Names(NameCell::Binding { module, name: key }), Some((module, bits)), alloc);
         }
     }
 }

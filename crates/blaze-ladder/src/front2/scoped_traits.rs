@@ -51,7 +51,7 @@ impl ScopedWitnessTable {
     pub fn push_scope(&mut self) {
         let owner = self.scopes.get().1;
         { let alloc = owner;
-            self.scopes.push(Scope(Covariant::new(Map::new(), owner)));
+            self.scopes.push(Scope(Covariant::new(Map::new(), owner)), alloc);
         }
     }
 
@@ -66,7 +66,7 @@ impl ScopedWitnessTable {
         let scope = self.scopes.last_mut().unwrap_or(&mut self.root);
         { let alloc = scope.0.get().1;
             for selector in core::iter::once(None).chain(name.map(Some)) {
-                let entry = scope.0.entry((trait_, shape, selector)).or_insert(WitnessResolution::Resolved(key));
+                let entry = scope.0.entry((trait_, shape, selector), alloc).or_insert(WitnessResolution::Resolved(key));
                 if let WitnessResolution::Resolved(first) = *entry {
                     if first != key {
                         *entry = WitnessResolution::Ambiguous(first, key);

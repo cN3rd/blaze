@@ -43,7 +43,7 @@ impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, 's, S> {
         if let Some(src) = at.src {
             let mut sources = self.sources.borrow_mut();
             { let alloc = sources.get().1;
-                sources.insert(at.def.key, src);
+                sources.insert(at.def.key, src, alloc);
             }
         }
         at.def.key

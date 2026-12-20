@@ -187,7 +187,7 @@ impl Vtables<'_> {
         u32::try_from(images.len()).map_err(|_| PlaceError::LayoutOverflow)?;
         let alloc = Alloc::global();
         let mut at = {
-            Covariant::new(CapVec::with_capacity(images.len()), alloc)
+            Covariant::new(CapVec::with_capacity(images.len(), alloc), alloc)
         };
         for image in images {
             let bytes = image.bytes.len().max(size_of::<u64>());
@@ -198,7 +198,7 @@ impl Vtables<'_> {
             // here and never freed; nothing else refers to it yet.
             unsafe { core::ptr::copy_nonoverlapping(image.bytes.as_ptr(), base, image.bytes.len()) };
             {
-                at.push(blaze_own::Int::widen_to::<u64>(base.expose_provenance()));
+                at.push(blaze_own::Int::widen_to::<u64>(base.expose_provenance()), alloc);
             }
         }
         let mut tables = Vtables { images, at, slots_filled: false };
@@ -714,7 +714,7 @@ pub unsafe fn place(
     }
     let alloc = Alloc::global();
     let binds = {
-        let mut binds = guard(CapVec::with_capacity(bodies.len()), alloc);
+        let mut binds = guard(CapVec::with_capacity(bodies.len(), alloc), alloc);
         // The slots conversion and alignment pass above bound both fields.
         for (n, body) in (0..slots).zip(bodies) {
             let RecordId(id) = record_id(&body.code);
@@ -726,7 +726,8 @@ pub unsafe fn place(
                 len: blaze_own::Int::widen_to::<u64>(body.code.bytes.len()),
                 align: 1 << body.code.align,
                 refs: List::of(&[]),
-            });
+            },
+            alloc);
         }
         binds
     };

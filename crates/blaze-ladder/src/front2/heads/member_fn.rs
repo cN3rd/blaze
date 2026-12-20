@@ -143,7 +143,7 @@ impl<'n> Store<'n> {
             }
         };
         let alloc = self.tys.alloc();
-        let ms = { members(names, impl_) }
+        let ms = { members(names, impl_, alloc) }
             .map_err(super::HeadError::lowering_why)?;
         for m in ms.0.iter() {
             if !matches!(m.detail, ItemDetail::Fn { .. }) || m.name != name {
@@ -170,7 +170,7 @@ impl<'n> Store<'n> {
                     Some(SelfTy::None | SelfTy::Trait(_) | SelfTy::Ty(_, None)) | None => None,
                 };
                 if let Some(trait_lib) = trait_lib {
-                    let trait_ms = { members(names, trait_lib) }
+                    let trait_ms = { members(names, trait_lib, alloc) }
                         .map_err(super::HeadError::lowering_why)?;
                     for tm in trait_ms.0.iter() {
                         if !matches!(tm.detail, ItemDetail::Fn { .. }) || tm.name != name {
@@ -245,7 +245,7 @@ fn push_usize(out: &mut cap::String, mut n: usize, alloc: Alloc<'_>) {
         }
     }
     for &digit in buf.iter().skip(pos) {
-        out.push(char::from(digit));
+        out.push(char::from(digit), alloc);
     }
 }
 
@@ -311,14 +311,14 @@ pub(crate) fn synthesize_delegated_method<'a>(
     if lexed.errors().next().is_some() {
         return Err(Why::Program(format!("delegated trait method `{method_name}` failed to lex").into_boxed_str(), whole));
     }
-    let mut toks = guard(cap::Vec::with_capacity(lexed.len().min(1024)), alloc);
+    let mut toks = guard(cap::Vec::with_capacity(lexed.len().min(1024), alloc), alloc);
     let mut offset = 0usize;
     for i in 0..lexed.len() {
         let start = offset;
         offset += lexed.text_len(i);
         let kind = lexed.kind(i);
         if !kind.is_trivia() {
-            toks.0.push(Tok { kind, start, end: offset });
+            toks.0.push(Tok { kind, start, end: offset }, alloc);
         }
     }
     let word = |t: Tok| trait_fn_text.get(t.start..t.end).unwrap_or("");
@@ -381,11 +381,11 @@ pub(crate) fn synthesize_delegated_method<'a>(
                     expect_param = true;
                 } else if expect_param && matches!(t.kind, LIFETIME_IDENT | CONST_KW | IDENT) {
                     if t.kind == IDENT {
-                        generic_args.0.push(word(t));
+                        generic_args.0.push(word(t), alloc);
                     } else if t.kind == CONST_KW {
                         if let Some(&nt) = toks.0.get(i + 1) {
                             if nt.kind == IDENT {
-                                generic_args.0.push(word(nt));
+                                generic_args.0.push(word(nt), alloc);
                                 i += 1;
                             }
                         }
@@ -447,7 +447,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
                             } else {
                                 trait_fn_text.get(ty_start.unwrap_or(s)..e).unwrap_or(trimmed).trim()
                             };
-                            param_spans.0.push(forwarded);
+                            param_spans.0.push(forwarded, alloc);
                         }
                     }
                 }
@@ -523,53 +523,53 @@ pub(crate) fn synthesize_delegated_method<'a>(
         Why::Program(format!("delegated trait method `{method_name}` has an invalid suffix span").into_boxed_str(), whole)
     })?.trim_end();
     let mut out = guard(
-        cap::String::with_capacity(trait_fn_text.len().saturating_add(delegate_expr.len()).saturating_add(64).min(4096)),
+        cap::String::with_capacity(trait_fn_text.len().saturating_add(delegate_expr.len()).saturating_add(64).min(4096), alloc),
         alloc,
     );
-    out.0.push_str(prefix);
-    out.0.push_str(self_param);
+    out.0.push_str(prefix, alloc);
+    out.0.push_str(self_param, alloc);
     let arg_count = param_spans.0.len().saturating_sub(1);
     for (idx_arg, &ty_slice) in param_spans.0.iter().skip(1).enumerate() {
-        out.0.push_str(", __blaze_del_arg");
-        push_usize(&mut out.0, idx_arg);
-        out.0.push_str(": ");
-        out.0.push_str(ty_slice);
+        out.0.push_str(", __blaze_del_arg", alloc);
+        push_usize(&mut out.0, idx_arg, alloc);
+        out.0.push_str(": ", alloc);
+        out.0.push_str(ty_slice, alloc);
     }
-    out.0.push_str(suffix);
-    out.0.push_str(" { ");
+    out.0.push_str(suffix, alloc);
+    out.0.push_str(" { ", alloc);
     if is_unsafe {
-        out.0.push_str("unsafe { ");
+        out.0.push_str("unsafe { ", alloc);
     }
-    out.0.push_str("(");
-    out.0.push_str(delegate_expr);
-    out.0.push_str(").");
-    out.0.push_str(method_name);
+    out.0.push_str("(", alloc);
+    out.0.push_str(delegate_expr, alloc);
+    out.0.push_str(").", alloc);
+    out.0.push_str(method_name, alloc);
     if !generic_args.0.is_empty() {
-        out.0.push_str("::<");
+        out.0.push_str("::<", alloc);
         for (i, g) in generic_args.0.iter().enumerate() {
             if i > 0 {
-                out.0.push_str(", ");
+                out.0.push_str(", ", alloc);
             }
-            out.0.push_str(g);
+            out.0.push_str(g, alloc);
         }
-        out.0.push_str(">");
+        out.0.push_str(">", alloc);
     }
-    out.0.push_str("(");
+    out.0.push_str("(", alloc);
     for i in 0..arg_count {
         if i > 0 {
-            out.0.push_str(", ");
+            out.0.push_str(", ", alloc);
         }
-        out.0.push_str("__blaze_del_arg");
-        push_usize(&mut out.0, i);
+        out.0.push_str("__blaze_del_arg", alloc);
+        push_usize(&mut out.0, i, alloc);
     }
-    out.0.push_str(")");
+    out.0.push_str(")", alloc);
     if is_async {
-        out.0.push_str(".await");
+        out.0.push_str(".await", alloc);
     }
     if is_unsafe {
-        out.0.push_str(" }");
+        out.0.push_str(" }", alloc);
     }
-    out.0.push_str(" }");
+    out.0.push_str(" }", alloc);
     Ok(out)
 }
 

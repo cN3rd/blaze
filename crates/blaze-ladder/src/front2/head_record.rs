@@ -2078,13 +2078,13 @@ struct Out<'s, 'b, 't, 'o> {
 impl Out<'_, '_, '_, '_> {
     fn zero_range(&mut self, start: usize) {
         { let alloc = self.alloc;
-            self.zero_ranges.push((start, self.body.len()));
+            self.zero_ranges.push((start, self.body.len()), alloc);
         }
     }
 
     fn erased_skip_range(&mut self, start: usize) {
         { let alloc = self.alloc;
-            self.erased_skip_ranges.push((start, self.body.len()));
+            self.erased_skip_ranges.push((start, self.body.len()), alloc);
         }
     }
 
@@ -2706,7 +2706,7 @@ impl Out<'_, '_, '_, '_> {
         }
         self.stack.clear();
         { let alloc = self.alloc;
-            self.stack.push((root, false));
+            self.stack.push((root, false), alloc);
         }
         while let Some((t, open)) = self.stack.pop() {
             if self.seen.contains_key(&t) {
@@ -2718,11 +2718,11 @@ impl Out<'_, '_, '_, '_> {
                 let at = self.count;
                 self.count = at.checked_add(1).filter(|&c| c <= MOST_TERMS).ok_or(E::TooBig { what: "a head's terms" })?;
                 { let alloc = self.alloc;
-                    self.seen.insert(t, at);
+                    self.seen.insert(t, at, alloc);
                 }
             } else {
                 { let alloc = self.alloc;
-                    self.stack.push((t, true));
+                    self.stack.push((t, true), alloc);
                     self.push_children(node, alloc)?;
                 }
             }
@@ -2747,13 +2747,13 @@ impl Out<'_, '_, '_, '_> {
             | PNode::ConstParam(_)
             | PNode::ExAuto(_)
             | PNode::Foreign(_) => {}
-            PNode::Ref(_, t) | PNode::OutRef(t) | PNode::Ptr(_, t) | PNode::Slice(t) | PNode::ConstValue { ty: t, .. } => self.kids.push(t),
+            PNode::Ref(_, t) | PNode::OutRef(t) | PNode::Ptr(_, t) | PNode::Slice(t) | PNode::ConstValue { ty: t, .. } => self.kids.push(t, alloc),
             PNode::Array(e, len) => {
-                self.kids.push(e);
-                self.kids.push(len);
+                self.kids.push(e, alloc);
+                self.kids.push(len, alloc);
             }
             PNode::Pat(base, ranges) => {
-                self.kids.push(base);
+                self.kids.push(base, alloc);
                 self.kid_list(ranges, alloc)?;
             }
             PNode::Tuple(l)
@@ -2768,7 +2768,7 @@ impl Out<'_, '_, '_, '_> {
             | PNode::ExTrait(_, l) => self.kid_list(l, alloc)?,
             PNode::ExProj { args, term, .. } => {
                 self.kid_list(args, alloc)?;
-                self.kids.push(term);
+                self.kids.push(term, alloc);
             }
             PNode::Infer => return Err(E::Unencoded { what: "an inference hole `_` (a body's type, never a head's)" }),
             PNode::Closure { .. } => return Err(E::Unencoded { what: "a closure type (a body's, never a head's)" }),
@@ -2780,7 +2780,7 @@ impl Out<'_, '_, '_, '_> {
         }
         for &k in self.kids.iter().rev() {
             if !self.seen.contains_key(&k) {
-                self.stack.push((k, false));
+                self.stack.push((k, false), alloc);
             }
         }
         Ok(())
@@ -2788,7 +2788,7 @@ impl Out<'_, '_, '_, '_> {
 
     fn kid_list(&mut self, l: List, alloc: Alloc<'_>) -> Result<(), E> {
         let ts = self.tys.list(l).map_err(E::table)?;
-        self.kids.extend_from_slice(ts);
+        self.kids.extend_from_slice(ts, alloc);
         Ok(())
     }
 
@@ -3165,15 +3165,15 @@ impl<'s, const N: usize> SmallPTys<'s, N> {
                 let needed = len.saturating_add(additional);
                 if needed > N {
                     {
-                        let mut v = guard(CapVec::with_capacity(needed), alloc);
+                        let mut v = guard(CapVec::with_capacity(needed, alloc), alloc);
                         if let Some(s) = buf.get(..*len) {
-                            v.0.extend_from_slice(s);
+                            v.0.extend_from_slice(s, alloc);
                         }
                         *self = Self::Heap(v);
                     }
                 }
             }
-            Self::Heap(v) => { let alloc = v.1; v.0.reserve(additional) },
+            Self::Heap(v) => { let alloc = v.1; v.0.reserve(additional, alloc) },
         }
     }
 
@@ -3186,13 +3186,13 @@ impl<'s, const N: usize> SmallPTys<'s, N> {
                     return;
                 }
                 {
-                    let mut v = guard(CapVec::with_capacity(N.saturating_mul(2).max(8)), alloc);
-                    v.0.extend_from_slice(buf.as_slice());
-                    v.0.push(value);
+                    let mut v = guard(CapVec::with_capacity(N.saturating_mul(2).max(8), alloc), alloc);
+                    v.0.extend_from_slice(buf.as_slice(), alloc);
+                    v.0.push(value, alloc);
                     *self = Self::Heap(v);
                 }
             }
-            Self::Heap(v) => { let alloc = v.1; v.0.push(value) },
+            Self::Heap(v) => { let alloc = v.1; v.0.push(value, alloc) },
         }
     }
 }
@@ -3818,7 +3818,7 @@ impl<'r> In<'r, '_, '_, '_> {
                 let origin = OpaqueOrigin { want, owner, index };
                 self.accept(origin.check(k))?;
                 { let alloc = self.alloc;
-                    self.origins.0.push((k, origin));
+                    self.origins.0.push((k, origin), alloc);
                 }
                 PNode::Opaque(k, self.list("an opaque type's arguments")?)
             }
@@ -3860,9 +3860,9 @@ impl<'r> In<'r, '_, '_, '_> {
         let alloc = self.scratch_alloc;
         {
             let capacity = self.accept(usize::try_from(n).map_err(|_| E::TooBig { what: "a record's field names" }))?.min(INITIAL_ROWS);
-            let mut names = guard(CapVec::with_capacity(capacity), alloc);
+            let mut names = guard(CapVec::with_capacity(capacity, alloc), alloc);
             for _ in 0..n {
-                names.0.push(self.name("a record's field name")?);
+                names.0.push(self.name("a record's field name")?, alloc);
             }
             if n > 0 || schema == blaze_typeck::RecordSchema::EMPTY {
                 self.accept(self.tys.register_record_schema_shared(schema, names.0.as_slice()).map_err(E::table))?;
@@ -4129,9 +4129,9 @@ impl<'r> In<'r, '_, '_, '_> {
         } else {
             let alloc = self.alloc;
             {
-                let mut slots = guard(CapVec::with_capacity(n.min(INITIAL_ROWS)), alloc);
+                let mut slots = guard(CapVec::with_capacity(n.min(INITIAL_ROWS), alloc), alloc);
                 for _ in 0..n {
-                    slots.0.push(self.rregion()?);
+                    slots.0.push(self.rregion()?, alloc);
                 }
                 self.accept(RegionCol::lay(&self.tys.view(), ty, arity, slots.0.as_slice(), alloc).map_err(|error| E::regions(what, error)))
             }
@@ -4467,7 +4467,7 @@ impl<'r> In<'r, '_, '_, '_> {
         let always_sized = self.flag("an ADT's syntactic always-sized flag")?;
         let lifetimes = self.u32("an ADT's declared lifetime arity")?;
         let (field_region_at, field_region_list) = { let alloc = self.alloc;
-            let mut field_region_at = Covariant::new(CapVec::with_capacity(fields.len()), self.alloc);
+            let mut field_region_at = Covariant::new(CapVec::with_capacity(fields.len(), alloc), self.alloc);
             let mut field_region_list = Covariant::new(CapVec::new(), self.alloc);
             for _ in &fields {
                 if self.flag("a field's region row is present")? {
@@ -4476,12 +4476,12 @@ impl<'r> In<'r, '_, '_, '_> {
                     let start = self.accept(u32::try_from(field_region_list.len()).map_err(|_| too_big()))?;
                     let count = self.accept(u32::try_from(len).map_err(|_| too_big()))?;
                     start.checked_add(count).or_else(|| self.fail(too_big()))?;
-                    field_region_at.push((start, count));
+                    field_region_at.push((start, count), alloc);
                     for _ in 0..len {
-                        field_region_list.push(self.field_region(lifetimes, generics)?);
+                        field_region_list.push(self.field_region(lifetimes, generics)?, alloc);
                     }
                 } else {
-                    field_region_at.push(super::borrows::NO_ROW);
+                    field_region_at.push(super::borrows::NO_ROW, alloc);
                 }
             }
             (field_region_at, field_region_list)
@@ -5144,10 +5144,10 @@ impl FiledRegions {
             each_slot_node(tys, col.ty(), facts, alloc, &mut |_, node, own| {
                 clash |= {
                     match node {
-                        PNode::Adt(k, _) => note(&mut arity.adts, k, own),
-                        PNode::Opaque(k, _) => note(&mut arity.opaques, k, own),
+                        PNode::Adt(k, _) => note(&mut arity.adts, k, own, alloc),
+                        PNode::Opaque(k, _) => note(&mut arity.opaques, k, own, alloc),
                         PNode::Alias { trait_, name, .. } | PNode::ExProj { trait_, name, .. } => note_alias(&mut arity.aliases, trait_, name, own, alloc),
-                        PNode::ExTrait(k, _) => note(&mut arity.traits, k, own),
+                        PNode::ExTrait(k, _) => note(&mut arity.traits, k, own, alloc),
                         PNode::Bool | PNode::Char | PNode::Never | PNode::Str | PNode::Int(_) | PNode::Uint(_)
                         | PNode::Float(_) | PNode::Ref(..) | PNode::Ptr(..) | PNode::OutRef(_) | PNode::Slice(_)
                         | PNode::Tuple(_) | PNode::Union(_) | PNode::Dynamic(_) | PNode::FnDef(..) | PNode::ExAuto(_)
@@ -5171,7 +5171,7 @@ impl FiledRegions {
     /// reader both check every part before it).
     fn of(regions: HeadRegions<Mem>, arity: ArityTable, alloc: Mem) -> FiledRegions {
         {
-            FiledRegions { parts: Covariant::new(CapBox::new(FiledParts { regions, arity }), alloc) }
+            FiledRegions { parts: Covariant::new(CapBox::new(FiledParts { regions, arity }, alloc), alloc) }
         }
     }
 
@@ -5210,7 +5210,7 @@ fn note(v: &mut CapVec<(ItemKey, u32)>, k: ItemKey, n: u32, alloc: Alloc<'_>) ->
     match v.binary_search_by(|e| e.0.cmp(&k)) {
         Ok(i) => v.get(i).map_or(true, |entry| entry.1 != n),
         Err(i) => {
-            v.insert_shift(i, (k, n));
+            v.insert_shift(i, (k, n), alloc);
             false
         }
     }
@@ -5220,7 +5220,7 @@ fn note_alias(v: &mut CapVec<(ItemKey, Name, u32)>, trait_: ItemKey, name: Name,
     match v.binary_search_by(|e| (e.0, e.1).cmp(&(trait_, name))) {
         Ok(i) => v.get(i).map_or(true, |entry| entry.2 != n),
         Err(i) => {
-            v.insert_shift(i, (trait_, name, n));
+            v.insert_shift(i, (trait_, name, n), alloc);
             false
         }
     }
@@ -7021,11 +7021,11 @@ fn decode_adt_head_view<'m>(bytes: &'m [u8], owner: ItemKey) -> Result<(AdtHeadV
             let alloc = blaze_own::Erased::new(frame);
             let alloc = alloc.handle();
             let mut keys = {
-                let keys = CapVec::try_with_capacity(rows)
+                let keys = CapVec::try_with_capacity(rows, alloc)
                     .map_err(|cause| E::table(tc::CheckError::Limit(tc::Limit::Allocation(cause))))?;
                 guard(keys, alloc)
             };
-            { keys.0.resize(rows, [0u8; 16]); }
+            { keys.0.resize(rows, [0u8; 16], alloc); }
             duplicate(&mut keys.0)
         })?
     };

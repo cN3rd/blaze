@@ -81,8 +81,8 @@ impl Initializers {
                 | tc::Def::TyParam(_) | tc::Def::Prim(_) | tc::Def::SelfTy | tc::Def::Alias(_) => continue,
             };
             if let Err(at) = self.seen.binary_search(&k) {
-                self.seen.insert_shift(at, k);
-                todo.push((from, k));
+                self.seen.insert_shift(at, k, alloc);
+                todo.push((from, k), alloc);
             }
         }
     }
@@ -113,13 +113,13 @@ impl Initializers {
             self.firsts_read = true;
             for c in firsts {
                 {
-                    self.note(AMBIENT, c, todo);
+                    self.note(AMBIENT, c, todo, alloc);
                 }
             }
         }
         for (body, c) in bodies.get(self.bodies_read..).unwrap_or(&[]) {
             {
-                self.note(body.owner, c, todo);
+                self.note(body.owner, c, todo, alloc);
             }
         }
         self.bodies_read = bodies.len();
@@ -166,9 +166,9 @@ impl Initializers {
             self.coerced.read(&c);
             {
                 let mut more = guard(CapVec::new(), alloc);
-                self.note(k, &c, &mut more.0);
+                self.note(k, &c, &mut more.0, alloc);
                 more.0.sort_unstable_by(|a, b| b.1.cmp(&a.1));
-                todo.extend_from_slice(more.0.as_slice());
+                todo.extend_from_slice(more.0.as_slice(), alloc);
             }
             // The body-owner rule (module docs): an initializer that writes a closure is its
             // closures' owner row.

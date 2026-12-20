@@ -1384,11 +1384,11 @@ pub fn check_body_item<'n, 'w>(
 fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: Alloc<'w>, out: SharedAlloc<'a>, coverage: Coverage) -> Result<BodyChecked<'a, 'w>, TaskError> {
     let BodyReads { out: digest, failed, findings, reads, bytes, held, said, goal_hits, read_tally, work: mut work_bytes, typed, .. } = record_body(tables, task, frame, work, coverage, true)?;
     let mut made = SVec::new_in(out);
-    let mut cells = { let alloc = work; Covariant::new(CapVec::with_capacity(reads.len()), work) };
+    let mut cells = { let alloc = work; Covariant::new(CapVec::with_capacity(reads.len(), alloc), work) };
     for read in &reads {
         let Some(id) = cell_id(tables, *read)? else { continue };
         let saw = make.make(&id, &mut made).map_err(TaskError::Make)?;
-        { let alloc = work; cells.push((id, saw)) };
+        { let alloc = work; cells.push((id, saw), alloc) };
     }
     cells.sort_unstable_by_key(|pair| pair.0);
     crate::guarded::dedup_sorted_by(&mut cells, |a, b| a.0 == b.0);
@@ -2086,7 +2086,7 @@ fn record_body_as<'n, 'w>(
             });
         }
         recorder.checking(Some("the body's shared goal hit list"));
-        { goal_hits.extend_from_slice(w.goal_hits()) };
+        { goal_hits.extend_from_slice(w.goal_hits(), alloc) };
         recorder.checking(Some("the body's reached verdict and local function lists"));
         pair
     };
@@ -2194,10 +2194,10 @@ fn collect_body_reads<'v, 'n, 'w>(
     // Each fn declared in a reached body: checked here, so covered by this check. A local is
     // always written `Free` (every_body.rs `each_from`); the root is the one with no `within`.
     recorder.checking(Some("the body's local function key list"));
-    let mut locals: Covariant<'w, CapVec<ItemKey>> = { Covariant::new(CapVec::with_capacity(reached.len().saturating_sub(1)), alloc) };
+    let mut locals: Covariant<'w, CapVec<ItemKey>> = { Covariant::new(CapVec::with_capacity(reached.len().saturating_sub(1), alloc), alloc) };
     for one in reached.iter().filter(|one| one.within.is_some()) {
         if let BodyRef::Free(key) = one.listed.body {
-            { locals.push(key) };
+            { locals.push(key, alloc) };
         }
     }
     let reading = Cost::enter(frame.cost, Part::Reads);
@@ -2229,7 +2229,7 @@ fn collect_body_reads<'v, 'n, 'w>(
                 continue;
             }
             let is_impl_or_opaque = matches!(row.fact.kind, FactKind::ImplHeader | FactKind::Opaque);
-            if !({ seen_fact_keys.insert((row.fact.key, is_impl_or_opaque)) }) {
+            if !({ seen_fact_keys.insert((row.fact.key, is_impl_or_opaque), alloc) }) {
                 continue;
             }
             // By the records, unrecorded: which cell holds a fact is the plan's, not the body's.
@@ -2265,19 +2265,19 @@ fn collect_body_reads<'v, 'n, 'w>(
     recorder.checking(Some("the body's held head list"));
     let mut held_keys = Covariant::new(CapVec::new(), alloc);
     if sorted_report {
-        world.each_held_head(&mut |k| { held_keys.push(k) });
+        world.each_held_head(&mut |k| { held_keys.push(k, alloc) });
     }
-    let mut held: Covariant<'w, CapVec<(TableRead, u128)>> = { Covariant::new(CapVec::with_capacity(held_keys.len()), alloc) };
+    let mut held: Covariant<'w, CapVec<(TableRead, u128)>> = { Covariant::new(CapVec::with_capacity(held_keys.len(), alloc), alloc) };
     for &k in held_keys.iter() {
         if let Some(read) = fact_read(view.records(), &world.front.keys, FactKind::Head, k, None, alloc)? {
-            { held.push((read, k)) };
+            { held.push((read, k), alloc) };
         }
     }
     held.sort_unstable();
     recorder.checking(Some("the body's constant definition reads"));
     let world_const_texts = world.take_const_texts().map_err(TaskError::Full)?;
     let const_texts = { let alloc = frame.alloc;
-        Covariant::new(CapVec::from_slice(world_const_texts.as_slice()), frame.alloc)
+        Covariant::new(CapVec::from_slice(world_const_texts.as_slice(), alloc), frame.alloc)
     };
     drop(world_const_texts);
     let asked = *world.store.asked.borrow();
@@ -2334,15 +2334,15 @@ fn local_path<'n, 'a, T>(
     let Some((mut parent, leaf)) = within else { return Ok(None) };
     let root = reached.first().ok_or(TaskError::Write)?.listed.body;
     if parent == root {
-        return Ok(Some(Covariant::new(CapString::from_str(leaf), alloc)));
+        return Ok(Some(Covariant::new(CapString::from_str(leaf, alloc), alloc)));
     }
     // Only nested diagnostics need an index. Build it once so sibling paths never
     // rescan the reached list looking for the same parent.
     let owners = owners.get_or_insert_with(|| {
-        let mut owners = Covariant::new(CapMap::with_capacity(reached.len() - 1), alloc);
+        let mut owners = Covariant::new(CapMap::with_capacity(reached.len() - 1, alloc), alloc);
         for (i, row) in reached.iter().enumerate().skip(1) {
             if let BodyRef::Free(key) = row.listed.body {
-                owners.insert(key, i);
+                owners.insert(key, i, alloc);
             }
         }
         owners
@@ -2357,15 +2357,15 @@ fn local_path<'n, 'a, T>(
         }
         before = index;
         let (outer, name) = reached.get(index).and_then(|row| row.within).ok_or(TaskError::Write)?;
-        names.0.push(name);
+        names.0.push(name, alloc);
         parent = outer;
     }
     let mut path = Covariant::new(CapString::new(), alloc);
     for name in names.0.iter().rev() {
-        path.push_str(name);
-        path.push_str("::");
+        path.push_str(name, alloc);
+        path.push_str("::", alloc);
     }
-    path.push_str(leaf);
+    path.push_str(leaf, alloc);
     Ok(Some(path))
 }
 
@@ -2379,7 +2379,7 @@ fn append_said<'n, 'a>(
     mut local_path: impl FnMut() -> Result<Option<Covariant<'a, CapString>>, TaskError>,
 ) -> Result<(), TaskError> {
     let alloc = said.get().1;
-    let text = |s: &str| { Covariant::new(CapString::from_str(s), alloc) };
+    let text = |s: &str| { Covariant::new(CapString::from_str(s, alloc), alloc) };
     let first = said.len();
     let mut push = |what, start, end, words| -> Result<(), TaskError> {
         let within = if said.len() == first {
@@ -2387,7 +2387,7 @@ fn append_said<'n, 'a>(
         } else {
             said.as_slice().get(first).ok_or(TaskError::Write)?.within.as_ref().map(|path| text(path.as_str()))
         };
-        { said.push(Said { within, what, start, end, words }) };
+        { said.push(Said { within, what, start, end, words }, alloc) };
         Ok(())
     };
     for d in verdict.diagnostics.iter() {
@@ -2419,7 +2419,7 @@ fn append_said<'n, 'a>(
         }
         .map_err(|_| TaskError::Write)?;
         if d.borrowed.is_some() {
-            { words.push_str(" (byte ranges within the item)") };
+            { words.push_str(" (byte ranges within the item)", alloc) };
         }
         push(SaidWhat::Borrow { code: d.code }, d.start, d.end, words)?;
     }
@@ -2690,7 +2690,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
                         if self.impl_names.len() == Self::LIMIT {
                             self.impl_names.clear();
                         }
-                        { let alloc = self.impl_names.get().1; self.impl_names.insert(krate, of); }
+                        { let alloc = self.impl_names.get().1; self.impl_names.insert(krate, of, alloc); }
                         self.made += 1;
                         of
                     }
@@ -2720,7 +2720,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
                         if self.scope_names.len() == Self::LIMIT {
                             self.scope_names.clear();
                         }
-                        { let alloc = self.scope_names.get().1; self.scope_names.insert(krate, of); }
+                        { let alloc = self.scope_names.get().1; self.scope_names.insert(krate, of, alloc); }
                         self.made += 1;
                         of
                     }
@@ -2746,7 +2746,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
         if self.ids.len() == Self::LIMIT {
             self.ids.clear();
         }
-        { let alloc = self.ids.get().1; self.ids.insert(read, id); }
+        { let alloc = self.ids.get().1; self.ids.insert(read, id, alloc); }
         self.made += u64::from(id.is_some());
         Ok(id)
     }

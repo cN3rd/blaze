@@ -398,7 +398,7 @@ fn push_unique(
     alloc: Alloc<'_>,
 ) {
     if !out.iter().any(|prev| prev.same_context(&need, store_tys, body_tys)) {
-        out.push(need);
+        out.push(need, alloc);
     }
 }
 
@@ -452,10 +452,10 @@ where
             };
             let need = MatchedNeed { kind, base_pat, subst: base_subst };
             if pat.delegates.iter().all(Option::is_none) {
-                push_unique(out, store_tys, body_tys.view(), need);
+                push_unique(out, store_tys, body_tys.view(), need, alloc);
                 continue;
             }
-            common.0.push(need);
+            common.0.push(need, alloc);
         }
         for del_pat in pat.delegates.into_iter().flatten() {
             let inner_ty = if let tc::PNode::Param(i) = store_tys.node(del_pat)? {
@@ -478,7 +478,7 @@ where
                 for &a in common.0.iter() {
                     for &b in inner.0.iter() {
                         if let Some(need) = a.intersect(b, store_tys, body_tys.view()) {
-                            push_unique(&mut narrowed.0, store_tys, body_tys.view(), need);
+                            push_unique(&mut narrowed.0, store_tys, body_tys.view(), need, alloc);
                         }
                     }
                 }
@@ -489,7 +489,7 @@ where
             }
         }
         for need in common.0.iter().copied() {
-            push_unique(out, store_tys, body_tys.view(), need);
+            push_unique(out, store_tys, body_tys.view(), need, alloc);
         }
     }
     Ok(())
@@ -528,7 +528,7 @@ pub fn select_need_for_candidates(
         scratch.clear();
         {
             for binding in scope_bindings(candidates, store_tys, body_tys, need) {
-                scratch.push(binding);
+                scratch.push(binding, alloc);
             }
         }
         resolve_drop_with_context(scratch.as_slice(), need.kind.to_context_need(MATCH_TY))
@@ -621,7 +621,7 @@ pub(crate) fn copy_ty_into_portable<'a>(
         let mut items = guard(Vec::new(), alloc);
         {
             for &t in src_tys.list(list).ok()? {
-                items.0.push(copy_ty_into_portable(src_tys, t, subst_args, dst, alloc, depth + 1)?);
+                items.0.push(copy_ty_into_portable(src_tys, t, subst_args, dst, alloc, depth + 1)?, alloc);
             }
         }
         dst.intern_list(items.0.as_slice()).ok()

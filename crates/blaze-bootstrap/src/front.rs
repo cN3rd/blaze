@@ -1253,7 +1253,7 @@ impl<'n> BlockUses<'n> {
         let (_, item) = outline.children(None).next()?;
         let ItemDetail::Use { tree: Some(tree) } = item.detail else { return None };
         let leaves = blaze_scope::task::use_leaves(item.text(text, tree), alloc)?;
-        let marks = { view.marks_in(range) }.ok()?;
+        let marks = { view.marks_in(range, alloc) }.ok()?;
         let mut out = Buffer::with_capacity_in(leaves.len(), alloc);
         for leaf in leaves.iter() {
             let mark = leaf.segments.first()
@@ -5625,7 +5625,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         let source = view.text_at(range).map_err(|why| BootstrapError::Front(fmt_msg(
             format_args!("expansion in {:?} at {range:?} (source): {why:?}", owner.name), alloc,
         )))?;
-        let mut marks = { view.marks_in(range) }.map_err(|why| BootstrapError::Front(fmt_msg(
+        let mut marks = { view.marks_in(range, alloc) }.map_err(|why| BootstrapError::Front(fmt_msg(
             format_args!("expansion in {:?} at {range:?} (marks): {why:?}", owner.name), alloc,
         )))?;
         // A body expansion spells $crate literally. A standalone item uses
@@ -5901,7 +5901,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         let hand = if let Some(body) = written.filter(|&body| {
             names.expansions.get(&blaze_scope::task::key_of(names.key, body, "blocks", "", 0)).is_some()
         }) {
-            let nested = { let alloc = self.alloc; blaze_zir::nested::scan(text) };
+            let nested = { let alloc = self.alloc; blaze_zir::nested::scan(text, alloc) };
             hand_modules = blaze_scope::blocks::block_modules(names.key, body, &nested, self.alloc);
             let head = blaze_scope::blocks::head_call_module(names.key, body);
             Some(BlockText { nested, modules: hand_modules.as_slice(), head: Some(head) })
@@ -8907,7 +8907,7 @@ fn reused_pointer_body_keeps_distinct_bindings_until_the_escape_scan() {
 
     let arena = blaze_own::HeapArena::new();
     let alloc = arena.alloc();
-    let mut seen = { Reachability::new(2) };
+    let mut seen = { Reachability::new(2, alloc) };
     let mut functions = Buffer::new_in(alloc);
     let mut ground = PortableTys::new_in(alloc);
     for node in [PNode::Bool, PNode::Char] {
@@ -8918,7 +8918,7 @@ fn reused_pointer_body_keeps_distinct_bindings_until_the_escape_scan() {
             instance_key(item_symbol_id(item), args, ground.view(), alloc),
             "compute instance key",
         );
-        { seen.queue.push((key, Instance { item, args })); }
+        { seen.queue.push((key, Instance { item, args }), alloc); }
     }
     let mut builder = Builder::<_, Full>::new_in(64, alloc);
     let params = [Param::of(Ty::PTR)];
@@ -8997,12 +8997,12 @@ struct Reachability<'s, 'a> {
 impl Drop for Reachability<'_, '_> {
     fn drop(&mut self) {
         { let alloc = self.storage;
-            self.queue.clear_and_free();
-            self.bindings.clear_and_free();
-            self.refs.clear_and_free();
-            self.ends.clear_and_free();
-            self.paths.clear_and_free();
-            self.nodes.clear_and_free();
+            self.queue.clear_and_free(alloc);
+            self.bindings.clear_and_free(alloc);
+            self.refs.clear_and_free(alloc);
+            self.ends.clear_and_free(alloc);
+            self.paths.clear_and_free(alloc);
+            self.nodes.clear_and_free(alloc);
         }
     }
 }
@@ -9025,11 +9025,11 @@ impl<'s, 'a> Reachability<'s, 'a> {
             current: usize::MAX,
             scratch: blaze_own::HeapArena::new(),
         };
-        seen.queue.reserve_exact(items);
-        seen.bindings.reserve_exact(items);
-        seen.refs.reserve_exact(items);
-        seen.ends.reserve_exact(items);
-        seen.paths.reserve_exact(items);
+        seen.queue.reserve_exact(items, alloc);
+        seen.bindings.reserve_exact(items, alloc);
+        seen.refs.reserve_exact(items, alloc);
+        seen.ends.reserve_exact(items, alloc);
+        seen.paths.reserve_exact(items, alloc);
         seen
     }
 
@@ -9071,7 +9071,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
                 prior = count;
             }
         }
-        { let alloc = self.storage; self.nodes.push(node); }
+        { let alloc = self.storage; self.nodes.push(node, alloc); }
         Some((self.nodes.len().checked_sub(1)?, prior))
     }
 
@@ -9143,8 +9143,8 @@ impl<'s, 'a> Reachability<'s, 'a> {
         let index = queue.len();
         self.by_key.insert(key, index);
         { let alloc = self.storage;
-            self.paths.push(path);
-            queue.push((key, instance));
+            self.paths.push(path, alloc);
+            queue.push((key, instance), alloc);
         }
 
         let item = instance.item;
@@ -9194,7 +9194,7 @@ fn recursion_limit_counts_ancestors_not_siblings() {
     let items = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(0) });
     let mut ground = PortableTys::new_in(alloc);
     for chain in [false, true] {
-        let mut seen = { Reachability::new(items.len()) };
+        let mut seen = { Reachability::new(items.len(), alloc) };
         for i in 0..=MAX_INSTANCE_RECURSION + 1 {
             let n = crate::must_ok(ground.usize_value(crate::len64(i)), "intern recursion depth");
             let args = crate::must_ok(ground.intern_list(&[n]), "intern recursion arguments");
@@ -9233,8 +9233,7 @@ fn report_reachability<'a>(
         "blaze-bootstrap: {processed}/{} reachable instances, {} items, {} checked bodies, bump_used_mb={} bump_held_mb={}, top",
         seen.queue.len(), seen.counts.len(), world.checked_bodies.len(),
         persistent.used() >> 20, persistent.held() >> 20,
-    ), alloc,
-    alloc);
+    ), alloc);
     for &(item, most) in seen.top.iter().take(seen.top_len) {
         let name = world.items.get(&item).and_then(|info| info.name).unwrap_or("<anonymous>");
         append_msg(&mut line, format_args!(" {name}[{:032x}]={most}", item.0));
@@ -10083,7 +10082,7 @@ fn prepare_lowering<'s, 'a>(
             fmt_msg(format_args!("instance capacity overflow"), alloc),
         ))?
     };
-    let mut seen = { let alloc = work; Reachability::new(instance_capacity) };
+    let mut seen = { let alloc = work; Reachability::new(instance_capacity, alloc) };
     let entry_key = instance_key(item_symbol_id(root.item), empty_args, ground_tys.view(), work)
         .map_err(|e| BootstrapError::Build(fmt_msg(format_args!("entry key: {e:?}"), alloc)))?;
     let entry_symbol = Symbol(entry_key.0.0);
@@ -10682,7 +10681,7 @@ fn walk<'a>(
                         alloc,
                     )));
                 }
-                { let alloc = seen.storage; seen.bindings.push(Binding::Foreign(explicit.unwrap_or(fn_name))); }
+                { let alloc = seen.storage; seen.bindings.push(Binding::Foreign(explicit.unwrap_or(fn_name)), alloc); }
                 continue;
             }
             let export_c_name = explicit;
@@ -11383,7 +11382,7 @@ fn dead_call_never_reaches_discovery_and_live_places_keep_fifo_order() {
     }
     b.ret(&[value]);
     let raw = crate::must_ok(b.finish_verified(), "verify wrapper body");
-    let mut seen = { Reachability::new(3) };
+    let mut seen = { Reachability::new(3, alloc) };
     let items = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(0) });
     let mut ground = PortableTys::new_in(alloc);
     let args = crate::must_ok(ground.intern_list(&[]), "intern empty arguments");
@@ -11508,7 +11507,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
             format_args!("reference index overflow in {name}"), bump.alloc(),
         ));
         let size = start.checked_add(count).ok_or_else(overflow)?;
-        { let alloc = self.storage; self.refs.resize(size, 0); }
+        { let alloc = self.storage; self.refs.resize(size, 0, alloc); }
         let places = self.refs.get_mut(start..).ok_or_else(overflow)?;
         let prepared = prepare_inline_body(original, traps, name, &mut self.scratch, bump, places)?;
         let mut end = start;
@@ -11529,8 +11528,8 @@ impl<'s, 'a> Reachability<'s, 'a> {
             format_args!("function index overflow for {}", function.display_name), alloc,
         )))?;
         { let alloc = self.storage;
-            self.ends.push(self.refs.len());
-            self.bindings.push(Binding::Local(WorldFnId(id)));
+            self.ends.push(self.refs.len(), alloc);
+            self.bindings.push(Binding::Local(WorldFnId(id)), alloc);
         }
         functions.push(function);
         Ok(())

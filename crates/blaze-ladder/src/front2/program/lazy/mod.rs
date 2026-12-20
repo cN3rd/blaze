@@ -442,7 +442,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
         let shared = consts.shared.borrow().clone();
         if let Some((bits, ty)) = shared.as_ref().filter(|_| cacheable).and_then(|shared| shared.get_const_bit(c)) {
             { let alloc = consts.alloc;
-                consts.cached_bits.borrow_mut().insert(c, (bits, ty));
+                consts.cached_bits.borrow_mut().insert(c, (bits, ty), alloc);
             }
             store.maps.file_bits_with_ty(c, bits, ty);
             return Ok(());
@@ -481,7 +481,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
             if let Some(&bits) = store.maps.const_bits.get(&c) {
                 let ty = store.maps.const_tys.get(&c).copied();
                 { let alloc = consts.alloc;
-                    consts.cached_bits.borrow_mut().insert(c, (bits, ty));
+                    consts.cached_bits.borrow_mut().insert(c, (bits, ty), alloc);
                 }
                 if let Some(ref shared) = shared {
                     shared.put_const_bit(c, bits, ty);
@@ -690,7 +690,7 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
             if asked.contains(&c) || asked.len() == MOST_FREEZE_CONSTS {
                 return Err(());
             }
-            { let alloc = self.alloc; asked.push(c); }
+            { let alloc = self.alloc; asked.push(c, alloc); }
             if self.names.seeded_text_of(c).is_some() && !state.store.made(Want::Fn(c))
                 && (state.keys.item(c).is_err() || state.store.ensure(self.names, &mut state.keys, Want::Fn(c)).is_err())
             {
@@ -736,7 +736,7 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
         }
         if self.ensure_in_scratch(state, cell).is_err() {
             { let alloc = self.alloc;
-                state.failed.insert(key);
+                state.failed.insert(key, alloc);
             }
             return Ok(false);
         }
@@ -1019,11 +1019,11 @@ impl<'n> LazyProgram<'n, &'n crate::front2::source::Records<'n>> {
 /// Only the owner and the sorted, unique explicit shims seed the link walk.
 fn export_roots<'a>(crate_count: usize, shims: &[usize], alloc: Alloc<'a>) -> Covariant<'a, CapVec<usize>> {
     {
-        let mut roots = Covariant::new(CapVec::with_capacity(1 + shims.len()), alloc);
+        let mut roots = Covariant::new(CapVec::with_capacity(1 + shims.len(), alloc), alloc);
         if crate_count != 0 && shims.first() != Some(&0) {
-            roots.push(0);
+            roots.push(0, alloc);
         }
-        roots.extend_from_slice(shims);
+        roots.extend_from_slice(shims, alloc);
         roots
     }
 }
@@ -1041,7 +1041,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         let verified_bridge: &'n VerifiedTextsBridge = front.frame.alloc(VerifiedTextsBridge::new());
         let (seed, buckets) = if seeded_heads {
             let scope = {
-                Covariant::new(CapVec::from_slice(front.index.scope()), alloc)
+                Covariant::new(CapVec::from_slice(front.index.scope(), alloc), alloc)
             };
             let consts_cell: &'n RefCell<Option<LazyConsts<'n, S>>> = front.frame.alloc(RefCell::new(Some(LazyConsts {
                 names: front.names,
@@ -1134,7 +1134,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// Must be called before any body is checked; resets cached export bindings.
     pub fn set_export_override_crates(&mut self, crates: &[usize]) {
         self.export_override_crates.clear();
-        { let alloc = self.alloc; self.export_override_crates.extend_from_slice(crates); }
+        { let alloc = self.alloc; self.export_override_crates.extend_from_slice(crates, alloc); }
         self.export_override_crates.sort_unstable();
         dedup_sorted(&mut self.export_override_crates);
         self.export_roots = export_roots(self.front.names.crate_count(), self.export_override_crates.as_slice(), self.alloc);

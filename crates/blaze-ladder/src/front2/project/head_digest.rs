@@ -280,7 +280,7 @@ pub fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(names: N, k
         let digest = head_record::reader_digest_with_origins(head, store.tys.view(), alloc, &origin)
             .map_err(|error| HeadDigestError::Record { want, at, error })?;
         {
-            digests.push(digest);
+            digests.push(digest, alloc);
         }
     }
     Ok(digest_of_heads(digests.len(), digests.iter().copied()))
@@ -353,9 +353,9 @@ pub fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
 ) -> Result<Covariant<'a, Vec<(HeadAt, Head<'n>)>>, FreezeError> {
     let boxed = import_with_opaque_origins_boxed(names, keys, store, frozen, text_of, alloc, out)?;
     { let alloc = out;
-        let mut heads = Covariant::new(Vec::with_capacity(boxed.len()), out);
+        let mut heads = Covariant::new(Vec::with_capacity(boxed.len(), alloc), out);
         for (at, head) in boxed.into_items() {
-            heads.push((at, blaze_own::Box::into_inner(head)));
+            heads.push((at, blaze_own::Box::into_inner(head)), alloc);
         }
         Ok(heads)
     }
@@ -408,7 +408,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
             verify_text,
             &mut |key, origin| {
                 { let alloc = out;
-                    origins.push((key, origin, false));
+                    origins.push((key, origin, false), alloc);
                 }
                 Ok(())
             },
@@ -421,7 +421,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
                     return Err(rec(HeadRecordError::MissingOpaqueRow { key: *key, origin: Box::new(origin) }));
                 }
                 { let alloc = out;
-                    origins.push((*key, origin, true));
+                    origins.push((*key, origin, true), alloc);
                 }
             }
             (HeadAt::Opaque(_), _) | (_, Head::Opaque { .. }) =>
@@ -430,7 +430,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
                 | Head::Impl { .. } | Head::Alias { .. } | Head::AliasRefused { .. }
                 | Head::FnRefused { .. } | Head::TraitAlias { .. }) => {}
         }
-        { let alloc = out; heads.push((entry.at, head)); }
+        { let alloc = out; heads.push((entry.at, head), alloc); }
     }
     verify_opaque_origins(names, keys, store, want, &mut origins)?;
     Ok(heads)
@@ -522,32 +522,32 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
         // The owner keys are sorted (singletons or the sorted trait members below).
         let opaques_of = |owners: &[ItemKey], out: &mut Vec<HeadAt>| {
             let mut found = Covariant::new(Vec::new(), alloc);
-            found.extend_from_iter(store.opaques.iter().filter(|(_, (owner, _))| owners.binary_search(owner).is_ok()).map(|(k, _)| *k));
+            found.extend_from_iter(store.opaques.iter().filter(|(_, (owner, _))| owners.binary_search(owner).is_ok()).map(|(k, _)| *k), alloc);
             found.sort_unstable();
-            out.extend_from_iter(found.iter().map(|k| HeadAt::Opaque(*k)));
+            out.extend_from_iter(found.iter().map(|k| HeadAt::Opaque(*k)), alloc);
         };
         match want {
             Want::Fn(lib) => {
-                out.push(HeadAt::Fn(checker_of(lib)));
+                out.push(HeadAt::Fn(checker_of(lib)), alloc);
                 opaques_of(&[checker_of(lib)], &mut out);
             }
             Want::MemberFn(_, f) => {
-                out.push(HeadAt::Fn(f));
+                out.push(HeadAt::Fn(f), alloc);
                 opaques_of(&[f], &mut out);
             }
             Want::Impl(lib) => {
                 let ck = checker_of(lib);
-                out.push(HeadAt::Impl(ck));
+                out.push(HeadAt::Impl(ck), alloc);
                 if let Some(head) = store.impls.get(&ck) {
                     let mut consts = Covariant::new(Vec::new(), alloc);
                     let held = |k: &ItemKey| store.fns.contains_key(k) || store.fn_gaps.contains_key(k);
-                    consts.extend_from_iter(head.consts.iter().map(|(_, k)| *k).filter(held));
+                    consts.extend_from_iter(head.consts.iter().map(|(_, k)| *k).filter(held), alloc);
                     consts.sort_unstable();
-                    out.extend_from_iter(consts.iter().map(|k| HeadAt::Fn(*k)));
+                    out.extend_from_iter(consts.iter().map(|k| HeadAt::Fn(*k)), alloc);
                 }
             }
             Want::Adt(lib) => {
-                out.push(HeadAt::Adt(lib));
+                out.push(HeadAt::Adt(lib), alloc);
                 let adt = checker_of(lib);
                 // Each variant's ctor fn (a tuple variant's or tuple struct's), by the row's own
                 // variant keys: a struct's is its `MemberKind::Ctor` key, an enum variant's the
@@ -556,42 +556,42 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
                 // seeded readers found no `Ok` (lane FL, the cost test's body `res`).
                 let mut ctors = Covariant::new(Vec::new(), alloc);
                 if let Some(row) = store.adts.get(&adt) {
-                    ctors.extend_from_iter(row.variants.iter().map(|v| v.key).filter(|k| store.ctors.contains_key(k)));
+                    ctors.extend_from_iter(row.variants.iter().map(|v| v.key).filter(|k| store.ctors.contains_key(k)), alloc);
                 }
                 ctors.sort_unstable();
-                out.extend_from_iter(ctors.iter().map(|k| HeadAt::Ctor(*k)));
+                out.extend_from_iter(ctors.iter().map(|k| HeadAt::Ctor(*k)), alloc);
                 let mut defaults = Covariant::new(Vec::new(), alloc);
                 if let Some(d) = store.field_defaults.get(&adt) {
-                    defaults.extend_from_iter(d.iter().flatten().copied().filter(|k| store.fns.contains_key(k)));
+                    defaults.extend_from_iter(d.iter().flatten().copied().filter(|k| store.fns.contains_key(k)), alloc);
                 }
                 defaults.sort_unstable();
-                out.extend_from_iter(defaults.iter().map(|k| HeadAt::Fn(*k)));
+                out.extend_from_iter(defaults.iter().map(|k| HeadAt::Fn(*k)), alloc);
             }
             Want::Members(lib) => {
-                out.push(HeadAt::Trait(lib));
+                out.push(HeadAt::Trait(lib), alloc);
                 if let Some(head) = store.maps.traits.get(&lib) {
                     let mut fns = Covariant::new(Vec::new(), alloc);
                     let held = |k: &ItemKey| store.fns.contains_key(k) || store.fn_gaps.contains_key(k);
-                    fns.extend_from_iter(head.fns.iter().map(|(_, k)| *k).filter(held));
+                    fns.extend_from_iter(head.fns.iter().map(|(_, k)| *k).filter(held), alloc);
                     if let Some(extra) = store.trait_defs.probe(checker_of(lib)).loaded() {
-                        fns.extend_from_iter(extra.consts.iter().map(|(_, k)| *k).filter(held));
+                        fns.extend_from_iter(extra.consts.iter().map(|(_, k)| *k).filter(held), alloc);
                     }
                     fns.sort_unstable();
                     dedup_sorted(&mut fns);
-                    out.extend_from_iter(fns.iter().map(|k| HeadAt::Fn(*k)));
+                    out.extend_from_iter(fns.iter().map(|k| HeadAt::Fn(*k)), alloc);
                     opaques_of(&fns, &mut out);
                 }
             }
             Want::Head(lib) => {
                 if store.maps.aliases.contains_key(&lib) {
-                    out.push(HeadAt::Alias(lib));
+                    out.push(HeadAt::Alias(lib), alloc);
                     opaques_of(&[checker_of(lib)], &mut out);
                 } else if store.maps.trait_aliases.contains_key(&lib) {
-                    out.push(HeadAt::TraitAlias(lib));
+                    out.push(HeadAt::TraitAlias(lib), alloc);
                 } else if store.maps.traits.contains_key(&lib) {
-                    out.push(HeadAt::Trait(lib));
+                    out.push(HeadAt::Trait(lib), alloc);
                 } else {
-                    out.push(HeadAt::Adt(lib));
+                    out.push(HeadAt::Adt(lib), alloc);
                 }
             }
         }

@@ -126,16 +126,16 @@ impl<'a> CallBoundsTable<'a> {
             (None, _) => Err(CallBoundsRefusal::NoHead),
             (_, None) => Err(CallBoundsRefusal::NoClauses),
             (Some(h), Some(c)) => {
-                make(tc::ItemKey(k), &h.bounds, c, tys, regions, future, extra_outlives)
+                make(tc::ItemKey(k), &h.bounds, c, tys, regions, future, extra_outlives, alloc)
             },
         };
         { let alloc = self.reads.get().1;
-            self.reads.push(call_bounds_read(k, made.as_ref().map_err(|e| *e)));
+            self.reads.push(call_bounds_read(k, made.as_ref().map_err(|e| *e)), alloc);
         }
         if let Ok(buf) = made {
             if self.rows.last().map_or(true, |(last, _)| *last < k) {
                 { let alloc = self.rows.get().1;
-                    self.rows.push((k, buf));
+                    self.rows.push((k, buf), alloc);
                 }
             }
         }
@@ -186,7 +186,7 @@ fn make<'a>(
         let tc::PClause::TypeOutlives { ty, region } = *c else { continue };
         let clause = u32::try_from(n).map_err(|_| CallBoundsRefusal::Malformed { clause: u32::MAX })?;
         match subject(tys, ty, bounds, future, clause)? {
-            Some(t) => outlives.push((t, region)),
+            Some(t) => outlives.push((t, region), alloc),
             None => unread_below = u32::MAX,
         }
     }
@@ -194,13 +194,13 @@ fn make<'a>(
     // (`R: Relation` where `trait Relation: 'static`, or `L: LoadItems<'a>` where
     // `trait LoadItems<'a>: 'a`).
     for &(p, reg) in extra_outlives {
-        outlives.push((OutlivesType::Param(p), reg));
+        outlives.push((OutlivesType::Param(p), reg), alloc);
     }
     outlives.sort_unstable();
     dedup_sorted(&mut outlives);
     let mut trait_bounded = Covariant::new(Vec::new(), alloc);
     for b in bounds.iter() {
-        trait_bounded.push(b.param);
+        trait_bounded.push(b.param, alloc);
     }
     trait_bounded.sort_unstable();
     dedup_sorted(&mut trait_bounded);

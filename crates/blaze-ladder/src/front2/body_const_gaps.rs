@@ -98,7 +98,7 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
             continue;
         };
         let Ok(source) = lowered.text_at(at) else { continue };
-        let Ok(marks) = ({ lowered.marks_in(at) }) else { continue };
+        let Ok(marks) = ({ lowered.marks_in(at, alloc) }) else { continue };
         let text = source.trim();
         let inner = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')).map_or(text, str::trim);
 
@@ -155,8 +155,8 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
         };
 
         let p = patched.get_or_insert_with(|| {
-            let type_lists = Covariant::new(Vec::from_slice(&body.typeck.type_lists), alloc);
-            let resolved = Covariant::new(Vec::from_elem(false, body.typeck.const_gaps.len()), alloc);
+            let type_lists = Covariant::new(Vec::from_slice(&body.typeck.type_lists, alloc), alloc);
+            let resolved = Covariant::new(Vec::from_elem(false, body.typeck.const_gaps.len(), alloc), alloc);
             PatchedConsts { tys: body.tys.clone_in(alloc), type_lists, resolved }
         });
         let ty_pty = p.tys.push_node(&mut r.store.tys, ty_node).map_err(|error| CheckFail::Check { owner: body.owner, error })?;

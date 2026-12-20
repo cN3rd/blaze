@@ -44,10 +44,10 @@ impl Drop for OwnedLits<'_> {
     fn drop(&mut self) {
         blaze_own::replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
         { let alloc = self.alloc;
-            self.expr_ids.clear_and_free();
-            self.expr_ranges.clear_and_free();
-            self.pat_ids.clear_and_free();
-            self.pat_ranges.clear_and_free();
+            self.expr_ids.clear_and_free(alloc);
+            self.expr_ranges.clear_and_free(alloc);
+            self.pat_ids.clear_and_free(alloc);
+            self.pat_ranges.clear_and_free(alloc);
         }
     }
 }
@@ -70,7 +70,7 @@ impl<'a> OwnedLits<'a> {
         let end = start.checked_add(literal.len()).ok_or(BuildError::Malformed { what })?;
         let end = u32::try_from(end).map_err(|_| BuildError::Malformed { what })?;
         let start = u32::try_from(start).map_err(|_| BuildError::Malformed { what })?;
-        self.text.push_str(literal);
+        self.text.push_str(literal, alloc);
         Ok(Range { start, end })
     }
 
@@ -91,9 +91,9 @@ impl<'a> OwnedLits<'a> {
                 })?);
                 let r = view.expr_range(eid).map_err(|_| BuildError::NoLiteralValue { expr: eid })?;
                 let text = view.text_at(r).map_err(|_| BuildError::NoLiteralValue { expr: eid })?;
-                let range = lits.append(text)?;
-                lits.expr_ids.push(eid);
-                lits.expr_ranges.push(range);
+                let range = lits.append(text, alloc)?;
+                lits.expr_ids.push(eid, alloc);
+                lits.expr_ranges.push(range, alloc);
             }
         }
 
@@ -104,9 +104,9 @@ impl<'a> OwnedLits<'a> {
                 })?);
                 let r = view.pat_range(pid).map_err(|_| BuildError::NoPatValue { pat: pid })?;
                 let text = view.text_at(r).map_err(|_| BuildError::NoPatValue { pat: pid })?;
-                let range = lits.append(text)?;
-                lits.pat_ids.push(pid);
-                lits.pat_ranges.push(range);
+                let range = lits.append(text, alloc)?;
+                lits.pat_ids.push(pid, alloc);
+                lits.pat_ranges.push(range, alloc);
             }
         }
 
@@ -175,15 +175,15 @@ impl<'a> CheckedBodyEntry<'a> {
         let mut lits = OwnedLits::empty(alloc);
         {
             // Keep completed columns guarded even if a later allocation fails.
-            blaze_own::replace_linear(&mut lits.text, String::from_str(rows.text.as_str())).drop_with(alloc);
-            lits.expr_ids.reserve_exact(rows.expr_ids.len());
-            lits.expr_ids.extend_from_slice(&rows.expr_ids);
-            lits.expr_ranges.reserve_exact(rows.expr_ranges.len());
-            lits.expr_ranges.extend_from_slice(&rows.expr_ranges);
-            lits.pat_ids.reserve_exact(rows.pat_ids.len());
-            lits.pat_ids.extend_from_slice(&rows.pat_ids);
-            lits.pat_ranges.reserve_exact(rows.pat_ranges.len());
-            lits.pat_ranges.extend_from_slice(&rows.pat_ranges);
+            blaze_own::replace_linear(&mut lits.text, String::from_str(rows.text.as_str(), alloc)).drop_with(alloc);
+            lits.expr_ids.reserve_exact(rows.expr_ids.len(), alloc);
+            lits.expr_ids.extend_from_slice(&rows.expr_ids, alloc);
+            lits.expr_ranges.reserve_exact(rows.expr_ranges.len(), alloc);
+            lits.expr_ranges.extend_from_slice(&rows.expr_ranges, alloc);
+            lits.pat_ids.reserve_exact(rows.pat_ids.len(), alloc);
+            lits.pat_ids.extend_from_slice(&rows.pat_ids, alloc);
+            lits.pat_ranges.reserve_exact(rows.pat_ranges.len(), alloc);
+            lits.pat_ranges.extend_from_slice(&rows.pat_ranges, alloc);
         }
 
         let closure_count = checked.closures.len();

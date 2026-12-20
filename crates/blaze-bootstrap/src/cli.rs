@@ -190,7 +190,7 @@ impl<'a> BuildArgs<'a> {
         }
         let mut selectors: Buffer<'a, CheckItem<'a>> = Buffer::new_in(alloc);
         for selector in value.as_str().split(',') {
-            selectors.push(CheckItem::parse(selector)?);
+            selectors.push(CheckItem::parse(selector, alloc)?);
         }
         self.check_items = Some(selectors);
         Ok(())

@@ -210,8 +210,8 @@ pub(crate) fn fn_shim_key_args(instance: Instance, ground: &mut PortableTys<'_>)
     let alloc = ground.alloc();
     let mut all = guard(Vec::new(), alloc);
     {
-        all.0.push(ground.intern(PNode::FnDef(instance.item, List::EMPTY)).map_err(full)?);
-        all.0.extend_from_slice(ground.view().list(instance.args).map_err(malformed)?);
+        all.0.push(ground.intern(PNode::FnDef(instance.item, List::EMPTY)).map_err(full)?, alloc);
+        all.0.extend_from_slice(ground.view().list(instance.args).map_err(malformed)?, alloc);
     }
     ground.intern_list(all.0.as_slice()).map_err(full)
 }

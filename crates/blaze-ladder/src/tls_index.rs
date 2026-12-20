@@ -91,7 +91,7 @@ impl TlsVars {
             return Err(cap);
         }
         { let alloc = self.order.get().1;
-            self.order.push(key);
+            self.order.push(key, alloc);
         }
         Ok(next)
     }
@@ -111,7 +111,7 @@ impl TlsVars {
         {
             for (key, record) in values.iter().chain(program.static_records()) {
                 if program.static_item(*key).is_some_and(|s| s.thread_local) {
-                    found.0.push((*key, record));
+                    found.0.push((*key, record), alloc);
                 }
             }
         }

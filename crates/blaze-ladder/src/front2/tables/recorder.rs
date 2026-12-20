@@ -401,7 +401,7 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
         if len == u8::MAX {
             let mut overflow = self.overflow.borrow_mut();
             let set = overflow.get_or_insert_with(|| Covariant::new(Set::new(), alloc));
-            { let alloc = set.get().1; set.insert(key); }
+            { let alloc = set.get().1; set.insert(key, alloc); }
             if let Some(cell) = self.inline.get(slot & (N - 1)) {
                 cell.set(key);
             }
@@ -420,9 +420,9 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
         let set = overflow.get_or_insert_with(|| Covariant::new(Set::new(), alloc));
         { let alloc = set.get().1;
             for cell in self.inline.iter() {
-                set.insert(cell.get());
+                set.insert(cell.get(), alloc);
             }
-            set.insert(key);
+            set.insert(key, alloc);
         }
         if let Some(cell) = self.inline.get(slot & (N - 1)) {
             cell.set(key);
@@ -573,7 +573,7 @@ impl<'a> BindingSeenFilter<'a> {
         }
         let prev_head = state.buckets.get().0.get(&hash).copied().unwrap_or(u32::MAX);
         { let alloc = state.names.get().1;
-            state.names.extend_from_slice(name_bytes);
+            state.names.extend_from_slice(name_bytes, alloc);
             state.entries.push(BindingSeenEntry {
                 hash,
                 module,
@@ -581,8 +581,9 @@ impl<'a> BindingSeenFilter<'a> {
                 at,
                 len,
                 next: prev_head,
-            });
-            state.buckets.insert(hash, idx);
+            },
+            alloc);
+            state.buckets.insert(hash, idx, alloc);
         }
         l0.set(idx.saturating_add(1));
     }
@@ -855,7 +856,7 @@ impl<'a> Recorder<'a> {
 
     fn new_with_cache(opts: RecorderOpts<'a>, binding_keys: BindingCache<'a>) -> Recorder<'a> {
         let scratch = { let alloc = opts.alloc;
-            Covariant::new(Box::new(BodyReadScratch::new(alloc)), alloc)
+            Covariant::new(Box::new(BodyReadScratch::new(alloc), alloc), alloc)
         };
         Self::from_scratch(opts, binding_keys, Scratch::Owned(scratch))
     }
@@ -898,7 +899,7 @@ impl<'a> Recorder<'a> {
             return;
         }
         self.last_semantic_dep.set(prefix);
-        { let alloc = self.alloc; self.semantic_deps.borrow_mut().insert(prefix); }
+        { let alloc = self.alloc; self.semantic_deps.borrow_mut().insert(prefix, alloc); }
     }
 
     /// Append this recorder's distinct foreign prefixes in unspecified order.
@@ -922,7 +923,7 @@ impl<'a> Recorder<'a> {
     pub(super) fn filters(&self) -> &RecorderFilters<'a> {
         self.filters
             .get_or_init(|| { let alloc = self.alloc;
-                Covariant::new(blaze_own::cap::Box::new(RecorderFilters::new(alloc)), alloc)
+                Covariant::new(blaze_own::cap::Box::new(RecorderFilters::new(alloc), alloc), alloc)
             })
     }
 
@@ -935,7 +936,7 @@ impl<'a> Recorder<'a> {
         rows.clear();
         self.allocating.set(Some("the sorted module bloom list"));
         { let alloc = self.alloc;
-            rows.extend_from_iter(masks.iter().map(|(&module, &mask)| (module, mask)));
+            rows.extend_from_iter(masks.iter().map(|(&module, &mask)| (module, mask)), alloc);
         }
         self.allocating.set(None);
         rows.as_mut_slice().sort_unstable_by_key(|row| row.0);
@@ -1261,7 +1262,7 @@ impl Recorder<'_> {
     fn or_mod_bloom(&self, module: ItemKey, bits: u128) {
         self.allocating.set(Some("the per-module binding bloom table"));
         { let alloc = self.alloc;
-            *self.bloom_masks.borrow_mut().entry(module).or_insert(0) |= bits;
+            *self.bloom_masks.borrow_mut().entry(module, alloc).or_insert(0) |= bits;
         }
         self.allocating.set(None);
         self.blooms_dirty.set(true);
@@ -1494,7 +1495,7 @@ impl Recorder<'_> {
         let fresh = scratch.seen.insert(key);
         if fresh {
             self.allocating.set(Some("the distinct read list"));
-            { let alloc = reads.get().1; reads.push(read); }
+            { let alloc = reads.get().1; reads.push(read, alloc); }
             self.note_coverage(read);
         }
         self.allocating.set(None);
@@ -1511,7 +1512,7 @@ impl Recorder<'_> {
         match cell {
             NameCell::Whole { krate, section: Section::Names } => {
                 self.allocating.set(Some("the whole sections read"));
-                { let alloc = self.alloc; self.wholes.borrow_mut().insert(krate); }
+                { let alloc = self.alloc; self.wholes.borrow_mut().insert(krate, alloc); }
             }
             NameCell::Binding { .. } | NameCell::Module { .. } | NameCell::Textual { .. } => {
                 let wholes = self.wholes.borrow();

@@ -110,7 +110,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
         drop(appender);
         let (at, storage) = &mut **index;
         let erased = Erased::new(&*storage);
-        let old = { let alloc = erased.handle(); at.insert(k, i) };
+        let old = { let alloc = erased.handle(); at.insert(k, i, alloc) };
         Ok(old.and_then(|old| self.row(old)).map(|(_, v)| v))
     }
 
@@ -152,7 +152,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
                 let (at, storage) = &mut **index;
                 let erased = Erased::new(&*storage);
                 { let alloc = erased.handle();
-                    let _ = at.insert(k, i);
+                    let _ = at.insert(k, i, alloc);
                 }
             }
             None => {
@@ -196,7 +196,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
         if at.capacity() > 256 {
             let erased = Erased::new(&*storage);
             { let alloc = erased.handle();
-                at.shrink_to(64);
+                at.shrink_to(64, alloc);
             }
         }
     }

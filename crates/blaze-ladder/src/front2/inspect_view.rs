@@ -236,7 +236,7 @@ pub fn collect_import_hints<A: Allocator + Copy>(
     let output_erased = Erased::new(alloc);
     let scratch = output_erased.handle();
     let mut parents = guard(Vec::new(), scratch);
-    { let alloc = scratch; parents.0.push(None) };
+    { let alloc = scratch; parents.0.push(None, alloc) };
     let mut steps = 0usize;
     while let Some(parent) = parents.0.pop() {
         if steps >= MAX_SCAN_STEPS {
@@ -249,7 +249,7 @@ pub fn collect_import_hints<A: Allocator + Copy>(
             }
             match item.detail {
                 ItemDetail::Mod { inline: true, .. } => {
-                    { let alloc = scratch; parents.0.push(Some(idx)) };
+                    { let alloc = scratch; parents.0.push(Some(idx), alloc) };
                 }
                 ItemDetail::Mod { inline: false, path } => {
                     if let Some(name_r) = item.name {
@@ -819,7 +819,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
 ) {
     let mut work = guard(Vec::new(), scratch);
     { let alloc = scratch;
-        work.0.push(FrameItem { parent: None, container: None, container_kind: None, depth: 0 });
+        work.0.push(FrameItem { parent: None, container: None, container_kind: None, depth: 0 }, alloc);
     }
     let mut children = guard(Vec::new(), scratch);
     let mut next_frames = guard(Vec::new(), scratch);
@@ -832,7 +832,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
         // Collect children in order so pushing nested containers preserves source order.
         children.0.clear();
         { let alloc = scratch;
-            children.0.extend_from_iter(outline.children(frame.parent).map(|(idx, item)| (idx, *item)));
+            children.0.extend_from_iter(outline.children(frame.parent).map(|(idx, item)| (idx, *item)), alloc);
         }
 
         for &(idx, item) in children.0.iter() {
@@ -854,7 +854,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
 
             if kind == ItemKind::Use {
                 if is_local {
-                    { let alloc = scratch; out_use_ranges.push((byte_start, byte_end)) };
+                    { let alloc = scratch; out_use_ranges.push((byte_start, byte_end), alloc) };
                     if let ItemDetail::Use { tree: Some(tree_r) } = item.detail {
                         expand_use_tree(item.text(source, tree_r), out_imports, scratch);
                     }
@@ -892,13 +892,13 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
             );
             let qualified = { let alloc = scratch;
                 if let Some(cont) = frame.container.as_ref().filter(|cont| !cont.is_empty() && kind != ItemKind::Impl) {
-                    let mut q = Covariant::new(String::with_capacity(cont.len().saturating_add(short_name.len()).min(4096) + 2), alloc);
-                    q.push_str(cont.as_str());
-                    q.push_str("::");
-                    q.push_str(short_name);
+                    let mut q = Covariant::new(String::with_capacity(cont.len().saturating_add(short_name.len()).min(4096) + 2, alloc), alloc);
+                    q.push_str(cont.as_str(), alloc);
+                    q.push_str("::", alloc);
+                    q.push_str(short_name, alloc);
                     q
                 } else {
-                    Covariant::new(String::from_str(short_name), alloc)
+                    Covariant::new(String::from_str(short_name, alloc), alloc)
                 }
             };
 
@@ -916,7 +916,8 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
                         line,
                         end_line,
                         depth: frame.depth,
-                    });
+                    },
+                    alloc);
                 }
             }
 
@@ -930,22 +931,23 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
             {
                 { let alloc = scratch;
                     let container = (kind != ItemKind::Module)
-                        .then(|| Covariant::new(String::from_str(short_name), alloc));
+                        .then(|| Covariant::new(String::from_str(short_name, alloc), alloc));
                     next_frames.0.push(FrameItem {
                         parent: Some(idx),
                         container,
                         container_kind: Some(kind),
                         depth: frame.depth.saturating_add(1),
-                    });
+                    },
+                    alloc);
                 }
             }
 
             if index_item {
                 { let alloc = scratch;
-                    let summary = Covariant::new(String::from_str(summary_opt.unwrap_or("")), alloc);
+                    let summary = Covariant::new(String::from_str(summary_opt.unwrap_or(""), alloc), alloc);
                     let doc = doc_opt.unwrap_or_else(|| Covariant::new(String::new(), alloc));
                     out_defs.push(DefRecord {
-                        short_name: Covariant::new(String::from_str(short_name), alloc),
+                        short_name: Covariant::new(String::from_str(short_name, alloc), alloc),
                         qualified_name: qualified,
                         kind: kind_str,
                         signature: sig,
@@ -957,14 +959,15 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
                         def_byte_end: byte_end,
                         is_local,
                         is_method: kind == ItemKind::Function && matches!(frame.container_kind, Some(ItemKind::Impl | ItemKind::Trait)),
-                    });
+                    },
+                    alloc);
                 }
             }
         }
 
         // Push nested frames in reverse so popping visits them in source order.
         while let Some(nf) = next_frames.0.pop() {
-            { let alloc = scratch; work.0.push(nf) };
+            { let alloc = scratch; work.0.push(nf, alloc) };
         }
     }
 
@@ -1026,7 +1029,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
         match by_qualified.0.get(q).and_then(|&idx| defs.get(idx)) {
             Some(prev) if !should_prefer_def(def, prev) => {}
             Some(_) | None => {
-                { let alloc = scratch; by_qualified.0.insert(q, idx) };
+                { let alloc = scratch; by_qualified.0.insert(q, idx, alloc) };
             }
         }
         if !def.is_method && def.kind != "variant" {
@@ -1034,20 +1037,20 @@ fn resolve_slice_docs<A: Allocator + Copy>(
             match by_short.0.get(s).and_then(|&idx| defs.get(idx)) {
                 Some(prev) if !should_prefer_def(def, prev) => {}
                 Some(_) | None => {
-                    { let alloc = scratch; by_short.0.insert(s, idx) };
+                    { let alloc = scratch; by_short.0.insert(s, idx, alloc) };
                 }
             }
         } else if def.is_method {
             let m = def.short_name.as_str();
             match method_by_name.0.get(m).copied() {
                 None => {
-                    { let alloc = scratch; method_by_name.0.insert(m, Some(idx)) };
+                    { let alloc = scratch; method_by_name.0.insert(m, Some(idx), alloc) };
                 }
                 Some(Some(prev)) => {
                     // Two methods with the same name: prefer local if only one is local, else mark ambiguous.
                     let Some(prev_def) = defs.get(prev) else { return };
                     if def.is_local && !prev_def.is_local {
-                        { let alloc = scratch; method_by_name.0.insert(m, Some(idx)) };
+                        { let alloc = scratch; method_by_name.0.insert(m, Some(idx), alloc) };
                     } else if !def.is_local && prev_def.is_local {
                         // keep local
                     } else if def.defined_file == prev_def.defined_file
@@ -1055,7 +1058,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                     {
                         // same definition
                     } else {
-                        { let alloc = scratch; method_by_name.0.insert(m, None) };
+                        { let alloc = scratch; method_by_name.0.insert(m, None, alloc) };
                     }
                 }
                 Some(None) => {}
@@ -1077,7 +1080,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
             })
             .or_else(|| by_short.0.get(last).copied());
         if let Some(def_idx) = candidate {
-            { let alloc = scratch; import_alias.0.insert(imp.alias, def_idx) };
+            { let alloc = scratch; import_alias.0.insert(imp.alias, def_idx, alloc) };
         }
     }
 
@@ -1152,7 +1155,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                 while i < slice_end && bytes.get(i).copied().is_some_and(is_ident_cont) {
                     i += 1;
                 }
-                { let alloc = scratch; segs.0.push((s_start, i)) };
+                { let alloc = scratch; segs.0.push((s_start, i), alloc) };
                 // Check for `::` chaining (ignoring spaces only? standard Rust paths rarely split `::`, check exact `::`).
                 if bytes.get(i) == Some(&b':')
                     && bytes.get(i + 1) == Some(&b':')
@@ -1200,7 +1203,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                             }
                         } else {
                             let sym_idx = out_symbols.len();
-                            { let alloc = scratch; emitted_map.0.insert(def_idx, sym_idx) };
+                            { let alloc = scratch; emitted_map.0.insert(def_idx, sym_idx, alloc) };
                             let mut ref_lines = SharedVec::new_in(alloc);
                             ref_lines.push_in(line_num);
                             out_symbols.push_in(SymbolDoc {
@@ -1289,10 +1292,10 @@ fn resolve_token_path(
 
 fn qualified_index(by_qualified: &Map<&str, usize>, parent: &str, name: &str, alloc: Alloc<'_>) -> Option<usize>
 {
-    let mut pair = guard(String::with_capacity(parent.len().saturating_add(name.len()).min(4096) + 2), alloc);
-    pair.0.push_str(parent);
-    pair.0.push_str("::");
-    pair.0.push_str(name);
+    let mut pair = guard(String::with_capacity(parent.len().saturating_add(name.len()).min(4096) + 2, alloc), alloc);
+    pair.0.push_str(parent, alloc);
+    pair.0.push_str("::", alloc);
+    pair.0.push_str(name, alloc);
     by_qualified.get(pair.0.as_str()).copied()
 }
 
@@ -1367,20 +1370,20 @@ fn extract_clean_signature<'mem>(
         .trim();
 
     // Collapse multi-line signatures into one clean readable line.
-    let mut out = Covariant::new(String::with_capacity(trimmed.len().min(160)), alloc);
+    let mut out = Covariant::new(String::with_capacity(trimmed.len().min(160), alloc), alloc);
     let mut prev_ws = false;
     for ch in trimmed.chars() {
         if ch.is_whitespace() {
             if !prev_ws && !out.is_empty() {
-                out.push(' ');
+                out.push(' ', alloc);
                 prev_ws = true;
             }
         } else {
-            out.push(ch);
+            out.push(ch, alloc);
             prev_ws = false;
         }
         if out.len() >= 180 {
-            out.push_str("...");
+            out.push_str("...", alloc);
             break;
         }
     }
@@ -1419,7 +1422,7 @@ fn extract_doc_from_slice<'mem>(
         None
     } else {
         if truncated {
-            out.push_str("...");
+            out.push_str("...", alloc);
         }
         Some(out)
     }
@@ -1479,7 +1482,7 @@ fn push_doc_line(
             *truncated = true;
             return;
         }
-        out.push('\n');
+        out.push('\n', alloc);
         *chars += 1;
     }
     for ch in line.chars() {
@@ -1487,7 +1490,7 @@ fn push_doc_line(
             *truncated = true;
             return;
         }
-        out.push(ch);
+        out.push(ch, alloc);
         *chars += 1;
     }
 }
@@ -1522,7 +1525,7 @@ fn expand_use_tree<'src, 'mem>(
 ) {
     let mut stack = guard(Vec::new(), scratch);
     { let alloc = scratch;
-        stack.0.push(UseTreeEntry { prefix: Covariant::new(Vec::new(), alloc), rest_start: 0, rest_end: tree.len() });
+        stack.0.push(UseTreeEntry { prefix: Covariant::new(Vec::new(), alloc), rest_start: 0, rest_end: tree.len() }, alloc);
     }
     let mut parts = guard(Vec::new(), scratch);
     let mut steps = 0usize;
@@ -1537,7 +1540,7 @@ fn expand_use_tree<'src, 'mem>(
         let s = trimmed.trim_end();
         if s.is_empty() || s == "*" {
             if !entry.prefix.is_empty() {
-                { let alloc = scratch; out.push(UseBinding { path: entry.prefix, alias: "*" }) };
+                { let alloc = scratch; out.push(UseBinding { path: entry.prefix, alias: "*" }, alloc) };
             }
             continue;
         }
@@ -1547,12 +1550,12 @@ fn expand_use_tree<'src, 'mem>(
                 let Some(head) = s.get(..open) else { return };
                 let head = head.trim().trim_end_matches("::").trim();
                 let mut base = { let alloc = scratch;
-                    let mut base = guard(Vec::with_capacity(entry.prefix.len().min(4096) + 4), alloc);
-                    base.0.extend_from_slice(entry.prefix.as_slice());
+                    let mut base = guard(Vec::with_capacity(entry.prefix.len().min(4096) + 4, alloc), alloc);
+                    base.0.extend_from_slice(entry.prefix.as_slice(), alloc);
                     base
                 };
                 { let alloc = scratch;
-                    base.0.extend_from_iter(head.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()));
+                    base.0.extend_from_iter(head.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()), alloc);
                 }
                 let Some(inner) = s.get(open + 1..close) else { return };
                 // The entry's start is already relative to the whole tree.
@@ -1565,20 +1568,21 @@ fn expand_use_tree<'src, 'mem>(
                         b'{' => depth = depth.saturating_add(1),
                         b'}' => depth = depth.saturating_sub(1),
                         b',' if depth == 0 => {
-                            { let alloc = scratch; parts.0.push((part_start, idx)) };
+                            { let alloc = scratch; parts.0.push((part_start, idx), alloc) };
                             part_start = idx + 1;
                         }
                         _ => {}
                     }
                 }
-                { let alloc = scratch; parts.0.push((part_start, inner.len())) };
+                { let alloc = scratch; parts.0.push((part_start, inner.len()), alloc) };
                 for &(ps, pe) in parts.0.iter().rev() {
                     { let alloc = scratch;
                         stack.0.push(UseTreeEntry {
-                            prefix: Covariant::new(Vec::from_slice(base.0.as_slice()), alloc),
+                            prefix: Covariant::new(Vec::from_slice(base.0.as_slice(), alloc), alloc),
                             rest_start: inner_base_off + ps,
                             rest_end: inner_base_off + pe,
-                        });
+                        },
+                        alloc);
                     }
                 }
                 continue;
@@ -1593,12 +1597,12 @@ fn expand_use_tree<'src, 'mem>(
         let mut full = entry.prefix;
         for seg in path_part.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()) {
             if seg != "self" {
-                { let alloc = scratch; full.push(seg) };
+                { let alloc = scratch; full.push(seg, alloc) };
             }
         }
         let alias_str = explicit_alias.or_else(|| full.last().copied()).unwrap_or("");
         if !full.is_empty() && !alias_str.is_empty() && alias_str != "_" {
-            { let alloc = scratch; out.push(UseBinding { path: full, alias: alias_str }) };
+            { let alloc = scratch; out.push(UseBinding { path: full, alias: alias_str }, alloc) };
         }
     }
 }

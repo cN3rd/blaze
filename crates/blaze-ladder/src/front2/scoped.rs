@@ -96,7 +96,7 @@ const UNFILED_BLOCK: &str = "the block declares items or holds statement calls, 
 /// from, so the same keys. A text whose scan does not end whole has none (`None`): its blocks
 /// are not the library's either.
 pub fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str, alloc: Alloc<'a>) -> Option<BodyBlocks<'a>> {
-    let nested = { blaze_zir::nested::scan(text) };
+    let nested = { blaze_zir::nested::scan(text, alloc) };
     if nested.end != blaze_zir::nested::NestedEnd::Whole {
         return None;
     }
@@ -230,11 +230,11 @@ impl<'a> BodyBlocks<'a> {
         let additional = wanted.saturating_sub(read.made.0.len());
         if additional != 0 {
             { let alloc = self.alloc;
-                read.made.0.reserve(additional);
+                read.made.0.reserve(additional, alloc);
                 for _ in 0..additional {
-                    read.made.0.push(None);
+                    read.made.0.push(None, alloc);
                 }
-                read.at.0.resize(wanted, None);
+                read.at.0.resize(wanted, None, alloc);
             }
         }
         // The chain from `e` out to the body's text, innermost first.
@@ -245,7 +245,7 @@ impl<'a> BodyBlocks<'a> {
                 break;
             }
             { let alloc = self.alloc;
-                chain.0.push(j);
+                chain.0.push(j, alloc);
             }
             match expansions.call_at(j).ok_or("an expansion's call is not in the body's text")? {
                 CallAt::Item { .. } => break,
@@ -305,7 +305,7 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
     {
         let mut segments = guard(Vec::new(), alloc);
         {
-            segments.0.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
+            segments.0.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()), alloc);
         }
         let absolute = path.trim_start().starts_with(':');
         let Some(&first) = segments.0.first() else { return Err(NoMacro::NotAPath) };

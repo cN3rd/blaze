@@ -38,7 +38,7 @@ struct ImplWriter<'s, 'a>(&'s mut String, Alloc<'a>);
 impl fmt::Write for ImplWriter<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { let alloc = self.1;
-            self.0.push_str(text);
+            self.0.push_str(text, alloc);
         }
         Ok(())
     }
@@ -173,7 +173,7 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
     let buf = &mut buf.0;
     let stack = &mut stack.0;
     let seq = &mut seq.0;
-    stack.push(Piece::Path(item));
+    stack.push(Piece::Path(item), alloc);
 
     let mut steps = 0usize;
     while let Some(piece) = stack.pop() {
@@ -182,17 +182,17 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
             return false;
         }
         match piece {
-            Piece::Text(t) => buf.push_str(t),
+            Piece::Text(t) => buf.push_str(t, alloc),
             Piece::ModPath { module, trailing_sep } => {
                 let Some(segments) = shown_segments(names, module, alloc) else { return false };
                 for (i, seg) in segments.iter().enumerate() {
                     if i != 0 {
-                        buf.push_str("::");
+                        buf.push_str("::", alloc);
                     }
-                    buf.push_str(seg);
+                    buf.push_str(seg, alloc);
                 }
                 if trailing_sep {
-                    buf.push_str("::");
+                    buf.push_str("::", alloc);
                 }
             }
             Piece::ImplHeader(header) => write_impl_shown(header, &mut ImplWriter(buf, alloc)),
@@ -207,7 +207,7 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
                     return false;
                 }
                 for &p in seq.iter().rev() {
-                    stack.push(p);
+                    stack.push(p, alloc);
                 }
             }
         }
@@ -236,23 +236,23 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
     if let Some(Origin::Member { container, kind, name }) = keys.origin(at) {
         match kind {
             MemberKind::Fn | MemberKind::Const | MemberKind::Type => {
-                stack.push(Piece::Text(name));
-                stack.push(Piece::Text("::"));
-                stack.push(Piece::Path(*container));
+                stack.push(Piece::Text(name), alloc);
+                stack.push(Piece::Text("::"), alloc);
+                stack.push(Piece::Path(*container), alloc);
                 return true;
             }
             MemberKind::Ctor => {
-                stack.push(Piece::Text("::{{constructor}}"));
+                stack.push(Piece::Text("::{{constructor}}"), alloc);
                 if !name.is_empty() {
-                    stack.push(Piece::Text(name));
-                    stack.push(Piece::Text("::"));
+                    stack.push(Piece::Text(name), alloc);
+                    stack.push(Piece::Text("::"), alloc);
                 }
-                stack.push(Piece::Path(*container));
+                stack.push(Piece::Path(*container), alloc);
                 return true;
             }
             MemberKind::Anon => {
-                stack.push(Piece::Text("::{{constant}}"));
-                stack.push(Piece::Path(*container));
+                stack.push(Piece::Text("::{{constant}}"), alloc);
+                stack.push(Piece::Path(*container), alloc);
                 return true;
             }
         }
@@ -266,20 +266,20 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
             let Ok(trait_args) = tys.list(imp.trait_args.list()) else {
                 return false;
             };
-            stack.push(Piece::Text(">"));
+            stack.push(Piece::Text(">"), alloc);
             push_ty_args_rev(stack, trait_args, alloc);
-            stack.push(Piece::Path(trait_));
-            stack.push(Piece::Text(" as "));
-            stack.push(Piece::Ty(imp.self_ty));
-            stack.push(Piece::Text("<"));
+            stack.push(Piece::Path(trait_), alloc);
+            stack.push(Piece::Text(" as "), alloc);
+            stack.push(Piece::Ty(imp.self_ty), alloc);
+            stack.push(Piece::Text("<"), alloc);
         } else {
             let is_adt = matches!(tys.get(imp.self_ty), Some(PNode::Adt(..)));
             if !is_adt {
-                stack.push(Piece::Text(">"));
+                stack.push(Piece::Text(">"), alloc);
             }
-            stack.push(Piece::Ty(imp.self_ty));
+            stack.push(Piece::Ty(imp.self_ty), alloc);
             if !is_adt {
-                stack.push(Piece::Text("<"));
+                stack.push(Piece::Text("<"), alloc);
             }
         }
         return true;
@@ -290,22 +290,22 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
         let declared = store.locals.body(local.enclosing).and_then(|b| b.rows.iter().find(|r| r.key == local.lib).map(|r| r.name));
         match declared {
             Some(name) if !name.is_empty() => {
-                stack.push(Piece::Text(name));
-                stack.push(Piece::Text("::"));
-                stack.push(Piece::Path(local.enclosing));
+                stack.push(Piece::Text(name), alloc);
+                stack.push(Piece::Text("::"), alloc);
+                stack.push(Piece::Path(local.enclosing), alloc);
             }
             Some(_) | None if local.kind == LocalKind::Impl => {
                 let Some(header) = local_impl_header(local.text) else {
                     return false;
                 };
-                stack.push(Piece::ImplHeader(header));
-                stack.push(Piece::Text("::"));
-                stack.push(Piece::Path(local.enclosing));
+                stack.push(Piece::ImplHeader(header), alloc);
+                stack.push(Piece::Text("::"), alloc);
+                stack.push(Piece::Path(local.enclosing), alloc);
             }
             Some(_) | None => {
-                stack.push(Piece::Text("_"));
-                stack.push(Piece::Text("::"));
-                stack.push(Piece::Path(local.enclosing));
+                stack.push(Piece::Text("_"), alloc);
+                stack.push(Piece::Text("::"), alloc);
+                stack.push(Piece::Path(local.enclosing), alloc);
             }
         }
         return true;
@@ -316,19 +316,19 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
         return false;
     };
     if let Some((owner, name)) = names.member_owner(lib) {
-        stack.push(Piece::Text(name));
-        stack.push(Piece::Text("::"));
-        stack.push(Piece::Path(checker_of(owner)));
+        stack.push(Piece::Text(name), alloc);
+        stack.push(Piece::Text("::"), alloc);
+        stack.push(Piece::Path(checker_of(owner)), alloc);
         return true;
     }
     if let Some((enum_, index)) = names.variant_of(lib) {
         let Some(variant) = names.variants(enum_).and_then(|vs| usize::try_from(index).ok().and_then(|i| vs.get(i))) else {
             return false;
         };
-        stack.push(Piece::Text("::{{constructor}}"));
-        stack.push(Piece::Text(variant.name));
-        stack.push(Piece::Text("::"));
-        stack.push(Piece::Path(checker_of(enum_)));
+        stack.push(Piece::Text("::{{constructor}}"), alloc);
+        stack.push(Piece::Text(variant.name), alloc);
+        stack.push(Piece::Text("::"), alloc);
+        stack.push(Piece::Path(checker_of(enum_)), alloc);
         return true;
     }
     if let Some(home) = names.home_of(lib) {
@@ -341,19 +341,19 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
         } else {
             return false;
         };
-        stack.push(leaf);
+        stack.push(leaf, alloc);
         if let Some(owner) = store.locals.block_owner(home).filter(|owner| *owner != at) {
-            stack.push(Piece::Text("::"));
-            stack.push(Piece::Path(owner));
+            stack.push(Piece::Text("::"), alloc);
+            stack.push(Piece::Path(owner), alloc);
         } else {
-            stack.push(Piece::ModPath { module: home, trailing_sep: true });
+            stack.push(Piece::ModPath { module: home, trailing_sep: true }, alloc);
         }
         return true;
     }
     if let Some(owner) = store.locals.block_owner(lib).filter(|owner| *owner != at) {
-        stack.push(Piece::Path(owner));
+        stack.push(Piece::Path(owner), alloc);
     } else if matches!(names.written_module(lib, 0), Ok(named) if named == lib) {
-        stack.push(Piece::ModPath { module: lib, trailing_sep: false });
+        stack.push(Piece::ModPath { module: lib, trailing_sep: false }, alloc);
     } else {
         return false;
     }
@@ -365,14 +365,14 @@ fn push_ty_args_rev<'a>(stack: &mut Vec<Piece<'a>>, list: &[PTy], alloc: Alloc<'
     if list.is_empty() {
         return;
     }
-    stack.push(Piece::Text(">"));
+    stack.push(Piece::Text(">"), alloc);
     for (k, &p) in list.iter().enumerate().rev() {
-        stack.push(Piece::Ty(p));
+        stack.push(Piece::Ty(p), alloc);
         if k > 0 {
-            stack.push(Piece::Text(", "));
+            stack.push(Piece::Text(", "), alloc);
         }
     }
-    stack.push(Piece::Text("<"));
+    stack.push(Piece::Text("<"), alloc);
 }
 
 /// Pushes `<a, b>` in reading order onto `seq` (nothing when `list` is empty).
@@ -380,14 +380,14 @@ fn push_ty_args_seq<'a>(seq: &mut Vec<Piece<'a>>, list: &[PTy], alloc: Alloc<'_>
     if list.is_empty() {
         return;
     }
-    seq.push(Piece::Text("<"));
+    seq.push(Piece::Text("<"), alloc);
     for (k, &p) in list.iter().enumerate() {
         if k > 0 {
-            seq.push(Piece::Text(", "));
+            seq.push(Piece::Text(", "), alloc);
         }
-        seq.push(Piece::Ty(p));
+        seq.push(Piece::Ty(p), alloc);
     }
-    seq.push(Piece::Text(">"));
+    seq.push(Piece::Text(">"), alloc);
 }
 
 /// Formats one type node from `store.tys` (an impl's self type or trait argument). Generic
@@ -405,147 +405,147 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
         return false;
     };
     match node {
-        PNode::Bool => out.push_str("bool"),
-        PNode::Char => out.push_str("char"),
-        PNode::Str => out.push_str("str"),
-        PNode::Never => out.push_str("!"),
-        PNode::Int(i) => push_int_name(out, i),
-        PNode::Uint(u) => push_uint_name(out, u),
-        PNode::Float(f) => out.push_str(float_name(f)),
+        PNode::Bool => out.push_str("bool", alloc),
+        PNode::Char => out.push_str("char", alloc),
+        PNode::Str => out.push_str("str", alloc),
+        PNode::Never => out.push_str("!", alloc),
+        PNode::Int(i) => push_int_name(out, i, alloc),
+        PNode::Uint(u) => push_uint_name(out, u, alloc),
+        PNode::Float(f) => out.push_str(float_name(f), alloc),
         PNode::Tuple(l) => {
             let Ok(parts) = tys.list(l) else { return false };
-            seq.push(Piece::Text("("));
+            seq.push(Piece::Text("("), alloc);
             for (k, &p) in parts.iter().enumerate() {
                 if k > 0 {
-                    seq.push(Piece::Text(", "));
+                    seq.push(Piece::Text(", "), alloc);
                 }
-                seq.push(Piece::Ty(p));
+                seq.push(Piece::Ty(p), alloc);
             }
-            seq.push(Piece::Text(if parts.len() == 1 { ",)" } else { ")" }));
+            seq.push(Piece::Text(if parts.len() == 1 { ",)" } else { ")" }), alloc);
         }
         PNode::Record(_, l) => {
             let Ok(parts) = tys.list(l) else { return false };
-            seq.push(Piece::Text("record("));
+            seq.push(Piece::Text("record("), alloc);
             for (k, &p) in parts.iter().enumerate() {
                 if k > 0 {
-                    seq.push(Piece::Text(", "));
+                    seq.push(Piece::Text(", "), alloc);
                 }
-                seq.push(Piece::Ty(p));
+                seq.push(Piece::Ty(p), alloc);
             }
-            seq.push(Piece::Text(")"));
+            seq.push(Piece::Text(")"), alloc);
         }
         PNode::Union(l) => {
             let Ok(parts) = tys.list(l) else { return false };
-            seq.push(Piece::Text("union("));
+            seq.push(Piece::Text("union("), alloc);
             for (k, &p) in parts.iter().enumerate() {
                 if k > 0 {
-                    seq.push(Piece::Text(" | "));
+                    seq.push(Piece::Text(" | "), alloc);
                 }
-                seq.push(Piece::Ty(p));
+                seq.push(Piece::Ty(p), alloc);
             }
-            seq.push(Piece::Text(")"));
+            seq.push(Piece::Text(")"), alloc);
         }
         PNode::Ref(m, p) => {
-            seq.push(Piece::Text(if m == Mutbl::Mut { "&mut " } else { "&" }));
-            seq.push(Piece::Ty(p));
+            seq.push(Piece::Text(if m == Mutbl::Mut { "&mut " } else { "&" }), alloc);
+            seq.push(Piece::Ty(p), alloc);
         }
         PNode::OutRef(p) => {
-            seq.push(Piece::Text("&out "));
-            seq.push(Piece::Ty(p));
+            seq.push(Piece::Text("&out "), alloc);
+            seq.push(Piece::Ty(p), alloc);
         }
         PNode::Ptr(m, p) => {
-            seq.push(Piece::Text(if m == Mutbl::Mut { "*mut " } else { "*const " }));
-            seq.push(Piece::Ty(p));
+            seq.push(Piece::Text(if m == Mutbl::Mut { "*mut " } else { "*const " }), alloc);
+            seq.push(Piece::Ty(p), alloc);
         }
         PNode::Array(e, n) => {
-            seq.push(Piece::Text("["));
-            seq.push(Piece::Ty(e));
-            seq.push(Piece::Text("; "));
-            seq.push(Piece::Ty(n));
-            seq.push(Piece::Text("]"));
+            seq.push(Piece::Text("["), alloc);
+            seq.push(Piece::Ty(e), alloc);
+            seq.push(Piece::Text("; "), alloc);
+            seq.push(Piece::Ty(n), alloc);
+            seq.push(Piece::Text("]"), alloc);
         }
         PNode::Slice(e) => {
-            seq.push(Piece::Text("["));
-            seq.push(Piece::Ty(e));
-            seq.push(Piece::Text("]"));
+            seq.push(Piece::Text("["), alloc);
+            seq.push(Piece::Ty(e), alloc);
+            seq.push(Piece::Text("]"), alloc);
         }
         PNode::Adt(item, l) | PNode::FnDef(item, l) => {
             let Ok(parts) = tys.list(l) else { return false };
-            seq.push(Piece::Path(item));
+            seq.push(Piece::Path(item), alloc);
             push_ty_args_seq(seq, parts, alloc);
         }
         PNode::Closure { owner, .. } | PNode::Coroutine { owner, .. } => {
-            seq.push(Piece::Path(owner));
-            seq.push(Piece::Text("::{{closure}}"));
+            seq.push(Piece::Path(owner), alloc);
+            seq.push(Piece::Text("::{{closure}}"), alloc);
         }
         PNode::FnPtr(l, header) => {
             let Ok(parts) = tys.list(l) else { return false };
             let Some((&output, inputs)) = parts.split_last() else { return false };
             let bits = header.bits();
             if bits & 0x80 != 0 {
-                seq.push(Piece::Text("unsafe "));
+                seq.push(Piece::Text("unsafe "), alloc);
             }
             match bits & 0x3f {
                 0 => {}
-                1 => seq.push(Piece::Text("extern \"C\" ")),
-                2 => seq.push(Piece::Text("extern \"C-unwind\" ")),
-                3 => seq.push(Piece::Text("extern \"system\" ")),
-                4 => seq.push(Piece::Text("extern \"system-unwind\" ")),
-                5 => seq.push(Piece::Text("extern \"rust-call\" ")),
+                1 => seq.push(Piece::Text("extern \"C\" "), alloc),
+                2 => seq.push(Piece::Text("extern \"C-unwind\" "), alloc),
+                3 => seq.push(Piece::Text("extern \"system\" "), alloc),
+                4 => seq.push(Piece::Text("extern \"system-unwind\" "), alloc),
+                5 => seq.push(Piece::Text("extern \"rust-call\" "), alloc),
                 _ => return false,
             }
-            seq.push(Piece::Text("fn("));
+            seq.push(Piece::Text("fn("), alloc);
             for (k, &p) in inputs.iter().enumerate() {
                 if k > 0 {
-                    seq.push(Piece::Text(", "));
+                    seq.push(Piece::Text(", "), alloc);
                 }
-                seq.push(Piece::Ty(p));
+                seq.push(Piece::Ty(p), alloc);
             }
             if header.c_variadic {
-                seq.push(Piece::Text(if inputs.is_empty() { "..." } else { ", ..." }));
+                seq.push(Piece::Text(if inputs.is_empty() { "..." } else { ", ..." }), alloc);
             }
-            seq.push(Piece::Text(")"));
+            seq.push(Piece::Text(")"), alloc);
             let unit = matches!(tys.get(output), Some(PNode::Tuple(u)) if tys.list(*u).is_ok_and(|x| x.is_empty()));
             if !unit {
-                seq.push(Piece::Text(" -> "));
-                seq.push(Piece::Ty(output));
+                seq.push(Piece::Text(" -> "), alloc);
+                seq.push(Piece::Ty(output), alloc);
             }
         }
         PNode::Dynamic(l) => {
             let Ok(preds) = tys.list(l) else { return false };
-            seq.push(Piece::Text("dyn "));
+            seq.push(Piece::Text("dyn "), alloc);
             let mut first = true;
             for &p in preds {
                 let Some(&pred) = tys.get(p) else { return false };
                 match pred {
                     PNode::ExTrait(item, al) => {
                         let Ok(a) = tys.list(al) else { return false };
-                        seq.push(Piece::Path(item));
+                        seq.push(Piece::Path(item), alloc);
                         let binds = preds.iter().skip(1).any(|&q| matches!(tys.get(q), Some(PNode::ExProj { .. })));
                         if !a.is_empty() || binds {
-                            seq.push(Piece::Text("<"));
+                            seq.push(Piece::Text("<"), alloc);
                             for (k, &x) in a.iter().enumerate() {
                                 if k > 0 {
-                                    seq.push(Piece::Text(", "));
+                                    seq.push(Piece::Text(", "), alloc);
                                 }
-                                seq.push(Piece::Ty(x));
+                                seq.push(Piece::Ty(x), alloc);
                             }
                             let mut k = a.len();
                             for &q in preds.iter().skip(1) {
                                 if let Some(PNode::ExProj { trait_, name, term, .. }) = tys.get(q) {
                                     if k > 0 {
-                                        seq.push(Piece::Text(", "));
+                                        seq.push(Piece::Text(", "), alloc);
                                     }
                                     let Some(assoc) = assoc_type_name_str(names, keys, *trait_, *name) else {
                                         return false;
                                     };
-                                    seq.push(Piece::Text(assoc));
-                                    seq.push(Piece::Text(" = "));
-                                    seq.push(Piece::Ty(*term));
+                                    seq.push(Piece::Text(assoc), alloc);
+                                    seq.push(Piece::Text(" = "), alloc);
+                                    seq.push(Piece::Ty(*term), alloc);
                                     k += 1;
                                 }
                             }
-                            seq.push(Piece::Text(">"));
+                            seq.push(Piece::Text(">"), alloc);
                         }
                         first = false;
                     }
@@ -556,9 +556,9 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
                     }
                     PNode::ExAuto(item) => {
                         if !first {
-                            seq.push(Piece::Text(" + "));
+                            seq.push(Piece::Text(" + "), alloc);
                         }
-                        seq.push(Piece::Path(item));
+                        seq.push(Piece::Path(item), alloc);
                         first = false;
                     }
                     PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str
@@ -573,41 +573,41 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
             }
         }
         PNode::ConstValue { ty, bits } => match tys.get(ty) {
-            Some(PNode::Bool) => out.push_str(if bits != 0 { "true" } else { "false" }),
+            Some(PNode::Bool) => out.push_str(if bits != 0 { "true" } else { "false" }, alloc),
             Some(PNode::Uint(_)) => {
-                format_into(out, format_args!("{bits}"));
+                format_into(out, format_args!("{bits}"), alloc);
             }
             Some(PNode::Int(i)) => {
                 let b = bits.to_le_bytes();
                 let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = b;
                 match i {
                     IntTy::I8 => {
-                        format_into(out, format_args!("{}", i8::from_le_bytes([b0])));
+                        format_into(out, format_args!("{}", i8::from_le_bytes([b0])), alloc);
                     }
                     IntTy::I16 => {
-                        format_into(out, format_args!("{}", i16::from_le_bytes([b0, b1])));
+                        format_into(out, format_args!("{}", i16::from_le_bytes([b0, b1])), alloc);
                     }
                     IntTy::I32 => {
-                        format_into(out, format_args!("{}", i32::from_le_bytes([b0, b1, b2, b3])));
+                        format_into(out, format_args!("{}", i32::from_le_bytes([b0, b1, b2, b3])), alloc);
                     }
                     IntTy::Isize | IntTy::I64 => {
-                        format_into(out, format_args!("{}", i64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])));
+                        format_into(out, format_args!("{}", i64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])), alloc);
                     }
                     IntTy::I128 => {
-                        format_into(out, format_args!("{}", i128::from_le_bytes(b)));
+                        format_into(out, format_args!("{}", i128::from_le_bytes(b)), alloc);
                     }
                     IntTy::Bits(w) => {
                         let shift = 128 - u32::from(w.get());
                         let v = i128::from_le_bytes((bits << shift).to_le_bytes()) >> shift;
-                        format_into(out, format_args!("{v}"));
+                        format_into(out, format_args!("{v}"), alloc);
                     }
                 }
             }
             Some(PNode::Char) => match u32::try_from(bits).ok().and_then(char::from_u32) {
                 Some(c) => {
-                    format_into(out, format_args!("'{}'", c.escape_debug()));
+                    format_into(out, format_args!("'{}'", c.escape_debug()), alloc);
                 }
-                None => out.push_str("_"),
+                None => out.push_str("_", alloc),
             },
             None | Some(
                 PNode::Float(..) | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..)
@@ -617,10 +617,10 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
                 | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
                 | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..) | PNode::ExProj { .. }
                 | PNode::ExAuto(..) | PNode::Foreign(..)
-            ) => out.push_str("_"),
+            ) => out.push_str("_", alloc),
         },
-        PNode::Foreign(item) => seq.push(Piece::Path(item)),
-        PNode::Pat(base, _) => seq.push(Piece::Ty(base)),
+        PNode::Foreign(item) => seq.push(Piece::Path(item), alloc),
+        PNode::Pat(base, _) => seq.push(Piece::Ty(base), alloc),
         PNode::Param(_)
         | PNode::ConstParam(_)
         | PNode::Infer
@@ -630,7 +630,7 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
         | PNode::Error
         | PNode::ExTrait(..)
         | PNode::ExProj { .. }
-        | PNode::ExAuto(_) => out.push_str("_"),
+        | PNode::ExAuto(_) => out.push_str("_", alloc),
     }
     true
 }
@@ -686,25 +686,25 @@ pub(crate) fn local_impl_header(text: &str) -> Option<&str> {
 
 fn push_int_name(out: &mut String, i: IntTy, alloc: Alloc<'_>) {
     match i {
-        IntTy::Isize => out.push_str("isize"),
-        IntTy::I8 => out.push_str("i8"),
-        IntTy::I16 => out.push_str("i16"),
-        IntTy::I32 => out.push_str("i32"),
-        IntTy::I64 => out.push_str("i64"),
-        IntTy::I128 => out.push_str("i128"),
-        IntTy::Bits(w) => format_into(out, format_args!("i{}", w.get())),
+        IntTy::Isize => out.push_str("isize", alloc),
+        IntTy::I8 => out.push_str("i8", alloc),
+        IntTy::I16 => out.push_str("i16", alloc),
+        IntTy::I32 => out.push_str("i32", alloc),
+        IntTy::I64 => out.push_str("i64", alloc),
+        IntTy::I128 => out.push_str("i128", alloc),
+        IntTy::Bits(w) => format_into(out, format_args!("i{}", w.get()), alloc),
     }
 }
 
 fn push_uint_name(out: &mut String, u: UintTy, alloc: Alloc<'_>) {
     match u {
-        UintTy::Usize => out.push_str("usize"),
-        UintTy::U8 => out.push_str("u8"),
-        UintTy::U16 => out.push_str("u16"),
-        UintTy::U32 => out.push_str("u32"),
-        UintTy::U64 => out.push_str("u64"),
-        UintTy::U128 => out.push_str("u128"),
-        UintTy::Bits(w) => format_into(out, format_args!("u{}", w.get())),
+        UintTy::Usize => out.push_str("usize", alloc),
+        UintTy::U8 => out.push_str("u8", alloc),
+        UintTy::U16 => out.push_str("u16", alloc),
+        UintTy::U32 => out.push_str("u32", alloc),
+        UintTy::U64 => out.push_str("u64", alloc),
+        UintTy::U128 => out.push_str("u128", alloc),
+        UintTy::Bits(w) => format_into(out, format_args!("u{}", w.get()), alloc),
     }
 }
 

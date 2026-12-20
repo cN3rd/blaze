@@ -96,7 +96,7 @@ pub(super) fn compose_edits(
     alloc: Alloc<'static>,
 ) -> Option<Covariant<'static, CapVec<TextEdit>>> {
     let mut merged = {
-        Covariant::new(CapVec::with_capacity(first.len().checked_add(second.len())?), alloc)
+        Covariant::new(CapVec::with_capacity(first.len().checked_add(second.len())?, alloc), alloc)
     };
     // Advance each input once. Between edits, offsets in the intermediate text
     // translate from the end of the last consumed edit in each pass.
@@ -111,7 +111,7 @@ pub(super) fn compose_edits(
                 }
                 let sub_start = final_pos.checked_add(edit.sub_start.checked_sub(mid_second)?)?;
                 let sub_end = final_pos.checked_add(edit.sub_end.checked_sub(mid_second)?)?;
-                merged.push(TextEdit { sub_start, sub_end, ..edit });
+                merged.push(TextEdit { sub_start, sub_end, ..edit }, alloc);
                 (mid_first, orig) = (edit.sub_end, edit.orig_end);
                 inner.next();
             }
@@ -128,13 +128,13 @@ pub(super) fn compose_edits(
                 inner.next();
             }
             let orig_end = orig.checked_add(outer.orig_end.checked_sub(mid_first)?)?;
-            merged.push(TextEdit { orig_start, orig_end, ..outer });
+            merged.push(TextEdit { orig_start, orig_end, ..outer }, alloc);
             (mid_second, final_pos) = (outer.orig_end, outer.sub_end);
         }
         for edit in inner {
             let sub_start = final_pos.checked_add(edit.sub_start.checked_sub(mid_second)?)?;
             let sub_end = final_pos.checked_add(edit.sub_end.checked_sub(mid_second)?)?;
-            merged.push(TextEdit { sub_start, sub_end, ..edit });
+            merged.push(TextEdit { sub_start, sub_end, ..edit }, alloc);
         }
     }
     Some(merged)
@@ -567,12 +567,12 @@ impl Ask {
         }
         let mut member = Covariant::new(CapString::new(), alloc);
         {
-            format_into(&mut member, format_args!("head {:x}", hash.finish()));
+            format_into(&mut member, format_args!("head {:x}", hash.finish()), alloc);
         }
         let key = anon_const_key(checker_of(self.module), member.as_str());
         self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
         let exp_text = {
-            exp_text.map(|t| Covariant::new(CapString::from_str(t), alloc))
+            exp_text.map(|t| Covariant::new(CapString::from_str(t, alloc), alloc))
         };
         self.head_owner = Some(HeadOwned { owner, exp_text, edits, member });
         self
@@ -584,7 +584,7 @@ impl Ask {
 
     pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32, alloc: Alloc<'static>) -> Self {
         {
-            let mut kept = Covariant::new(CapVec::from_slice(rows), alloc);
+            let mut kept = Covariant::new(CapVec::from_slice(rows, alloc), alloc);
             for (start, _) in kept.iter_mut() {
                 *start -= leading;
             }
@@ -602,7 +602,7 @@ impl Ask {
             }
             {
                 let mut member = Covariant::new(CapString::new(), alloc);
-                format_into(&mut member, format_args!("marked {:x}", hash.finish()));
+                format_into(&mut member, format_args!("marked {:x}", hash.finish()), alloc);
                 let key = anon_const_key(checker_of(self.module), member.as_str());
                 self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
                 self.marked = Some(Marked { member, rows });
@@ -630,11 +630,11 @@ impl Ask {
         }
         {
             let mut member = Covariant::new(CapString::new(), alloc);
-            format_into(&mut member, format_args!("shadowed {:x}", hash.finish()));
+            format_into(&mut member, format_args!("shadowed {:x}", hash.finish()), alloc);
             let key = anon_const_key(checker_of(self.module), member.as_str());
             self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
-            let params_vec = Covariant::new(CapVec::from_slice(params), alloc);
-            let consts_vec = Covariant::new(CapVec::from_slice(consts), alloc);
+            let params_vec = Covariant::new(CapVec::from_slice(params, alloc), alloc);
+            let consts_vec = Covariant::new(CapVec::from_slice(consts, alloc), alloc);
             self.shadowed_params = Some(ShadowedParams { member, params: params_vec, consts: consts_vec });
         }
         self
@@ -701,7 +701,7 @@ pub(super) fn file_parts_marks<'n>(
         for (offset, mark) in slice_marks.marked() {
             let at = prefix_u32.checked_add(offset).ok_or(ColumnError::TooLarge { at: usize::MAX })?;
             {
-                rows.0.push((at, mark));
+                rows.0.push((at, mark), alloc);
             }
         }
     }
@@ -727,11 +727,11 @@ fn file_marks<'n>(
     alloc: Alloc<'_>,
 ) -> Result<(), ColumnError> {
     let rows = {
-        let mut rows = guard(CapVec::with_capacity(marked.rows.len()), alloc);
+        let mut rows = guard(CapVec::with_capacity(marked.rows.len(), alloc), alloc);
         for &(offset, mark) in marked.rows.iter() {
             let at = usize::try_from(offset).ok().and_then(|n| prefix.checked_add(n))
                 .ok_or(ColumnError::TooLarge { at: usize::MAX })?;
-            rows.0.push((u32::try_from(at).map_err(|_| ColumnError::TooLarge { at })?, mark));
+            rows.0.push((u32::try_from(at).map_err(|_| ColumnError::TooLarge { at })?, mark), alloc);
         }
         rows
     };
@@ -822,7 +822,7 @@ pub(super) fn head_marks_with_edits(
             return Ok(None);
         }
         {
-            rows.extend_from_iter(item.marked());
+            rows.extend_from_iter(item.marked(), alloc);
         }
         return Ok(Some(rows));
     }
@@ -843,7 +843,7 @@ pub(super) fn head_marks_with_edits(
             marked.next();
             if s >= from {
                 {
-                    rows.push((at(s - from + out)?, mark));
+                    rows.push((at(s - from + out)?, mark), alloc);
                 }
             }
         }
@@ -932,8 +932,8 @@ pub fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibK
         let mut declaration = crate::format_covariant(alloc, format_args!("const _: {prim} = {{ "));
         let prefix = declaration.len();
         {
-            declaration.push_str(&a.text);
-            declaration.push_str(" };");
+            declaration.push_str(&a.text, alloc);
+            declaration.push_str(" };", alloc);
         }
         let text = store.locals.keep_text(&declaration);
         if let Some(marked) = &a.marked {

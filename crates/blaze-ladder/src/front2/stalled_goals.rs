@@ -150,7 +150,8 @@ impl<'a> AsyncInteriors<'a> {
                 Err(refusal) => { let alloc = self.refused.get().1;
                     self.refused.push((block, tc::CheckError::FutureWitness {
                         reason: "the async block's witness lowering refused a form or a layout", at: refusal.range,
-                    }));
+                    }),
+                    alloc);
                 },
             }
         }
@@ -172,16 +173,16 @@ impl<'a> AsyncInteriors<'a> {
         match tuple {
             Ok(t) => {
                 { let alloc = self.exact.get().1;
-                    self.exact.push((block, t));
+                    self.exact.push((block, t), alloc);
                 }
                 { let alloc = self.awaits.get().1;
-                    self.awaits.extend_from_iter(w.point_of().iter().map(|&e| (block, e)));
+                    self.awaits.extend_from_iter(w.point_of().iter().map(|&e| (block, e)), alloc);
                 }
             }
             Err(why) => {
                 self.fields.truncate(first_field);
                 { let alloc = self.refused.get().1;
-                    self.refused.push((block, why));
+                    self.refused.push((block, why), alloc);
                 }
             }
         }
@@ -219,9 +220,9 @@ fn storage_tuple<'a>(
             tc::CaptureKind::ByMutRef => out.intern(tc::PNode::Ref(tc::Mutbl::Mut, place))?,
         };
         { let alloc = fields.get().1;
-            fields.push((block, ty, Storage::Capture(f.base)));
+            fields.push((block, ty, Storage::Capture(f.base)), alloc);
         }
-        types.0.push(ty);
+        types.0.push(ty, alloc);
     }
     // A binding the layout still moves whole beside its places (blaze-typeck env_fields.rs
     // `moved_whole_beside_places`): what the state holds until the stage-2 switch.
@@ -229,9 +230,9 @@ fn storage_tuple<'a>(
         let ty = *done.local_ty.get(p.ix()).ok_or(invalid)?;
         done.types.view().node(ty)?;
         { let alloc = fields.get().1;
-            fields.push((block, ty, Storage::Capture(p)));
+            fields.push((block, ty, Storage::Capture(p)), alloc);
         }
-        types.0.push(ty);
+        types.0.push(ty, alloc);
     }
     for l in w.args().checked_add(1).ok_or(invalid)?..w.locals() {
         let source = if saved.is_saved(blaze_flow::Local(l)) {
@@ -251,9 +252,9 @@ fn storage_tuple<'a>(
             None => ty,
         };
         { let alloc = fields.get().1;
-            fields.push((block, ty, source));
+            fields.push((block, ty, source), alloc);
         }
-        types.0.push(ty);
+        types.0.push(ty, alloc);
     }
     types.0.sort_unstable();
     dedup_sorted(&mut types.0);
@@ -285,13 +286,13 @@ impl<'a> Decision<'a> {
             Decision::Nothing | Decision::Proved => {}
             Decision::Findings(found) => {
                 { let alloc = verdict.diagnostics.get().1;
-                    verdict.diagnostics.extend_from_iter(found.into_items());
+                    verdict.diagnostics.extend_from_iter(found.into_items(), alloc);
                 }
                 verdict.diagnostics.sort_by_key(|d| (d.start, d.end, d.code));
             }
             Decision::Gaps(gaps) => {
                 { let alloc = verdict.gaps.get().1;
-                    verdict.gaps.extend_from_iter(gaps);
+                    verdict.gaps.extend_from_iter(gaps, alloc);
                 }
                 verdict.reads = None;
             }
@@ -372,7 +373,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             let world = world_at(r, &scope);
             let got = done.decide_stalled_with_storage_in(&view, out, interiors.exact.as_slice(), &world, round, scratch, |d, block, field| {
                 { let alloc = scratch;
-                    failed_fields.0.push((d, block, field));
+                    failed_fields.0.push((d, block, field), alloc);
                 }
             });
             Ok((got, world.fills.into_inner(), world.gaps.into_inner()))
@@ -482,10 +483,10 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             Ok(h) => h,
             Err(why) => return check(why),
         };
-        let mut diagnostics = { Covariant::new(CapVec::with_capacity(found.len()), alloc) };
+        let mut diagnostics = { Covariant::new(CapVec::with_capacity(found.len(), alloc), alloc) };
         for d in found.iter() {
             let about = super::check::diag_about_held(r, scope.spell, tys, &written, d, why, &held);
-            let mut text = { Covariant::new(CapString::from_str(&about), alloc) };
+            let mut text = { Covariant::new(CapString::from_str(&about, alloc), alloc) };
             let mut notes = Covariant::new(CapVec::new(), alloc);
             // The places the chain's held values name, as data (rule 19: which value, where).
             let steps = d.why.and_then(|w| why.get(u32_idx(w.start)..u32_idx(w.start).saturating_add(u32_idx(w.len)))).unwrap_or(&[]);
@@ -493,8 +494,8 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
                 let tc::WhyReached::CoroutineSlot { coroutine, slot } = step.reached else { continue };
                 let Some(h) = held.iter().find(|h| h.coroutine == coroutine && h.slot == slot) else { continue };
                 {
-                    notes.extend_from_iter(h.declared.iter().map(|at| DiagNote { what: NoteKind::HeldValue, start: at.start, end: at.end }));
-                    notes.extend_from_iter(h.awaits.iter().map(|at| DiagNote { what: NoteKind::HeldAcross, start: at.start, end: at.end }));
+                    notes.extend_from_iter(h.declared.iter().map(|at| DiagNote { what: NoteKind::HeldValue, start: at.start, end: at.end }), alloc);
+                    notes.extend_from_iter(h.awaits.iter().map(|at| DiagNote { what: NoteKind::HeldAcross, start: at.start, end: at.end }), alloc);
                 }
             }
             // With no chain, the failed field's storage as the decision named it.
@@ -509,7 +510,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
                 }
             }
             {
-                diagnostics.push(BodyDiagnostic { code: d.code.code(), text, start: d.at.start, end: d.at.end, notes });
+                diagnostics.push(BodyDiagnostic { code: d.code.code(), text, start: d.at.start, end: d.at.end, notes }, alloc);
             }
         }
         return Decision::Findings(diagnostics);
@@ -614,23 +615,23 @@ impl AsyncInteriors<'_> {
                 Storage::Temporary(e) | Storage::Awaitee(e) => snippet(body.expr_ranges.get(e.ix()), tc::Malformed::Expr(e))?,
             };
             if matches!(source, Storage::Capture(_)) {
-                text.push_str(", captured `");
+                text.push_str(", captured `", alloc);
             } else if matches!(source, Storage::Awaitee(_)) {
-                text.push_str(", awaiting `");
+                text.push_str(", awaiting `", alloc);
             } else {
                 saved = true;
-                text.push_str(", stored `");
+                text.push_str(", stored `", alloc);
             }
-            text.push_str(value);
-            text.push_str("`");
+            text.push_str(value, alloc);
+            text.push_str("`", alloc);
         }
         if saved {
-            text.push_str(" across suspension at ");
+            text.push_str(" across suspension at ", alloc);
             for (i, &(_, e)) in self.awaits.iter().filter(|&&(b, _)| b == block).enumerate() {
-                if i > 0 { text.push_str(" or "); }
-                text.push_str("`");
-                text.push_str(snippet(body.expr_ranges.get(e.ix()), tc::Malformed::Expr(e))?);
-                text.push_str("`");
+                if i > 0 { text.push_str(" or ", alloc); }
+                text.push_str("`", alloc);
+                text.push_str(snippet(body.expr_ranges.get(e.ix()), tc::Malformed::Expr(e))?, alloc);
+                text.push_str("`", alloc);
             }
         }
         Ok(())

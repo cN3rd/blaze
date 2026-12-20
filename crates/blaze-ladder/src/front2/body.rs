@@ -99,9 +99,9 @@ impl<'a> CrateBodyScopes<'a> {
             let bump = blaze_own::Bump::of(arena);
             let alloc = bump.alloc();
             {
-                let mut records = Covariant::new(CapVec::with_capacity(count.saturating_sub(1).min(4096)), alloc);
+                let mut records = Covariant::new(CapVec::with_capacity(count.saturating_sub(1).min(4096), alloc), alloc);
                 for index in 1..count {
-                    records.push((index, blaze_scope::scope_record::DepRecord::open(proof(index)?)));
+                    records.push((index, blaze_scope::scope_record::DepRecord::open(proof(index)?)), alloc);
                 }
                 let deps = blaze_scope::resolve::BodyDeps::of_dep_records(&records, count, bump);
                 Ok(ScopeDeps(bump.alloc_val(deps)))
@@ -681,6 +681,7 @@ pub(super) fn check_defaults<'n, S: NamesSource<'n>>(
                 }
                 active.store(checked.len(), core::sync::atomic::Ordering::Relaxed);
             },
+            alloc,
         )
     };
     let gaps = world.gaps.into_inner();
@@ -895,14 +896,14 @@ impl BodyNeeds {
         let added = if self.index.is_empty() {
             !self.order.contains(&key)
         } else {
-            { self.index.insert(key) }
+            { self.index.insert(key, alloc) }
         };
         if added {
             {
-                self.order.push(key);
+                self.order.push(key, alloc);
                 if self.order.len() == 17 {
                     for &old in self.order.iter() {
-                        self.index.insert(old);
+                        self.index.insert(old, alloc);
                     }
                 }
             }
@@ -1220,7 +1221,7 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                 };
                 let local = match scope {
                     Some(scope) => {
-                        let marks = { let alloc = self.mark_alloc; view.marks_in(at) }?;
+                        let marks = { let alloc = self.mark_alloc; view.marks_in(at, alloc) }?;
                         self.body_anon(view.text_at(at)?, &marks, Some(scope), usize_node, range, tys)
                     }
                     None => None,
@@ -1399,7 +1400,7 @@ fn written_region_kinds<'a>(
         {
             for slot in slots {
                 if let Some(key) = group(slot.kind) {
-                    let count = counts.entry(key).or_insert(0u8);
+                    let count = counts.entry(key, alloc).or_insert(0u8);
                     *count = (*count + 1).min(2);
                 }
             }
@@ -1945,7 +1946,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     fn const_text_in(&mut self, view: &ZirBodyView<'_>, at: blaze_zir::body::BodyRange, tys: &mut PortableTys<'_>, want: Option<PTy>, scope: Option<lf::ScopeId>, what: &'static str) -> Result<PTy, Refused> {
         let range = view.site(at)?;
         let source = view.text_at(at)?;
-        let marks = { let alloc = self.mark_alloc; view.marks_in(at) }?;
+        let marks = { let alloc = self.mark_alloc; view.marks_in(at, alloc) }?;
         let mut text = source.trim();
         if let Some(inner) = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
             text = inner.trim();
@@ -2022,7 +2023,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             if word != "$crate" && (ident.is_empty() || !ident.chars().all(|c| c == '_' || c.is_alphanumeric())) {
                 return Ok(None);
             }
-            { let alloc = self.mark_alloc; segments.push(word); }
+            { let alloc = self.mark_alloc; segments.push(word, alloc); }
         }
         let Some((&first, rest)) = segments.as_slice().split_first() else { return Ok(None) };
         let offset = blaze_scope::expansion_origins::offset_in(source, first)
@@ -2039,7 +2040,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             ).map_err(|gap| Why::Unsupported(gap.form, range))?;
             if let Some(hit) = hit {
                 let mut path = hit.path;
-                { let alloc = self.mark_alloc; path.extend_from_slice(rest); }
+                { let alloc = self.mark_alloc; path.extend_from_slice(rest, alloc); }
                 through = Some(path);
                 module = hit.at;
                 absolute = hit.abs;
@@ -2323,7 +2324,7 @@ pub(super) fn trim_marks(
 }
 
 fn copy_scratch<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> Covariant<'a, CapVec<T>> {
-    Covariant::new(CapVec::from_slice(src), alloc)
+    Covariant::new(CapVec::from_slice(src, alloc), alloc)
 }
 
 /// Lowers `owner`'s body from rewritten item text `text` (produced by `inline for` unrolling),
@@ -2667,7 +2668,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
     // (`Locals::library_twin`), AND head-level anonymous constants mapped onto their enclosing item
     // all resolve block-local items and macro imports.
     let (blocks, scope_body) = names.crate_key(krate).map_or((None, None), |crate_key| {
-        let nested = { blaze_zir::nested::scan(text) };
+        let nested = { blaze_zir::nested::scan(text, alloc) };
         let (hand, body) = store.locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested, alloc);
         (hand.map(|hand| super::scoped::body_blocks_from(crate_key, nested, hand, alloc)), body)
     });

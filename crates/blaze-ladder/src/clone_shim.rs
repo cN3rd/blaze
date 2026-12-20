@@ -322,10 +322,10 @@ fn capture_keys(
     let mut captures = None;
     let mut todo = guard(Vec::new(), alloc);
     let mut done = guard(Map::<PTy, bool>::new(), alloc);
-    todo.0.push((me, Some(0usize)));
+    todo.0.push((me, Some(0usize)), alloc);
     while let Some((ty, depth)) = todo.0.pop() {
         let Some(depth) = depth else {
-            done.0.insert(ty, true);
+            done.0.insert(ty, true, alloc);
             continue;
         };
         match done.0.get(&ty).copied() {
@@ -336,27 +336,27 @@ fn capture_keys(
         if depth >= 256 {
             return Err(BuildError::Malformed { what: "clone field nesting exceeds 256 levels" });
         }
-        done.0.insert(ty, false);
-        todo.0.push((ty, None));
+        done.0.insert(ty, false, alloc);
+        todo.0.push((ty, None), alloc);
         let child = Some(depth + 1);
         let view = ground.view();
         let node = view.node(ty).map_err(past_ground)?;
         match node {
             PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) => {
                 for &field in view.list(l).map_err(past_ground)?.iter().rev() {
-                    todo.0.push((field, child));
+                    todo.0.push((field, child), alloc);
                 }
             }
-            PNode::Array(t, _) | PNode::Slice(t) | PNode::Pat(t, _) => todo.0.push((t, child)),
+            PNode::Array(t, _) | PNode::Slice(t) | PNode::Pat(t, _) => todo.0.push((t, child), alloc),
             PNode::Adt(item, l) => {
                 let adt = facts.adt(item).ok_or(BuildError::NoAdt { adt: item })?;
-                let args = guard(Vec::from_slice(view.list(l).map_err(past_ground)?), alloc);
+                let args = guard(Vec::from_slice(view.list(l).map_err(past_ground)?, alloc), alloc);
                 if usize::try_from(adt.generics) != Ok(args.0.len()) {
                     return Err(BuildError::Malformed { what: "wrong generic argument count for clone field" });
                 }
                 for field in adt.fields.iter().rev() {
                     let t = blaze_build::ground(adt.types, field.ty, args.0.as_slice(), ground, alloc, facts)?;
-                    todo.0.push((t, child));
+                    todo.0.push((t, child), alloc);
                 }
             }
             PNode::Closure { owner, ordinal, args } | PNode::Coroutine { owner, ordinal, args } => {
@@ -367,7 +367,7 @@ fn capture_keys(
                     let c = facts.coroutine(owner, ordinal).ok_or(BuildError::CoroutineOwnerUnchecked { owner, ordinal })?;
                     (c.types, c.env)
                 };
-                let args = guard(Vec::from_slice(view.list(args).map_err(past_ground)?), alloc);
+                let args = guard(Vec::from_slice(view.list(args).map_err(past_ground)?, alloc), alloc);
                 let env = blaze_build::ground(types, env, args.0.as_slice(), ground, alloc, facts)?;
                 let PNode::Tuple(fields) = ground.view().node(env).map_err(past_ground)? else {
                     return Err(BuildError::Malformed { what: "a capture environment that is not a tuple" });
@@ -375,10 +375,10 @@ fn capture_keys(
                 if ty == me {
                     captures = Some(fields);
                 } else {
-                    key.push(ty);
+                    key.push(ty, alloc);
                 }
-                key.push(env);
-                todo.0.push((env, child));
+                key.push(env, alloc);
+                todo.0.push((env, child), alloc);
             }
             PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Bool | PNode::Char | PNode::Int(_)
             | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never | PNode::Ref(..)
@@ -407,7 +407,7 @@ impl CloneShim {
         mut holds: impl FnMut(ItemKey, PTy, &mut PortableTys<'_>) -> Result<bool, ResolveError>,
     ) -> Result<ClonePlan, NoteError> {
         let mut key = guard(Vec::new(), alloc);
-        { key.0.push(self.me) };
+        { key.0.push(self.me, alloc) };
         let captures = { capture_keys(self.me, facts, ground, &mut key.0, alloc)? };
         let bytes = match (self.rule, copy) {
             (CopyRule::Always, _) => true,
@@ -418,7 +418,7 @@ impl CloneShim {
                 let mut all = copy.is_some();
                 if let Some(copy) = copy {
                     let fields = {
-                        guard(Vec::from_slice(ground.view().list(l).map_err(past_ground)?), alloc)
+                        guard(Vec::from_slice(ground.view().list(l).map_err(past_ground)?, alloc), alloc)
                     };
                     for &field in fields.0.as_slice() {
                         if !holds(copy, field, ground)? {
@@ -433,7 +433,7 @@ impl CloneShim {
         let full = |_| BuildError::Malformed { what: "the ground table is full" };
         if let (true, Some(item)) = (bytes, copy) {
             let mark = ground.intern(PNode::FnDef(item, List::EMPTY)).map_err(full)?;
-            { key.0.push(mark) };
+            { key.0.push(mark, alloc) };
         }
         let key_args = ground.intern_list(key.0.as_slice()).map_err(full)?;
         Ok(ClonePlan { bytes, key_args })
@@ -548,7 +548,7 @@ impl Clones {
         })?;
         let mut copies = self.copies.borrow_mut();
         { let alloc = copies.get().1;
-            copies.insert(shim.me, (plan, caller));
+            copies.insert(shim.me, (plan, caller), alloc);
         }
         Ok(())
     }

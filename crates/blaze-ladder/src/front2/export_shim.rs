@@ -44,7 +44,7 @@ use super::reach::Reached;
 use super::source::NamesSource;
 
 fn own_str<'a>(s: &str, alloc: Alloc<'a>) -> Covariant<'a, String> {
-    { Covariant::new(String::from_str(s), alloc) }
+    { Covariant::new(String::from_str(s, alloc), alloc) }
 }
 
 fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> Covariant<'a, String> {
@@ -357,7 +357,7 @@ pub fn linked_crates<'n, 'a, S: NamesSource<'n>>(
         if names.proc_macro(krate).ok_or_else(unread)? {
             continue;
         }
-        { out.push(krate); }
+        { out.push(krate, alloc); }
     }
     out.sort_unstable();
     crate::guarded::dedup_sorted(&mut out);
@@ -405,7 +405,7 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
                     return;
                 }
             }
-            { candidates.push(key) };
+            { candidates.push(key, alloc) };
         });
         if !listed {
             return Err(unread());

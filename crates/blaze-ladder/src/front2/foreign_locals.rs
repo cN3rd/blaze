@@ -164,10 +164,10 @@ pub fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, all
             let mut outer = Covariant::new(String::new(), alloc);
             let attr = if a.inner {
                 {
-                    outer.push_str("#[");
-                    outer.push_str(blaze_scope::task::strip_attr(raw));
+                    outer.push_str("#[", alloc);
+                    outer.push_str(blaze_scope::task::strip_attr(raw), alloc);
                     // strip_attr trims the newline ending a trailing line comment.
-                    outer.push_str("\n]");
+                    outer.push_str("\n]", alloc);
                 }
                 outer.as_str()
             } else {
@@ -224,7 +224,7 @@ pub fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, all
         let safe = quals.split_whitespace().any(|w| w == "safe");
         let name = slice(text, name)?;
         let name = name.strip_prefix("r#").unwrap_or(name);
-        { out.push(Declared { kind, name, text, at: child.range, safe, wasm_import }) };
+        { out.push(Declared { kind, name, text, at: child.range, safe, wasm_import }, alloc) };
     }
     Ok((abi, out))
 }
@@ -296,7 +296,7 @@ fn attr_keeps(
                     let mut prev = None;
                     for token in span {
                         if prev.is_some_and(|kind| !blaze_expand::glued_in_text(kind, token.kind)) {
-                            meta.push(' ');
+                            meta.push(' ', alloc);
                         }
                         blaze_expand::write_token(&tokens, token, &mut meta, alloc);
                         prev = Some(token.kind);

@@ -423,7 +423,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             live: None,
         };
         self.rows.cols.push(row);
-        { let alloc = self.rows.by_key.get().1; self.rows.by_key.insert(spec_key, idx); }
+        { let alloc = self.rows.by_key.get().1; self.rows.by_key.insert(spec_key, idx, alloc); }
         self.counts.rows += 1;
         Ok(i)
     }
@@ -508,7 +508,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return;
         }
         *row = None;
-        { let alloc = self.alloc; self.free_live.push(slot); }
+        { let alloc = self.alloc; self.free_live.push(slot, alloc); }
         self.counts.live = self.counts.live.saturating_sub(1);
     }
 
@@ -994,10 +994,10 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         let symbol_span = span(symbol)?;
         let export_span = export.map(span).transpose()?;
         { let alloc = self.rows.text.get().1;
-            self.rows.text.push_str(path);
-            self.rows.text.push_str(symbol);
+            self.rows.text.push_str(path, alloc);
+            self.rows.text.push_str(symbol, alloc);
             if let Some(name) = export {
-                self.rows.text.push_str(name);
+                self.rows.text.push_str(name, alloc);
             }
         }
         self.rows.cols.push(FnRow {
@@ -1013,7 +1013,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             intrinsic,
             live: None,
         });
-        { let alloc = self.rows.by_key.get().1; self.rows.by_key.insert(key, idx); }
+        { let alloc = self.rows.by_key.get().1; self.rows.by_key.insert(key, idx, alloc); }
         self.counts.rows += 1;
         Ok(i)
     }
@@ -1428,7 +1428,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
     fn file_const(&mut self, k: ItemKey, record: DataRecord<Global>) {
         if let Err(at) = self.const_values.binary_search_by_key(&k, |(x, _)| *x) {
-            { let alloc = self.alloc; self.const_values.insert_shift(at, (k, record)); }
+            { let alloc = self.alloc; self.const_values.insert_shift(at, (k, record), alloc); }
         }
     }
 
@@ -1815,7 +1815,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             slot
         } else {
             let slot = u32::try_from(self.live.len()).map_err(|_| invalid("body slot exceeds u32"))?;
-            { let alloc = self.alloc; self.live.push(Some(live)); }
+            { let alloc = self.alloc; self.live.push(Some(live), alloc); }
             slot
         };
         *target = Some(slot);

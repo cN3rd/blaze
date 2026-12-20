@@ -238,7 +238,7 @@ fn lower<'s, 'a>(
         keys.push(key);
     }
     let built = body.built;
-    let delta = { let alloc = slot.output; Delta::capture(before, &mut ground, &built.refs, &built.vtables) }?;
+    let delta = { let alloc = slot.output; Delta::capture(before, &mut ground, &built.refs, &built.vtables, alloc) }?;
     Some(Outcome::Built(built.copy_in(slot.output), delta, keys))
 }
 
@@ -365,11 +365,11 @@ struct Delta<'a> {
 impl Drop for Delta<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.nodes.clear_and_free();
-            self.entries.clear_and_free();
-            self.lists.clear_and_free();
-            self.schemas.clear_and_free();
-            self.names.clear_and_free();
+            self.nodes.clear_and_free(alloc);
+            self.entries.clear_and_free(alloc);
+            self.lists.clear_and_free(alloc);
+            self.schemas.clear_and_free(alloc);
+            self.names.clear_and_free(alloc);
         }
     }
 }
@@ -419,18 +419,18 @@ impl<'a> Delta<'a> {
             schemas: Vec::new(),
             names: Vec::new(),
         };
-        delta.nodes.reserve_exact(after.len().checked_sub(base_nodes)?);
-        delta.entries.reserve_exact(count);
-        delta.lists.reserve_exact(count);
+        delta.nodes.reserve_exact(after.len().checked_sub(base_nodes)?, alloc);
+        delta.entries.reserve_exact(count, alloc);
+        delta.lists.reserve_exact(count, alloc);
         if after.record_schemas_len() != before.record_schemas_len() {
             for (schema, names) in after.record_schemas().skip(before.record_schemas_len()) {
-                delta.names.extend_from_slice(names);
-                delta.schemas.push((schema, delta.names.len()));
+                delta.names.extend_from_slice(names, alloc);
+                delta.schemas.push((schema, delta.names.len()), alloc);
             }
         }
         if count != 0 {
-            delta.entries.extend_from_slice(after.list_at(base_lists..after.lists_len())?);
-            delta.lists.resize(count, List::EMPTY);
+            delta.entries.extend_from_slice(after.list_at(base_lists..after.lists_len())?, alloc);
+            delta.lists.resize(count, List::EMPTY, alloc);
             for callee in refs.iter() {
                 delta.note(callee.args)?;
             }
@@ -445,7 +445,7 @@ impl<'a> Delta<'a> {
                 delta.note(*list)?;
             }
             let tag = if matches!(node, PNode::Record(..)) { after.record_defaults_tag(ty) } else { 0 };
-            delta.nodes.push((node, tag));
+            delta.nodes.push((node, tag), alloc);
         }
 
         // PortableTys exposes the entries but keeps its list index private.
@@ -651,7 +651,7 @@ mod tests {
             );
             let delta = {
                 crate::must_some(
-                    Delta::capture(ground.view(), &mut worker, &[callee], &[table]),
+                    Delta::capture(ground.view(), &mut worker, &[callee], &[table], alloc),
                     "capture worker delta",
                 )
             };
