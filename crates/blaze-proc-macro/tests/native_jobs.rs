@@ -274,9 +274,9 @@ fn cert_scenario<'a>(
     mode: &str,
     alloc: Alloc<'a>,
 ) -> Option<GuardedVec<'a, (&'static str, GuardedString<'a>, Option<blaze_ids::ContentId>)>> {
-    let mut pkg_real = GuardedString::new();
+    let mut pkg_real = GuardedString::new(alloc);
     blaze_own::text::format_into(&mut pkg_real, format_args!("{ws_real}/{pkg_rel}"));
-    let mut out_dir = GuardedString::new();
+    let mut out_dir = GuardedString::new(alloc);
     blaze_own::text::format_into(&mut out_dir, format_args!("{work}/out-primary-{mode}"));
     assert!(fs::create_dir_all(out_dir.as_str()).is_ok());
     let seen = match blaze_expand::seen::SeenRoot::member(pkg_rel) {
@@ -286,7 +286,7 @@ fn cert_scenario<'a>(
             return None;
         }
     };
-    let mut shown_pkg = GuardedString::from_str("/workspace/");
+    let mut shown_pkg = GuardedString::from_str("/workspace/", alloc);
     shown_pkg.push_str(pkg_rel);
     let mut vars = GuardedVec::new_in(alloc);
     for &(k, v) in &[
@@ -297,7 +297,7 @@ fn cert_scenario<'a>(
         ("HOST", "aarch64-apple-darwin"),
         ("PROFILE", "debug"),
     ] {
-        vars.push((GuardedString::from_str(k), GuardedString::from_str(v)));
+        vars.push((GuardedString::from_str(k, alloc), GuardedString::from_str(v, alloc)));
     }
     vars.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
     let env = Env { vars };
@@ -386,7 +386,7 @@ fn cert_scenario<'a>(
 
 fn confined_certification_proves_exact_reads_and_catches_liars(alloc: Alloc<'_>) {
     let pid = process::id();
-    let mut root_name = GuardedString::new();
+    let mut root_name = GuardedString::new(alloc);
     blaze_own::text::format_into(&mut root_name, format_args!("blaze-native-cert-{pid}"));
     let root_path = env::temp_dir().join(root_name.as_str());
     let _ = fs::remove_dir_all(&root_path);

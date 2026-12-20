@@ -356,14 +356,14 @@ mod tests {
     }
 
     fn check_aarch64_encodings(alloc: Alloc<'_>) {
-        let mut words = scratch_vec(Vec::new());
-        let mut relocs = scratch_vec(Vec::new());
+        let mut words = scratch_vec(Vec::new(), alloc);
+        let mut relocs = scratch_vec(Vec::new(), alloc);
         let tls = CanarySource::Aarch64TpidrEl0 { offset: 0x28 };
         must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, tls, 40, alloc));
         assert_eq!(words.as_slice(), &[0xd53b_d050, 0xf940_1610, 0xf900_17f0]);
         assert!(relocs.is_empty());
         let at = must_some(emit_aarch64_epilogue_check(&mut words.0, &mut relocs.0, tls, 40, alloc));
-        words.0.push(enc::ret());
+        words.0.push(enc::ret(), alloc);
         must_some(finish_aarch64_canary_branches(&mut words.0, &mut relocs.0, &[at], alloc));
         assert_eq!(&words.as_slice()[3..], &[
             0xd53b_d050, 0xf940_1610, 0xf940_17f1, 0xca11_0210, 0xb400_0050,

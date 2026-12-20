@@ -85,6 +85,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                     .view()
                     .list(args)
                     .map_err(BuildError::Erasure)?,
+                    alloc,
             );
         }
         let mut payload_info = [(false, false, None); 2];
@@ -159,6 +160,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                     .view()
                     .list(args)
                     .map_err(BuildError::Erasure)?,
+                    alloc,
             );
         }
         let layout = self.layout(concrete)?;
@@ -333,6 +335,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                     .view()
                     .list(erased.erased_args)
                     .map_err(BuildError::Erasure)?,
+                    alloc,
             );
         }
         let mut inputs = shim_scratch(sig.inputs.len(), self.subst.scratch);
@@ -344,9 +347,9 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             let pass = self.pass_of(concrete)?;
             let adapt = self.adapt_pass(sig.types, ty, concrete, &erased_args)?;
             { let alloc = self.subst.scratch;
-                inputs.push((layout, pass, adapt));
-                own_passes.push(pass);
-                callee_passes.push(adapt.body_pass(pass));
+                inputs.push((layout, pass, adapt), alloc);
+                own_passes.push(pass, alloc);
+                callee_passes.push(adapt.body_pass(pass), alloc);
             }
         }
         let output = self.ground_sig(sig.types, sig.output)?;
@@ -362,11 +365,11 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             || self.adts.using_caps(Instance { item: owner, args }, self.subst.ground)?.tracks_caller();
         if tracked {
             { let alloc = self.subst.scratch;
-                own_passes.push(POINTER);
-                callee_passes.push(POINTER);
+                own_passes.push(POINTER, alloc);
+                callee_passes.push(POINTER, alloc);
             }
         }
-        { let alloc = self.subst.scratch; callee_passes.extend_from_iter(tables.iter().map(|_| POINTER)); }
+        { let alloc = self.subst.scratch; callee_passes.extend_from_iter(tables.iter().map(|_| POINTER), alloc); }
         let (callee_params, callee_rets) =
             abi::sig_scratch(&callee_passes, &[], output_adapt.body_pass(output_pass), self.subst.scratch);
         let registers = self.begin_signature(&own_passes, output_pass);
@@ -402,7 +405,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             Adapt::Indirect | Adapt::Unchanged => concrete_result,
         };
         let mut call_args = shim_scratch(callee_params.0.len(), self.subst.scratch);
-        { let alloc = self.subst.scratch; call_args.extend_from_iter(erased_result); }
+        { let alloc = self.subst.scratch; call_args.extend_from_iter(erased_result, alloc); }
         let mut needs_frame = caller_sret != erased_result;
         for &(layout, pass, adapt) in inputs.iter() {
             if matches!(adapt, Adapt::Unchanged) {
@@ -417,7 +420,8 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                     { let alloc = self.subst.scratch;
                         call_args.push(values.next().ok_or(
                             self.malformed("a witness trampoline missing a passthrough argument"),
-                        )?);
+                        )?,
+                        alloc);
                     }
                 }
             } else {
@@ -432,7 +436,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                     }
                     Adapt::Indirect | Adapt::Unchanged => concrete,
                 };
-                { let alloc = self.subst.scratch; call_args.push(erased); }
+                { let alloc = self.subst.scratch; call_args.push(erased, alloc); }
                 needs_frame |=
                     !matches!(pass, Pass::Ref | Pass::Memory { .. }) || erased != concrete;
             }
@@ -441,14 +445,15 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             { let alloc = self.subst.scratch;
                 call_args.push(values.next().ok_or(
                     self.malformed("a tracked witness trampoline without its location parameter"),
-                )?);
+                )?,
+                alloc);
             }
         }
         if values.next().is_some() {
             return Err(self.malformed("unused witness trampoline parameters"));
         }
         for &table in tables {
-            { let alloc = self.subst.scratch; call_args.push(self.witness_table(table)?); }
+            { let alloc = self.subst.scratch; call_args.push(self.witness_table(table)?, alloc); }
         }
         let callee_sig = self.b.sig(Conv::C, Variadic::No, &callee_params.0, &callee_rets.0);
         let callee_ref = self.func_ref(target)?;

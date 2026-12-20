@@ -93,13 +93,13 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
                 let args = self.body.tys().list(args)
                     .ok_or(malformed("an AIR constant with invalid arguments"))?;
                 let scratch = self.layout_cx.scratch;
-                let args_buf = { let alloc = scratch; CapVec::try_with_capacity(args.len()) }
+                let args_buf = { let alloc = scratch; CapVec::try_with_capacity(args.len(), alloc) }
                     .map_err(|cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty: constant.ty, cause }))?;
                 let mut ground = scratch_vec(args_buf, scratch);
                 for arg in args {
                     let ty = self.ground_ty(arg)
                         .ok_or(malformed("an AIR constant argument without a ground type"))?;
-                    { let alloc = scratch; ground.push(ty); }
+                    { let alloc = scratch; ground.push(ty, alloc); }
                 }
                 (adts.const_record(key, &ground).ok_or(BuildError::MissingRecord { item: key })?, None)
             }
@@ -219,12 +219,12 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
         let mut rows = scratch_vec(CapVec::new(), scratch);
         let count = record.allocs();
         let refused = |cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty, cause });
-        ({ let alloc = scratch; rows.try_resize(count, Allocation::Unvisited) }).map_err(refused)?;
+        ({ let alloc = scratch; rows.try_resize(count, Allocation::Unvisited, alloc) }).map_err(refused)?;
         *rows.first_mut().ok_or(malformed("a constant without a root row"))? = Allocation::Visiting;
         // Walk dependencies depth-first so every local target has a LIR row
         // when its referring allocation is emitted. A back edge is a cycle.
         let mut pending = scratch_vec(CapVec::new(), scratch);
-        ({ let alloc = scratch; pending.try_push((0usize, 0usize)) }).map_err(|e| refused(e.why))?;
+        ({ let alloc = scratch; pending.try_push((0usize, 0usize), alloc) }).map_err(|e| refused(e.why))?;
         let mut bytes = scratch_vec(CapVec::new(), scratch);
         let mut relocs = scratch_vec(CapVec::new(), scratch);
         while let Some((index, next)) = pending.last_mut() {
@@ -238,7 +238,7 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
                     match *slot {
                         Allocation::Unvisited => {
                             *slot = Allocation::Visiting;
-                            ({ let alloc = scratch; pending.try_push((target, 0)) }).map_err(|e| refused(e.why))?;
+                            ({ let alloc = scratch; pending.try_push((target, 0), alloc) }).map_err(|e| refused(e.why))?;
                         }
                         Allocation::Visiting => return Err(BuildError::UnsupportedSig {
                             what: "a constant with a cycle among its allocations",
@@ -252,9 +252,9 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
                 return Err(BuildError::UnsupportedSig { what: "a constant with a mutable allocation" });
             }
             bytes.clear();
-            ({ let alloc = scratch; bytes.try_extend_from_slice(allocation.bytes) }).map_err(refused)?;
+            ({ let alloc = scratch; bytes.try_extend_from_slice(allocation.bytes, alloc) }).map_err(refused)?;
             relocs.clear();
-            ({ let alloc = scratch; relocs.try_reserve(allocation.relocs.len()) }).map_err(refused)?;
+            ({ let alloc = scratch; relocs.try_reserve(allocation.relocs.len(), alloc) }).map_err(refused)?;
             for reloc in allocation.relocs {
                 let target = match reloc.target {
                     DataTarget::Local(target) => {
@@ -277,7 +277,7 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
                     }
                 };
                 let addend = take_addend(&mut bytes, reloc.offset)?;
-                { let alloc = scratch; relocs.push(DataReloc { offset: reloc.offset, target, addend }); }
+                { let alloc = scratch; relocs.push(DataReloc { offset: reloc.offset, target, addend }, alloc); }
             }
             let slot = rows.get_mut(*index).ok_or(malformed("a constant row beyond the allocation table"))?;
             *slot = Allocation::Emitted(builder.data(&bytes, u32::from(allocation.align), &relocs));

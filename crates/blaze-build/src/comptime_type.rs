@@ -96,7 +96,7 @@ impl Entry {
         let start = column(self.fields.len())?;
         let mut field = |name, id| -> Result<(), Error> {
             let ty = resolve(id).ok_or(Error::MissingFieldType(id))?;
-            self.fields.try_push(Field { name, ty }).map_err(|r| Error::Alloc(r.why))
+            self.fields.try_push(Field { name, ty }, alloc).map_err(|r| Error::Alloc(r.why))
         };
         let (ctor, count) = match payload {
             SynthVariantFields::Unit => (CtorKind::Unit, 0),
@@ -114,7 +114,7 @@ impl Entry {
             }
         };
         let fields = List { start, len: column(count)? };
-        self.variants.try_push(Variant { key, name, ctor, is_cold: false, fields })
+        self.variants.try_push(Variant { key, name, ctor, is_cold: false, fields }, alloc)
             .map_err(|r| Error::Alloc(r.why))
     }
 }
@@ -195,7 +195,7 @@ impl<'w> ComptimeTypes<'w> {
         {
             return Err(Error::Collision(key));
         }
-        index.try_insert(key, row).map(|_| ()).map_err(|r| Error::Alloc(r.why))
+        index.try_insert(key, row, alloc).map(|_| ()).map_err(|r| Error::Alloc(r.why))
     }
 
     /// Publish an evaluator descriptor through type checking and build. The
@@ -212,7 +212,7 @@ impl<'w> ComptimeTypes<'w> {
         let edition = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
         resolver.register_comptime_type(key, def, edition.rust(), edition.default_extensions(), alloc)
             .map_err(Error::Resolver)?;
-        self.intern(key, def, resolve)
+        self.intern(key, def, resolve, alloc)
     }
 
     /// Evaluate with the caller's engine. Typeck does not re-export TypeKey,
@@ -359,7 +359,7 @@ impl<'w> ComptimeTypes<'w> {
         mut resolve: impl FnMut(ContentId) -> Option<PTy>,
         alloc: Alloc<'_>,
     ) -> Result<Registered, Error> {
-        let (id, _) = self.nominal.intern(key, def)?;
+        let (id, _) = self.nominal.intern(key, def, alloc)?;
         let digest = self.nominal.digest(id).ok_or(SynthTypeError::MissingDigest { id })?;
         // AIR hashes the function, arguments and definition in its own domain.
         let item = ItemKey(digest.fingerprint().0);
@@ -372,7 +372,7 @@ impl<'w> ComptimeTypes<'w> {
                     return Err(Error::WrongArena);
                 }
                 if let Some(key) = alias.filter(|_| entry.checked.is_none()) {
-                    Self::claim(&mut self.index, self.occupied, key, Some(row))?;
+                    Self::claim(&mut self.index, self.occupied, key, Some(row), alloc)?;
                 }
                 entry.checked = checked;
             }
@@ -397,23 +397,23 @@ impl<'w> ComptimeTypes<'w> {
                     h.id(&digest).part(v.name.as_bytes());
                     let key = ItemKey(h.finish().fingerprint().0);
                     entry.variant(key, Name::of(v.name), v.fields, &mut field_type, alloc)?;
-                    entry.discriminants.try_push(v.discriminant).map_err(|r| r.why)?;
+                    entry.discriminants.try_push(v.discriminant, alloc).map_err(|r| r.why)?;
                 }
             }
         }
         let row = self.entries.len();
         // Publish the complete set of keys or roll back just this insertion.
         for (n, (key, target)) in entry.keys(item, alias, row).enumerate() {
-            if let Err(error) = Self::claim(&mut self.index, self.occupied, key, target) {
+            if let Err(error) = Self::claim(&mut self.index, self.occupied, key, target, alloc) {
                 for (prior, _) in entry.keys(item, alias, row).take(n) {
-                    self.index.remove(&prior);
+                    self.index.remove(&prior, alloc);
                 }
                 return Err(error);
             }
         }
-        if let Err(refused) = self.entries.try_push(LinearGuard::dismiss(entry)) {
+        if let Err(refused) = self.entries.try_push(LinearGuard::dismiss(entry), alloc) {
             for (prior, _) in refused.value.keys(item, alias, row) {
-                self.index.remove(&prior);
+                self.index.remove(&prior, alloc);
             }
             refused.value.drop_with(alloc);
             return Err(Error::Alloc(refused.why));

@@ -51,13 +51,13 @@ fn encode_text(text: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(),
         }
         let (piece, tail) = rest.split_at(cut);
         if piece.len() <= SHORT_MAX {
-            out.push(u8::try_from(piece.len()).map_err(|_| malformed("a short format piece length"))?);
+            out.push(u8::try_from(piece.len()).map_err(|_| malformed("a short format piece length"))?, alloc);
         } else {
-            out.push(0x80);
+            out.push(0x80, alloc);
             let len = u16::try_from(piece.len()).map_err(|_| malformed("a long format piece length"))?;
-            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(&len.to_le_bytes(), alloc);
         }
-        out.extend_from_slice(piece.as_bytes());
+        out.extend_from_slice(piece.as_bytes(), alloc);
         rest = tail;
     }
     Ok(())
@@ -233,9 +233,9 @@ fn encode_placeholder(o: Options, next_count: &mut u16, out: &mut CapVec<u8>, al
         | u8::from(o.precision.is_some()) << 2
         | indirect(o.width) << 4
         | indirect(o.precision) << 5;
-    out.push(head);
+    out.push(head, alloc);
     if has_flags {
-        out.extend_from_slice(&o.flags.to_le_bytes());
+        out.extend_from_slice(&o.flags.to_le_bytes(), alloc);
     }
     for c in [o.width, o.precision].into_iter().flatten() {
         let field = match c {
@@ -246,7 +246,7 @@ fn encode_placeholder(o: Options, next_count: &mut u16, out: &mut CapVec<u8>, al
                 at
             }
         };
-        out.extend_from_slice(&field.to_le_bytes());
+        out.extend_from_slice(&field.to_le_bytes(), alloc);
     }
     Ok(())
 }
@@ -306,13 +306,13 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 if !chain.is_empty() && chain.iter().all(|kind| matches!(kind, AdjustKind::Deref { .. }))
             );
             let value = self.adjusted_operand(arg, if dual { adjusts.prefix(1) } else { adjusts }, alloc)?;
-            let value = self.freeze(value, arg)?;
+            let value = self.freeze(value, arg, alloc)?;
             let count = if dual {
                 CountRef::Pending(arg, adjusts.suffix(1))
             } else {
                 CountRef::Ready(value)
             };
-            refs.push(ArgumentRef { value, count });
+            refs.push(ArgumentRef { value, count }, alloc);
         }
 
         let Some(template) = template else {
@@ -324,12 +324,12 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 if use_.trait_ == FmtTrait::Count {
                     let ty = self.air_type(pointee, alloc)?;
                     let reference = self.to_place(reference, expr, alloc)?;
-                    let count = self.project(reference, Proj::Deref, ty)?;
-                    let max = self.constant(ty, ConstKind::Scalar { bits: u128::from(u16::MAX) })?;
+                    let count = self.project(reference, Proj::Deref, ty, alloc)?;
+                    let max = self.constant(ty, ConstKind::Scalar { bits: u128::from(u16::MAX) }, alloc)?;
                     let fits = self.test_value(expr, BinOp::Le, Operand::Copy(count), max, alloc)?;
                     self.assert(expr, fits, true, AssertKind::User, &[], alloc)?;
                 }
-                self.expr_scratch.0.operands.push(reference);
+                self.expr_scratch.0.operands.push(reference, alloc);
             }
             let args = self.commit_operands(mark, alloc)?;
             return self.assign(dest, Value::FormatArgs { template: expr.0, args }, self.span(expr));
@@ -339,12 +339,12 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let (template_index, args_index) = self.format_field_indices(ty)?;
         let template_field = self.format_pointer_field(ty, template_index, alloc)?;
         let args_field = self.format_pointer_field(ty, args_index, alloc)?;
-        let template_ptr = self.constant(template_field.pointer, ConstKind::Bytes(template))?;
+        let template_ptr = self.constant(template_field.pointer, ConstKind::Bytes(template), alloc)?;
         let args_ptr = if uses.is_empty() {
             // `Arguments::from_str` tags the byte length with a set low bit.
             let word = self.new_type(PNode::Uint(UintTy::Usize), alloc)?;
             let len = u128::from(template.end - template.start);
-            let tagged = self.constant(word, ConstKind::Scalar { bits: (len << 1) | 1 })?;
+            let tagged = self.constant(word, ConstKind::Scalar { bits: (len << 1) | 1 }, alloc)?;
             self.cast_value(expr, tagged, args_field.pointer, CastKind::FromExposedAddr, alloc)?
         } else {
             self.format_argument_array(expr, uses, &mut refs, args_field, alloc)?
@@ -353,7 +353,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let template = self.format_pointer_value(expr, template_field, template_ptr, alloc)?;
         let args = self.format_pointer_value(expr, args_field, args_ptr, alloc)?;
         let operands = if template_index < args_index { [template, args] } else { [args, template] };
-        let operands = self.ops(&operands)?;
+        let operands = self.ops(&operands, alloc)?;
         self.assign(dest, Value::Aggregate { kind: AggregateKind::Adt(0), ty, operands }, self.span(expr))
     }
 
@@ -372,7 +372,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut next_count = u16::try_from(values).map_err(|_| mismatch())?;
         for piece in pieces {
             match *piece {
-                FmtPiece::Text(text) if uses.is_empty() => self.air.0.data.extend_from_slice(text.as_bytes()),
+                FmtPiece::Text(text) if uses.is_empty() => self.air.0.data.extend_from_slice(text.as_bytes(), alloc),
                 FmtPiece::Text(text) => encode_text(text, &mut self.air.0.data, alloc)?,
                 FmtPiece::Arg { spec } => {
                     let options = parse_spec(spec).map_err(|why| self.unsupported(expr, why.what()))?;
@@ -394,7 +394,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             return Err(mismatch());
         }
         if !uses.is_empty() {
-            self.air.0.data.push(0);
+            self.air.0.data.push(0, alloc);
         }
         Ok(Range { start, end: ix(self.air.0.data.len())? })
     }
@@ -457,7 +457,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         },
         alloc)?;
         let array_ty = self.new_type(PNode::Array(args_field.pointee, self.ground_row(len_ty)?), alloc)?;
-        let array = self.temp(array_ty, expr)?;
+        let array = self.temp(array_ty, expr, alloc)?;
         let in_order = uses.iter().filter(|u| u.trait_ != FmtTrait::Count)
             .chain(uses.iter().filter(|u| u.trait_ == FmtTrait::Count));
         let element = |offset| Proj::ConstIndex { offset, min_length: len, from_end: false };
@@ -476,11 +476,11 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     .map_err(BuildError::Erasure)?
             };
             let constructor = self.direct_callee(item, args, true, alloc)?;
-            let result = self.project(array, element(ix(index)?), argument_ty)?;
+            let result = self.project(array, element(ix(index)?), argument_ty, alloc)?;
             self.emit_call(constructor, &[reference], &[], Some(result), expr, alloc)?;
         }
-        let first = self.project(array, element(0), argument_ty)?;
-        let pointer = self.temp(args_field.pointer, expr)?;
+        let first = self.project(array, element(0), argument_ty, alloc)?;
+        let pointer = self.temp(args_field.pointer, expr, alloc)?;
         self.assign(pointer, Value::RawAddress { place: first, mutable: false }, self.span(expr))?;
         self.consume(pointer)
     }
@@ -541,8 +541,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         if field.ty == field.pointer {
             return Ok(pointer);
         }
-        let dest = self.temp(field.ty, expr)?;
-        let operands = self.ops(&[pointer])?;
+        let dest = self.temp(field.ty, expr, alloc)?;
+        let operands = self.ops(&[pointer], alloc)?;
         self.assign(
             dest,
             Value::Aggregate { kind: AggregateKind::Adt(0), ty: field.ty, operands },

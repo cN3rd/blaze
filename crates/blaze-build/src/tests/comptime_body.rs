@@ -145,7 +145,7 @@ fn checked_synthesized_struct_and_enum_reach_verified_lir() {
         // the published ADTs, binding the anonymous record to the local alias P.
         for key in [p, e] {
             let Some(adt) = types.0.adt(key) else { panic!("published type") };
-            let mut variants = guard(CapVec::from_slice(adt.variants), alloc);
+            let mut variants = guard(CapVec::from_slice(adt.variants, alloc), alloc);
             if key == p {
                 let Some(ctor) = variants.0.as_mut_slice().first_mut() else { panic!("struct constructor") };
                 ctor.name = Name::of("P");
@@ -159,8 +159,9 @@ fn checked_synthesized_struct_and_enum_reach_verified_lir() {
                 kind: adt.kind,
                 generics: adt.generics,
                 variants,
-                fields: guard(CapVec::from_slice(adt.fields), alloc),
-            });
+                fields: guard(CapVec::from_slice(adt.fields, alloc), alloc),
+            },
+            alloc);
         }
     }
 
@@ -183,8 +184,8 @@ fn checked_synthesized_struct_and_enum_reach_verified_lir() {
     let present = variant_pat(&mut body, "Present", &[n]);
     let result = body.local(n);
     {
-        body.arms.0.push(Arm { pat: empty, guard: None, body: zero });
-        body.arms.0.push(Arm { pat: present, guard: None, body: result });
+        body.arms.0.push(Arm { pat: empty, guard: None, body: zero }, alloc);
+        body.arms.0.push(Arm { pat: present, guard: None, body: result }, alloc);
     }
     let read = body.e(Expr::Match { scrutinee, arms: List { start: 0, len: 2 } });
     let root = body.block(&[Stmt::Let { pat: p, ty: None, init: Some(init), else_: None }], Some(read));

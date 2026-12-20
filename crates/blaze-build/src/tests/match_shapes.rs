@@ -19,7 +19,7 @@ const U64: PNode = PNode::Uint(UintTy::U64);
 fn bytes_pat(b: &mut BodyBuf, text: &'static str) -> PatId {
     let p = b.pat(Pat::Lit(Lit::ByteStr(blaze_own::blaze_int::Cast::<usize, u64>::widen(text.len()))));
     { let alloc = blaze_own::testing::heap().alloc();
-        b.pat_strs.0.push((p, text));
+        b.pat_strs.0.push((p, text), alloc);
     }
     p
 }
@@ -28,7 +28,7 @@ fn arms(b: &mut BodyBuf, list: &[(PatId, ExprId)]) -> List {
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture index") };
     for &(pat, body) in list {
         { let alloc = blaze_own::testing::heap().alloc();
-            b.arms.0.push(Arm { pat, guard: None, body });
+            b.arms.0.push(Arm { pat, guard: None, body }, alloc);
         }
     }
     let Ok(len) = u32::try_from(list.len()) else { panic!("fixture index") };
@@ -491,7 +491,7 @@ fn match_on_ref_to_enum_with_catchall_binding() {
         let Ok(u32_ty) = b.types.intern(U32) else { panic!("intern") };
         let x = plain(&mut b, "x");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.params.0.push(x);
+            b.params.0.push(x, alloc);
         }
         let s = b.local(x);
         let v1 = plain(&mut b, "v1");

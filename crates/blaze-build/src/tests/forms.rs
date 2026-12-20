@@ -34,7 +34,7 @@ fn a_char_is_its_scalar_value_compared_and_cast() {
     let lit = |b: &mut BodyBuf, v: u128| {
         let e = b.e(Expr::Lit(Lit::Char));
         { let alloc = blaze_own::testing::heap().alloc();
-            b.lits.0.push((e, v));
+            b.lits.0.push((e, v), alloc);
         }
         e
     };
@@ -97,7 +97,7 @@ fn a_c_string_literal_is_its_bytes_with_a_nul() {
     let _ = slice;
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
     { let alloc = blaze_own::testing::heap().alloc();
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
+        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)), alloc);
     }
     let mut b = BodyBuf::new();
     let Ok(u8_ty) = b.types.intern(U8) else { panic!("a type interns") };
@@ -108,7 +108,7 @@ fn a_c_string_literal_is_its_bytes_with_a_nul() {
     let (s, t) = (b.bind("s"), b.bind("t"));
     let lit = b.e(Expr::Lit(Lit::CStr));
     { let alloc = blaze_own::testing::heap().alloc();
-        b.strs.0.push((lit, "ab"));
+        b.strs.0.push((lit, "ab"), alloc);
     }
     let s_e = b.local(s);
     let t_init = b.call("transmute", &[s_e]);
@@ -153,7 +153,7 @@ fn offset_of_adds_each_steps_offset() {
     w.strukt(72, "S", &[("a", U8), ("b", U32), ("c", PNode::Adt(ItemKey(71), List::EMPTY))]);
     for k in [71, 72] {
         { let alloc = blaze_own::testing::heap().alloc();
-            w.reprs.0.push((ItemKey(k), ReprAttrs { c: true, ..ReprAttrs::RUST }));
+            w.reprs.0.push((ItemKey(k), ReprAttrs { c: true, ..ReprAttrs::RUST }), alloc);
         }
     }
     let mut b = BodyBuf::new();
@@ -162,7 +162,7 @@ fn offset_of_adds_each_steps_offset() {
         let Ok(start) = u32::try_from(b.segments.0.len()) else { panic!("fixture fits u32") };
         for n in names {
             { let alloc = blaze_own::testing::heap().alloc();
-                b.segments.0.push(Segment { name: Name::of(n), generic_args: List::EMPTY, has_args: false });
+                b.segments.0.push(Segment { name: Name::of(n), generic_args: List::EMPTY, has_args: false }, alloc);
             }
         }
         let Ok(len) = u32::try_from(names.len()) else { panic!("fixture fits u32") };
@@ -185,7 +185,7 @@ const F64: PNode = PNode::Float(blaze_typeck::FloatTy::F64);
 fn f64_lit(b: &mut BodyBuf, x: f64) -> ExprId {
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F64))));
     { let alloc = blaze_own::testing::heap().alloc();
-        b.lits.0.push((e, u128::from(x.to_bits())));
+        b.lits.0.push((e, u128::from(x.to_bits())), alloc);
     }
     e
 }

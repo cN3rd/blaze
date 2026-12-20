@@ -70,7 +70,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         if refs.len() <= place.index() {
             let len = place.index().checked_add(1).ok_or(malformed("an AIR referent index overflow"))?;
             { let alloc = self.air.1;
-                refs.resize(len, None);
+                refs.resize(len, None, alloc);
             }
         }
         *refs.get_mut(place.index()).ok_or(malformed("a missing AIR referent"))? = Some(target);
@@ -196,7 +196,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     }
                     PNode::Tuple(list) | PNode::Record(_, list) | PNode::Union(list) => {
                         for &child in types.list(list).map_err(BuildError::Erasure)? {
-                            pending.push((child, query, depth + 1));
+                            pending.push((child, query, depth + 1), alloc);
                         }
                     }
                     PNode::Closure { .. } => {
@@ -218,7 +218,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         for (index, variant) in adt.variants.iter().enumerate() {
                             for i in 0..variant.fields.len {
                                 let child = self.field_ground_type(field, ix(index)?, i, alloc)?;
-                                pending.push((child, query, depth + 1));
+                                pending.push((child, query, depth + 1), alloc);
                             }
                         }
                     }

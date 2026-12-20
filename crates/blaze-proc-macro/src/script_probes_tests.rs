@@ -146,10 +146,10 @@ fn a_rustc_line_the_checker_does_not_model_is_refused_by_its_argument() {
 /// `TracedDriver` (`comptime_script.rs`) delegates probes not answered by the fast static table
 fn encode_probe_args_words<'a>(probe_file: &str, alloc: Alloc<'a>) -> crate::guarded::Scratch<'a, u8> {
     {
-        let mut args_buf = crate::guarded::Scratch::new();
+        let mut args_buf = crate::guarded::Scratch::new(alloc);
         for a in ["--crate-name", "autocfg_0", "--crate-type=lib", "--out-dir", "/out", "--emit=llvm-ir", "--target", HOST, probe_file] {
-            args_buf.extend_from_slice(a.as_bytes());
-            args_buf.push(0);
+            args_buf.extend_from_slice(a.as_bytes(), alloc);
+            args_buf.push(0, alloc);
         }
         args_buf
     }
@@ -202,7 +202,7 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
     let deps = DepViews::none();
     let env = blaze_build_script::Env {
         vars: {
-            let mut v = GuardedVec::new();
+            let mut v = GuardedVec::new(alloc);
             for (k, val) in [
                 ("CARGO_MANIFEST_DIR", "/package"),
                 ("OUT_DIR", "/target/debug/build/p-0/out"),
@@ -210,7 +210,7 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
                 ("TARGET", HOST),
                 ("HOST", HOST),
             ] {
-                v.push((GuardedString::from_str(k), GuardedString::from_str(val)));
+                v.push((GuardedString::from_str(k, alloc), GuardedString::from_str(val, alloc)));
             }
             v
         },
@@ -243,11 +243,12 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
         .with_probes(with_probes);
         // Handshake (`Call::Hello`) before sending `Call::Spawn`.
         let hello_buf = {
-            let mut hello_buf = crate::guarded::Scratch::new();
+            let mut hello_buf = crate::guarded::Scratch::new(alloc);
             blaze_comptime::wire::write_call(
                 &Call::Hello { protocol: blaze_comptime::PROTOCOL },
                 &mut hello_buf,
                 WireLimits::SHIPPED,
+                alloc,
             )
             .required("encode hello");
             hello_buf
@@ -260,7 +261,7 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
 
         let args_buf = encode_probe_args_words(probe_file, alloc);
         let frame_buf = {
-            let mut frame_buf = crate::guarded::Scratch::new();
+            let mut frame_buf = crate::guarded::Scratch::new(alloc);
             blaze_comptime::wire::write_call(
                 &Call::Spawn {
                     program: b"rustc",
@@ -270,6 +271,7 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
                 },
                 &mut frame_buf,
                 WireLimits::SHIPPED,
+                alloc,
             )
             .required("encode spawn");
             frame_buf

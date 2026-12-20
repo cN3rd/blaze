@@ -66,7 +66,7 @@ impl<A: Allocator> Drop for PageAlignedSegment<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         { let alloc = erased.handle();
-            self.storage.clear_and_free();
+            self.storage.clear_and_free(alloc);
         }
     }
 }
@@ -87,10 +87,10 @@ impl<A: Allocator> PageAlignedSegment<A> {
         let mut segment = Self { storage: CapVec::new(), alloc, prefix: 0 };
         let erased = Erased::new(&segment.alloc);
         { let alloc = erased.handle();
-            segment.storage.try_reserve_exact(capacity)?;
+            segment.storage.try_reserve_exact(capacity, alloc)?;
             segment.prefix = segment.storage.as_ptr().addr().wrapping_neg() & (PAGE_SIZE - 1);
-            segment.storage.try_resize(segment.prefix, 0)?;
-            segment.storage.try_extend_from_slice(bytes)?;
+            segment.storage.try_resize(segment.prefix, 0, alloc)?;
+            segment.storage.try_extend_from_slice(bytes, alloc)?;
         }
         Ok(segment)
     }
@@ -372,9 +372,9 @@ impl<A: Allocator> RelPathBuf<A> {
         let mut path = Self { text: CapString::new(), alloc };
         let erased = Erased::new(&path.alloc);
         { let alloc = erased.handle();
-            path.text.try_reserve(parts.iter().fold(0usize, |n, s| n.saturating_add(s.len())))?;
+            path.text.try_reserve(parts.iter().fold(0usize, |n, s| n.saturating_add(s.len())), alloc)?;
             for part in parts {
-                path.text.try_push_str(part)?;
+                path.text.try_push_str(part, alloc)?;
             }
         }
         validate_relative_path(path.as_str())?;
@@ -694,7 +694,7 @@ impl<A: Allocator> Drop for ReleaseManifest<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         { let alloc = erased.handle();
-            self.bytes.clear_and_free();
+            self.bytes.clear_and_free(alloc);
         }
     }
 }
@@ -805,10 +805,10 @@ impl<A: Allocator + Copy> Drop for BootstrapUnpacker<A> {
     fn drop(&mut self) {
         let erased = Erased::new(self.alloc);
         { let alloc = erased.handle();
-            self.cached_flags.clear_and_free();
-            self.seen_segment_ids.clear_and_free();
-            self.staged_segments.clear_and_free();
-            replace_linear(&mut self.effects, VecDeque::new()).free();
+            self.cached_flags.clear_and_free(alloc);
+            self.seen_segment_ids.clear_and_free(alloc);
+            self.staged_segments.clear_and_free(alloc);
+            replace_linear(&mut self.effects, VecDeque::new()).free(alloc);
         }
     }
 }
@@ -1035,7 +1035,7 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         let total_wire_bytes = self.decoder.bytes_fed();
         let erased = Erased::new(alloc);
         let dir_entries = { let alloc = erased.handle();
-            CapVec::try_from_slice(self.decoder.directory().unwrap_or_default())?
+            CapVec::try_from_slice(self.decoder.directory().unwrap_or_default(), alloc)?
         };
         let dir_entries = LinearGuard::new(dir_entries, |entries| entries.drop_with(erased.handle()));
         // Replace decoder with a fresh sentinel before consuming it by value so `&mut self` can
@@ -1165,8 +1165,8 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         self.seen_segment_ids.clear();
         let erased = Erased::new(alloc);
         { let alloc = erased.handle();
-            self.cached_flags.try_reserve(dir.len())?;
-            self.seen_segment_ids.try_reserve(dir.len())?;
+            self.cached_flags.try_reserve(dir.len(), alloc)?;
+            self.seen_segment_ids.try_reserve(dir.len(), alloc)?;
         }
 
         let mut cached_segments: u32 = 0;
@@ -1186,13 +1186,13 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
                 }
             }
             { let alloc = erased.handle();
-                self.seen_segment_ids.try_push((seg_id, entry.digest)).map_err(|rej| rej.why)?;
+                self.seen_segment_ids.try_push((seg_id, entry.digest), alloc).map_err(|rej| rej.why)?;
             }
 
             let store_rel = store_segment_rel_path(seg_id, alloc)?;
             let is_cached = local_store.has_verified_segment(store_rel.as_str(), *entry);
             { let alloc = erased.handle();
-                self.cached_flags.try_push(is_cached).map_err(|rej| rej.why)?;
+                self.cached_flags.try_push(is_cached, alloc).map_err(|rej| rej.why)?;
             }
             if is_cached {
                 cached_segments = cached_segments.saturating_add(1);
@@ -1223,7 +1223,7 @@ fn enqueue<A: Allocator>(
 ) -> Result<(), BootstrapError> {
     let erased = Erased::new(alloc);
     { let alloc = erased.handle();
-        effects.try_push_back(effect).map_err(|rej| BootstrapError::Alloc(rej.why))
+        effects.try_push_back(effect, alloc).map_err(|rej| BootstrapError::Alloc(rej.why))
     }
 }
 
@@ -1246,7 +1246,7 @@ fn decode_and_stage_segment<A: Allocator + Copy>(
     let erased = Erased::new(alloc);
     { let alloc = erased.handle();
         staged_segments
-            .try_push(StagedSegmentRecord { digest: meta.digest, segment_id })
+            .try_push(StagedSegmentRecord { digest: meta.digest, segment_id }, alloc)
             .map_err(|rej| rej.why)?;
     }
     *segments_written = segments_written.saturating_add(1);
@@ -1281,7 +1281,7 @@ fn push_u64_decimal(
     }
     {
         for &digit in digits.iter().skip_while(|&&byte| byte == 0) {
-            out.try_push(digit).map_err(|rej| rej.why)?;
+            out.try_push(digit, alloc).map_err(|rej| rej.why)?;
         }
     }
     Ok(())
@@ -1300,36 +1300,36 @@ fn encode_release_manifest<A: Allocator>(
     let erased = Erased::new(&manifest.alloc);
     let out = &mut manifest.bytes;
     { let alloc = erased.handle();
-        out.try_reserve_exact(est.min(512 * 1024))?;
-        out.try_extend_from_slice(b"format=BZEX01\n")?;
-        out.try_extend_from_slice(b"digest=")?;
-        out.try_extend_from_slice(&digest_hex)?;
-        out.try_extend_from_slice(b"\nnamespace=")?;
-        out.try_extend_from_slice(&ns_hex)?;
-        out.try_extend_from_slice(b"\ntoolchain=")?;
-        out.try_extend_from_slice(header.toolchain.as_str().as_bytes())?;
-        out.try_extend_from_slice(b"\ntarget=")?;
-        out.try_extend_from_slice(header.target.as_str().as_bytes())?;
-        out.try_extend_from_slice(b"\ncfg=")?;
-        out.try_extend_from_slice(header.cfg.as_str().as_bytes())?;
-        out.try_extend_from_slice(b"\nsegment_count=")?;
+        out.try_reserve_exact(est.min(512 * 1024), alloc)?;
+        out.try_extend_from_slice(b"format=BZEX01\n", alloc)?;
+        out.try_extend_from_slice(b"digest=", alloc)?;
+        out.try_extend_from_slice(&digest_hex, alloc)?;
+        out.try_extend_from_slice(b"\nnamespace=", alloc)?;
+        out.try_extend_from_slice(&ns_hex, alloc)?;
+        out.try_extend_from_slice(b"\ntoolchain=", alloc)?;
+        out.try_extend_from_slice(header.toolchain.as_str().as_bytes(), alloc)?;
+        out.try_extend_from_slice(b"\ntarget=", alloc)?;
+        out.try_extend_from_slice(header.target.as_str().as_bytes(), alloc)?;
+        out.try_extend_from_slice(b"\ncfg=", alloc)?;
+        out.try_extend_from_slice(header.cfg.as_str().as_bytes(), alloc)?;
+        out.try_extend_from_slice(b"\nsegment_count=", alloc)?;
         push_u64_decimal(out, erased.handle(), u64::from(header.segment_count))?;
-        out.try_extend_from_slice(b"\ntotal_raw_bytes=")?;
+        out.try_extend_from_slice(b"\ntotal_raw_bytes=", alloc)?;
         push_u64_decimal(out, erased.handle(), header.total_raw_bytes)?;
-        out.try_extend_from_slice(b"\n")?;
+        out.try_extend_from_slice(b"\n", alloc)?;
 
         for entry in entries {
             let seg_id_hex = blaze_hex::encode_u64(segment_id_of(entry.digest));
             let seg_dig_hex = blaze_hex::encode_array::<32, 64>(&entry.digest.0);
-            out.try_extend_from_slice(b"segment=seg-")?;
-            out.try_extend_from_slice(&seg_id_hex)?;
-            out.try_extend_from_slice(b" ")?;
-            out.try_extend_from_slice(&seg_dig_hex)?;
-            out.try_extend_from_slice(b" ")?;
+            out.try_extend_from_slice(b"segment=seg-", alloc)?;
+            out.try_extend_from_slice(&seg_id_hex, alloc)?;
+            out.try_extend_from_slice(b" ", alloc)?;
+            out.try_extend_from_slice(&seg_dig_hex, alloc)?;
+            out.try_extend_from_slice(b" ", alloc)?;
             push_u64_decimal(out, erased.handle(), entry.extent.len)?;
-            out.try_extend_from_slice(b" ")?;
+            out.try_extend_from_slice(b" ", alloc)?;
             push_u64_decimal(out, erased.handle(), u64::from(entry.record_count))?;
-            out.try_extend_from_slice(b"\n")?;
+            out.try_extend_from_slice(b"\n", alloc)?;
         }
     }
     Ok(manifest)

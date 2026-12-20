@@ -42,7 +42,7 @@ fn f_of(w: &mut TestWorld, key: u128) -> (BodyBuf, ExprId) {
     let a = body.bind("a");
     let b = body.bind("b");
     { let alloc = blaze_own::testing::heap().alloc();
-        body.params.0.extend_from_slice(&[a, b]);
+        body.params.0.extend_from_slice(&[a, b], alloc);
     }
     let root = body.local(b);
     (body, root)
@@ -77,7 +77,7 @@ fn f16_f128_lits_and_abi() {
     let mut w = TestWorld::new();
     let (c_body, c_root) = f_of(&mut w, 3);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.c_abi.0.push(ItemKey(3));
+        w.c_abi.0.push(ItemKey(3), alloc);
     }
     let c = built_unemitted(&w, &c_body, ItemKey(3), c_root);
     let text = blaze_lir::print(c.func.view());
@@ -111,7 +111,7 @@ fn f16_f128_lits_and_abi() {
     let mut b = BodyBuf::new();
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F128))));
     { let alloc = blaze_own::testing::heap().alloc();
-        b.lits.0.push((e, 0x3fff8 << 108));
+        b.lits.0.push((e, 0x3fff8 << 108), alloc);
     }
     let quad = built_unemitted(&w, &b, MAIN, e);
     let text = blaze_lir::print(quad.func.view());
@@ -121,7 +121,7 @@ fn f16_f128_lits_and_abi() {
     let mut b = BodyBuf::new();
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F16))));
     { let alloc = blaze_own::testing::heap().alloc();
-        b.lits.0.push((e, 0x3e00));
+        b.lits.0.push((e, 0x3e00), alloc);
     }
     let half = built_unemitted(&w, &b, MAIN, e);
     let text = blaze_lir::print(half.func.view());
@@ -131,7 +131,7 @@ fn f16_f128_lits_and_abi() {
     let mut b = BodyBuf::new();
     let x = b.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(x);
+        b.params.0.push(x, alloc);
     }
     let xe = b.local(x);
     let Ok(f128_ty) = b.types.intern(F128) else { panic!("a type interns") };

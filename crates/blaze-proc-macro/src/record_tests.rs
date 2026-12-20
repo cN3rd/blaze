@@ -582,9 +582,9 @@ fn c_probe_cross_world_sim_program(io: &Io, planted_shared_temp: bool) -> Result
     let seal_payload = |body: &[u8]| {
         let seal = blaze_ids::ContentId::of(super::SEAL, body).0;
         {
-            let mut out = crate::guarded::Scratch::with_capacity(body.len() + seal.len());
-            out.extend_from_slice(body);
-            out.extend_from_slice(&seal);
+            let mut out = crate::guarded::Scratch::with_capacity(body.len() + seal.len(), alloc);
+            out.extend_from_slice(body, alloc);
+            out.extend_from_slice(&seal, alloc);
             out
         }
     };
@@ -815,7 +815,7 @@ fn zero_production_native_world_or_io_native_in_proc_macro_src() {
     let src_root = manifest_root.subdir(&bstd::path::Path::new("src").required("src"));
     let cx = src_io.cx(core::time::Duration::from_secs(60), bstd::mem::TASK_FRAME).required("cx");
     let alloc = blaze_own::testing::heap().alloc();
-    let mut files = { crate::guarded::Scratch::new() };
+    let mut files = { crate::guarded::Scratch::new(alloc) };
     let limits = bstd::fs::WalkLimits { folders: 256, entries: 4096, depth: 16 };
     src_root
         .walk(&cx, None, limits, cx.frame(), |entries, enter| {
@@ -827,7 +827,7 @@ fn zero_production_native_world_or_io_native_in_proc_macro_src() {
                 let name = entries.name(i);
                 if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") {
                     let rel = entries.path(i).required("walk rel path");
-                    { files.push(rel); }
+                    { files.push(rel, alloc); }
                 }
             }
             Ok::<_, bstd::fs::FsError>(())

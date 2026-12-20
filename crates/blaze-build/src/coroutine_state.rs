@@ -199,14 +199,14 @@ pub fn lay_state_with_upvar_flags<A: Allocator + Copy>(
     if !matches!(u32::try_from(upvar_flags), Ok(n) if env.0 < u64::from(u32::MAX - n)) {
         return Err(BuildError::UnsupportedSig { what: "a coroutine state past 4 GiB" });
     }
-    let needs_rest = { let alloc = scratch; scratch_vec(CapVec::from_elem(false, saved.len()), scratch) };
+    let needs_rest = { let alloc = scratch; scratch_vec(CapVec::from_elem(false, saved.len(), alloc), scratch) };
     let mut upvar_has_flag = scratch_vec(CapVec::<bool>::new(), scratch);
     let mut upvar_has_rest = scratch_vec(CapVec::<bool>::new(), scratch);
     let too_many = |_| BuildError::UnsupportedSig { what: "a coroutine upvar table too large to allocate" };
-    ({ let alloc = scratch; upvar_has_flag.try_reserve_exact(upvar_flags) }).map_err(too_many)?;
-    ({ let alloc = scratch; upvar_has_rest.try_reserve_exact(upvar_flags) }).map_err(too_many)?;
-    { let alloc = scratch; upvar_has_flag.resize(upvar_flags, true); }
-    { let alloc = scratch; upvar_has_rest.resize(upvar_flags, false); }
+    ({ let alloc = scratch; upvar_has_flag.try_reserve_exact(upvar_flags, alloc) }).map_err(too_many)?;
+    ({ let alloc = scratch; upvar_has_rest.try_reserve_exact(upvar_flags, alloc) }).map_err(too_many)?;
+    { let alloc = scratch; upvar_has_flag.resize(upvar_flags, true, alloc); }
+    { let alloc = scratch; upvar_has_rest.resize(upvar_flags, false, alloc); }
     lay_state_with_flags(env, saved, needs_flag, &needs_rest, &upvar_has_flag, &upvar_has_rest, points, scratch, alloc)
 }
 
@@ -284,8 +284,8 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
     let mut field: Vec<u32, A> = Vec::with_capacity_in(saved.len(), alloc);
     field.resize(saved.len(), 0);
     let missing = || BuildError::Malformed { what: "a missing saved coroutine field" };
-    let mut order = { let alloc = scratch; scratch_vec(CapVec::with_capacity(saved.len()), scratch) };
-    { let alloc = scratch; order.extend_from_iter(0..saved.len()); }
+    let mut order = { let alloc = scratch; scratch_vec(CapVec::with_capacity(saved.len(), alloc), scratch) };
+    { let alloc = scratch; order.extend_from_iter(0..saved.len(), alloc); }
     if let Some(matrix) = conflicts {
         // Greedy falling-size, falling-align, rising-index placement: each field at the lowest
         // aligned offset >= `start` overlapping no conflicting already-placed field.
@@ -296,8 +296,8 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
         };
         let n = saved.len();
         order.sort_unstable_by_key(|&i| (core::cmp::Reverse(saved.get(i).copied()), i));
-        let mut placed = { let alloc = scratch; scratch_vec(CapVec::from_elem(false, n), scratch) };
-        let mut taken = { let alloc = scratch; scratch_vec(CapVec::with_capacity(n), scratch) };
+        let mut placed = { let alloc = scratch; scratch_vec(CapVec::from_elem(false, n, alloc), scratch) };
+        let mut taken = { let alloc = scratch; scratch_vec(CapVec::with_capacity(n, alloc), scratch) };
         let mut max_end = start;
         for &idx in order.iter() {
             let &(size, align) = saved.get(idx).ok_or_else(missing)?;
@@ -313,7 +313,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
                     if conflict(idx, j)? || conflict(j, idx)? {
                         let off = u64::from(offset);
                         let end = off.checked_add(other_size).ok_or_else(too_big)?;
-                        { let alloc = scratch; taken.push((off, end)); }
+                        { let alloc = scratch; taken.push((off, end), alloc); }
                     }
                 }
                 taken.sort_unstable();

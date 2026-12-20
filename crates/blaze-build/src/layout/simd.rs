@@ -72,7 +72,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         let [field] = fields else { return Err(refuse(Refusal::Malformed("a laid-out vector without exactly one field"))) };
         let list = view.list(l).map_err(|e| refuse(Refusal::checked_type(e)))?;
         let args = { let alloc = cx.scratch;
-            crate::guarded::guard(blaze_own::cap::Vec::from_slice(list), cx.scratch)
+            crate::guarded::guard(blaze_own::cap::Vec::from_slice(list, alloc), cx.scratch)
         };
         let array = ground(adt.types, field.ty, args.0.as_slice(), cx.ground, cx.scratch, facts).map_err(|e| refuse(Refusal::Ground(e)))?;
         let array = self.of(array, cx)?;

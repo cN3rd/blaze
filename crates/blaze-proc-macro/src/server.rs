@@ -1959,7 +1959,7 @@ mod tests {
             for tok in &server.input {
                 if let Tok::Literal { kind, sym, suffix, .. } = *tok {
                     assert!(suffix.is_none());
-                    lits.0.push((kind, server.sym_text(sym)));
+                    lits.0.push((kind, server.sym_text(sym)), alloc);
                 }
             }
         }

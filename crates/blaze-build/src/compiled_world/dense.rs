@@ -114,25 +114,25 @@ impl<'a> DenseShardWorld<'a> {
         if counts.len() > (usize::MAX >> 1) / core::mem::size_of::<CrateRange>() {
             return Err(Overflow("dense crate directory"));
         }
-        let mut crates = scratch(Vec::try_with_capacity(counts.len())
+        let mut crates = scratch(Vec::try_with_capacity(counts.len(), alloc)
             .map_err(super::WorldFormatError::Allocation)?, alloc);
         let mut total = 0usize;
         for &count in counts {
             let items = u32_to_usize(count);
-            crates.push(CrateRange { first: total, items });
+            crates.push(CrateRange { first: total, items }, alloc);
             total = total.checked_add(shard_blocks(items))
                 .ok_or(Overflow("dense shard count"))?;
         }
-        let mut shards = Vec::try_with_capacity(total).map_err(super::WorldFormatError::Allocation)?;
+        let mut shards = Vec::try_with_capacity(total, alloc).map_err(super::WorldFormatError::Allocation)?;
         for _ in 0..total {
-            shards.push(Storage::Vacant);
+            shards.push(Storage::Vacant, alloc);
         }
         Ok(Self { crates: LinearGuard::dismiss(crates), shards, unfinished: total })
     }
 
     pub(super) fn release(&mut self, alloc: Alloc<'_>) {
         replace_linear(&mut self.shards, Vec::new()).drop_with_alloc_elems(alloc);
-        { self.crates.clear_and_free(); }
+        { self.crates.clear_and_free(alloc); }
     }
 
     pub(super) fn unfinished(&self) -> usize {
@@ -237,15 +237,15 @@ impl<'a> DenseShardWorld<'a> {
             return Err(Overflow("dense frame"));
         }
         bytes.clear();
-        bytes.try_reserve_exact(capacity).map_err(super::WorldFormatError::Allocation)?;
-        bytes.resize(MANIFEST_HEADER_LEN, 0);
-        bytes.extend_from_slice(&TAG);
-        bytes.extend_from_slice(&id.shard.0.to_le_bytes());
+        bytes.try_reserve_exact(capacity, alloc).map_err(super::WorldFormatError::Allocation)?;
+        bytes.resize(MANIFEST_HEADER_LEN, 0, alloc);
+        bytes.extend_from_slice(&TAG, alloc);
+        bytes.extend_from_slice(&id.shard.0.to_le_bytes(), alloc);
         let count = u32::try_from(count).map_err(|_| Overflow("dense item count"))?;
-        bytes.extend_from_slice(&count.to_le_bytes());
-        bytes.resize(prefix, 0);
+        bytes.extend_from_slice(&count.to_le_bytes(), alloc);
+        bytes.resize(prefix, 0, alloc);
         for (i, slot) in slots.iter().enumerate() {
-            bytes.extend_from_slice(slot.ok_or(Invalid("missing dense phase"))?);
+            bytes.extend_from_slice(slot.ok_or(Invalid("missing dense phase"))?, alloc);
             let end = u32::try_from(bytes.len() - prefix).map_err(|_| Overflow("dense payload"))?;
             let at = MANIFEST_HEADER_LEN + HEADER + (i + 1) * 4;
             bytes.get_mut(at..at + 4).ok_or(Invalid("dense offset"))?

@@ -26,9 +26,9 @@ fn p_lit(b: &mut BodyBuf, a: u128, n: u128, c: u128) -> ExprId {
     let nv = b.int(n, None);
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: ga });
-        b.field_inits.0.push(FieldInit { name: Name::of("n"), expr: nv });
-        b.field_inits.0.push(FieldInit { name: Name::of("c"), expr: gc });
+        b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: ga }, alloc);
+        b.field_inits.0.push(FieldInit { name: Name::of("n"), expr: nv }, alloc);
+        b.field_inits.0.push(FieldInit { name: Name::of("c"), expr: gc }, alloc);
     }
     b.e(Expr::Struct { path, fields: List { start, len: 3 }, base: blaze_typeck::StructBase::None })
 }
@@ -38,7 +38,7 @@ fn g_of(b: &mut BodyBuf, from: ExprId) -> ExprId {
     let path = b.path("G");
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: from });
+        b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: from }, alloc);
     }
     b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
 }
@@ -133,7 +133,7 @@ fn a_struct_update_copies_and_moves_the_fields_it_does_not_name() {
         let g4 = g_lit(&mut b, 4);
         let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
         { let alloc = blaze_own::testing::heap().alloc();
-            b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: g4 });
+            b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: g4 }, alloc);
         }
         let update = b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::Expr(base) });
         let q = b.bind("q");

@@ -333,7 +333,7 @@ impl AbiClass<'_> {
         let alloc = layouts.alloc();
         let erased = Erased::new(alloc);
         let mut parts = { let alloc = erased.handle();
-            scratch(Vec::from_slice(cx.ground.view().list(args).map_err(crate::BuildError::Erasure)?), erased.handle())
+            scratch(Vec::from_slice(cx.ground.view().list(args).map_err(crate::BuildError::Erasure)?, alloc), erased.handle())
         };
         let mut pointers = 0;
         for part in parts.iter_mut() {
@@ -851,9 +851,9 @@ pub struct ShapeDeduper<'a, A: Allocator> {
 impl<A: Allocator> Drop for ShapeDeduper<'_, A> {
     fn drop(&mut self) {
         { let alloc = self.alloc.handle();
-            self.aliases.clear_and_free();
-            self.keys.clear_and_free();
-            self.slots.clear_and_free();
+            self.aliases.clear_and_free(alloc);
+            self.keys.clear_and_free(alloc);
+            self.slots.clear_and_free(alloc);
         }
     }
 }
@@ -961,7 +961,7 @@ impl<'a, A: Allocator + Copy> ShapeDeduper<'a, A> {
         self.stats.nominal_instances += 1;
         self.stats.canonical_shapes += u64::from(id == nominal);
         { let alloc = self.alloc.handle();
-            self.aliases.push(id);
+            self.aliases.push(id, alloc);
         }
         id
     }
@@ -976,7 +976,7 @@ impl<'a, A: Allocator + Copy> ShapeDeduper<'a, A> {
             let len = self.slots.len().checked_mul(2)?.max(16);
             self.slots.clear();
             { let alloc = self.alloc.handle();
-                self.slots.resize(len, 0);
+                self.slots.resize(len, 0, alloc);
             }
             for (index, entry) in self.keys.iter_mut().enumerate() {
                 let head = self.slots.get_mut(entry.hash & (len - 1))?;
@@ -995,7 +995,7 @@ impl<'a, A: Allocator + Copy> ShapeDeduper<'a, A> {
         for _ in 0..32 {
             if row == 0 {
                 { let alloc = self.alloc.handle();
-                    self.keys.push(Entry { key, representative: nominal, hash, next: *head });
+                    self.keys.push(Entry { key, representative: nominal, hash, next: *head }, alloc);
                 }
                 *head = self.keys.len();
                 return Some(nominal);

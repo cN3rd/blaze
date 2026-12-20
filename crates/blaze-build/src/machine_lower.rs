@@ -39,7 +39,7 @@ pub fn build_do_machine_body<A: Allocator + Copy>(
     let mut air = LinearGuard::new(air, |air| air.drop_with(arena));
     let backing = alloc;
     { let alloc = arena;
-        let coroutine = prepare(&mut air, subst, adts, grace_max_steps, backing)?;
+        let coroutine = prepare(&mut air, subst, adts, grace_max_steps, backing, alloc)?;
         build_pre_split_machine(&mut air, subst, adts, coroutine, backing)
     }
 }
@@ -51,7 +51,7 @@ fn abi_type<A: Allocator>(
     if let Some(id) = air.air_types.get(ground) {
         return id;
     }
-    let id = air.builder.tys.push(ty);
+    let id = air.builder.tys.push(ty, alloc);
     air.ground_types.push(ground);
     air.air_types.set(ground, id);
     id
@@ -86,10 +86,11 @@ pub(crate) fn prepare<A: Allocator + Copy>(
         if !matches!(row.kind, LocalKind::Param(_)) {
             break;
         }
-        args.push(row.ty);
+        args.push(row.ty, alloc);
         arg_types.push(*air.ground_types.get(row.ty.index()).ok_or(BuildError::Malformed {
             what: "a .do machine argument without a ground type",
-        })?);
+        })?,
+        alloc);
     }
     // Account for the three hidden parameters, prefix, argument projections,
     // initializers and the drop/cancellation blocks before remapping any IDs.
@@ -157,20 +158,21 @@ pub(crate) fn prepare<A: Allocator + Copy>(
         body.statements.push(Statement {
             kind: StmtKind::Assign { dest, value: Value::Use(Operand::Move(source)) },
             span,
-        });
+        },
+        alloc);
     }
     if !args.is_empty() {
         // Only the permutation moves. Block ranges, loans and subset facts
         // all name logical positions in the resulting statement stream.
         let initializers = start..start + count;
         if let Some(order) = &mut air.stmt_order {
-            order.reserve(args.len() + 2);
-            order.extend_from_iter(initializers);
+            order.reserve(args.len() + 2, alloc);
+            order.extend_from_iter(initializers, alloc);
             order.rotate_right(args.len());
         } else {
-            let mut order = CapVec::with_capacity(body.statements.len() + 2);
-            order.extend_from_iter(initializers);
-            order.extend_from_iter(0..start);
+            let mut order = CapVec::with_capacity(body.statements.len() + 2, alloc);
+            order.extend_from_iter(initializers, alloc);
+            order.extend_from_iter(0..start, alloc);
             blaze_own::replace_linear(&mut air.stmt_order, Some(order)).drop_with(alloc);
         }
         let shift = |pos: u32| pos.checked_add(count).ok_or(BuildError::Malformed {
@@ -195,10 +197,11 @@ pub(crate) fn prepare<A: Allocator + Copy>(
             body, &mut air.stmt_order,
             StmtKind::DropPlace { place: prefix, next, unwind: Unwind::Terminate },
             span,
+            alloc,
         );
         air.facts.has_drop = true;
     }
-    append(body, &mut air.stmt_order, StmtKind::Cancelled, span);
+    append(body, &mut air.stmt_order, StmtKind::Cancelled, span, alloc);
     // Both extra blocks are Normal. Cancelled counts as a suspension for
     // lowering, but only real Suspend terminators count toward grace steps.
     air.facts.has_suspend = true;
@@ -287,7 +290,7 @@ fn insert_params(
             alloc,
         );
         let position = usize::try_from(index).map_err(|_| invalid())?;
-        roots.insert_shift(position, Some(root));
+        roots.insert_shift(position, Some(root), alloc);
         body.locals.insert_shift(
             position,
             LocalDecl {
@@ -297,6 +300,7 @@ fn insert_params(
                 drop_context: None,
                 region_alloc: false,
             },
+            alloc,
         );
     }
     Ok(start)
@@ -431,7 +435,7 @@ fn push_place(body: &mut AirBodyBuilder, place: Place, alloc: Alloc<'_>) -> Plac
 {
     // The caller reserves the full column range with air_column_start before pushing.
     let id = PlaceId(u32::try_from(body.places.len()).unwrap_or(u32::MAX));
-    body.places.push(place);
+    body.places.push(place, alloc);
     id
 }
 
@@ -443,13 +447,14 @@ fn append(
     // prepare checks the entire statement range, including both trailing blocks.
     let start = u32::try_from(body.statements.len()).unwrap_or(u32::MAX);
     if let Some(order) = order {
-        order.push(start);
+        order.push(start, alloc);
     }
-    body.statements.push(Statement { kind, span });
+    body.statements.push(Statement { kind, span }, alloc);
     body.blocks.push(BlockDecl {
         stmts: Range { start, end: start.saturating_add(1) },
         kind: BlockKind::Normal,
-    });
+    },
+    alloc);
 }
 
 #[cfg(test)]
@@ -507,18 +512,20 @@ mod tests {
                 (unit, PortableTy::Unit, LocalKind::Return),
                 (param, ty, LocalKind::Param(0)),
             ] {
-                let ty = body.tys.push(portable);
+                let ty = body.tys.push(portable, alloc);
                 let Ok(index) = u32::try_from(body.locals.len()) else {
                     panic!("local index exceeds u32");
                 };
                 let local = Local(index);
                 body.locals.push(LocalDecl {
                     ty, kind, mutable: false, drop_context: None, region_alloc: false,
-                });
+                },
+                alloc);
                 root_places.push(Some(push_place(
                     &mut body, Place { local, parent: None, projection: None, ty },
                     alloc,
-                )));
+                )),
+                alloc);
                 ground_types.push(ground);
                 air_types.set(ground, ty);
             }
@@ -560,8 +567,8 @@ mod tests {
                 panic!("callee index exceeds u32");
             };
             let callee_id = CalleeId(index);
-            body.callees.push(Callee::Method { item: ItemId(0), args: Range { start: 0, end: 0 } });
-            body.operands.push(Operand::Copy(PlaceId(1)));
+            body.callees.push(Callee::Method { item: ItemId(0), args: Range { start: 0, end: 0 } }, alloc);
+            body.operands.push(Operand::Copy(PlaceId(1)), alloc);
             append(
                 body, &mut air.stmt_order,
                 StmtKind::CallPoly {
@@ -574,8 +581,9 @@ mod tests {
                     unwind: Unwind::Continue,
                 },
                 Span::default(),
+                alloc,
             );
-            append(body, &mut air.stmt_order, StmtKind::Return, Span::default());
+            append(body, &mut air.stmt_order, StmtKind::Return, Span::default(), alloc);
         }
         air.callees.push(crate::CalleeTarget::Direct(Instance { item: method_key, args: instance_args }));
         air
@@ -604,21 +612,22 @@ mod tests {
         let place = PlaceId(1);
         let kind = BorrowKind::Shared;
         {
-            air.stmt_order = Some(CapVec::from_slice(&[2, 0, 3, 1]));
+            air.stmt_order = Some(CapVec::from_slice(&[2, 0, 3, 1], alloc));
             let body = &mut air.builder;
             body.origins = 1;
-            body.loans.push(LoanDecl { place, kind, origin: 0, statement: 0 });
-            body.subsets.push(Subset { statement: 0, from: 0, into: 0 });
-            body.statements.push(Statement { kind: StmtKind::StorageDead(Local(1)), span });
-            body.statements.push(Statement { kind: StmtKind::Return, span: Span::default() });
+            body.loans.push(LoanDecl { place, kind, origin: 0, statement: 0 }, alloc);
+            body.subsets.push(Subset { statement: 0, from: 0, into: 0 }, alloc);
+            body.statements.push(Statement { kind: StmtKind::StorageDead(Local(1)), span }, alloc);
+            body.statements.push(Statement { kind: StmtKind::Return, span: Span::default() }, alloc);
             body.statements.push(Statement {
                 kind: StmtKind::BorrowPlace { dest: PlaceId(0), place, kind, loan: 0 },
                 span,
-            });
-            body.statements.push(Statement { kind: StmtKind::Goto(Block(1)), span });
-            body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 0, end: 3 } });
-            body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 3, end: 4 } });
-            if let Err(err) = prepare(&mut air, &mut subst, &adts, 0, alloc) {
+            },
+            alloc);
+            body.statements.push(Statement { kind: StmtKind::Goto(Block(1)), span }, alloc);
+            body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 0, end: 3 } }, alloc);
+            body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 3, end: 4 } }, alloc);
+            if let Err(err) = prepare(&mut air, &mut subst, &adts, 0, alloc, alloc) {
                 panic!("machine preparation failed: {err:?}");
             }
         }
@@ -643,7 +652,7 @@ mod tests {
         let mut expected = crate::guarded::scratch(CapVec::new(), alloc);
         {
             for index in 0..view.stmt_len() {
-                expected.push(*view.statement_at(index));
+                expected.push(*view.statement_at(index), alloc);
             }
         }
         let owned = match LinearGuard::dismiss(air).into_owned(alloc) {

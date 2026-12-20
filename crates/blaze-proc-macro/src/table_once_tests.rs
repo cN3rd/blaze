@@ -66,7 +66,7 @@ fn table_once_a_row_is_two_blocks_of_their_own_length() {
     let before = counting.inner().allocations();
     let shared = counting.shared();
     { let alloc = shared.local();
-        drop(crate::guarded::shared_guard(blaze_own::cap::Vec::<u8>::with_capacity(1), shared));
+        drop(crate::guarded::shared_guard(blaze_own::cap::Vec::<u8>::with_capacity(1, alloc), shared));
     }
     assert_eq!(counting.inner().allocations(), before + 1, "control: the counter does not count");
 

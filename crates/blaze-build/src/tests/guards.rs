@@ -64,8 +64,8 @@ fn guarded(b: &mut BodyBuf, scrutinee: ExprId, pat: PatId, guard: ExprId, taken:
     let (wild, zero) = (b.pat(Pat::Wild), b.int(0, None));
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
     { let alloc = blaze_own::testing::heap().alloc();
-        b.arms.0.push(Arm { pat, guard: Some(guard), body: taken });
-        b.arms.0.push(Arm { pat: wild, guard: None, body: zero });
+        b.arms.0.push(Arm { pat, guard: Some(guard), body: taken }, alloc);
+        b.arms.0.push(Arm { pat: wild, guard: None, body: zero }, alloc);
     }
     b.e(Expr::Match { scrutinee, arms: List { start, len: 2 } })
 }
@@ -269,8 +269,8 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         let err_path = b.path("ErrVal");
         let Ok(fstart) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
         { let alloc = blaze_own::testing::heap().alloc();
-            b.field_inits.0.push(FieldInit { name: Name::of("path"), expr: path_expr });
-            b.field_inits.0.push(FieldInit { name: Name::of("kind"), expr: kind_expr });
+            b.field_inits.0.push(FieldInit { name: Name::of("path"), expr: path_expr }, alloc);
+            b.field_inits.0.push(FieldInit { name: Name::of("kind"), expr: kind_expr }, alloc);
         }
         let err_struct = b.e(Expr::Struct { path: err_path, fields: List { start: fstart, len: 2 }, base: blaze_typeck::StructBase::None });
         let scrut = b.call("Err", &[err_struct]);
@@ -287,8 +287,8 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         let f_lit = b.e(Expr::Lit(Lit::Bool(false)));
         let Ok(inner_start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
         { let alloc = blaze_own::testing::heap().alloc();
-            b.arms.0.push(Arm { pat: nf_pat, guard: None, body: t_lit });
-            b.arms.0.push(Arm { pat: inner_wild, guard: None, body: f_lit });
+            b.arms.0.push(Arm { pat: nf_pat, guard: None, body: t_lit }, alloc);
+            b.arms.0.push(Arm { pat: inner_wild, guard: None, body: f_lit }, alloc);
         }
         let guard = b.e(Expr::Match { scrutinee: e1_kind, arms: List { start: inner_start, len: 2 } });
         let body1 = b.int(10, SU32);
@@ -305,9 +305,9 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
 
         let Ok(outer_start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
         { let alloc = blaze_own::testing::heap().alloc();
-            b.arms.0.push(Arm { pat: pat1, guard: Some(guard), body: body1 });
-            b.arms.0.push(Arm { pat: pat2, guard: None, body: body2 });
-            b.arms.0.push(Arm { pat: pat3, guard: None, body: body3 });
+            b.arms.0.push(Arm { pat: pat1, guard: Some(guard), body: body1 }, alloc);
+            b.arms.0.push(Arm { pat: pat2, guard: None, body: body2 }, alloc);
+            b.arms.0.push(Arm { pat: pat3, guard: None, body: body3 }, alloc);
         }
         let root = b.e(Expr::Match { scrutinee: scrut, arms: List { start: outer_start, len: 3 } });
 

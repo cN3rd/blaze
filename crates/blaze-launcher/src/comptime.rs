@@ -127,17 +127,17 @@ impl Pipe {
         if into.is_empty() {
             // Coalesced whole frames need only one copy.
             if let Some((body, took)) = split_frame(bytes, WireLimits::SHIPPED).map_err(malformed_frame)? {
-                { into.try_extend_from_slice(body).map_err(frame_alloc)?; }
+                { into.try_extend_from_slice(body, alloc).map_err(frame_alloc)?; }
                 self.pending.start = self.pending.start.checked_add(took)
                     .filter(|end| *end <= self.pending.end)
                     .ok_or(TransportError::Frame)?;
                 return Ok(true);
             }
-            { into.try_extend_from_slice(bytes).map_err(frame_alloc)?; }
+            { into.try_extend_from_slice(bytes, alloc).map_err(frame_alloc)?; }
             self.pending.start = self.pending.end;
             return Ok(false);
         }
-        { into.try_extend_from_slice(bytes).map_err(frame_alloc)?; }
+        { into.try_extend_from_slice(bytes, alloc).map_err(frame_alloc)?; }
         self.pending.start = self.pending.end;
         let frame = into.as_mut_slice();
         let Some((body, took)) = split_frame(frame, WireLimits::SHIPPED).map_err(malformed_frame)? else {

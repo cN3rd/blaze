@@ -2181,7 +2181,7 @@ pub(crate) mod tests {
             features: graph_column(alloc),
             cfg: graph_column(alloc),
             deps: {
-                Scratch::from_iter(deps.iter().map(|&u| UnitDep { name: unit_text("dep"), unit: UnitId(u) }))
+                Scratch::from_iter(deps.iter().map(|&u| UnitDep { name: unit_text("dep"), unit: UnitId(u) }), alloc)
             },
             build_script: build_script.map(UnitId),
             links: None,
@@ -2191,7 +2191,7 @@ pub(crate) mod tests {
     /// The external unit graph owns its vectors. Fixtures supply fixed arrays.
     pub(crate) fn unit_graph<const N: usize>(resolver: Resolver, units: [Unit<'static>; N]) -> UnitGraph<'static> {
         let alloc = blaze_own::testing::heap().alloc();
-        let units = { Scratch::from_iter(units) };
+        let units = { Scratch::from_iter(units, alloc) };
         UnitGraph { units, resolver, meta: graph_column(alloc), left_out: graph_column(alloc) }
     }
 

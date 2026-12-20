@@ -595,7 +595,7 @@ impl<T: Wire> Column<T> {
     fn reserve(&mut self, len: usize, alloc: Alloc<'_>) -> WorldResult<(u32, u32)> {
         let range = span(self.bytes.len() / T::WIDTH, len, T::WIDTH, T::NAME)?;
         let additional = byte_len(len, T::WIDTH, T::NAME)?;
-        ({ self.bytes.try_reserve(additional) })
+        ({ self.bytes.try_reserve(additional, alloc) })
             .map_err(WorldFormatError::Allocation)?;
         Ok(range)
     }
@@ -609,7 +609,7 @@ impl<T: Wire> Column<T> {
     // The caller reserves every participating column before the first write.
     fn extend(&mut self, rows: &[T], alloc: Alloc<'_>) {
         for row in rows {
-            row.write(|bytes| { self.bytes.extend_from_slice(bytes) });
+            row.write(|bytes| { self.bytes.extend_from_slice(bytes, alloc) });
         }
     }
 }
@@ -1025,7 +1025,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         let outlines = self.outlines.view();
         let slots = index_len(outlines.len())?;
         let len = index_byte_len(slots)?;
-        ({ let alloc = self.alloc.handle(); self.index.try_resize(len, 0xff) })
+        ({ let alloc = self.alloc.handle(); self.index.try_resize(len, 0xff, alloc) })
             .map_err(WorldFormatError::Allocation)?;
         if let Err(error) = write_index(&mut self.index, slots, outlines) {
             self.index.clear();
@@ -1050,33 +1050,33 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
             .and_then(|n| n.checked_add(self.payload.len())).ok_or(Overflow("world"))?;
         let payload_len = u32::try_from(self.payload.len()).map_err(|_| Overflow("payload"))?;
         {
-            bytes.try_reserve_exact(byte_len(total, 1, "world")?)
+            bytes.try_reserve_exact(byte_len(total, 1, "world")?, alloc)
                 .map_err(WorldFormatError::Allocation)?;
-            bytes.resize(FRAME_LEN, 0);
+            bytes.resize(FRAME_LEN, 0, alloc);
             for &(_, count, _) in columns {
-                bytes.extend_from_slice(&count.to_le_bytes());
+                bytes.extend_from_slice(&count.to_le_bytes(), alloc);
             }
-            bytes.extend_from_slice(&slots.to_le_bytes());
-            bytes.extend_from_slice(&payload_len.to_le_bytes());
+            bytes.extend_from_slice(&slots.to_le_bytes(), alloc);
+            bytes.extend_from_slice(&payload_len.to_le_bytes(), alloc);
             for &(_, _, column) in columns {
-                bytes.extend_from_slice(column);
+                bytes.extend_from_slice(column, alloc);
             }
             if self.index.is_empty() {
                 let start = bytes.len();
-                bytes.resize(start + index_bytes, 0xff);
+                bytes.resize(start + index_bytes, 0xff, alloc);
                 let index = bytes.get_mut(start..).ok_or(Invalid("item index"))?;
                 write_index(index, slots, self.outlines.view())?;
             } else {
-                bytes.extend_from_slice(&self.index);
+                bytes.extend_from_slice(&self.index, alloc);
             }
-            bytes.extend_from_slice(&self.payload);
+            bytes.extend_from_slice(&self.payload, alloc);
         }
         Ok(index_bytes)
     }
 
     fn reserve_payload(&mut self, len: usize, section: &'static str) -> WorldResult<(u32, u32)> {
         let range = span(self.payload.len(), len, 1, section)?;
-        ({ let alloc = self.alloc.handle(); self.payload.try_reserve(len) })
+        ({ let alloc = self.alloc.handle(); self.payload.try_reserve(len, alloc) })
             .map_err(WorldFormatError::Allocation)?;
         Ok(range)
     }
@@ -1094,7 +1094,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
     pub fn push_head(&mut self, mut row: HeadRow, bytes: &[u8]) -> WorldResult<WorldItemId> {
         (row.payload_off, row.payload_len) = self.reserve_payload(bytes.len(), "head")?;
         let id = self.heads.push(row, self.alloc.handle())?;
-        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes); }
+        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes, alloc); }
         Ok(WorldItemId(id))
     }
 
@@ -1106,14 +1106,14 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         (row.hidden_ty_off, row.hidden_ty_len) =
             self.reserve_payload(bytes.len(), "hidden type")?;
         let id = self.opaques.push(row, self.alloc.handle())?;
-        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes); }
+        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes, alloc); }
         Ok(WorldOpaqueId(id))
     }
 
     pub fn push_const(&mut self, mut row: ConstRow, bytes: &[u8]) -> WorldResult<WorldConstId> {
         (row.value_off, row.value_len) = self.reserve_payload(bytes.len(), "const value")?;
         let id = self.consts.push(row, self.alloc.handle())?;
-        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes); }
+        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes, alloc); }
         Ok(WorldConstId(id))
     }
 
@@ -1133,7 +1133,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         (row.opaque_start, row.opaque_len) = self.fn_opaque_refs.reserve(opaques.len(), self.alloc.handle())?;
         (row.const_start, row.const_len) = self.fn_const_refs.reserve(consts.len(), self.alloc.handle())?;
         let id = self.checked_bodies.push(row, self.alloc.handle())?;
-        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes); }
+        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes, alloc); }
         self.fn_adt_refs.extend(adts, self.alloc.handle());
         self.fn_callee_refs.extend(callees, self.alloc.handle());
         self.fn_opaque_refs.extend(opaques, self.alloc.handle());
@@ -1150,7 +1150,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         (row.air_off, row.air_len) = self.reserve_payload(bytes.len(), "AIR")?;
         (row.dep_start, row.dep_len) = self.air_dep_refs.reserve(deps.len(), self.alloc.handle())?;
         let id = self.air_bodies.push(row, self.alloc.handle())?;
-        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes); }
+        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes, alloc); }
         self.air_dep_refs.extend(deps, self.alloc.handle());
         Ok(WorldFnId(id))
     }

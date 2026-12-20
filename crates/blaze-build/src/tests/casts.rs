@@ -86,7 +86,7 @@ fn wide_pointers_enums_and_fn_items_cast() {
     let mut callee = BodyBuf::new();
     let x = callee.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        callee.params.0.push(x);
+        callee.params.0.push(x, alloc);
     }
     let x_e = callee.local(x);
     let root = callee.block(&[], Some(x_e));

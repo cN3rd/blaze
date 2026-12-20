@@ -41,7 +41,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let entry = self.block(BlockKind::Normal)?;
         self.begin(entry)?;
         let output = self.adjusted_type(body, alloc)?;
-        let ret = self.local(output, NonParamLocalKind::Return, true)?;
+        let ret = self.local(output, NonParamLocalKind::Return, true, alloc)?;
         self.ret = Some(ret);
 
         let closure = self.check_type(self.raw_ty(expr)?, alloc)?;
@@ -53,8 +53,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 field.place_ty(self.checked).ok_or(malformed("a closure's captured place type"))?;
             let referent = self.check_type(ty, alloc)?;
             let wrapped = self.capture_type(field, referent, alloc)?;
-            stored.push(self.ground_row(wrapped)?);
-            referents.push((field, wrapped, referent));
+            stored.push(self.ground_row(wrapped)?, alloc);
+            referents.push((field, wrapped, referent), alloc);
         }
         let fields = self
             .subst
@@ -86,7 +86,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let PNode::FnPtr(sig_items, _) = self.node(sig)? else {
             return Err(malformed("a closure's checked signature is not a function pointer"));
         };
-        let mut param_tys = super::scratch(Vec::with_capacity(pats.len()), alloc);
+        let mut param_tys = super::scratch(Vec::with_capacity(pats.len(), alloc), alloc);
         {
             let list = self
                 .subst
@@ -98,7 +98,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if inputs.len() != pats.len() {
                 return Err(malformed("a closure's signature arity does not match its parameters"));
             }
-            param_tys.extend_from_slice(inputs);
+            param_tys.extend_from_slice(inputs, alloc);
         }
         for (i, &ty) in param_tys.iter().enumerate() {
             let param_ty = self.ground_param_type(ty, alloc)?;
@@ -107,15 +107,15 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let closure_place = if which == FnTrait::FnOnce {
             receiver
         } else {
-            self.project(receiver, Proj::Deref, closure)?
+            self.project(receiver, Proj::Deref, closure, alloc)?
         };
-        let storage = self.project(closure_place, Proj::Field(0), storage)?;
+        let storage = self.project(closure_place, Proj::Field(0), storage, alloc)?;
         for (i, &(capture, stored, referent)) in referents.iter().enumerate() {
-            let field = self.project(storage, Proj::Field(ix(i)?), stored)?;
+            let field = self.project(storage, Proj::Field(ix(i)?), stored, alloc)?;
             let referent = if capture.how == CaptureKind::ByValue {
                 field
             } else {
-                self.project(field, Proj::Deref, referent)?
+                self.project(field, Proj::Deref, referent, alloc)?
             };
             if capture.is_whole() {
                 // Explicit reads, implicit using arguments and nested closure construction
@@ -125,15 +125,15 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 }
                 self.bind(capture.base, referent)?;
             }
-            self.work.0.capture_fields.push(capture);
-            self.work.0.captures.push(CapturePlace { field, referent });
+            self.work.0.capture_fields.push(capture, alloc);
+            self.work.0.captures.push(CapturePlace { field, referent }, alloc);
         }
         self.prepare_captures(expr, CaptureReceiver::Closure(which), owner_alloc, alloc)?;
         for (i, &pat) in pats.iter().enumerate() {
             let src = self.root_place(Local(ix(i + 2)?))?;
             self.schedule(src, false, self.pat_span(pat))?;
             self.seed_entry_origin(src)?;
-            self.bind_pattern(pat, src)?;
+            self.bind_pattern(pat, src, alloc)?;
         }
         self.lower_into(body, ret, alloc)?;
         if self.current.is_some() {
@@ -398,9 +398,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             FnTrait::Fn | FnTrait::FnMut => {
                 let mutbl = if facts.kind == FnTrait::Fn { Mutbl::Not } else { Mutbl::Mut };
                 let ty = self.new_type(PNode::Ref(mutbl, closure), alloc)?;
-                let dest = self.temp(ty, expr)?;
+                let dest = self.temp(ty, expr, alloc)?;
                 let region = self.provider_region(place);
-                self.borrow(dest, place, Self::borrow_kind(mutbl), self.span(expr))?;
+                self.borrow(dest, place, Self::borrow_kind(mutbl), self.span(expr), alloc)?;
                 if mutbl == Mutbl::Mut {
                     // Only the generated call_mut borrow preserves receiver identity.
                     self.set_provider_region(place, region)?;

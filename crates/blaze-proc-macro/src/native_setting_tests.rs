@@ -847,7 +847,7 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
 
     // 4. `push_pinned_sysroot_flags` emits `--target=<triple>`, `--sysroot <root>`, and `-mmacosx-version-min=13.0` for Darwin.
     let darwin_flags = {
-        let mut flags = Scratch::new();
+        let mut flags = Scratch::new(alloc);
         push_pinned_sysroot_flags("aarch64-apple-darwin", real_path.as_str(), &["-O2"], &mut flags, alloc);
         flags
     };
@@ -865,7 +865,7 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
 
     // 5. Linux cross target emits `--target`, `--sysroot <root>`, and `-idirafter <root>/include` WITHOUT `-mmacosx-version-min`.
     let linux_flags = {
-        let mut flags = Scratch::new();
+        let mut flags = Scratch::new(alloc);
         push_pinned_sysroot_flags("aarch64-unknown-linux-gnu", "/opt/sysroots/linux-arm64", &["-O2"], &mut flags, alloc);
         flags
     };

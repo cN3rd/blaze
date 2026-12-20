@@ -126,27 +126,27 @@ pub(crate) fn sig_scratch<'a>(
     crate::guarded::Guarded<'a, blaze_own::cap::Vec<Param>>,
 ) {
     {
-        let mut params = crate::guarded::guard(blaze_own::cap::Vec::with_capacity(inputs.len() + 1), alloc);
-        let mut rets = crate::guarded::guard(blaze_own::cap::Vec::with_capacity(4), alloc);
+        let mut params = crate::guarded::guard(blaze_own::cap::Vec::with_capacity(inputs.len() + 1, alloc), alloc);
+        let mut rets = crate::guarded::guard(blaze_own::cap::Vec::with_capacity(4, alloc), alloc);
         let memory = |kind, size, align| Param { kind, facts: Facts { size, align, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
         let ptr_with_facts = |ext, bits| Param { ext, facts: Facts { bits, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
         match ret {
             Pass::Ignore => {}
-            Pass::Ref => params.0.push(Param::of(Ty::PTR)),
-            Pass::Memory { size, align } => params.0.push(memory(ParamKind::Sret, size, align)),
-            Pass::Scalar { ty, ext, .. } => rets.0.push(Param { ext, ..Param::of(ty) }),
+            Pass::Ref => params.0.push(Param::of(Ty::PTR), alloc),
+            Pass::Memory { size, align } => params.0.push(memory(ParamKind::Sret, size, align), alloc),
+            Pass::Scalar { ty, ext, .. } => rets.0.push(Param { ext, ..Param::of(ty) }, alloc),
             Pass::Wide { metadata } => {
-                rets.0.push(Param::of(Ty::PTR));
-                rets.0.push(Param::of(metadata));
+                rets.0.push(Param::of(Ty::PTR), alloc);
+                rets.0.push(Param::of(metadata), alloc);
             }
             Pass::Words { size } => {
                 for _ in 0..Pass::word_count(size) {
-                    rets.0.push(Param::of(Ty::I64));
+                    rets.0.push(Param::of(Ty::I64), alloc);
                 }
             }
             Pass::Hfa { ty, count } => {
                 for _ in 0..count {
-                    rets.0.push(Param::of(ty));
+                    rets.0.push(Param::of(ty), alloc);
                 }
             }
         }
@@ -156,35 +156,35 @@ pub(crate) fn sig_scratch<'a>(
                 Pass::Ignore => {}
                 Pass::Ref => {
                     if bits != 0 {
-                        params.0.push(ptr_with_facts(Ext::None, bits));
+                        params.0.push(ptr_with_facts(Ext::None, bits), alloc);
                     } else {
-                        params.0.push(Param::of(Ty::PTR));
+                        params.0.push(Param::of(Ty::PTR), alloc);
                     }
                 }
-                Pass::Memory { size, align } => params.0.push(memory(ParamKind::Byval, size, align)),
+                Pass::Memory { size, align } => params.0.push(memory(ParamKind::Byval, size, align), alloc),
                 Pass::Scalar { ty, ext, .. } => {
                     if ty == Ty::PTR && bits != 0 {
-                        params.0.push(ptr_with_facts(ext, bits));
+                        params.0.push(ptr_with_facts(ext, bits), alloc);
                     } else {
-                        params.0.push(Param { ext, ..Param::of(ty) });
+                        params.0.push(Param { ext, ..Param::of(ty) }, alloc);
                     }
                 }
                 Pass::Wide { metadata } => {
                     if bits != 0 {
-                        params.0.push(ptr_with_facts(Ext::None, bits));
+                        params.0.push(ptr_with_facts(Ext::None, bits), alloc);
                     } else {
-                        params.0.push(Param::of(Ty::PTR));
+                        params.0.push(Param::of(Ty::PTR), alloc);
                     }
-                    params.0.push(Param::of(metadata));
+                    params.0.push(Param::of(metadata), alloc);
                 }
                 Pass::Words { size } => {
                     for _ in 0..Pass::word_count(size) {
-                        params.0.push(Param::of(Ty::I64));
+                        params.0.push(Param::of(Ty::I64), alloc);
                     }
                 }
                 Pass::Hfa { ty, count } => {
                     for _ in 0..count {
-                        params.0.push(Param::of(ty));
+                        params.0.push(Param::of(ty), alloc);
                     }
                 }
             }

@@ -172,20 +172,20 @@ pub fn preprocess_hidden_lines<'a>(raw: &str, alloc: Alloc<'a>) -> Guarded<'a, S
     let mut out = guard(String::new(), alloc);
     for (idx, line) in raw.split('\n').enumerate() {
         if idx > 0 {
-            out.0.push('\n');
+            out.0.push('\n', alloc);
         }
         let trimmed = line.trim_start_matches([' ', '\t']);
         if let Some(rest) = trimmed.strip_prefix("##") {
             let indent = &line[..line.len() - trimmed.len()];
-            out.0.push_str(indent);
-            out.0.push('#');
-            out.0.push_str(rest);
+            out.0.push_str(indent, alloc);
+            out.0.push('#', alloc);
+            out.0.push_str(rest, alloc);
         } else if let Some(rest) = trimmed.strip_prefix("# ") {
-            out.0.push_str(rest);
+            out.0.push_str(rest, alloc);
         } else if trimmed == "#" {
             // Bare `#` becomes an empty line.
         } else {
-            out.0.push_str(line);
+            out.0.push_str(line, alloc);
         }
     }
     out
@@ -353,14 +353,14 @@ pub fn split_crate_attrs<'a>(code: &str, alloc: Alloc<'a>) -> (Guarded<'a, Strin
     }
     let (header, rest) = code.split_at(split);
     if !header.is_empty() {
-        attrs.0.push_str(header);
-        attrs.0.push('\n');
+        attrs.0.push_str(header, alloc);
+        attrs.0.push('\n', alloc);
     }
-    body.0.push_str(rest.trim_start_matches(['\r', '\n']));
+    body.0.push_str(rest.trim_start_matches(['\r', '\n']), alloc);
     // Wrappers append the body verbatim. Even indentation after a newline
     // can be part of a literal. Separate the following wrapper syntax once.
     if !body.0.as_str().ends_with('\n') {
-        body.0.push('\n');
+        body.0.push('\n', alloc);
     }
     (attrs, body)
 }

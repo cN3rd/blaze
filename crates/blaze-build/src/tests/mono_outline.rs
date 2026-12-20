@@ -87,13 +87,13 @@ fn tracked_generic_outline_forwards_the_inherited_location() {
     w.generic_func(PROCESS_FN.0, "tracked_len", 1, &[I32], I32);
     w.func(EXTRACT_FN.0, "tracked_leaf", &[I32], I32);
     { let alloc = heap;
-        w.tracked.0.push(PROCESS_FN);
-        w.tracked.0.push(EXTRACT_FN);
+        w.tracked.0.push(PROCESS_FN, alloc);
+        w.tracked.0.push(EXTRACT_FN, alloc);
     }
 
     let mut b = BodyBuf::new();
     let base = b.bind("base");
-    { let alloc = heap; b.params.0.push(base); }
+    { let alloc = heap; b.params.0.push(base, alloc); }
     let mut tail = b.local(base);
     for step in 1..=8 {
         let step = b.int(step, None);
@@ -213,9 +213,9 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
     w.func(WRAP_B_DROP.0, "wrap_b_drop", &[ref_mut_b], UNIT);
     w.func(WRAP_C_DROP.0, "wrap_c_drop", &[ref_mut_c], UNIT);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.drops.0.push((WRAP_A, WRAP_A_DROP));
-        w.drops.0.push((WRAP_B, WRAP_B_DROP));
-        w.drops.0.push((WRAP_C, WRAP_C_DROP));
+        w.drops.0.push((WRAP_A, WRAP_A_DROP), alloc);
+        w.drops.0.push((WRAP_B, WRAP_B_DROP), alloc);
+        w.drops.0.push((WRAP_C, WRAP_C_DROP), alloc);
     }
 
     // `fn extract<P>(p: &P) -> i32` (generic conversion like `AsRef::as_ref`).
@@ -231,8 +231,8 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
     let p_pat = b.bind("p");
     let base_pat = b.bind("base");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(p_pat);
-        b.params.0.push(base_pat);
+        b.params.0.push(p_pat, alloc);
+        b.params.0.push(base_pat, alloc);
     }
 
     // stmt 0: `let extracted = extract(&p);`
@@ -514,9 +514,9 @@ fn cold_concrete_panic_suffix_outlines_1x_across_three_types() {
     let idx_pat = b.bind("idx");
     let len_pat = b.bind("len");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(x_pat);
-        b.params.0.push(idx_pat);
-        b.params.0.push(len_pat);
+        b.params.0.push(x_pat, alloc);
+        b.params.0.push(idx_pat, alloc);
+        b.params.0.push(len_pat, alloc);
     }
 
     let idx_l1 = b.local(idx_pat);
@@ -632,7 +632,7 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let mut b = BodyBuf::new();
         let x = b.bind("x");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.params.0.push(x);
+            b.params.0.push(x, alloc);
         }
         let xl = b.local(x);
         let root = b.block(&[], Some(xl));
@@ -656,8 +656,8 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let p = b.bind("p");
         let n = b.bind("n");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.params.0.push(p);
-            b.params.0.push(n);
+            b.params.0.push(p, alloc);
+            b.params.0.push(n, alloc);
         }
         let pl = b.local(p);
         let ref_p = b.e(Expr::Ref { mutbl: Mutbl::Not, operand: pl });
@@ -688,8 +688,8 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let p = b.bind("p");
         let n = b.bind("n");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.params.0.push(p);
-            b.params.0.push(n);
+            b.params.0.push(p, alloc);
+            b.params.0.push(n, alloc);
         }
 
         let a = b.bind("a");

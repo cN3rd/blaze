@@ -364,7 +364,7 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
                 // An invalid edge prevents computing a complete workspace closure.
                 let error = ScopeError::NoSuchCrate { krate, crates: count };
                 scopes.try_resize(count, [Err(error), Err(error)], alloc)?;
-                return Ok(Self { readers, scopes, #[cfg(test)] closure_order: Scoped::try_with_capacity(0)? });
+                return Ok(Self { readers, scopes, #[cfg(test)] closure_order: Scoped::try_with_capacity(0, alloc)? });
             }
         };
         let sysroot = graph.sysroot();
@@ -632,7 +632,7 @@ impl<'a> DependencyClosure<'a> {
         let mut row_bounds = component_ends;
         let mut row = WordSet::new(count, alloc)?;
         #[cfg(test)]
-        let mut order = Scoped::try_with_capacity(count)?;
+        let mut order = Scoped::try_with_capacity(count, alloc)?;
         for component in (0..components_count).rev() {
             let Some(group) = segment(members.as_slice(), row_bounds.as_slice(), component) else { return Ok(Err(component)) };
             // This member boundary is now dead. It becomes the end of the previous
@@ -644,7 +644,7 @@ impl<'a> DependencyClosure<'a> {
             }
             for &at in group {
                 #[cfg(test)]
-                order.push(at);
+                order.push(at, alloc);
                 if row.add(at / 64, 1 << (at % 64), alloc).is_none() {
                     return Ok(Err(at));
                 }
@@ -748,7 +748,7 @@ mod tests {
     fn sparse_scopes_share_cycles_and_skip_empty_words() {
         let alloc = blaze_own::testing::heap().alloc();
         let graph = Sparse;
-        let closure = { DependencyClosure::new(&graph) };
+        let closure = { DependencyClosure::new(&graph, alloc) };
         let closure = match closure {
             Ok(Ok(closure)) => closure,
             Ok(Err(at)) => panic!("closure: {at}"),

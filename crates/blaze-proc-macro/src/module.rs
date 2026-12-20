@@ -1609,12 +1609,12 @@ mod header_tests {
         ];
         expected_entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         let wire = {
-            let mut wire = crate::guarded::Scratch::new();
+            let mut wire = crate::guarded::Scratch::new(alloc);
             for (path, bytes) in &expected_entries {
-                wire.extend_from_slice(path.as_bytes());
-                wire.push(0);
-                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes());
-                wire.extend_from_slice(bytes);
+                wire.extend_from_slice(path.as_bytes(), alloc);
+                wire.push(0, alloc);
+                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes(), alloc);
+                wire.extend_from_slice(bytes, alloc);
             }
             wire
         };
@@ -1657,12 +1657,12 @@ mod header_tests {
         }
 
         let wire = {
-            let mut wire = crate::guarded::Scratch::new();
+            let mut wire = crate::guarded::Scratch::new(alloc);
             for (rel, bytes) in [(&b"bad_\xfe.rs"[..], &b"fe-bytes"[..]), (&b"bad_\xff.rs"[..], &b"ff-bytes"[..])] {
-                wire.extend_from_slice(rel);
-                wire.push(0);
-                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes());
-                wire.extend_from_slice(bytes);
+                wire.extend_from_slice(rel, alloc);
+                wire.push(0, alloc);
+                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes(), alloc);
+                wire.extend_from_slice(bytes, alloc);
             }
             wire
         };
@@ -1681,8 +1681,8 @@ mod header_tests {
     fn chunked_file_streaming_matches_update_file_bytes_and_detects_size_mismatch() {
         let alloc = blaze_own::testing::heap().alloc();
         let payload = {
-            let mut payload = crate::guarded::Scratch::with_capacity(200_000);
-            payload.extend_from_iter((0..200_000usize).map(|i| i.wrapping_mul(31).to_le_bytes()[0]));
+            let mut payload = crate::guarded::Scratch::with_capacity(200_000, alloc);
+            payload.extend_from_iter((0..200_000usize).map(|i| i.wrapping_mul(31).to_le_bytes()[0]), alloc);
             payload
         };
         let payload_len = u64::try_from(payload.len()).required("fixture byte count");

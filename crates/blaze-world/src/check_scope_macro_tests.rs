@@ -148,11 +148,11 @@ fn every_scope(w: &World<'static>, what: &str, without: &[&str]) -> usize {
         let by_list = check_scope_in(&list, row, false, a()).unwrap_or_else(|e| panic!("{what}: the scope of `{name}` over the list: {e}"));
         let alloc = a();
         {
-            let mut world_keys = crate::Scoped::new(Vec::with_capacity(scope.readers().len()), alloc);
-            world_keys.extend_from_iter(scope.readers().iter().map(|(at, how)| (w.crates[*at].input.key.0.0, *how)));
+            let mut world_keys = crate::Scoped::new(Vec::with_capacity(scope.readers().len(), alloc), alloc);
+            world_keys.extend_from_iter(scope.readers().iter().map(|(at, how)| (w.crates[*at].input.key.0.0, *how)), alloc);
             world_keys.as_mut_slice().sort_unstable_by_key(|(k, _)| *k);
-            let mut list_keys = crate::Scoped::new(Vec::with_capacity(by_list.readers().len()), alloc);
-            list_keys.extend_from_iter(by_list.readers().iter().map(|(r, how)| (list.key(*r).0.0, *how)));
+            let mut list_keys = crate::Scoped::new(Vec::with_capacity(by_list.readers().len(), alloc), alloc);
+            list_keys.extend_from_iter(by_list.readers().iter().map(|(r, how)| (list.key(*r).0.0, *how)), alloc);
             list_keys.as_mut_slice().sort_unstable_by_key(|(k, _)| *k);
             assert_eq!(world_keys.as_slice(), list_keys.as_slice(), "{what}: `{name}` sees other crates over the list");
         }

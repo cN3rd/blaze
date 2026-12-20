@@ -828,7 +828,7 @@ mod tests {
         // combined target, script and profile set at the production hash step.
         let digest = |atoms: &[(&str, Option<&str>)]| {
             let alloc = blaze_own::testing::bump().alloc();
-            let mut cfg = crate::Scoped::new({ Vec::from_slice(atoms) }, alloc);
+            let mut cfg = crate::Scoped::new({ Vec::from_slice(atoms, alloc) }, alloc);
             let mut key = blaze_ids::Hasher::new("test toolchain cfg");
             hash_cfg(&mut cfg, |bytes| {
                 key.part(bytes);

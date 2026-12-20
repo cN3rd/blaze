@@ -31,7 +31,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
             { let alloc = self.1;
-                self.0.push_str(text);
+                self.0.push_str(text, alloc);
             }
             Ok(())
         }
@@ -43,7 +43,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
 pub(crate) fn format_scratch<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
     {
-        format_into(&mut buffer.0, args);
+        format_into(&mut buffer.0, args, alloc);
     }
     buffer
 }

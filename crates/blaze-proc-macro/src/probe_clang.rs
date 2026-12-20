@@ -2152,10 +2152,11 @@ mod tests {
         assert!(fact_store_err.as_str().contains("already held"), "unexpected fact_now store error: {fact_store_err}");
 
         // Mutating ONLY probe A's cached record invalidates A and leaves B intact.
-        let mut mutated = crate::guarded::Scratch::new();
+        let mut mutated = crate::guarded::Scratch::new(alloc);
         encode_answer(
             &ProbeAnswer { code: 1, stdout: GuardedString::new_in(alloc), stderr: GuardedString::from_str_in("error: unsupported", alloc) },
             &mut mutated,
+            alloc,
         );
         store.overwrite(res_a.key, mutated.as_slice());
 
@@ -2293,14 +2294,14 @@ mod tests {
         // passes `HermeticSpec::new` end-to-end via `ClockSpec::InvalidEnv` (while rejecting
         // `InvalidEnv` when `SOURCE_DATE_EPOCH` is valid or absent).
         let bad_clock = {
-            let mut env_nz = super::Scratch::new();
-            env_nz.push(("SOURCE_DATE_EPOCH", "1700000000"));
+            let mut env_nz = super::Scratch::new(alloc);
+            env_nz.push(("SOURCE_DATE_EPOCH", "1700000000"), alloc);
             assert_eq!(resolve_source_date_epoch(&mut env_nz, alloc), super::ClockSpec::Fixed { unix_secs: 1_700_000_000 });
-            let mut env_default = super::Scratch::new();
+            let mut env_default = super::Scratch::new(alloc);
             assert_eq!(resolve_source_date_epoch(&mut env_default, alloc), super::ClockSpec::Fixed { unix_secs: 0 });
             assert_eq!(env_default.len(), 1);
-            let mut env_bad = super::Scratch::new();
-            env_bad.push(("SOURCE_DATE_EPOCH", "not-a-num"));
+            let mut env_bad = super::Scratch::new(alloc);
+            env_bad.push(("SOURCE_DATE_EPOCH", "not-a-num"), alloc);
             let clock = resolve_source_date_epoch(&mut env_bad, alloc);
             assert_eq!(clock, super::ClockSpec::InvalidEnv);
             assert_eq!(env_bad[0].1, "not-a-num", "invalid SOURCE_DATE_EPOCH must be preserved for Clang");
@@ -2338,8 +2339,8 @@ mod tests {
         // Leading-zero `SOURCE_DATE_EPOCH=01` must use the exact same parser as `HermeticSpec::new`
         // so it resolves to `ClockSpec::InvalidEnv` and reaches Clang instead of `ClockNotInEnv`.
         let lz_clock = {
-            let mut env_lz = super::Scratch::new();
-            env_lz.push(("SOURCE_DATE_EPOCH", "01"));
+            let mut env_lz = super::Scratch::new(alloc);
+            env_lz.push(("SOURCE_DATE_EPOCH", "01"), alloc);
             resolve_source_date_epoch(&mut env_lz, alloc)
         };
         assert_eq!(lz_clock, super::ClockSpec::InvalidEnv);
@@ -2877,7 +2878,7 @@ mod tests {
                 ReaperCore::new(MAX_WORKERS, MAX_PENDING, plant, blaze_own::testing::heap().shared());
             // Active simulated workers: `(item_id, permanently_wedged)`.
             let alloc = blaze_own::testing::heap().alloc();
-            let mut workers = { crate::guarded::Scratch::new() };
+            let mut workers = { crate::guarded::Scratch::new(alloc) };
             let mut reaped = 0usize;
             let mut stuck_total = 0usize;
             let mut retired = 0usize;
@@ -2895,9 +2896,9 @@ mod tests {
                             core.on_spawn_failed(first);
                         } else {
                             {
-                                workers.push(first);
+                                workers.push(first, alloc);
                                 while let Some(extra) = core.take_spawnable() {
-                                    workers.push(extra);
+                                    workers.push(extra, alloc);
                                 }
                             }
                         }
@@ -2963,7 +2964,7 @@ mod tests {
             // spawn succeeds again (`take_spawnable`).
             while let Some(item) = core.take_spawnable() {
                 {
-                    workers.push(item);
+                    workers.push(item, alloc);
                 }
             }
             // Drain all remaining non-wedged workers and verify every non-wedged item was reaped
@@ -4087,10 +4088,10 @@ mod tests {
             // InodeRecord owns shared byte buffers. Copy only at the record boundary.
             // Span > 1 KiB (multiple simulated disk sectors) so unsynced/direct writes tear on power cuts.
             let needed = { let alloc = shared.local();
-                let mut bytes = crate::guarded::Scratch::new();
+                let mut bytes = crate::guarded::Scratch::new(alloc);
                 for j in 0..48usize {
                     let s = std::format!("libprobe_sim_{idx}_{j:02}.so.1\0");
-                    bytes.extend_from_slice(s.as_bytes());
+                    bytes.extend_from_slice(s.as_bytes(), alloc);
                 }
                 bytes
             };
@@ -4238,10 +4239,10 @@ mod tests {
                 };
                 let shared = blaze_own::testing::heap().shared();
                 let needed = { let alloc = shared.local();
-                    let mut bytes = crate::guarded::Scratch::new();
+                    let mut bytes = crate::guarded::Scratch::new(alloc);
                     for j in 0..32u32 {
                         let s = std::format!("libsim_{idx}_{j:02}.so.1\0");
-                        bytes.extend_from_slice(s.as_bytes());
+                        bytes.extend_from_slice(s.as_bytes(), alloc);
                     }
                     bytes
                 };

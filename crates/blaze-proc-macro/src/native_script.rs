@@ -1456,25 +1456,25 @@ mod stored_tests {
     fn script_roots_and_mounts_handle_more_than_255_folders_and_enforce_cap() {
         let alloc = blaze_own::testing::heap().alloc();
         let all_glob = [blaze_roots::Glob::new("**").required("glob")];
-        let mut owned_reads = { Scratch::with_capacity(300) };
+        let mut owned_reads = { Scratch::with_capacity(300, alloc) };
         {
             for i in 0..300usize {
-                let mut s = guard(CapString::from_str("/usr/include/sysroot-"), alloc);
+                let mut s = guard(CapString::from_str("/usr/include/sysroot-", alloc), alloc);
                 let digits = [
                     b'0' + u8::try_from((i / 100) % 10).unwrap_or(0),
                     b'0' + u8::try_from((i / 10) % 10).unwrap_or(0),
                     b'0' + u8::try_from(i % 10).unwrap_or(0),
                 ];
                 if let Ok(tail) = core::str::from_utf8(&digits) {
-                    s.0.push_str(tail);
+                    s.0.push_str(tail, alloc);
                 }
-                owned_reads.push(s);
+                owned_reads.push(s, alloc);
             }
         }
-        let mut read_refs = { Scratch::with_capacity(300) };
+        let mut read_refs = { Scratch::with_capacity(300, alloc) };
         {
             for s in owned_reads.iter() {
-                read_refs.push(s.0.as_str());
+                read_refs.push(s.0.as_str(), alloc);
             }
         }
 
@@ -1529,10 +1529,10 @@ mod stored_tests {
         assert!(blaze_roots::Mounts::new(&built_confined.mounts, Some(b"/work/pkg"), &roots_c).is_ok());
 
         // Negative control: MOST_ROOTS read folders + OUT_DIR (= MOST_ROOTS + 1) must fail cleanly.
-        let mut over_owned = { Scratch::with_capacity(blaze_roots::MOST_ROOTS) };
+        let mut over_owned = { Scratch::with_capacity(blaze_roots::MOST_ROOTS, alloc) };
         {
             for i in 0..blaze_roots::MOST_ROOTS {
-                    let mut s = guard(CapString::from_str("/r/d"), alloc);
+                    let mut s = guard(CapString::from_str("/r/d", alloc), alloc);
                     let digits = [
                         b'0' + u8::try_from((i / 10000) % 10).unwrap_or(0),
                         b'0' + u8::try_from((i / 1000) % 10).unwrap_or(0),
@@ -1541,15 +1541,15 @@ mod stored_tests {
                         b'0' + u8::try_from(i % 10).unwrap_or(0),
                     ];
                     if let Ok(tail) = core::str::from_utf8(&digits) {
-                        s.0.push_str(tail);
+                        s.0.push_str(tail, alloc);
                     }
-                    over_owned.push(s);
+                    over_owned.push(s, alloc);
                 }
         }
-        let mut over_refs = { Scratch::with_capacity(blaze_roots::MOST_ROOTS) };
+        let mut over_refs = { Scratch::with_capacity(blaze_roots::MOST_ROOTS, alloc) };
         {
             for s in over_owned.iter() {
-                over_refs.push(s.0.as_str());
+                over_refs.push(s.0.as_str(), alloc);
             }
         }
 

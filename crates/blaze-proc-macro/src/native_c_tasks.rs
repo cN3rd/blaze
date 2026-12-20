@@ -1711,8 +1711,8 @@ mod tree_spelling_tests {
         //    and still inserts unset siblings cleanly.
         let preset = {
             let mut vars = guard(StepVars::new(), alloc);
-            vars.0.push((scratch_text("CXXFLAGS", alloc), scratch_text("-O2 -std=c++17", alloc)));
-            vars.0.push((scratch_text("CPPFLAGS", alloc), scratch_text("", alloc)));
+            vars.0.push((scratch_text("CXXFLAGS", alloc), scratch_text("-O2 -std=c++17", alloc)), alloc);
+            vars.0.push((scratch_text("CPPFLAGS", alloc), scratch_text("", alloc)), alloc);
             inject_prefix_map_flags(&mut vars.0, &shown, alloc);
             vars
         };
@@ -1791,9 +1791,9 @@ mod tree_spelling_tests {
 
         let mixed_vars = {
             let mut vars = guard(StepVars::new(), alloc);
-            vars.0.push((scratch_text("CFLAGS", alloc), scratch_text("-O2 -Wl,--sysroot=/linker-only", alloc)));
-            vars.0.push((scratch_text("CXXFLAGS", alloc), scratch_text("--sysroot=/custom", alloc)));
-            vars.0.push((scratch_text("LDFLAGS", alloc), scratch_text("-Wl,--as-needed", alloc)));
+            vars.0.push((scratch_text("CFLAGS", alloc), scratch_text("-O2 -Wl,--sysroot=/linker-only", alloc)), alloc);
+            vars.0.push((scratch_text("CXXFLAGS", alloc), scratch_text("--sysroot=/custom", alloc)), alloc);
+            vars.0.push((scratch_text("LDFLAGS", alloc), scratch_text("-Wl,--as-needed", alloc)), alloc);
             inject_linux_clang_override(&mut vars.0, cfg_path, alloc);
             vars
         };
@@ -1828,7 +1828,7 @@ mod tree_spelling_tests {
         // Existing `CCC_OVERRIDE_OPTIONS` is preserved after our per-invocation config/rewrites.
         let preset_override = {
             let mut vars = guard(StepVars::new(), alloc);
-            vars.0.push((scratch_text("CCC_OVERRIDE_OPTIONS", alloc), scratch_text("#+-O1", alloc)));
+            vars.0.push((scratch_text("CCC_OVERRIDE_OPTIONS", alloc), scratch_text("#+-O1", alloc)), alloc);
             inject_linux_clang_override(&mut vars.0, cfg_path, alloc);
             vars
         };
@@ -2007,10 +2007,10 @@ mod tree_spelling_tests {
     fn build_tree_mounts_handles_more_than_255_folders_and_enforces_cap() {
         let alloc = blaze_own::testing::heap().alloc();
         let read_roots = {
-            let mut read_roots = Scratch::with_capacity(300);
+            let mut read_roots = Scratch::with_capacity(300, alloc);
             for i in 0..300usize {
                 let folder = crate::guarded::format_scratch(alloc, format_args!("/sysroot/dir-{i:04}"));
-                read_roots.push((folder, [u8::try_from(i & 0xff).unwrap_or(0); 32]));
+                read_roots.push((folder, [u8::try_from(i & 0xff).unwrap_or(0); 32]), alloc);
             }
             read_roots
         };
@@ -2039,10 +2039,10 @@ mod tree_spelling_tests {
 
         // Negative control: MOST_ROOTS read roots + output (= MOST_ROOTS + 1) must be refused.
         {
-            let mut over = Scratch::with_capacity(blaze_roots::MOST_ROOTS);
+            let mut over = Scratch::with_capacity(blaze_roots::MOST_ROOTS, alloc);
             for i in 0..blaze_roots::MOST_ROOTS {
                 let folder = crate::guarded::format_scratch(alloc, format_args!("/r/d{i:05}"));
-                over.push((folder, [0; 32]));
+                over.push((folder, [0; 32]), alloc);
             }
             assert!(
                 build_tree_mounts(over.as_slice(), None, "/h/work/trees/over", ContentId([0; 32]), alloc).is_err(),

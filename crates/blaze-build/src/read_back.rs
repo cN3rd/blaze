@@ -161,7 +161,7 @@ pub fn read_back<A: Allocator + Clone>(
     let mut at = crate::guarded::scratch(CapVec::new(), arena);
     let mut end = 0u64;
     let too_large = || ReadBackError::Record { why: "an image too large for host storage" };
-    ({ let alloc = arena; at.try_reserve_exact(record.allocs.len()) }).map_err(ReadBackError::Allocation)?;
+    ({ let alloc = arena; at.try_reserve_exact(record.allocs.len(), alloc) }).map_err(ReadBackError::Allocation)?;
     let host_size = |n: u64| usize::try_from(n).map_err(|_| too_large());
     let limit = u64::try_from(isize::MAX).map_err(|_| too_large())? - 32;
     for a in record.allocs.iter() {
@@ -170,7 +170,7 @@ pub fn read_back<A: Allocator + Clone>(
         }
         let mask = 1u64.checked_shl(u32::from(a.align)).ok_or_else(too_large)? - 1;
         let start = end.checked_add(mask).ok_or_else(too_large)? & !mask;
-        { let alloc = arena; at.push(start); }
+        { let alloc = arena; at.push(start, alloc); }
         let len = u64::try_from(a.bytes.len()).map_err(|_| too_large())?;
         end = start.checked_add(len).filter(|&n| n <= limit).ok_or_else(too_large)?;
     }
@@ -178,8 +178,8 @@ pub fn read_back<A: Allocator + Clone>(
     let end = host_size(end)?;
     let word_count = end / 16 + usize::from(end % 16 != 0) + 1;
     { let alloc = arena;
-        words.try_reserve_exact(word_count).map_err(ReadBackError::Allocation)?;
-        words.try_resize(word_count, 0u128).map_err(ReadBackError::Allocation)?;
+        words.try_reserve_exact(word_count, alloc).map_err(ReadBackError::Allocation)?;
+        words.try_resize(word_count, 0u128, alloc).map_err(ReadBackError::Allocation)?;
     }
     let buf = blaze_own::pod::as_bytes_slice_mut(words.as_mut_slice()).get_mut(..end).ok_or_else(too_large)?;
     let base = blaze_own::blaze_int::Cast::<usize, u64>::widen(buf.as_ptr().expose_provenance());
@@ -210,7 +210,7 @@ pub fn read_back<A: Allocator + Clone>(
     let out = b.param(Ty::PTR);
     let mut leaves = 0u32;
     let enqueue = |stack: &mut CapVec<Part>, part| {
-        ({ let alloc = arena; stack.try_push(part) }).map_err(|r| ReadBackError::Allocation(r.why))
+        ({ let alloc = arena; stack.try_push(part, alloc) }).map_err(|r| ReadBackError::Allocation(r.why))
     };
     let mut stack = crate::guarded::scratch(CapVec::new(), arena);
     let mut remaining = MAX_READ_PARTS;

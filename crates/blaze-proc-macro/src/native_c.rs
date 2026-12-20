@@ -969,11 +969,11 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = super::guard(super::CapVec::new(), alloc);
         {
-            area.read(file, &mut bytes.0).required("read object");
+            area.read(file, &mut bytes.0, alloc).required("read object");
             assert_eq!(bytes.0.as_slice(), b"object");
             fs::write(path, b"broken").required("corrupt object");
             assert!(!area.has(file));
-            assert!(area.read(file, &mut bytes.0).is_err());
+            assert!(area.read(file, &mut bytes.0, alloc).is_err());
             assert_eq!(area.put(b"object").required("repair object"), file);
             assert!(area.has(file));
             fs::remove_file(path).required("remove object");
@@ -983,7 +983,7 @@ mod tests {
                 fs::write(&target, b"object").required("write link target");
                 std::os::unix::fs::symlink(&target, path).required("link object");
                 assert!(!area.has(file));
-                assert!(area.read(file, &mut bytes.0).is_err());
+                assert!(area.read(file, &mut bytes.0, alloc).is_err());
                 fs::remove_file(path).required("remove link");
                 fs::remove_file(target).required("remove target");
             }
@@ -1097,7 +1097,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let flags = |sdk_host: &str| {
             let out = {
-                let mut out = crate::guarded::Scratch::new();
+                let mut out = crate::guarded::Scratch::new(alloc);
                 push_linux_sysroot_flags(sdk_host, &mut out, alloc);
                 out
             };

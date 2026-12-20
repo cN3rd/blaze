@@ -323,8 +323,8 @@ impl Executor for Model {
         *self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(request.key(alloc));
         let refused = |what: &str| {
             SpawnRefused::Refused {
-                program: cap::String::from_str("perl"),
-                what: cap::String::from_str(what),
+                program: cap::String::from_str("perl", alloc),
+                what: cap::String::from_str(what, alloc),
             }
         };
         // The script the tool runs is read through the request's grant.
@@ -332,12 +332,12 @@ impl Executor for Model {
             return Err(refused("the model found no /workspace/gen.pl through its files"));
         }
         let mut bytes = cap::Vec::new();
-        bytes.extend_from_slice(b"ret\n");
+        bytes.extend_from_slice(b"ret\n", alloc);
         let mut written = cap::Vec::new();
-        written.push(Written { path: cap::String::from_str("/out/x.S"), bytes: Some(bytes) });
+        written.push(Written { path: cap::String::from_str("/out/x.S", alloc), bytes: Some(bytes) }, alloc);
         let mut stdout = cap::Vec::new();
-        stdout.extend_from_slice(b"cargo:rustc-cfg=from_child\n");
-        SpawnAnswer::new(Status::Code(0), stdout, cap::Vec::new(), written, cap::Vec::new())
+        stdout.extend_from_slice(b"cargo:rustc-cfg=from_child\n", alloc);
+        SpawnAnswer::new(Status::Code(0), stdout, cap::Vec::new(), written, cap::Vec::new(), alloc)
             .map_err(|why| refused(&format!("the model's answer: {:?}", guard(why, alloc))))
     }
 }
@@ -384,11 +384,11 @@ impl Executor for Counting<'_> {
     fn answer(&self, _request: &SpawnRequest, _files: &dyn Files, alloc: Alloc<'_>) -> Result<SpawnAnswer, SpawnRefused> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         let mut stdout = cap::Vec::new();
-        stdout.extend_from_slice(b"23.1.4\n");
-        SpawnAnswer::new(Status::Code(0), stdout, cap::Vec::new(), cap::Vec::new(), cap::Vec::new()).map_err(|why| {
+        stdout.extend_from_slice(b"23.1.4\n", alloc);
+        SpawnAnswer::new(Status::Code(0), stdout, cap::Vec::new(), cap::Vec::new(), cap::Vec::new(), alloc).map_err(|why| {
             SpawnRefused::Refused {
-                program: cap::String::from_str("cc"),
-                what: cap::String::from_str(&format!("the counting answer: {:?}", guard(why, alloc))),
+                program: cap::String::from_str("cc", alloc),
+                what: cap::String::from_str(&format!("the counting answer: {:?}", guard(why, alloc)), alloc),
             }
         })
     }
@@ -414,7 +414,7 @@ fn recorded_answers_a_second_time_without_the_inner_executor() {
     let calls = AtomicU32::new(0);
     let recorded = Recorded { inner: Counting { calls: &calls }, records: &records };
     let bytes = {
-        let text = |value: &str| { cap::String::from_str(value) };
+        let text = |value: &str| { cap::String::from_str(value, alloc) };
         let request = SpawnRequest::new(
             ContentId([1; 32]),
             Personality::Xnu,
@@ -435,10 +435,10 @@ fn recorded_answers_a_second_time_without_the_inner_executor() {
         let request = guard(request, alloc);
         let mut bytes = [Vec::new(), Vec::new()];
         for held in &mut bytes {
-            let answer = recorded.answer(&request.0, &NoFiles).unwrap_or_else(|why| panic!("{}", guard(why, alloc).0));
+            let answer = recorded.answer(&request.0, &NoFiles, alloc).unwrap_or_else(|why| panic!("{}", guard(why, alloc).0));
             let answer = guard(answer, alloc);
-            let mut encoded = Scratch::new();
-            answer.0.encode(&mut encoded);
+            let mut encoded = Scratch::new(alloc);
+            answer.0.encode(&mut encoded, alloc);
             held.extend_from_slice(encoded.as_slice());
         }
         bytes
@@ -484,7 +484,7 @@ fn record_of<'a>(sandbox: &ScriptSandbox, alloc: Alloc<'a>) -> GuardedVec<'a, u8
         outputs.add_file(name, bytes, blaze_build_script::outputs::FileLimits { bytes: 1 << 20, files: 16 }, alloc).required("a file of OUT_DIR");
     }
     crate::script::c_inputs(sandbox, &mut outputs, alloc);
-    let mut bytes = GuardedVec::new();
+    let mut bytes = GuardedVec::new(alloc);
     outputs.encode_into(&mut bytes);
     bytes
 }
@@ -499,7 +499,7 @@ fn a_deferred_compile_keeps_a_source_the_script_deleted() {
     put(&mut sandbox, "gone.c", Some(X_A));
     defer(&mut sandbox, &["cc", "-o", "/out/gone.o", "-c", "/out/gone.c"]);
     put(&mut sandbox, "gone.c", None);
-    let record = { record_of(&sandbox) };
+    let record = { record_of(&sandbox, alloc) };
     let outputs = blaze_build_script::outputs::OutputsRef::open(&record).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(outputs.c_request_states().collect::<Vec<_>>(), [0]);
     let laid = blaze_build_script::c_tasks::laid_state(&outputs, 0, alloc).unwrap_or_else(|e| panic!("{e}"));
@@ -521,7 +521,7 @@ fn a_deferred_compile_keeps_each_version_of_a_rewritten_source() {
     put(&mut sandbox, "x.c", Some(X_B));
     defer(&mut sandbox, &["cc", "-o", "/out/x2.o", "-c", "/out/x.c"]);
     defer(&mut sandbox, &["ar", "cqD", "/out/libx.a", "/out/x1.o", "/out/x2.o"]);
-    let record = { record_of(&sandbox) };
+    let record = { record_of(&sandbox, alloc) };
     let outputs = blaze_build_script::outputs::OutputsRef::open(&record).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(outputs.c_request_states().collect::<Vec<_>>(), [0, 1, 1]);
     assert_eq!(outputs.c_state_count(), 2);

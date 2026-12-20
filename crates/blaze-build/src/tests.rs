@@ -128,9 +128,9 @@ impl BodyBuf {
     fn e(&mut self, e: Expr) -> ExprId {
         let at = fixture_ok(len32(self.exprs.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            self.unsafe_blocks.0.push(ExprId(at));
-            self.exprs.0.push(e);
-            self.expr_ranges.0.push(Range { start: at, end: at + 1 });
+            self.unsafe_blocks.0.push(ExprId(at), alloc);
+            self.exprs.0.push(e, alloc);
+            self.expr_ranges.0.push(Range { start: at, end: at + 1 }, alloc);
         }
         ExprId(at)
     }
@@ -142,7 +142,7 @@ impl BodyBuf {
     fn int(&mut self, value: u128, suffix: Option<IntSuffix>) -> ExprId {
         let e = self.e(Expr::Lit(Lit::Int(suffix)));
         { let alloc = blaze_own::testing::heap().alloc();
-            self.lits.0.push((e, value));
+            self.lits.0.push((e, value), alloc);
         }
         e
     }
@@ -154,8 +154,8 @@ impl BodyBuf {
     fn pat(&mut self, p: Pat) -> PatId {
         let at = fixture_ok(len32(self.pats.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            self.pats.0.push(p);
-            self.pat_ranges.0.push(Range { start: at, end: at + 1 });
+            self.pats.0.push(p, alloc);
+            self.pat_ranges.0.push(Range { start: at, end: at + 1 }, alloc);
         }
         PatId(at)
     }
@@ -167,7 +167,7 @@ impl BodyBuf {
     fn pat_int(&mut self, value: u128) -> PatId {
         let p = self.pat(Pat::Lit(Lit::Int(None)));
         { let alloc = blaze_own::testing::heap().alloc();
-            self.pat_lits.0.push((p, value));
+            self.pat_lits.0.push((p, value), alloc);
         }
         p
     }
@@ -181,8 +181,8 @@ impl BodyBuf {
         for &s in stmts {
             let id = StmtId(fixture_ok(len32(self.stmts.0.len()), "fixture row fits u32"));
             { let alloc = blaze_own::testing::heap().alloc();
-                self.stmts.0.push(s);
-                self.stmt_lists.0.push(id);
+                self.stmts.0.push(s, alloc);
+                self.stmt_lists.0.push(id, alloc);
             }
         }
         let stmts = List { start, len: fixture_ok(len32(self.stmt_lists.0.len()), "fixture row fits u32") - start };
@@ -192,11 +192,11 @@ impl BodyBuf {
     fn path(&mut self, name: &str) -> PathIdx {
         let start = fixture_ok(len32(self.segments.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            self.segments.0.push(Segment { name: Name::of(name), generic_args: List::EMPTY, has_args: false });
+            self.segments.0.push(Segment { name: Name::of(name), generic_args: List::EMPTY, has_args: false }, alloc);
         }
         let at = fixture_ok(len32(self.paths.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            self.paths.0.push(BodyPath { scope: ScopeId(0), segments: List { start, len: 1 }, lang: None, anchor: None, inferred_enum: false });
+            self.paths.0.push(BodyPath { scope: ScopeId(0), segments: List { start, len: 1 }, lang: None, anchor: None, inferred_enum: false }, alloc);
         }
         PathIdx(at)
     }
@@ -204,7 +204,7 @@ impl BodyBuf {
     fn exprs_list(&mut self, items: &[ExprId]) -> List {
         let start = fixture_ok(len32(self.expr_lists.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            self.expr_lists.0.extend_from_slice(items);
+            self.expr_lists.0.extend_from_slice(items, alloc);
         }
         List { start, len: fixture_ok(len32(items.len()), "fixture row fits u32") }
     }
@@ -212,7 +212,7 @@ impl BodyBuf {
     fn pats_list(&mut self, items: &[PatId]) -> List {
         let start = fixture_ok(len32(self.pat_lists.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            self.pat_lists.0.extend_from_slice(items);
+            self.pat_lists.0.extend_from_slice(items, alloc);
         }
         List { start, len: fixture_ok(len32(items.len()), "fixture row fits u32") }
     }
@@ -554,8 +554,8 @@ impl TestWorld {
         self.deref_defs.0.clear();
         self.deref_assoc.0.clear();
         { let alloc = blaze_own::testing::heap().alloc();
-            self.deref_defs.0.push(blaze_typeck::AssocTyDef { name: Name::of("Target"), item: DEREF_TARGET, default: None });
-            self.deref_assoc.0.push((Name::of("Target"), t));
+            self.deref_defs.0.push(blaze_typeck::AssocTyDef { name: Name::of("Target"), item: DEREF_TARGET, default: None }, alloc);
+            self.deref_assoc.0.push((Name::of("Target"), t), alloc);
         }
         self.deref_fn = Some(deref_fn);
     }
@@ -569,8 +569,8 @@ impl TestWorld {
         let after = fixture_ok(blaze_typeck::ArgsAfterSelf::split(self.types.view(), with_self, s), "`Self` first");
         self.index = Some((s, after));
         { let alloc = blaze_own::testing::heap().alloc();
-            self.index_defs.0.push(blaze_typeck::AssocTyDef { name: Name::of("Output"), item: INDEX_OUTPUT, default: None });
-            self.index_assoc.0.push((Name::of("Output"), o));
+            self.index_defs.0.push(blaze_typeck::AssocTyDef { name: Name::of("Output"), item: INDEX_OUTPUT, default: None }, alloc);
+            self.index_assoc.0.push((Name::of("Output"), o), alloc);
         }
         self.index_fn = Some(index_fn);
     }
@@ -588,7 +588,7 @@ impl TestWorld {
         let self_ty = self.ty(PNode::Adt(adt, List::EMPTY));
         let item = AssocItem { container: imp, item: f, kind: blaze_typeck::AssocKind::Fn { self_param: true } };
         { let alloc = blaze_own::testing::heap().alloc();
-            self.methods.0.push((Shape::Adt(adt), Name::of(name), item, self_ty));
+            self.methods.0.push((Shape::Adt(adt), Name::of(name), item, self_ty), alloc);
         }
     }
 
@@ -606,8 +606,8 @@ impl TestWorld {
     fn generic_func(&mut self, key: u128, name: &str, generics: u32, inputs: &[PNode], output: PNode) {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut ins = guard(CapVec::with_capacity(inputs.len()), alloc);
-            ins.0.extend_from_iter(inputs.iter().map(|&node| self.ty(node)));
+            let mut ins = guard(CapVec::with_capacity(inputs.len(), alloc), alloc);
+            ins.0.extend_from_iter(inputs.iter().map(|&node| self.ty(node)), alloc);
             let output = self.ty(output);
             self.fns.0.push(Fun {
                 key: ItemKey(key),
@@ -619,7 +619,8 @@ impl TestWorld {
                 defaults: &[],
                 output,
                 legacy_const_generics: guard(CapVec::new(), alloc),
-            });
+            },
+            alloc);
         }
     }
 
@@ -630,16 +631,17 @@ impl TestWorld {
     fn generic_strukt(&mut self, key: u128, name: &str, generics: u32, fields: &[(&str, PNode)]) {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut fs = guard(CapVec::with_capacity(fields.len()), alloc);
-            fs.0.extend_from_iter(fields.iter().map(|&(n, t)| Field { name: Name::of(n), ty: self.ty(t) }));
+            let mut fs = guard(CapVec::with_capacity(fields.len(), alloc), alloc);
+            fs.0.extend_from_iter(fields.iter().map(|&(n, t)| Field { name: Name::of(n), ty: self.ty(t) }), alloc);
             let variants = guard(CapVec::from_slice(&[Variant {
                 key: ItemKey(key),
                 name: Name::of(name),
                 ctor: CtorKind::Braces,
                 is_cold: false,
                 fields: List { start: 0, len: fixture_ok(len32(fs.0.len()), "fixture row fits u32") },
-            }]), alloc);
-            self.structs.0.push(Struct { key: ItemKey(key), kind: AdtKind::Struct, generics, variants, fields: fs });
+            }],
+            alloc), alloc);
+            self.structs.0.push(Struct { key: ItemKey(key), kind: AdtKind::Struct, generics, variants, fields: fs }, alloc);
         }
     }
 
@@ -654,26 +656,27 @@ impl TestWorld {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut fs = guard(CapVec::new(), alloc);
-            let mut vs = guard(CapVec::with_capacity(variants.len()), alloc);
-            let mut params = guard(CapVec::with_capacity(idx(generics)), alloc);
-            params.0.extend_from_iter((0..generics).map(|p| self.ty(PNode::Param(p))));
+            let mut vs = guard(CapVec::with_capacity(variants.len(), alloc), alloc);
+            let mut params = guard(CapVec::with_capacity(idx(generics), alloc), alloc);
+            params.0.extend_from_iter((0..generics).map(|p| self.ty(PNode::Param(p))), alloc);
             let args = fixture_ok(self.types.intern_list(&params.0), "variant parameters intern");
             let output = PNode::Adt(ItemKey(key), args);
             for (i, &(name, ctor, fields)) in variants.iter().enumerate() {
                 let start = fixture_ok(len32(fs.0.len()), "fixture row fits u32");
-                fs.0.extend_from_iter(fields.iter().map(|&(n, t)| Field { name: Name::of(n), ty: self.ty(t) }));
+                fs.0.extend_from_iter(fields.iter().map(|&(n, t)| Field { name: Name::of(n), ty: self.ty(t) }), alloc);
                 let vkey = key + 1 + Cast::<usize, u128>::widen(i);
                 let len = fixture_ok(len32(fs.0.len()), "fixture row fits u32") - start;
                 vs.0.push(Variant {
                     key: ItemKey(vkey), name: Name::of(name), ctor, is_cold: false, fields: List { start, len },
-                });
+                },
+                alloc);
                 if ctor == CtorKind::Tuple {
-                    let mut inputs = guard(CapVec::with_capacity(fields.len()), alloc);
-                    inputs.0.extend_from_iter(fields.iter().map(|&(_, t)| t));
+                    let mut inputs = guard(CapVec::with_capacity(fields.len(), alloc), alloc);
+                    inputs.0.extend_from_iter(fields.iter().map(|&(_, t)| t), alloc);
                     self.generic_func(vkey, "(ctor)", generics, &inputs.0, output);
                 }
             }
-            self.structs.0.push(Struct { key: ItemKey(key), kind: AdtKind::Enum, generics, variants: vs, fields: fs });
+            self.structs.0.push(Struct { key: ItemKey(key), kind: AdtKind::Enum, generics, variants: vs, fields: fs }, alloc);
         }
     }
 
@@ -1199,7 +1202,7 @@ fn conditional_drop_case() -> (TestWorld, BodyBuf, ExprId) {
     world.func(MAIN.0, "main", &[PNode::Bool], UNIT);
     let mut body = BodyBuf::new();
     let cond = body.bind("cond");
-    { body.params.0.push(cond); }
+    { body.params.0.push(cond, alloc); }
     let local = body.bind("g");
     let ty = fixture_ok(body.types.intern(g), "fixture type");
     let lhs = body.local(local);
@@ -1264,7 +1267,7 @@ fn lossless_integer_widening_at_let_return_and_call() -> Result<(), BuildError> 
         let mut body = BodyBuf::new();
         body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
         let x = body.bind("x");
-        { body.params.0.push(x); }
+        { body.params.0.push(x, alloc); }
         let y = body.bind("y");
         let input = body.local(x);
         let half = fixture_ok(body.types.intern(PNode::Uint(UintTy::U16)), "u16");
@@ -1314,7 +1317,7 @@ fn let_else_widens_before_testing_integer_pattern() -> Result<(), String> {
         let mut body = BodyBuf::new();
         body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
         let x = body.bind("x");
-        { body.params.0.push(x); }
+        { body.params.0.push(x, alloc); }
         let input = body.local(x);
         let pat = body.pat_int(literal);
         let half = fixture_ok(body.types.intern(PNode::Uint(UintTy::U16)), "u16");
@@ -1345,7 +1348,7 @@ fn refined_integer_widens_at_return_and_call() -> Result<(), String> {
     let mut body = BodyBuf::new();
     body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
     let (x, y) = (body.bind("x"), body.bind("y"));
-    { body.params.0.extend_from_slice(&[x, y]); }
+    { body.params.0.extend_from_slice(&[x, y], alloc); }
     let value = body.local(y);
     let built = build(&world, &body, value)?;
     assert_eq!(one(&built, &[Val::Int(0), Val::Int(7)]), 7);
@@ -1371,8 +1374,8 @@ fn recursive_call_widens_without_fn_call_sig() -> Result<(), String> {
     body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
     let (x, y) = (body.bind("x"), body.bind("y"));
     {
-        body.params.0.push(x);
-        body.params.0.push(y);
+        body.params.0.push(x, alloc);
+        body.params.0.push(y, alloc);
     }
     let (first, second) = (body.local(y), body.local(y));
     let call = body.call("main", &[first, second]);
@@ -1393,7 +1396,7 @@ fn closure_argument_widens_after_the_implicit_receiver() -> Result<(), BuildErro
     let mut body = BodyBuf::new();
     body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
     let a = body.bind("a");
-    { body.params.0.push(a); }
+    { body.params.0.push(a, alloc); }
     let x = body.bind("x");
     let params = body.pats_list(&[x]);
     let result = body.local(x);
@@ -1511,7 +1514,7 @@ fn union_case(reversed_source: bool) -> (TestWorld, BodyBuf, ExprId) {
 
     let mut body = BodyBuf::new();
     let cond_pat = body.bind("cond");
-    { body.params.0.push(cond_pat); }
+    { body.params.0.push(cond_pat, alloc); }
     let b_u32 = fixture_ok(body.types.intern(PNode::Uint(UintTy::U32)), "b u32");
     let b_u8 = fixture_ok(body.types.intern(PNode::Uint(UintTy::U8)), "b u8");
     let src_members = if reversed_source { [b_u8, b_u32] } else { [b_u32, b_u8] };
@@ -1811,7 +1814,7 @@ fn match_on_an_integer_with_three_arms() {
     let mut b = BodyBuf::new();
     let x = b.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(x);
+        b.params.0.push(x, alloc);
     }
     let p1 = b.pat_int(1);
     let p2 = b.pat_int(2);
@@ -1823,9 +1826,9 @@ fn match_on_an_integer_with_three_arms() {
     let plus = b.bin(BinOp::Add, n_e, hundred);
     let start = fixture_ok(len32(b.arms.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.arms.0.push(Arm { pat: p1, guard: None, body: ten });
-        b.arms.0.push(Arm { pat: p2, guard: None, body: twenty });
-        b.arms.0.push(Arm { pat: n, guard: None, body: plus });
+        b.arms.0.push(Arm { pat: p1, guard: None, body: ten }, alloc);
+        b.arms.0.push(Arm { pat: p2, guard: None, body: twenty }, alloc);
+        b.arms.0.push(Arm { pat: n, guard: None, body: plus }, alloc);
     }
     let scrutinee = b.local(x);
     let root = b.e(Expr::Match { scrutinee, arms: List { start, len: 3 } });
@@ -1848,8 +1851,8 @@ fn a_struct_local_written_and_read() {
     let seven = b.int(7, None);
     let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: one_ });
-        b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: seven });
+        b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: one_ }, alloc);
+        b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: seven }, alloc);
     }
     let lit = b.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None });
     let set = |b: &mut BodyBuf, field: &str, value: u128| {
@@ -2189,11 +2192,11 @@ fn a_legacy_const_generic_argument_is_not_passed() {
     w.generic_func(VGET.0, "vget", 1, &[I32], I32);
     { let alloc = blaze_own::testing::heap().alloc();
         let Some(vget) = w.fns.0.last_mut() else { panic!("vget was just declared") };
-        vget.legacy_const_generics.0.push(1);
+        vget.legacy_const_generics.0.push(1, alloc);
     }
     let i32_ = w.ty(I32);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.const_params.0.push((0, i32_));
+        w.const_params.0.push((0, i32_), alloc);
     }
     let mut b = BodyBuf::new();
     let path = b.path("vget");
@@ -2201,8 +2204,8 @@ fn a_legacy_const_generic_argument_is_not_passed() {
     let v = b.int(5, None);
     let lane = b.int(3, None);
     { let alloc = blaze_own::testing::heap().alloc();
-        b.call_arg_ints.0.push((v, 5));
-        b.call_arg_ints.0.push((lane, 3));
+        b.call_arg_ints.0.push((v, 5), alloc);
+        b.call_arg_ints.0.push((lane, 3), alloc);
     }
     let args = b.exprs_list(&[v, lane]);
     let root = b.e(Expr::Call { callee, args });
@@ -2247,7 +2250,7 @@ fn pick(w: &mut TestWorld) -> (BodyBuf, ExprId) {
     let a = b.bind("a");
     let bb = b.bind("b");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.extend_from_slice(&[c, a, bb]);
+        b.params.0.extend_from_slice(&[c, a, bb], alloc);
     }
     let cond = b.local(c);
     let a_e = b.local(a);
@@ -2287,7 +2290,7 @@ fn a_generic_struct_is_laid_out_at_its_arguments() {
     let a = b.bind("a");
     let bb = b.bind("b");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.extend_from_slice(&[a, bb]);
+        b.params.0.extend_from_slice(&[a, bb], alloc);
     }
     let p = b.bind("p");
     let q = b.bind("q");
@@ -2295,8 +2298,8 @@ fn a_generic_struct_is_laid_out_at_its_arguments() {
         let path = b.path("Pair");
         let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: x });
-            b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: y });
+            b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: x }, alloc);
+            b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: y }, alloc);
         }
         b.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None })
     };
@@ -2498,8 +2501,8 @@ fn p_lit(b: &mut BodyBuf, x: ExprId, y: ExprId) -> ExprId {
     let path = b.path("P");
     let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: x });
-        b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: y });
+        b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: x }, alloc);
+        b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: y }, alloc);
     }
     b.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None })
 }
@@ -2515,7 +2518,7 @@ fn a_struct_is_returned_through_the_result_pointer() {
     let a = callee.bind("a");
     let bb = callee.bind("b");
     { let alloc = blaze_own::testing::heap().alloc();
-        callee.params.0.extend_from_slice(&[a, bb]);
+        callee.params.0.extend_from_slice(&[a, bb], alloc);
     }
     let a_e = callee.local(a);
     let b_e = callee.local(bb);
@@ -2574,7 +2577,7 @@ fn a_tuple_is_passed_and_returned_by_pointer() {
     let mut callee = BodyBuf::new();
     let t = callee.bind("t");
     { let alloc = blaze_own::testing::heap().alloc();
-        callee.params.0.push(t);
+        callee.params.0.push(t, alloc);
     }
     let t1 = callee.local(t);
     let t1 = callee.tfield(t1, 1);
@@ -2765,8 +2768,8 @@ fn constant_block_and_instance_indices_use_their_evaluated_values() {
     w.generic_func(1, "main", 1, &[], U32);
     let word = w.ty(USIZE);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.const_params.0.push((0, word));
-        w.param_names.0.push((Name::of("N"), 0));
+        w.const_params.0.push((0, word), alloc);
+        w.param_names.0.push((Name::of("N"), 0), alloc);
     }
     let mut b = BodyBuf::new();
     let a = b.bind("a");
@@ -3067,7 +3070,7 @@ fn borrowed_arrays_check_bounds_even_for_zero_sized_elements() {
         let mut b = BodyBuf::new();
         let a = b.bind("a");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.params.0.push(a);
+            b.params.0.push(a, alloc);
         }
         let base = b.local(a);
         let k = b.int(u128::from(index), Some(IntSuffix::Uint(UintTy::Usize)));
@@ -3110,7 +3113,7 @@ fn past_the_end_of_an_array_and_zero_on_a_slice_keep_the_bounds_check() {
     let mut b = BodyBuf::new();
     let s = b.bind("s");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(s);
+        b.params.0.push(s, alloc);
     }
     let base = b.local(s);
     let zero = b.int(0, None);
@@ -3128,7 +3131,7 @@ fn an_index_out_of_range_calls_the_bounds_fn() {
     let mut b = BodyBuf::new();
     let i = b.bind("i");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(i);
+        b.params.0.push(i, alloc);
     }
     let a = b.bind("a");
     let e7 = b.int(7, SU32);
@@ -3202,7 +3205,7 @@ fn a_write_through_a_mutable_reference_is_seen() {
     let r = callee.bind("r");
     let v = callee.bind("v");
     { let alloc = blaze_own::testing::heap().alloc();
-        callee.params.0.extend_from_slice(&[r, v]);
+        callee.params.0.extend_from_slice(&[r, v], alloc);
     }
     let r_e = callee.local(r);
     let ra = callee.field(r_e, "a");
@@ -3225,7 +3228,7 @@ fn a_fn_returning_never_loops() {
     let i = b.bind("index");
     let n = b.bind("len");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.extend_from_slice(&[i, n]);
+        b.params.0.extend_from_slice(&[i, n], alloc);
     }
     let lp = b.e(Expr::Missing);
     let body = b.block(&[], None);
@@ -3257,13 +3260,13 @@ fn a_c_struct_of_8_bytes_is_returned_in_one_register() {
     let mut w = TestWorld::new();
     p_and_mk(&mut w);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.c_abi.0.push(ItemKey(3));
+        w.c_abi.0.push(ItemKey(3), alloc);
     }
     let mut callee = BodyBuf::new();
     let a = callee.bind("a");
     let bb = callee.bind("b");
     { let alloc = blaze_own::testing::heap().alloc();
-        callee.params.0.extend_from_slice(&[a, bb]);
+        callee.params.0.extend_from_slice(&[a, bb], alloc);
     }
     let a_e = callee.local(a);
     let b_e = callee.local(bb);
@@ -3297,18 +3300,18 @@ fn c_composites_go_in_words_byval_and_sret() {
     w.strukt(11, "Big", &[("a", u64_), ("b", u64_), ("c", u64_)]);
     let c = ReprAttrs { c: true, ..ReprAttrs::RUST };
     { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.extend_from_slice(&[(ItemKey(9), c), (ItemKey(11), c)]);
+        w.reprs.0.extend_from_slice(&[(ItemKey(9), c), (ItemKey(11), c)], alloc);
     }
     let (q, big) = (PNode::Adt(ItemKey(9), List::EMPTY), PNode::Adt(ItemKey(11), List::EMPTY));
     w.func(3, "take", &[q, big], big);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.c_abi.0.push(ItemKey(3));
+        w.c_abi.0.push(ItemKey(3), alloc);
     }
     let mut callee = BodyBuf::new();
     let qp = callee.bind("q");
     let bp = callee.bind("big");
     { let alloc = blaze_own::testing::heap().alloc();
-        callee.params.0.extend_from_slice(&[qp, bp]);
+        callee.params.0.extend_from_slice(&[qp, bp], alloc);
     }
     let root = callee.local(bp);
     let mut g = PortableTys::new_in(blaze_own::testing::heap().alloc());
@@ -3366,7 +3369,7 @@ fn g_world(w: &mut TestWorld) -> PNode {
     w.strukt(9, "G", &[("x", I32)]);
     let g = PNode::Adt(ItemKey(9), List::EMPTY);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.drops.0.push((ItemKey(9), G_DROP));
+        w.drops.0.push((ItemKey(9), G_DROP), alloc);
     }
     w.func(7, "consume", &[g], UNIT);
     let to = w.ty(T);
@@ -3381,7 +3384,7 @@ fn g_lit(b: &mut BodyBuf, v: u128) -> ExprId {
     let x = b.int(v, None);
     let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: x });
+        b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: x }, alloc);
     }
     b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
 }
@@ -3405,7 +3408,7 @@ fn a_value_moved_on_one_path_is_dropped_by_its_flag() {
     let mut b = BodyBuf::new();
     let c = b.bind("c");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(c);
+        b.params.0.push(c, alloc);
     }
     let a = b.bind("a");
     let bb = b.bind("b");
@@ -3440,7 +3443,7 @@ fn a_value_moved_on_one_path_is_dropped_by_its_flag() {
     let a2 = b2.bind("a");
     let c2 = b2.bind("c");
     { let alloc = blaze_own::testing::heap().alloc();
-        b2.params.0.push(c2);
+        b2.params.0.push(c2, alloc);
     }
     let init = g_lit(&mut b2, 1);
     let seven = b2.int(7, None);
@@ -3462,12 +3465,12 @@ fn drop_glue_runs_the_impl_then_the_fields_in_order() {
     let g = g_world(&mut w);
     w.strukt(10, "H", &[("g", g), ("n", I32), ("g2", g)]);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.drops.0.push((ItemKey(10), H_DROP));
+        w.drops.0.push((ItemKey(10), H_DROP), alloc);
     }
     let mut b = BodyBuf::new();
     let p = b.bind("to_drop");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(p);
+        b.params.0.push(p, alloc);
     }
     let root = b.block(&[], None);
     let view = b.view(DROP_IN_PLACE, root);
@@ -3543,7 +3546,7 @@ fn drop_glue_direct_call_elided_when_not_needs_drop_and_preserved_when_drop() {
     let p_slice = b.bind("p_slice");
     let p_str = b.bind("p_str");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.extend_from_slice(&[p_i32, p_plain, p_slice, p_str]);
+        b.params.0.extend_from_slice(&[p_i32, p_plain, p_slice, p_str], alloc);
     }
     let s1 = {
         let a = b.local(p_i32);
@@ -3592,7 +3595,7 @@ fn drop_glue_direct_call_elided_when_not_needs_drop_and_preserved_when_drop() {
     let mut b2 = BodyBuf::new();
     let pg = b2.bind("pg");
     { let alloc = blaze_own::testing::heap().alloc();
-        b2.params.0.push(pg);
+        b2.params.0.push(pg, alloc);
     }
     let s = {
         let a = b2.local(pg);
@@ -3634,7 +3637,7 @@ fn an_enum_is_built_copied_and_matched() {
     let mut b = BodyBuf::new();
     let k = b.bind("k");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(k);
+        b.params.0.push(k, alloc);
     }
     let e = b.bind("e");
     let f = b.bind("f");
@@ -3651,9 +3654,9 @@ fn an_enum_is_built_copied_and_matched() {
     let c_val = b.call("C", &[nine]);
     let start = fixture_ok(len32(b.arms.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.arms.0.push(Arm { pat: p0, guard: None, body: a_val });
-        b.arms.0.push(Arm { pat: p1, guard: None, body: b_val });
-        b.arms.0.push(Arm { pat: wild, guard: None, body: c_val });
+        b.arms.0.push(Arm { pat: p0, guard: None, body: a_val }, alloc);
+        b.arms.0.push(Arm { pat: p1, guard: None, body: b_val }, alloc);
+        b.arms.0.push(Arm { pat: wild, guard: None, body: c_val }, alloc);
     }
     let k_e = b.local(k);
     let make = b.e(Expr::Match { scrutinee: k_e, arms: List { start, len: 3 } });
@@ -3681,9 +3684,9 @@ fn an_enum_is_built_copied_and_matched() {
     let plus = b.bin(BinOp::Add, z_i, hundred);
     let start = fixture_ok(len32(b.arms.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.arms.0.push(Arm { pat: pa, guard: None, body: one_ });
-        b.arms.0.push(Arm { pat: pb, guard: None, body: sum });
-        b.arms.0.push(Arm { pat: pc, guard: None, body: plus });
+        b.arms.0.push(Arm { pat: pa, guard: None, body: one_ }, alloc);
+        b.arms.0.push(Arm { pat: pb, guard: None, body: sum }, alloc);
+        b.arms.0.push(Arm { pat: pc, guard: None, body: plus }, alloc);
     }
     let f_e = b.local(f);
     let take = b.e(Expr::Match { scrutinee: f_e, arms: List { start, len: 3 } });
@@ -3712,7 +3715,7 @@ fn transmute_keeps_the_bytes() {
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
     { let alloc = blaze_own::testing::heap().alloc();
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
+        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)), alloc);
     }
     let mut b = BodyBuf::new();
     let a = b.bind("a");
@@ -3749,7 +3752,7 @@ fn ub_checks_is_the_building_profiles_answer() {
     let body = |b: &mut BodyBuf| {
         let x = b.bind("x");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.params.0.push(x);
+            b.params.0.push(x, alloc);
         }
         let asked = b.call("ub_checks", &[]);
         let x_e = b.local(x);
@@ -3772,7 +3775,7 @@ fn ub_checks_is_the_building_profiles_answer() {
         w.func(1, "main", &[U32], U32);
         w.func(6, "ub_checks", &[], PNode::Bool);
         { let alloc = blaze_own::testing::heap().alloc();
-            w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::UbChecks)));
+            w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::UbChecks)), alloc);
         }
         let mut b = BodyBuf::new();
         let root = body(&mut b);
@@ -3787,7 +3790,7 @@ fn ub_checks_is_the_building_profiles_answer() {
         w.func(1, "main", &[], PNode::Bool);
         w.func(6, "overflow_checks", &[], PNode::Bool);
         { let alloc = blaze_own::testing::heap().alloc();
-            w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::OverflowChecks)));
+            w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::OverflowChecks)), alloc);
         }
         let mut b = BodyBuf::new();
         let root = b.call("overflow_checks", &[]);
@@ -3854,7 +3857,7 @@ fn pointer_intrinsics_run() {
         (43, crate::intrinsics::Which::ConstEvalSelect),
     ] {
         { let alloc = blaze_own::testing::heap().alloc();
-            w.intrinsics.0.push((ItemKey(k), Intrinsic::Table(which)));
+            w.intrinsics.0.push((ItemKey(k), Intrinsic::Table(which)), alloc);
         }
     }
     let mut b = BodyBuf::new();
@@ -3954,7 +3957,7 @@ fn a_string_literal_is_data_and_a_length() {
     let s = b.bind("s");
     let lit = b.e(Expr::Lit(Lit::Str));
     { let alloc = blaze_own::testing::heap().alloc();
-        b.strs.0.push((lit, "hello"));
+        b.strs.0.push((lit, "hello"), alloc);
     }
     let root = b.block(&[Stmt::Let { pat: s, ty: None, init: Some(lit), else_: None }], None);
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
@@ -3974,8 +3977,8 @@ fn a_static_and_a_thread_local_are_places() {
     w.func(20, "N", &[], U32);
     w.func(21, "T", &[], U32);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.statics.0.push((ItemKey(20), StaticItem { thread_local: false, mutable: true, extern_weak: false }));
-        w.statics.0.push((ItemKey(21), StaticItem { thread_local: true, mutable: false, extern_weak: false }));
+        w.statics.0.push((ItemKey(20), StaticItem { thread_local: false, mutable: true, extern_weak: false }), alloc);
+        w.statics.0.push((ItemKey(21), StaticItem { thread_local: true, mutable: false, extern_weak: false }), alloc);
     }
     let mut b = BodyBuf::new();
     let n_path = b.path("N");
@@ -4028,7 +4031,7 @@ fn function_constant() -> (TestWorld, Instance, impl Fn() -> DataRecord<Global>)
     w.consts.push((ItemKey(41), Some(word())));
     let seven = Instance { item: ItemKey(40), args: List::EMPTY };
     { let alloc = blaze_own::testing::heap().alloc();
-        w.const_fns.0.push((key, seven));
+        w.const_fns.0.push((key, seven), alloc);
     }
     (w, seven, word)
 }
@@ -4127,7 +4130,7 @@ fn inline_struct_field_defaults_and_inferred_record_lower_exact_values() {
         let host = b.int(10, Some(IntSuffix::Uint(UintTy::U32)));
         let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.field_inits.0.push(FieldInit { name: Name::of("host"), expr: host });
+            b.field_inits.0.push(FieldInit { name: Name::of("host"), expr: host }, alloc);
         }
         b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
     });
@@ -4138,7 +4141,7 @@ fn inline_struct_field_defaults_and_inferred_record_lower_exact_values() {
         let host = b.int(20, Some(IntSuffix::Uint(UintTy::U32)));
         let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.field_inits.0.push(FieldInit { name: Name::of("host"), expr: host });
+            b.field_inits.0.push(FieldInit { name: Name::of("host"), expr: host }, alloc);
         }
         b.e(Expr::Record { fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
     });
@@ -4151,8 +4154,8 @@ fn inline_struct_field_defaults_and_inferred_record_lower_exact_values() {
         let port = b.int(8443, Some(IntSuffix::Uint(UintTy::U16)));
         let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.field_inits.0.push(FieldInit { name: Name::of("host"), expr: host });
-            b.field_inits.0.push(FieldInit { name: Name::of("port"), expr: port });
+            b.field_inits.0.push(FieldInit { name: Name::of("host"), expr: host }, alloc);
+            b.field_inits.0.push(FieldInit { name: Name::of("port"), expr: port }, alloc);
         }
         b.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None })
     });
@@ -4169,7 +4172,7 @@ fn a_c_fn_pointer_returns_16_bytes_in_two_registers() {
     let u64_ = PNode::Uint(UintTy::U64);
     w.strukt(9, "Answer", &[("code", U32), ("value", u64_)]);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.push((ItemKey(9), ReprAttrs { c: true, ..ReprAttrs::RUST }));
+        w.reprs.0.push((ItemKey(9), ReprAttrs { c: true, ..ReprAttrs::RUST }), alloc);
     }
     let answer = PNode::Adt(ItemKey(9), List::EMPTY);
     let u8_ = w.ty(U8);
@@ -4189,7 +4192,7 @@ fn a_c_fn_pointer_returns_16_bytes_in_two_registers() {
     let h = b.bind("host");
     let n = b.bind("n");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.extend_from_slice(&[t, h, n]);
+        b.params.0.extend_from_slice(&[t, h, n], alloc);
     }
     let t_e = b.local(t);
     let f = b.field(t_e, "write");
@@ -4225,7 +4228,7 @@ fn a_c_variadic_fn_pointer_reads_signature_from_ground_table() {
     let fp = b.bind("fp");
     let x = b.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.extend_from_slice(&[fp, x]);
+        b.params.0.extend_from_slice(&[fp, x], alloc);
     }
     let fp_e = b.local(fp);
     let x_e = b.local(x);
@@ -4280,7 +4283,7 @@ fn a_fn_item_reified_is_called_through_its_address() {
     let mut callee = BodyBuf::new();
     let x = callee.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        callee.params.0.push(x);
+        callee.params.0.push(x, alloc);
     }
     let x_e = callee.local(x);
     let root = callee.block(&[], Some(x_e));
@@ -4311,13 +4314,13 @@ fn a_rust_call_fn_takes_its_tuples_fields_as_parameters() {
     w.func(3, "f", &[U32, t], U32);
     w.func(4, "g", &[U32, unit], U32);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.rust_call.0.extend_from_iter([ItemKey(3), ItemKey(4)]);
+        w.rust_call.0.extend_from_iter([ItemKey(3), ItemKey(4)], alloc);
     }
     let mut f = BodyBuf::new();
     let a = f.bind("a");
     let tp = f.bind("t");
     { let alloc = blaze_own::testing::heap().alloc();
-        f.params.0.extend_from_iter([a, tp]);
+        f.params.0.extend_from_iter([a, tp], alloc);
     }
     let term = |f: &mut BodyBuf, path: &[u32], scale: u128| {
         let mut x = f.local(tp);
@@ -4344,7 +4347,7 @@ fn a_rust_call_fn_takes_its_tuples_fields_as_parameters() {
     let a = g.bind("a");
     let up = g.bind("t");
     { let alloc = blaze_own::testing::heap().alloc();
-        g.params.0.extend_from_iter([a, up]);
+        g.params.0.extend_from_iter([a, up], alloc);
     }
     let a_e = g.local(a);
     let root = g.block(&[], Some(a_e));
@@ -4595,7 +4598,7 @@ fn an_array_reference_unsizes_to_a_slice_pair() {
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
     { let alloc = blaze_own::testing::heap().alloc();
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
+        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)), alloc);
     }
     let mut b = BodyBuf::new();
     let u8_ty = fixture_ok(b.types.intern(U8), "a type interns");
@@ -4703,7 +4706,7 @@ fn an_overloaded_deref_calls_deref_with_the_place() {
     let mut callee = BodyBuf::new();
     let p = callee.bind("w");
     { let alloc = blaze_own::testing::heap().alloc();
-        callee.params.0.push(p);
+        callee.params.0.push(p, alloc);
     }
     let p_e = callee.local(p);
     let inner = callee.field(p_e, "inner");
@@ -4721,13 +4724,13 @@ fn an_overloaded_deref_calls_deref_with_the_place() {
     let foo_path = b.path("Foo");
     let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("n"), expr: forty });
+        b.field_inits.0.push(FieldInit { name: Name::of("n"), expr: forty }, alloc);
     }
     let foo_lit = b.e(Expr::Struct { path: foo_path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
     let wrap_path = b.path("Wrap");
     let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("inner"), expr: foo_lit });
+        b.field_inits.0.push(FieldInit { name: Name::of("inner"), expr: foo_lit }, alloc);
     }
     let wrap_lit = b.e(Expr::Struct { path: wrap_path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
     let w_e = b.local(wv);
@@ -4785,7 +4788,7 @@ fn a_mut_borrow_through_deref_not_deref_mut_is_refused() {
     let m = b.bind("m");
     let f = b.bind("f");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(m);
+        b.params.0.push(m, alloc);
     }
     let m_e = b.local(m);
     let root = b.block(&[Stmt::Let { pat: f, ty: Some(mut_foo), init: Some(m_e), else_: None }], None);
@@ -4901,8 +4904,8 @@ fn a_match_through_a_reference_binds_by_reference() {
         let none = b.int(none, None);
         let start = fixture_ok(len32(b.arms.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.arms.0.push(Arm { pat: ps, guard: None, body: some });
-            b.arms.0.push(Arm { pat: pn, guard: None, body: none });
+            b.arms.0.push(Arm { pat: ps, guard: None, body: some }, alloc);
+            b.arms.0.push(Arm { pat: pn, guard: None, body: none }, alloc);
         }
         List { start, len: 2 }
     };
@@ -4983,7 +4986,7 @@ fn a_manually_drop_field_is_never_dropped() {
         let m_path = b.path("M");
         let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.field_inits.0.push(FieldInit { name: Name::of("g"), expr: g1 });
+            b.field_inits.0.push(FieldInit { name: Name::of("g"), expr: g1 }, alloc);
         }
         let m_init = b.e(Expr::Struct { path: m_path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
         let k_init = g_lit(&mut b, 2);
@@ -5053,7 +5056,7 @@ fn a_union_copies_its_bytes_not_a_field() {
     let seven = b.int(7, None);
     let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: seven });
+        b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: seven }, alloc);
     }
     let u_init = b.e(Expr::Struct { path: u_path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
     let u_e = b.local(u);
@@ -5095,7 +5098,7 @@ fn enum_glue_drops_the_live_variant() {
     w.strukt(55, "R", &[("r", r_i32)]);
     let r = PNode::Adt(ItemKey(55), List::EMPTY);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.drops.0.push((ItemKey(55), ItemKey(56)));
+        w.drops.0.push((ItemKey(55), ItemKey(56)), alloc);
     }
     w.enum_(40, &[("A", CtorKind::Unit, &[]), ("B", CtorKind::Tuple, &[("0", g), ("1", I32), ("2", g)]), ("C", CtorKind::Tuple, &[("0", g)])]);
     w.enum_(50, &[("N", CtorKind::Unit, &[]), ("S", CtorKind::Tuple, &[("0", r)])]);
@@ -5123,7 +5126,7 @@ fn enum_glue_drops_the_live_variant() {
     let r_path = b.path("R");
     let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("r"), expr: r_ref });
+        b.field_inits.0.push(FieldInit { name: Name::of("r"), expr: r_ref }, alloc);
     }
     let r_lit = b.e(Expr::Struct { path: r_path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
     let s_init = b.call("S", &[r_lit]);
@@ -5133,7 +5136,7 @@ fn enum_glue_drops_the_live_variant() {
     let four = b.int(4, None);
     let start = fixture_ok(len32(b.field_inits.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("n"), expr: four });
+        b.field_inits.0.push(FieldInit { name: Name::of("n"), expr: four }, alloc);
     }
     let u_init = b.e(Expr::Struct { path: u_path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
     let root = b.block(
@@ -5161,7 +5164,7 @@ fn enum_glue_drops_the_live_variant() {
     let mut gb = BodyBuf::new();
     let p = gb.bind("to_drop");
     { let alloc = blaze_own::testing::heap().alloc();
-        gb.params.0.push(p);
+        gb.params.0.push(p, alloc);
     }
     let groot = gb.block(&[], None);
     let view = gb.view(DROP_IN_PLACE, groot);
@@ -5360,7 +5363,7 @@ fn arm_list(b: &mut BodyBuf, arms: Arms) -> List {
     }
     let start = fixture_ok(len32(b.arms.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.arms.0.extend_from_iter(list.iter().copied());
+        b.arms.0.extend_from_iter(list.iter().copied(), alloc);
     }
     List { start, len: fixture_ok(len32(list.len()), "fixture row fits u32") }
 }
@@ -5532,8 +5535,8 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
         let (u0, u1) = (b.block(&[], None), b.block(&[], None));
         let start = fixture_ok(len32(b.arms.0.len()), "fixture row fits u32");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.arms.0.push(Arm { pat, guard: None, body: u0 });
-            b.arms.0.push(Arm { pat: w1, guard: None, body: u1 });
+            b.arms.0.push(Arm { pat, guard: None, body: u0 }, alloc);
+            b.arms.0.push(Arm { pat: w1, guard: None, body: u1 }, alloc);
         }
         let xe = b.local(x);
         let m = b.e(Expr::Match { scrutinee: xe, arms: List { start, len: 2 } });
@@ -5547,7 +5550,7 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     let mut w = TestWorld::new();
     let (_, _, e) = match_world(&mut w);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.drops.0.push((ItemKey(100), ItemKey(120)));
+        w.drops.0.push((ItemKey(100), ItemKey(120)), alloc);
     }
     let mut b = BodyBuf::new();
     let value = scrut_value(&mut b, Scrut::A);
@@ -5588,8 +5591,8 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     let (u0, u1) = (b.block(&[], None), b.block(&[], None));
     let start = fixture_ok(len32(b.arms.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.arms.0.push(Arm { pat: pm, guard: None, body: u0 });
-        b.arms.0.push(Arm { pat: w1, guard: None, body: u1 });
+        b.arms.0.push(Arm { pat: pm, guard: None, body: u0 }, alloc);
+        b.arms.0.push(Arm { pat: w1, guard: None, body: u1 }, alloc);
     }
     let xe = b.local(x);
     let m = b.e(Expr::Match { scrutinee: xe, arms: List { start, len: 2 } });
@@ -5651,8 +5654,8 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     let (u0, u1) = (b.block(&[], None), b.block(&[], None));
     let start = fixture_ok(len32(b.arms.0.len()), "fixture row fits u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.arms.0.push(Arm { pat: p19, guard: None, body: u0 });
-        b.arms.0.push(Arm { pat: w_other, guard: None, body: u1 });
+        b.arms.0.push(Arm { pat: p19, guard: None, body: u0 }, alloc);
+        b.arms.0.push(Arm { pat: w_other, guard: None, body: u1 }, alloc);
     }
     let xe = b.local(x);
     let m = b.e(Expr::Match { scrutinee: xe, arms: List { start, len: 2 } });
@@ -5796,7 +5799,7 @@ fn run_repeat_bodies(
     let mut b_idx = BodyBuf::new();
     let i = b_idx.bind("i");
     { let alloc = blaze_own::testing::heap().alloc();
-        b_idx.params.0.push(i);
+        b_idx.params.0.push(i, alloc);
     }
     let a = b_idx.bind("a");
     let elem = make_elem(&mut b_idx);
@@ -5850,7 +5853,7 @@ fn uniform_byte_const_repeats_lower_to_memset() {
         ("[0.0f32; 64]", f32_node, 64, 0x00, 64 * 4, 0, |b| {
             let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F32))));
             { let alloc = blaze_own::testing::heap().alloc();
-                b.lits.0.push((e, u128::from(0.0f32.to_bits())));
+                b.lits.0.push((e, u128::from(0.0f32.to_bits())), alloc);
             }
             e
         }),
@@ -5895,7 +5898,7 @@ fn non_uniform_const_repeats_keep_array_loop() {
         ("[-0.0f32; 64]", f32_node, 64, neg_zero_bits, |b| {
             let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F32))));
             { let alloc = blaze_own::testing::heap().alloc();
-                b.lits.0.push((e, u128::from((-0.0f32).to_bits())));
+                b.lits.0.push((e, u128::from((-0.0f32).to_bits())), alloc);
             }
             e
         }),
@@ -6032,7 +6035,7 @@ fn assign_aliasing_repeat_does_not_clobber_lhs_before_reading_elem() {
     let mut b_param = BodyBuf::new();
     let a = b_param.bind("a");
     { let alloc = blaze_own::testing::heap().alloc();
-        b_param.params.0.push(a);
+        b_param.params.0.push(a, alloc);
     }
     let a_lhs = b_param.local(a);
     let a_read = b_param.local(a);
@@ -6064,7 +6067,7 @@ fn assign_aliasing_repeat_does_not_clobber_lhs_before_reading_elem() {
     let mut b = BodyBuf::new();
     let x = b.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(x);
+        b.params.0.push(x, alloc);
     }
     let a = b.bind("a");
     let init_byte = b.int(0x2A, Some(IntSuffix::Uint(UintTy::U8)));
@@ -6120,8 +6123,8 @@ fn destination_passing_nested_struct_repeats_use_one_slot_and_no_memcpy() {
     let path = b.path("Pair");
     let start = fixture_ok(u32::try_from(b.field_inits.0.len()), "field_inits len fits in u32");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: rep_a });
-        b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: rep_b });
+        b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: rep_a }, alloc);
+        b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: rep_b }, alloc);
     }
     let lit = b.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None });
     let p_a = b.local(p);

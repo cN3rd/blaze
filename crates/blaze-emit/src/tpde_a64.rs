@@ -3725,7 +3725,7 @@ mod tests {
                     MOp::BCond { cond: MCond::Eq, target }
                 };
                 must_ok(sink.emit_inst(branch, MInstFlags::TERMINATOR, &[]));
-                { sink.emitted_mut().code.resize(distance, 0); }
+                { sink.emitted_mut().code.resize(distance, 0, alloc); }
                 must_ok(sink.begin_block(target, false));
                 must_ok(sink.emit_inst(MOp::Ret, MInstFlags::TERMINATOR, &[]));
                 let result = sink.finish_emitted();

@@ -915,8 +915,8 @@ unsafe fn send_inproc_call<'a>(
 ) -> Result<Vec<u8>, core::ffi::c_int> {
     let frame_fn = cb.comptime_frame.required("comptime_frame callback must be installed");
     let req = {
-        let mut req = crate::guarded::Scratch::new();
-        write_call(call, &mut req, WireLimits::SHIPPED).required("encode call");
+        let mut req = crate::guarded::Scratch::new(alloc);
+        write_call(call, &mut req, WireLimits::SHIPPED, alloc).required("encode call");
         req
     };
     let mut reply_ptr: *const u8 = core::ptr::null();

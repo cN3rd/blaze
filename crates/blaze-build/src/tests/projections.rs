@@ -50,7 +50,7 @@ fn wrap_world(target: PNode) -> TestWorld {
     w.deref_impl(wrap, target, ItemKey(12));
     let (s, t) = (w.ty(wrap), w.ty(target));
     { let alloc = blaze_own::testing::heap().alloc();
-        w.projs.0.push((s, t));
+        w.projs.0.push((s, t), alloc);
     }
     w
 }
@@ -79,15 +79,15 @@ fn a_projection_in_a_signature_a_local_and_a_field_is_normalized() {
     let mut b = BodyBuf::new();
     let (wp, x, h) = (b.bind("w"), b.bind("x"), b.bind("h"));
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.extend_from_slice(&[wp, x]);
+        b.params.0.extend_from_slice(&[wp, x], alloc);
     }
     let x_e = b.local(x);
     let one_ = b.local(wp);
     let path = b.path("Holder");
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("v"), expr: x_e });
-        b.field_inits.0.push(FieldInit { name: Name::of("k"), expr: one_ });
+        b.field_inits.0.push(FieldInit { name: Name::of("v"), expr: x_e }, alloc);
+        b.field_inits.0.push(FieldInit { name: Name::of("k"), expr: one_ }, alloc);
     }
     let lit = b.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None });
     let h_e = b.local(h);
@@ -105,7 +105,7 @@ fn a_projection_in_a_signature_a_local_and_a_field_is_normalized() {
     let n = m.int(1, Some(IntSuffix::Uint(UintTy::U8)));
     let Ok(start) = u32::try_from(m.field_inits.0.len()) else { panic!("fixture index") };
     { let alloc = blaze_own::testing::heap().alloc();
-        m.field_inits.0.push(FieldInit { name: Name::of("n"), expr: n });
+        m.field_inits.0.push(FieldInit { name: Name::of("n"), expr: n }, alloc);
     }
     let wrap_lit = m.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
     let v = m.int(700, Some(IntSuffix::Uint(UintTy::U16)));
@@ -129,7 +129,7 @@ fn a_nested_projection_is_normalized_inside_out() {
     w.strukt(11, "Mid", &[("m", U16)]);
     let (mid, u8_) = (w.ty(PNode::Adt(MID, List::EMPTY)), w.ty(U8));
     { let alloc = blaze_own::testing::heap().alloc();
-        w.projs.0.push((mid, u8_));
+        w.projs.0.push((mid, u8_), alloc);
     }
     let inner = target_of(&mut w, T);
     let outer = target_of(&mut w, inner);
@@ -138,7 +138,7 @@ fn a_nested_projection_is_normalized_inside_out() {
     let mut b = BodyBuf::new();
     let x = b.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(x);
+        b.params.0.push(x, alloc);
     }
     let x_e = b.local(x);
     let root = b.block(&[], Some(x_e));
@@ -164,7 +164,7 @@ fn a_projection_the_solver_does_not_answer_is_refused_by_name() {
     let mut b = BodyBuf::new();
     let x = b.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(x);
+        b.params.0.push(x, alloc);
     }
     let x_e = b.local(x);
     let root = b.block(&[], Some(x_e));

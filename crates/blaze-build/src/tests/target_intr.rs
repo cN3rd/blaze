@@ -28,12 +28,12 @@ fn run_f64(t: Target, operands: usize, arg: f64) -> f64 {
     let inputs = [F64; 3];
     w.func(6, "g", &inputs[..operands], F64);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Target(t)));
+        w.intrinsics.0.push((ItemKey(6), Intrinsic::Target(t)), alloc);
     }
     let mut b = BodyBuf::new();
     let x = b.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(x);
+        b.params.0.push(x, alloc);
     }
     let mut args = Vec::new_in(Global);
     for _ in 0..operands {
@@ -67,7 +67,7 @@ fn roundeven_and_fma_through_the_walk() {
     w.func(1, "main", &[], U32);
     w.func(6, "isb", &[I32], UNIT);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Target(Target::Aarch64Isb)));
+        w.intrinsics.0.push((ItemKey(6), Intrinsic::Target(Target::Aarch64Isb)), alloc);
     }
     let mut body = BodyBuf::new();
     let fifteen = body.int(15, None);

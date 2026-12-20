@@ -2238,7 +2238,7 @@ pub fn object_reads(
     alloc: blaze_own::Alloc<'_>,
 ) -> Result<blaze_own::cap::Vec<vtable::ObjectRead>, BuildError> {
     let exec = crate::exec_body(body, checked, subst.scratch)?;
-    object_reads::read(&exec.body(), exec.checked(), subst, adts)
+    object_reads::read(&exec.body(), exec.checked(), subst, adts, alloc)
 }
 
 /// Builds the instance `subst` names of the `drop_in_place` lang fn as the drop glue of its

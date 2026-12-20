@@ -125,7 +125,7 @@ pub fn type_name_text<A: Allocator + Copy>(tys: PTys<'_>, ty: PTy, names: &dyn T
         let mut stack = guard(Vec::new(), cap_alloc);
         // One node's pieces in reading order, pushed onto `stack` reversed.
         let mut seq = guard(Vec::new(), cap_alloc);
-        stack.0.push(Piece::Ty(ty));
+        stack.0.push(Piece::Ty(ty), alloc);
         while let Some(piece) = stack.0.pop() {
             match piece {
                 Piece::Text(t) => out.push_str(t),
@@ -141,14 +141,14 @@ pub fn type_name_text<A: Allocator + Copy>(tys: PTys<'_>, ty: PTy, names: &dyn T
                 }
                 Piece::Ty(t) => {
                     seq.0.clear();
-                    node(tys, t, &mut out, &mut seq.0)?;
+                    node(tys, t, &mut out, &mut seq.0, alloc)?;
                     for &p in seq.0.iter().rev() {
                         // Strict descent prevents a malformed cycle from
                         // allocating pending siblings up to the text limit.
                         if matches!(p, Piece::Ty(child) if child.0 >= t.0) {
                             return Err(TypeNameError::NotGround { ty: t, what: "a child not preceding its parent" });
                         }
-                        stack.0.push(p);
+                        stack.0.push(p, alloc);
                     }
                 }
             }
@@ -165,7 +165,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
     let past = TypeNameError::PastTable { ty: t };
     let list = |l| tys.list(l).map_err(|_| past);
     let not = |what| Err(TypeNameError::NotGround { ty: t, what });
-    let text = |seq: &mut Vec<Piece>, s: &'static str| seq.push(Piece::Text(s));
+    let text = |seq: &mut Vec<Piece>, s: &'static str| seq.push(Piece::Text(s), alloc);
     match *tys.get(t).ok_or(past)? {
         PNode::Bool => out.push_str("bool"),
         PNode::Char => out.push_str("char"),
@@ -181,7 +181,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
                 if k > 0 {
                     text(seq, ", ");
                 }
-                seq.push(Piece::Ty(p));
+                seq.push(Piece::Ty(p), alloc);
             }
             // A one-tuple keeps its comma: `(u8,)`.
             text(seq, if parts.len() == 1 { ",)" } else { ")" });
@@ -193,7 +193,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
                 if k > 0 {
                     text(seq, ", ");
                 }
-                seq.push(Piece::Ty(p));
+                seq.push(Piece::Ty(p), alloc);
             }
             text(seq, ")");
         }
@@ -204,40 +204,40 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
                 if k > 0 {
                     text(seq, " | ");
                 }
-                seq.push(Piece::Ty(p));
+                seq.push(Piece::Ty(p), alloc);
             }
             text(seq, ")");
         }
         PNode::Ref(m, p) => {
             text(seq, if m == Mutbl::Mut { "&mut " } else { "&" });
-            seq.push(Piece::Ty(p));
+            seq.push(Piece::Ty(p), alloc);
         }
         PNode::OutRef(p) => {
             text(seq, "&out ");
-            seq.push(Piece::Ty(p));
+            seq.push(Piece::Ty(p), alloc);
         }
         PNode::Ptr(m, p) => {
             text(seq, if m == Mutbl::Mut { "*mut " } else { "*const " });
-            seq.push(Piece::Ty(p));
+            seq.push(Piece::Ty(p), alloc);
         }
         PNode::Array(e, n) => {
             text(seq, "[");
-            seq.push(Piece::Ty(e));
+            seq.push(Piece::Ty(e), alloc);
             text(seq, "; ");
-            seq.push(Piece::Ty(n));
+            seq.push(Piece::Ty(n), alloc);
             text(seq, "]");
         }
         PNode::Slice(e) => {
             text(seq, "[");
-            seq.push(Piece::Ty(e));
+            seq.push(Piece::Ty(e), alloc);
             text(seq, "]");
         }
         PNode::Adt(item, l) | PNode::FnDef(item, l) => {
-            seq.push(Piece::Path(item));
-            args(seq, list(l)?);
+            seq.push(Piece::Path(item), alloc);
+            args(seq, list(l)?, alloc);
         }
         PNode::Closure { owner, .. } | PNode::Coroutine { owner, .. } => {
-            seq.push(Piece::Path(owner));
+            seq.push(Piece::Path(owner), alloc);
             text(seq, "::{{closure}}");
         }
         PNode::FnPtr(l, header) => {
@@ -256,7 +256,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
                 if k > 0 {
                     text(seq, ", ");
                 }
-                seq.push(Piece::Ty(p));
+                seq.push(Piece::Ty(p), alloc);
             }
             // A C-variadic pointer's `...` after its named inputs, as rustc's `type_name` prints it.
             if header.c_variadic {
@@ -266,7 +266,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
             let unit = matches!(tys.get(output), Some(PNode::Tuple(u)) if tys.list(*u).map_or(false, |x| x.is_empty()));
             if !unit {
                 text(seq, " -> ");
-                seq.push(Piece::Ty(output));
+                seq.push(Piece::Ty(output), alloc);
             }
         }
         PNode::Dynamic(l) => {
@@ -281,7 +281,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
                     if index != 0 {
                         return not("a misplaced principal trait");
                     }
-                    seq.push(Piece::Path(item));
+                    seq.push(Piece::Path(item), alloc);
                     let a = list(al)?;
                     if !a.is_empty() {
                         text(seq, "<");
@@ -289,7 +289,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
                             if k > 0 {
                                 text(seq, ", ");
                             }
-                            seq.push(Piece::Ty(x));
+                            seq.push(Piece::Ty(x), alloc);
                         }
                     }
                     args = Some(!a.is_empty());
@@ -298,9 +298,9 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
                         return not("a `dyn` type with a projection and no principal trait");
                     };
                     text(seq, if open { ", " } else { "<" });
-                    seq.push(Piece::AssocName(trait_, name));
+                    seq.push(Piece::AssocName(trait_, name), alloc);
                     text(seq, " = ");
-                    seq.push(Piece::Ty(term));
+                    seq.push(Piece::Ty(term), alloc);
                     args = Some(true);
                 } else if let PNode::ExAuto(item) = predicate {
                     if args.take() == Some(true) {
@@ -309,7 +309,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
                     if index > 0 {
                         text(seq, " + ");
                     }
-                    seq.push(Piece::Path(item));
+                    seq.push(Piece::Path(item), alloc);
                 } else {
                     return not("a `dyn` type's predicate that is not a trait, a projection or an auto trait");
                 }
@@ -351,7 +351,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
         PNode::Error => return not("the error type"),
         PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) => return not("a `dyn` predicate outside its `dyn` type"),
         // An extern type is named by its path, as an ADT with no arguments.
-        PNode::Foreign(item) => seq.push(Piece::Path(item)),
+        PNode::Foreign(item) => seq.push(Piece::Path(item), alloc),
     }
     Ok(())
 }
@@ -361,14 +361,14 @@ fn args(seq: &mut Vec<Piece>, list: &[PTy], alloc: blaze_own::Alloc<'_>) {
     if list.is_empty() {
         return;
     }
-    seq.push(Piece::Text("<"));
+    seq.push(Piece::Text("<"), alloc);
     for (k, &p) in list.iter().enumerate() {
         if k > 0 {
-            seq.push(Piece::Text(", "));
+            seq.push(Piece::Text(", "), alloc);
         }
-        seq.push(Piece::Ty(p));
+        seq.push(Piece::Ty(p), alloc);
     }
-    seq.push(Piece::Text(">"));
+    seq.push(Piece::Text(">"), alloc);
 }
 
 fn push_width_name<A: Allocator>(out: &mut String<A>, prefix: u8, bits: u8) {

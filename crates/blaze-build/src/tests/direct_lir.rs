@@ -39,7 +39,7 @@ pub(super) fn compare_machine<'a>(
     };
     let mut air = guard(air, alloc);
     let plan = {
-        match crate::machine_lower::prepare(&mut air.0, &mut subst, adts, 2, alloc) {
+        match crate::machine_lower::prepare(&mut air.0, &mut subst, adts, 2, alloc, alloc) {
             Ok(plan) => plan,
             Err(err) => panic!("prepare machine: {err:?}"),
         }
@@ -420,7 +420,7 @@ fn short_circuit_and_two_returning_arms_leave_an_unreachable_join() {
     let b = body.bind("b");
     let c = body.bind("c");
     { let alloc = blaze_own::testing::heap().alloc();
-        body.params.0.extend_from_slice(&[a, b, c]);
+        body.params.0.extend_from_slice(&[a, b, c], alloc);
     }
     let a = body.local(a);
     let b = body.local(b);
@@ -443,7 +443,7 @@ fn loop_backedge_and_break_value() {
     world.func(MAIN.0, "main", &[PNode::Bool], I32);
     let mut body = BodyBuf::new();
     let again = body.bind("again");
-    { let alloc = blaze_own::testing::heap().alloc(); body.params.0.push(again); }
+    { let alloc = blaze_own::testing::heap().alloc(); body.params.0.push(again, alloc); }
     let target = body.e(Expr::Missing);
     let cond = body.local(again);
     let next = body.e(Expr::Continue { target });
@@ -462,14 +462,14 @@ fn integer_match_feeds_a_join_before_arithmetic() {
     world.func(MAIN.0, "main", &[I32], I32);
     let mut body = BodyBuf::new();
     let x = body.bind("x");
-    { let alloc = blaze_own::testing::heap().alloc(); body.params.0.push(x); }
+    { let alloc = blaze_own::testing::heap().alloc(); body.params.0.push(x, alloc); }
     let scrutinee = body.local(x);
     let arms = [
         Arm { pat: body.pat_int(1), guard: None, body: body.int(10, None) },
         Arm { pat: body.pat_int(2), guard: None, body: body.int(20, None) },
         Arm { pat: body.pat(Pat::Wild), guard: None, body: body.int(30, None) },
     ];
-    { let alloc = blaze_own::testing::heap().alloc(); body.arms.0.extend_from_slice(&arms); }
+    { let alloc = blaze_own::testing::heap().alloc(); body.arms.0.extend_from_slice(&arms, alloc); }
     let value = body.e(Expr::Match { scrutinee, arms: List { start: 0, len: 3 } });
     let offset = body.int(12, None);
     let root = body.bin(BinOp::Add, value, offset);
@@ -547,7 +547,7 @@ fn cold_selection_streams_the_same_record() {
     world.func(MAIN.0, "main", &[I32], I32);
     let mut body = BodyBuf::new();
     let divisor = body.bind("divisor");
-    { body.params.0.push(divisor); }
+    { body.params.0.push(divisor, alloc); }
     let lhs = body.int(84, None);
     let rhs = body.local(divisor);
     let root = body.bin(BinOp::Div, lhs, rhs);

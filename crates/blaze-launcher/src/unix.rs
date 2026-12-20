@@ -69,7 +69,7 @@ fn report_error(why: &str) {
     let caps = if std::io::stderr().is_terminal() {
         let mut vars = LinearGuard::new(blaze_own::cap::Vec::new(), |vars| vars.drop_with(alloc));
         {
-            vars.extend_from_iter(std::env::vars_os());
+            vars.extend_from_iter(std::env::vars_os(), alloc);
         }
         let var = |key: &str| vars.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.to_str());
         let width = blaze_sys::tty::get_winsize(STDERR).ok().map(|size| size.cols);
@@ -83,7 +83,7 @@ fn report_error(why: &str) {
     };
     let mut out = LinearGuard::new(String::new(), |text| text.drop_with(alloc));
     {
-        frame::message(&mut out, blaze_report::Severity::Error, why, &[], caps);
+        frame::message(&mut out, blaze_report::Severity::Error, why, &[], caps, alloc);
     }
     say(&[out.as_bytes()]);
 }
@@ -525,20 +525,20 @@ fn exec_jit_built(blaze: &Path, exe: &Path, raw_manifest: &str) -> ! {
     let mut args = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
     let mut argv = LinearGuard::new(CapVec::new(), |argv| argv.drop_with(alloc));
     {
-        args.push(blaze_c.clone());
-        args.push(to_cstr("subcommand", b"jit-exec".to_vec()));
-        args.push(to_cstr("executable flag", b"--exe".to_vec()));
-        args.push(exe_c);
-        args.push(to_cstr("argv[0] flag", b"--arg0".to_vec()));
-        args.push(arg0_c);
-        args.push(to_cstr("manifest flag", b"--manifest".to_vec()));
-        args.push(manifest_c);
-        args.push(to_cstr("argument separator", b"--".to_vec()));
+        args.push(blaze_c.clone(), alloc);
+        args.push(to_cstr("subcommand", b"jit-exec".to_vec()), alloc);
+        args.push(to_cstr("executable flag", b"--exe".to_vec()), alloc);
+        args.push(exe_c, alloc);
+        args.push(to_cstr("argv[0] flag", b"--arg0".to_vec()), alloc);
+        args.push(arg0_c, alloc);
+        args.push(to_cstr("manifest flag", b"--manifest".to_vec()), alloc);
+        args.push(manifest_c, alloc);
+        args.push(to_cstr("argument separator", b"--".to_vec()), alloc);
         for (idx, arg) in raw_args.enumerate() {
-            args.push(to_cstr(&format!("argument {}", idx.saturating_add(1)), arg.into_vec()));
+            args.push(to_cstr(&format!("argument {}", idx.saturating_add(1)), arg.into_vec()), alloc);
         }
-        argv.extend_from_iter(args.iter().map(|s| s.as_ptr()));
-        argv.push(core::ptr::null());
+        argv.extend_from_iter(args.iter().map(|s| s.as_ptr()), alloc);
+        argv.push(core::ptr::null(), alloc);
     }
     // SAFETY: `blaze_c` and every element of `argv` are valid NUL-terminated C strings alive across
     // the call, `argv` is NULL-terminated, and the process is still single-threaded with no

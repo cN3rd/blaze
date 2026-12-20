@@ -54,13 +54,14 @@ fn cntvct() -> Built<Global> {
                 TcPiece::Text { first: 0, len: 4 },
                 TcPiece::Operand { index: 0, modifier: None },
                 TcPiece::Text { first: 4, len: 12 },
-            ]);
+            ],
+            alloc);
     }
     let t = b.bind("t");
     let zero = b.int(0, Some(IntSuffix::Uint(UintTy::U64)));
     let place = b.local(t);
     { let alloc = blaze_own::testing::heap().alloc();
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 16, len: 3 }), expr: place, out_expr: None });
+        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 16, len: 3 }), expr: place, out_expr: None }, alloc);
     }
     let options = fixture_ok(u16::try_from(blaze_lir::func::AsmRec::NOMEM | blaze_lir::func::AsmRec::NOSTACK), "asm options");
     let asm = b.e(Expr::Asm {
@@ -130,15 +131,16 @@ fn x86_64_asm_builds_with_a_discarded_general_register() {
                 TcPiece::Text { first: 0, len: 4 },
                 TcPiece::Operand { index: 0, modifier: Some('r') },
                 TcPiece::Text { first: 4, len: 5 },
-            ]);
+            ],
+            alloc);
     }
     let t = b.bind("t");
     let zero = b.int(0, Some(IntSuffix::Uint(UintTy::U64)));
     let place = b.local(t);
     let discard = b.e(Expr::Underscore);
     { let alloc = blaze_own::testing::heap().alloc();
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 9, len: 3 }), expr: place, out_expr: None });
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Explicit { first: 12, len: 3 }), expr: discard, out_expr: None });
+        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 9, len: 3 }), expr: place, out_expr: None }, alloc);
+        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Explicit { first: 12, len: 3 }), expr: discard, out_expr: None }, alloc);
     }
     let asm = b.e(Expr::Asm {
         pieces: List { start: 0, len: 3 },
@@ -180,14 +182,14 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     w.func(1, "resolver", &[U64, U64], U64);
     w.func(2, "target", &[U64, U64], U64);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.naked.0.push(MAIN);
+        w.naked.0.push(MAIN, alloc);
     }
 
     let mut b = BodyBuf::new();
     let p0 = b.bind("a");
     let p1 = b.bind("b");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.extend_from_iter([p0, p1]);
+        b.params.0.extend_from_iter([p0, p1], alloc);
     }
     let pre = "stp x29, x30, [sp, #-16]!\nmov x29, sp\nbl ";
     let post = "\ncbz x0, 2f\nstr x0, [sp, #8]\n2:\nldp x29, x30, [sp], #16\nret";
@@ -199,12 +201,13 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
                 TcPiece::Text { first: 0, len: pre_len },
                 TcPiece::Operand { index: 0, modifier: None },
                 TcPiece::Text { first: pre_len, len: fixture_ok(u32::try_from(post.len()), "fixture fits u32") },
-            ]);
+            ],
+            alloc);
     }
     let path = b.path("target");
     let target_expr = b.e(Expr::Path(path));
     { let alloc = blaze_own::testing::heap().alloc();
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Sym, reg: None, expr: target_expr, out_expr: None });
+        b.asm_operands.0.push(TcOperand { kind: AsmKind::Sym, reg: None, expr: target_expr, out_expr: None }, alloc);
     }
     let naked_opts = fixture_ok(u16::try_from(AsmRec::NAKED | AsmRec::NORETURN), "asm options");
     let asm = b.e(Expr::Asm {
@@ -254,11 +257,11 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let ca = b_ctrl.bind("a");
     let cb = b_ctrl.bind("b");
     { let alloc = blaze_own::testing::heap().alloc();
-        b_ctrl.params.0.extend_from_iter([ca, cb]);
+        b_ctrl.params.0.extend_from_iter([ca, cb], alloc);
     }
     b_ctrl.asm_text = "nop";
     { let alloc = blaze_own::testing::heap().alloc();
-        b_ctrl.asm_pieces.0.push(TcPiece::Text { first: 0, len: 3 });
+        b_ctrl.asm_pieces.0.push(TcPiece::Text { first: 0, len: 3 }, alloc);
     }
     let safe_asm = b_ctrl.e(Expr::Asm {
         pieces: List { start: 0, len: 1 },

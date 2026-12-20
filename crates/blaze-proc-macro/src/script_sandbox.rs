@@ -2567,8 +2567,8 @@ mod submodule_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut view = GitView::for_fact(&tree, alloc);
         {
-            let mut names = crate::guarded::Scratch::new();
-            view.list("v8", &mut names);
+            let mut names = crate::guarded::Scratch::new(alloc);
+            view.list("v8", &mut names, alloc);
         }
         assert!(matches!(view.fault, Some(git::Refused::CannotAnswerYet)));
     }

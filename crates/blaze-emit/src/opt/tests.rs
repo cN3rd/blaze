@@ -750,7 +750,7 @@ mod split_cold_variant {
                 let emitted = must_ok_msg(result, "supported x86-64 return lanes");
                 for (reg, value) in [(enc_x64::RAX, tag), (enc_x64::RDX, lo)].into_iter().take(lanes) {
                     { let alloc = test_alloc();
-                        let mut expected = crate::scratch_vec(cap::Vec::new());
+                        let mut expected = crate::scratch_vec(cap::Vec::new(), alloc);
                         enc_x64::mov_imm64(&mut expected.0, reg, value, alloc);
                         assert!(emitted.code.windows(expected.len()).any(|w| w == expected.as_slice()));
                     }
@@ -1105,7 +1105,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
         let count = bind_traps(&mut f.ops, &mut f.data, |origin| {
             let id = u32::try_from(origins.len()).ok()?;
             let TrapOrigin::Unreachable(local) = origin else { panic!("unexpected explicit trap") };
-            { origins.0.push(TrapOrigin::Unreachable(base + local)); }
+            { origins.0.push(TrapOrigin::Unreachable(base + local), alloc); }
             Some(id)
         });
         assert_eq!(count, Some(2));
@@ -1125,7 +1125,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
     let mut sources = crate::guard_scratch(blaze_own::cap::Vec::new(), alloc);
     must_some(restore_traps(&mut f.ops, &mut f.data, origins.as_slice(), |_, ordinal, id| {
         {
-            sources.0.push(TrapSource { ordinal, ..original[must_ok(usize::try_from(must_some(id)))] });
+            sources.0.push(TrapSource { ordinal, ..original[must_ok(usize::try_from(must_some(id)))] }, alloc);
         }
     }));
     assert_eq!(sources.len(), 6);

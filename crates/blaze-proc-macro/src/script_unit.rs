@@ -1905,8 +1905,8 @@ mod tests {
         let printed = b"cargo:include=/workspace/include\ncargo::metadata=conf=fips\ncargo:rustc-cfg=x\n";
         let sys = Outputs::read(printed, "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
         let deps = {
-            let mut deps = crate::guarded::Scratch::new();
-            deps.extend_from_iter(dep_metadata("aws-lc", &sys));
+            let mut deps = crate::guarded::Scratch::new(alloc);
+            deps.extend_from_iter(dep_metadata("aws-lc", &sys), alloc);
             deps
         };
         let given = |deps| Given {
@@ -1925,8 +1925,8 @@ mod tests {
         assert_eq!(bare.get("DEP_AWS_LC_INCLUDE"), None);
         let other = Outputs::read(b"cargo:include=/workspace/other\n", "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
         let changed = {
-            let mut changed = crate::guarded::Scratch::new();
-            changed.extend_from_iter(dep_metadata("aws-lc", &other));
+            let mut changed = crate::guarded::Scratch::new(alloc);
+            changed.extend_from_iter(dep_metadata("aws-lc", &other), alloc);
             changed
         };
         assert_ne!(blaze_build_script::env(&given(changed.as_slice()), alloc), env);
@@ -2589,11 +2589,11 @@ mod tests {
     }
 
     fn new_lock_scratch<'a>(alloc: blaze_own::Alloc<'a>) -> crate::guarded::Scratch<'a, LockId> {
-        { crate::guarded::Scratch::new() }
+        { crate::guarded::Scratch::new(alloc) }
     }
 
     fn push_lock_id(out: &mut crate::guarded::Scratch<'_, LockId>, id: LockId, alloc: blaze_own::Alloc<'_>) {
-        { out.push(id); }
+        { out.push(id, alloc); }
     }
 
     #[test]
@@ -2911,12 +2911,12 @@ mod tests {
         ];
         entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         let wire = {
-            let mut wire = crate::guarded::Scratch::new();
+            let mut wire = crate::guarded::Scratch::new(alloc);
             for (p, b) in &entries {
-                wire.extend_from_slice(p.as_bytes());
-                wire.push(0);
-                wire.extend_from_slice(&u64::try_from(b.len()).required("file length").to_le_bytes());
-                wire.extend_from_slice(b);
+                wire.extend_from_slice(p.as_bytes(), alloc);
+                wire.push(0, alloc);
+                wire.extend_from_slice(&u64::try_from(b.len()).required("file length").to_le_bytes(), alloc);
+                wire.extend_from_slice(b, alloc);
             }
             wire
         };

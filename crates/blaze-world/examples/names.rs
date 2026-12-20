@@ -1675,7 +1675,7 @@ fn subset(graph: &UnitGraph<'static>, roots: &[String]) -> &'static UnitGraph<'s
         todo.extend(units[u].build_script.map(UnitId::index));
     }
     let mut at = vec![None; units.len()];
-    let mut kept = { let alloc = g(); Scratch::from_iter([]) };
+    let mut kept = { let alloc = g(); Scratch::from_iter([], alloc) };
     for (i, u) in units.iter().enumerate().filter(|(i, _)| keep[*i]) {
         at[i] = Some(UnitId(must_ok(u32::try_from(kept.len()), "too many retained units")));
         kept.push(u.clone());
@@ -1689,8 +1689,8 @@ fn subset(graph: &UnitGraph<'static>, roots: &[String]) -> &'static UnitGraph<'s
     }
     let packages: std::collections::HashSet<LockId> = kept.iter().map(|unit| unit.package).collect();
     { let alloc = g();
-        let meta = Scratch::from_iter(graph.meta.iter().filter(|(id, _)| packages.contains(id)).cloned());
-        Box::leak(Box::new(UnitGraph { units: kept, resolver: graph.resolver, meta, left_out: Scratch::from_iter([]) }))
+        let meta = Scratch::from_iter(graph.meta.iter().filter(|(id, _)| packages.contains(id)).cloned(), alloc);
+        Box::leak(Box::new(UnitGraph { units: kept, resolver: graph.resolver, meta, left_out: Scratch::from_iter([], alloc) }))
     }
 }
 
@@ -1749,7 +1749,7 @@ fn run_names(cx: &blaze_proc_macro::bstd::cx::Cx, io: blaze_proc_macro::bstd::io
     let ws = layout(&root);
     let written = ws.resolver.as_ref().map(|(r, _)| r.as_str());
     let resolver = Resolver::of(written, ws.root_edition).unwrap_or_else(|_| panic!("unknown resolver {written:?}"));
-    let mut roots_ids = { let alloc = g(); Scratch::from_iter([]) };
+    let mut roots_ids = { let alloc = g(); Scratch::from_iter([], alloc) };
     let mut members = Vec::new();
     let mut paths: Vec<blaze_world::CheckoutPath<'static>> = Vec::new();
     for m in ws.members.iter() {
@@ -1762,7 +1762,7 @@ fn run_names(cx: &blaze_proc_macro::bstd::cx::Cx, io: blaze_proc_macro::bstd::io
         paths.push(blaze_world::CheckoutPath { id, dir: Box::leak(m.dir.as_str().to_string().into_boxed_str()), kind: blaze_world::PathKind::Member });
     }
     let ask: &'static Ask<'static> = { let alloc = g();
-        Box::leak(Box::new(Ask { roots: roots_ids, features: Scratch::from_iter([]), all_features: false, no_default_features: false, tests: args.iter().any(|a| a == "--tests") }))
+        Box::leak(Box::new(Ask { roots: roots_ids, features: Scratch::from_iter([], alloc), all_features: false, no_default_features: false, tests: args.iter().any(|a| a == "--tests") }))
     };
     let target: &'static TargetDesc<'static> = Box::leak(Box::new(mac()));
     let mut res = Resolution::new(lock, target, target, ask, resolver, g());

@@ -169,7 +169,7 @@ impl Drop for HotTypeSchema<'_> {
         while let Some(field) = self.fields.pop() {
             field.name.drop_with(self.alloc);
         }
-        { let alloc = self.alloc; self.fields.clear_and_free(); }
+        { let alloc = self.alloc; self.fields.clear_and_free(alloc); }
     }
 }
 
@@ -334,7 +334,7 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
     let mut path_status = Ok(());
     facts.item_path(adt, &mut |piece| {
         if path_status.is_ok() {
-            path_status = { type_path.0.try_push_str(piece) };
+            path_status = { type_path.0.try_push_str(piece, alloc) };
         }
     })?;
     path_status.map_err(HotSchemaError::Alloc)?;
@@ -351,7 +351,7 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
     }
 
     let fields = {
-        CapVec::try_with_capacity(field_count_usize).map_err(HotSchemaError::Alloc)?
+        CapVec::try_with_capacity(field_count_usize, alloc).map_err(HotSchemaError::Alloc)?
     };
     let mut schema = HotTypeSchema {
         alloc,
@@ -380,7 +380,7 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
         let mut name_status = Ok(());
         facts.field_name_str(adt, f_idx, &mut |piece| {
             if name_status.is_ok() {
-                name_status = { fname.0.try_push_str(piece) };
+                name_status = { fname.0.try_push_str(piece, alloc) };
             }
         })?;
         name_status.map_err(HotSchemaError::Alloc)?;
@@ -417,7 +417,8 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
                 has_default: flags.has_default,
                 needs_drop: flags.needs_drop,
                 is_immovable: flags.is_immovable,
-            });
+            },
+            alloc);
         }
     }
     if size % align != 0 {
@@ -487,7 +488,7 @@ impl<'s> HotSchemaDiff<'_, 's> {
 
 impl Drop for HotSchemaDiff<'_, '_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.deltas.clear_and_free(); }
+        { let alloc = self.alloc; self.deltas.clear_and_free(alloc); }
     }
 }
 
@@ -499,9 +500,9 @@ fn field_index<'a, 's>(
 ) -> Result<Guarded<'a, CapVec<(&'s str, usize)>>, HotSchemaError> {
     let mut names = guard(CapVec::new(), alloc);
     {
-        names.0.try_reserve(schema.fields.len()).map_err(HotSchemaError::Alloc)?;
+        names.0.try_reserve(schema.fields.len(), alloc).map_err(HotSchemaError::Alloc)?;
         for (index, field) in schema.fields.as_slice().iter().enumerate() {
-            names.0.push((field.name(), index));
+            names.0.push((field.name(), index), alloc);
         }
     }
     names.0.as_mut_slice().sort_unstable_by_key(|entry| entry.0);
@@ -531,7 +532,7 @@ pub fn diff_hot_schemas<'a, 's>(
     // At most one delta for each new field and one per removed field.
     let capacity = old.fields.len() + new.fields.len();
     let mut deltas = {
-        guard(CapVec::try_with_capacity(capacity).map_err(HotSchemaError::Alloc)?, alloc)
+        guard(CapVec::try_with_capacity(capacity, alloc).map_err(HotSchemaError::Alloc)?, alloc)
     };
 
     let mut manual_reason: Option<&'static str> = None;
@@ -585,7 +586,7 @@ pub fn diff_hot_schemas<'a, 's>(
                 HotFieldDeltaKind::Unchanged
             };
             {
-                deltas.0.push(HotFieldDelta { name: nf.name(), field_id: nf.field_id, kind });
+                deltas.0.push(HotFieldDelta { name: nf.name(), field_id: nf.field_id, kind }, alloc);
             }
         } else {
             any_change = true;
@@ -600,7 +601,8 @@ pub fn diff_hot_schemas<'a, 's>(
                         has_default: nf.has_default,
                         new_offset: nf.offset,
                     },
-                });
+                },
+                alloc);
             }
         }
     }
@@ -616,7 +618,8 @@ pub fn diff_hot_schemas<'a, 's>(
                         old_offset: of.offset,
                         needs_drop: of.needs_drop,
                     },
-                });
+                },
+                alloc);
             }
         }
     }
@@ -863,7 +866,7 @@ mod tests {
         assert_ne!(verdict(&s2), HotMigrationVerdict::Identical);
         s2.type_path_hash ^= 1;
         { let alloc = a;
-            if let Err(err) = s2.type_path.try_push_str("2") {
+            if let Err(err) = s2.type_path.try_push_str("2", alloc) {
                 panic!("extend type path: {err:?}");
             }
         }
@@ -907,7 +910,7 @@ mod tests {
 
         s2.fields[1].name.truncate(0);
         { let alloc = a;
-            if let Err(err) = s2.fields[1].name.try_push_str("tick") {
+            if let Err(err) = s2.fields[1].name.try_push_str("tick", alloc) {
                 panic!("rename field: {err:?}");
             }
         }
